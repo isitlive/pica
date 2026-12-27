@@ -446,3 +446,86 @@ fn export_drawer_help_toggle_expands_and_collapses_card() {
     assert!(!rt.state.show_help());
     assert!(!has_key(&rt, "export-help-card"));
 }
+
+#[test]
+fn export_footer_and_overwrite_confirmation_fit_even_after_scrolling() {
+    use crate::test_support::live_element;
+    for (size, ready) in [
+        ((560., 400.), true),
+        ((640., 420.), true),
+        ((560., 400.), false),
+        ((1200., 800.), true),
+    ] {
+        let fx = WorkspaceFixture::new("note.md", "# Export\n");
+        let env = if ready {
+            FakeEnv::ready()
+        } else {
+            FakeEnv::missing("bin/typst")
+        };
+        let mut panel = ExportPanel::with_environment(env as Arc<dyn ExportEnvironment>);
+        panel.open(Ok(fx.target.clone()));
+        poll_until(&mut panel, |p, _| {
+            matches!(p.check(), RuntimeCheck::Done(_))
+        });
+        panel.toggle_help();
+        let mut rt = Runtime::new(
+            panel,
+            |panel: &ExportPanel, _: &mut Cx<ExportPanel>| {
+                let mut layer = Vec::new();
+                let actions = ExportPanelActions {
+                    start: Rc::new(|_, _| {}),
+                    confirm_overwrite: Rc::new(|s: &mut ExportPanel, _| s.cancel_overwrite()),
+                    open_settings: Rc::new(|_, _| {}),
+                    close: Rc::new(|s: &mut ExportPanel, _| s.close()),
+                };
+                let el = view(
+                    panel,
+                    WorkbenchTheme::new(false),
+                    |s| s,
+                    actions,
+                    &mut layer,
+                )
+                .unwrap();
+                rune_kit::root(col().w_full().h_full().child(el), layer)
+            },
+            size,
+            Env::new(false, 1.),
+        );
+        rt.frame(0.);
+        rt.settle_all();
+        let visible = |rt: &Runtime<ExportPanel>, key: &str| {
+            let [x, y, w, h] = live_element(rt, key).rect;
+            assert!(
+                w > 0. && h > 0. && x >= 0. && y >= 0. && x + w <= size.0 && y + h <= size.1,
+                "{key} at {x},{y} with {w}x{h} in {size:?}"
+            );
+        };
+        visible(&rt, EXPORT_PANEL_KEY);
+        visible(&rt, EXPORT_START_BUTTON_KEY);
+        visible(&rt, "export-close");
+        let [_, _, _, h] = live_element(&rt, "export-body").rect;
+        assert!(h > 80.);
+        rt.update(|_, tx| tx.scroll_to_instant("export-body", 0., 9999.));
+        rt.frame(0.);
+        visible(&rt, EXPORT_START_BUTTON_KEY);
+        if !ready {
+            continue;
+        }
+        std::fs::write(rt.state.output(), "existing contents").unwrap();
+        rt.update(|panel, _| {
+            assert!(!panel.start_export(&fx.session));
+            assert!(panel.pending_overwrite().is_some(), "{size:?}");
+        });
+        rt.frame(0.016);
+        rt.settle_all();
+        visible(&rt, EXPORT_OVERWRITE_CONFIRM_KEY);
+        visible(&rt, "export-overwrite-cancel");
+        rt.click("export-overwrite-cancel");
+        rt.frame(0.016);
+        assert!(rt.state.pending_overwrite().is_none());
+        assert_eq!(
+            std::fs::read_to_string(rt.state.output()).unwrap(),
+            "existing contents"
+        );
+    }
+}
