@@ -326,7 +326,7 @@ pub(crate) fn status_bar_view<S: 'static>(
         );
     }
 
-    if !writing || props.problem_count > 0 {
+    if props.problem_count > 0 {
         let summary = count_summary(
             &tr("status.workspace_problems"),
             props.problem_count,
@@ -346,7 +346,7 @@ pub(crate) fn status_bar_view<S: 'static>(
         ));
     }
 
-    if !writing || props.review_pending_count > 0 {
+    if props.review_pending_count > 0 {
         let summary = count_summary(
             &tr("status.agent_review"),
             props.review_pending_count,

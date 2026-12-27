@@ -51,11 +51,11 @@ fn activity_bar_switches_all_sidebars_and_surfaces_end_to_end() {
         ACTIVITY_PUBLISH_KEY,
         ACTIVITY_SETTINGS_KEY,
         INSPECTOR_TOGGLE_KEY,
-        STATUS_PROBLEMS_KEY,
-        STATUS_REVIEW_KEY,
     ] {
         assert!(rt.has_key(key), "missing chrome button {key}");
     }
+    assert!(!rt.has_key(STATUS_PROBLEMS_KEY));
+    assert!(!rt.has_key(STATUS_REVIEW_KEY));
 
     let initial_inspector = rt.main_win().outline_inspector_open;
     rt.click_frame(INSPECTOR_TOGGLE_KEY);
@@ -80,18 +80,16 @@ fn activity_bar_switches_all_sidebars_and_surfaces_end_to_end() {
         ActiveSurface::FolderBrowser
     );
 
-    rt.click_frame(STATUS_PROBLEMS_KEY);
+    rt.with_tx(|s, tx| {
+        crate::workbench_host::dispatch_command_effect(
+            s,
+            MAIN_WINDOW_KEY,
+            crate::commands::CommandEffect::OpenProblems,
+            tx,
+        );
+    });
+    rt.settle();
     assert_eq!(rt.main_win().sub.active_surface, ActiveSurface::Problems);
-
-    rt.click_frame(STATUS_REVIEW_KEY);
-    assert_eq!(rt.main_win().sub.active_surface, ActiveSurface::Problems);
-    assert!(
-        rt.main_win()
-            .sub
-            .toasts
-            .latest()
-            .is_some_and(|t| t.title == crate::i18n::tr("review.empty"))
-    );
 
     rt.click_frame(ACTIVITY_SETTINGS_KEY);
     assert!(rt.main_win().settings_panel.is_open());
