@@ -75,7 +75,7 @@ pub(crate) fn text(key: &str, args: &[(String, String)], fallback: &str) -> Stri
 ///
 /// Replaces verbose multi-line `i18n::text(key, &[("k".to_owned(), val)], ...)`
 /// boilerplate while keeping the static translation key verbatim for
-/// `tests/i18n_keys.rs` bidirectional verification.
+/// `pica-workbench/tests/i18n_keys.rs` bidirectional verification.
 ///
 /// Accepts `ident => expr` or `"name" => expr` argument pairs, with an optional
 /// `; fallback` suffix (defaulting to the key itself, which never triggers for

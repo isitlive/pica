@@ -15,7 +15,7 @@ usage() {
 Usage: scripts/ci-local.sh [OPTIONS]
 
 Options:
-  --tier fast|pr|all           Verification tier to run (default: pr; all = pr)
+  --tier fast|pr               Verification tier to run (default: pr)
   --doctor                     Inspect local CI tools, native libs, and print install hints
   --windows                    Require Windows cross-check via cargo-xwin
   --docs                       Force VitePress docs site build
@@ -31,7 +31,7 @@ while [[ $# -gt 0 ]]; do
       ;;
     --tier)
       if [[ $# -lt 2 ]]; then
-        echo "--tier requires one of: fast, pr, all" >&2
+        echo "--tier requires one of: fast, pr" >&2
         exit 2
       fi
       TIER="$2"
@@ -62,9 +62,9 @@ while [[ $# -gt 0 ]]; do
 done
 
 case "$TIER" in
-  fast|pr|all) ;;
+  fast|pr) ;;
   *)
-    echo "invalid --tier '$TIER' (expected: fast, pr, all)" >&2
+    echo "invalid --tier '$TIER' (expected: fast, pr)" >&2
     exit 2
     ;;
 esac
@@ -310,10 +310,8 @@ run_linux_full_check() {
     run_step "doctests (workspace)" cargo test --locked --workspace --doc
     run_step "static architecture guards" bash -euo pipefail -c '
       scripts/check-boundaries.sh
-      python3 -I scripts/check-architecture-purity.py
+      python3 -I scripts/check-repo-guards.py
       python3 -I scripts/check-plugin-contract.py --check
-      python3 -I scripts/check-file-budget.py
-      python3 -I scripts/check-ui-invariants.py
       python3 -I scripts/check_skill_version.py --cargo-check-cli
       python3 -I scripts/check_docs_parity.py
     '
@@ -335,7 +333,7 @@ case "$TIER" in
     run_step "Fast shift-left gate (scripts/check-fast.sh)" bash scripts/check-fast.sh
     run_step "Script unit tests" run_governance_scripts
     ;;
-  pr|all)
+  pr)
     run_step "Script unit tests" run_governance_scripts
     run_linux_full_check
     run_windows_cross_check

@@ -29,7 +29,7 @@ The workspace enforces `#![forbid(unsafe_code)]` across all 19 crates. Text shap
 
 ## 2. The Five UI Design Prohibitions (`#583`)
 
-To resist the generic "rounded card stack + shadow + glassmorphism + rainbow pill" look common in modern apps, Pica enforces **five explicit prohibitions** directly in code and CI (`check-ui-invariants.py` and `layout_audit`):
+To resist the generic "rounded card stack + shadow + glassmorphism + rainbow pill" look common in modern apps, Pica enforces **five explicit prohibitions** directly in code and CI (`check-repo-guards.py` and `layout_audit`):
 
 1. **No card stacking**
    Avoid nested bordered rounded cards, floating shadows, and repetitive box grids. Build hierarchy through open whitespace, alignment, type scale, and crisp 1px hairlines.

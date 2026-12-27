@@ -23,9 +23,7 @@ Pica 在工程上坚持**严格单向分层、纯无状态核心（Sans-IO）、
 我们避免维护脆弱的万行几何规则或抽象猴子框架，只保留四层高信噪比防线：
 
 1. **静态架构与红线棘轮**（毫秒级，编译前执行）：
-   - `scripts/check-architecture-purity.py`：守卫 4 个纯 Sans-IO 核心与持久化单写者边界；
-   - `scripts/check-file-budget.py`：单文件 700 行上限与死代码棘轮；
-   - `scripts/check-ui-invariants.py`：零裸 `"document-scroll"`、零不完整 `on_drag`、零丢弃 `spawn`、零 `.backdrop_blur(`、零 `SystemMaterial::Popover`、零装饰 `SPARKLE` 图标等红线；
+   - `scripts/check-repo-guards.py`：单遍合并守卫纯 Sans-IO 核心与持久化单写者边界、单文件 700 行上限与死代码棘轮，以及零裸 `"document-scroll"`、零不完整 `on_drag`、零丢弃 `spawn`、零 `.backdrop_blur(` 等 9 条活跃 UI 红线；
    - `scripts/check_skill_version.py` & `scripts/check_docs_parity.py`：强校验版本号、插件数、Crate 数与文档链接一致性。
 2. **运行时健康底线与规范控件镜像**（`crates/pica-ui/src/layout_audit/`）：
    - 校验存活可见元素无 `NaN`/负尺寸、零 `paint_keep` 不一致、零 `live_only`/panic/重复 key/portal 告警与兄弟键漂移；

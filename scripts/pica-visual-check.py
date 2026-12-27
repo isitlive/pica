@@ -150,22 +150,12 @@ language = "{language}"
 default_markdown_view = "live"
 
 [plugins]
-workspace_tools = true
-formatter = true
-table_operations = true
-math_preview = true
-mermaid = true
-code_highlighting = true
-note_media = true
-media_preview = true
-pdf_reader = true
-markdown_checks = true
-document_export = true
-site_publishing = true
-git = true
+backup_sync = true
 github = true
+github_manager = true
+site_publishing = true
 feishu = true
-agent_review = true
+ai_prompts = true
 {extra_toml}
 """,
         encoding="utf-8",

@@ -7,4 +7,5 @@
 /scripts/check.sh @shihuaidexianyu
 /scripts/check-boundaries.sh @shihuaidexianyu
 /scripts/check-*.py @shihuaidexianyu
+/scripts/check_*.py @shihuaidexianyu
 /scripts/*ratchet*.json @shihuaidexianyu

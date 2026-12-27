@@ -18,7 +18,7 @@ fn is_test_only_source(path: &Path) -> bool {
         || name.ends_with("_tests.rs")
         || matches!(
             name,
-            "layout_audit.rs"
+            "sidecar_ui_tests.rs"
                 | "full_parity_tests.rs"
                 | "perf_tests.rs"
                 | "input_runtime.rs"
@@ -117,7 +117,7 @@ fn extract_keys_from_source(source: &str) -> Vec<String> {
 fn every_pica_ui_i18n_key_exists_in_en_and_zh_cn() {
     let manifest_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
     let ui_yml = manifest_dir
-        .join("../pica-workbench/locales/ui.yml")
+        .join("locales/ui.yml")
         .canonicalize()
         .expect("locate crates/pica-workbench/locales/ui.yml");
     let yaml_text = fs::read_to_string(&ui_yml).expect("read ui.yml");
@@ -129,7 +129,7 @@ fn every_pica_ui_i18n_key_exists_in_en_and_zh_cn() {
     );
 
     let mut files = Vec::new();
-    collect_rs_files(&manifest_dir.join("src"), &mut files);
+    collect_rs_files(&manifest_dir.join("../pica-ui/src"), &mut files);
     files.sort();
 
     let mut missing = Vec::new();
