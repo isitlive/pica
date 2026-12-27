@@ -28,22 +28,10 @@ pub(crate) const QUICK_OPEN_QUERY_KEY: &str = "quick-open-query";
 /// Maximum rows rendered in the palette.
 pub(crate) const ROW_LIMIT: usize = 50;
 
-/// Scope filter tab inside unified Quick Open (`Mod+P`, #598 M1.3).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(crate) enum QuickOpenTab {
-    /// Files, headings, and full-text body matches combined.
-    #[default]
-    All,
-    /// Filenames, paths, titles, and section headings only.
-    FilesAndHeadings,
-    /// Full-text body matches with line snippets only.
-    FullText,
-}
-
-/// One ranked file, heading, or full-text match row in Quick Open.
+/// One ranked file, heading, or glossary match row in Quick Open.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct QuickOpenRow {
-    /// Workspace-relative `/`-separated path.
+    /// Workspace-relative `/`-separated path (or absolute global glossary path).
     pub path: String,
     /// File name component.
     pub name: String,
@@ -53,8 +41,8 @@ pub(crate) struct QuickOpenRow {
     pub title: Option<String>,
     /// Section heading that matched the current query, if any.
     pub matched_heading: Option<String>,
-    /// Full-text body match `(1-based line, trimmed snippet)`, if any (#598 M1.3).
-    pub matched_snippet: Option<(usize, String)>,
+    /// Matching glossary term name, if this row came from the Glossary Vault.
+    pub matched_glossary: Option<String>,
     /// Character indices inside `path` matched by the fuzzy query.
     pub positions: Vec<usize>,
     /// Whether this row is a PDF resource.
@@ -70,25 +58,24 @@ pub(crate) struct QuickOpenRow {
 pub(crate) enum QuickOpenAction {
     /// Open a workspace-relative path (Markdown, PDF, or resource).
     OpenPath(String),
+    /// Open a workspace-relative path directly in a split pane.
+    OpenSplit(String),
+    /// Open a glossary term note (workspace-relative or global path).
+    OpenGlossary(String),
     /// Navigate to a section when it supplied the match.
     OpenHeading { path: String, heading: String },
-    /// Navigate directly to a 1-based line matched by full-text search (#598 M1.3).
-    OpenMatch { path: String, line: usize },
-    /// Fall back to full-text Workspace Search with the current query.
+    /// Hand off the live query to full-text Workspace Search.
     SearchWorkspace(String),
 }
 
 impl QuickOpenRow {
     fn action(&self) -> QuickOpenAction {
-        if let Some(heading) = &self.matched_heading {
+        if self.matched_glossary.is_some() {
+            QuickOpenAction::OpenGlossary(self.path.clone())
+        } else if let Some(heading) = &self.matched_heading {
             QuickOpenAction::OpenHeading {
                 path: self.path.clone(),
                 heading: heading.clone(),
-            }
-        } else if let Some((line, _)) = &self.matched_snippet {
-            QuickOpenAction::OpenMatch {
-                path: self.path.clone(),
-                line: *line,
             }
         } else {
             QuickOpenAction::OpenPath(self.path.clone())
@@ -113,6 +100,7 @@ pub(crate) struct QuickOpen {
     all_files: Arc<Vec<WorkspacePath>>,
     recents: Vec<String>,
     starred: Vec<String>,
+    glossary_terms: Vec<(String, String, String)>,
     meta: HashMap<String, MarkdownSummary>,
     index: Option<Arc<NoteIndex>>,
     rank_cancel: Option<ScanCancel>,
@@ -121,7 +109,6 @@ pub(crate) struct QuickOpen {
     ranking: bool,
     pending_confirm: Option<bool>,
     rows: Vec<QuickOpenRow>,
-    tab: QuickOpenTab,
     selected: usize,
     loading: bool,
     generation: u64,
@@ -146,6 +133,7 @@ impl QuickOpen {
             all_files: Arc::default(),
             recents: Vec::new(),
             starred: Vec::new(),
+            glossary_terms: Vec::new(),
             meta: HashMap::new(),
             index: None,
             rank_cancel: None,
@@ -154,7 +142,6 @@ impl QuickOpen {
             ranking: false,
             pending_confirm: None,
             rows: Vec::new(),
-            tab: QuickOpenTab::All,
             selected: 0,
             loading: false,
             generation: 0,
@@ -188,14 +175,19 @@ impl QuickOpen {
     pub(crate) fn open_tabs(&mut self, workspace: &WorkspaceSession, paths: Vec<WorkspacePath>) {
         self.close();
         self.open = true;
-        self.tab = QuickOpenTab::All;
         self.query = TextEdit::new("");
         self.generation = self.generation.saturating_add(1);
         self.recents.clear();
         self.starred.clear();
+        self.glossary_terms.clear();
         self.all_files = Arc::new(paths);
         self.index = Some(Arc::new(NoteIndex::new(workspace)));
         self.schedule_rank();
+    }
+
+    /// Populates glossary vault term hits `(term, summary, path)` for the current session.
+    pub(crate) fn set_glossary_terms(&mut self, terms: Vec<(String, String, String)>) {
+        self.glossary_terms = terms;
     }
 
     /// Opens Quick Open with workspace starred notes ranked first on empty query,
@@ -208,7 +200,6 @@ impl QuickOpen {
     ) {
         self.close();
         self.open = true;
-        self.tab = QuickOpenTab::All;
         self.query = TextEdit::new("");
         self.selected = 0;
         self.generation = self.generation.saturating_add(1);
@@ -319,15 +310,18 @@ impl QuickOpen {
             Arc::clone(&self.all_files),
             self.recents.clone(),
             self.starred.clone(),
+            self.glossary_terms.clone(),
             self.index.clone(),
             self.query.text.clone(),
         );
-        self.rank_worker
-            .request(payload, move |(files, recents, starred, index, query)| {
+        self.rank_worker.request(
+            payload,
+            move |(files, recents, starred, glossary_terms, index, query)| {
                 let task = Query {
                     files: &files,
                     recents: &recents,
                     starred: &starred,
+                    glossary_terms: &glossary_terms,
                     index: index.as_deref(),
                     query: &query,
                     cancel: &cancel,
@@ -344,28 +338,14 @@ impl QuickOpen {
                     generation,
                     matches,
                 }
-            });
+            },
+        );
     }
 
-    /// Switches the active Quick Open result filter tab (`All` / `Files` / `FullText`).
-    pub(crate) fn set_tab(&mut self, tab: QuickOpenTab) {
-        if self.tab != tab {
-            self.tab = tab;
-            self.selected = 0;
-        }
-    }
-
-    /// Returns rows matching the active [`QuickOpenTab`].
+    /// Returns all currently ranked rows.
     #[must_use]
     pub(crate) fn visible_rows(&self) -> Vec<&QuickOpenRow> {
-        self.rows
-            .iter()
-            .filter(|r| match self.tab {
-                QuickOpenTab::All => true,
-                QuickOpenTab::FilesAndHeadings => r.matched_snippet.is_none(),
-                QuickOpenTab::FullText => r.matched_snippet.is_some(),
-            })
-            .collect()
+        self.rows.iter().collect()
     }
 
     /// Moves selection up or down with wrap-around.
@@ -452,6 +432,7 @@ fn rows_for(files: &[WorkspacePath], recents: &[WorkspacePath], query: &str) -> 
         files,
         recents: &recents,
         starred: &[],
+        glossary_terms: &[],
         index: None,
         query,
         cancel: &ScanCancel::new(),
@@ -479,7 +460,7 @@ fn make_row(
         directory,
         title,
         matched_heading,
-        matched_snippet: None,
+        matched_glossary: None,
         positions,
         is_pdf: path.is_pdf(),
         is_starred,

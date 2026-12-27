@@ -34,21 +34,12 @@ pub(super) fn render_glossary_leaf_card(
         }),
         ctx.wk.on_action_tx(focus_fixed_offset),
         ctx.wk.on_tx(|s, k, tx| {
-            let root = s.workspace.root().to_path_buf();
-            s.with_window_mut(k, |w| {
-                crate::window::shortcuts::capture_overlay_origin(w, tx);
-                w.dismiss_competing_transient_modals(Some(
-                    crate::ui_layers::ActiveModalLayer::GlossaryBrowser,
-                ));
-                let gdir = w
-                    .settings_panel
-                    .applied_settings()
-                    .glossary
-                    .global_dir_path();
-                w.sub.schedule_glossary_reload(root, gdir);
-                w.sub.glossary_browser.open_modal();
-            });
-            tx.focus_when_shown(crate::glossary_panel::GLOSSARY_SEARCH_KEY, false);
+            crate::workbench_host::dispatch_command_effect(
+                s,
+                k,
+                crate::commands::CommandEffect::OpenGlossaryBrowser,
+                tx,
+            );
         }),
     )
 }

@@ -368,16 +368,58 @@ impl LauncherCtx<'_> {
         file_idx: usize,
         is_selected: bool,
     ) -> El {
+        let extra = (!exists).then(|| {
+            let wk_rel = self.wk.clone();
+            let old_path = path.to_path_buf();
+            row()
+                .shrink_by(0.0)
+                .gap(4.0)
+                .items_center()
+                .child(
+                    rune_kit::Badge::new(crate::i18n::tr("welcome.missing"))
+                        .variant(rune_kit::BadgeVariant::Warning)
+                        .build(self.kit)
+                        .a11y_hidden(),
+                )
+                .child(
+                    rune_kit::Button::new(crate::i18n::tr("welcome.relocate"))
+                        .variant(rune_kit::ButtonVariant::Outline)
+                        .control_size(rune_kit::ControlSize::Small)
+                        .on_press(move |_s: &mut WorkbenchState, tx: &mut Tx| {
+                            let wk_inner = wk_rel.clone();
+                            let old = old_path.clone();
+                            let options = rune::FileDialogOptions {
+                                title: crate::i18n::tr("welcome.relocate"),
+                                ..rune::FileDialogOptions::default()
+                            };
+                            tx.open_file(options, move |host: &mut WorkbenchState, res, tx| {
+                                if let Ok(Some(new_path)) = res {
+                                    host.with_window_mut(&wk_inner, |w| {
+                                        w.sub.session_persistence.forget_recent(&old);
+                                    });
+                                    crate::workbench_host::open_single_file_mode(
+                                        host, &wk_inner, new_path, tx,
+                                    );
+                                }
+                            });
+                        })
+                        .build(self.kit)
+                        .cursor(rune::Cursor::Pointer)
+                        .key(format!("welcome-file-relocate-{file_idx}")),
+                )
+        });
         let on_press: Option<LauncherPressHandler> = exists.then(|| {
             let open_p = path.to_path_buf();
             Box::new(self.wk.on_tx(move |s, k, tx| {
                 crate::workbench_host::open_single_file_mode(s, k, open_p.clone(), tx);
             })) as LauncherPressHandler
         });
-        let icon_color = if is_selected {
+        let icon_color = if exists && is_selected {
             self.theme.accent
-        } else {
+        } else if exists {
             self.theme.muted
+        } else {
+            self.theme.muted.alpha(0.6)
         };
         self.recent_row(
             key,
@@ -390,7 +432,7 @@ impl LauncherCtx<'_> {
             6.0,
             format!("welcome-file-forget-{file_idx}"),
             false,
-            None,
+            extra,
             on_press,
         )
     }

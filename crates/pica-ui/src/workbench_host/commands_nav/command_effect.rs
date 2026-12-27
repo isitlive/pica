@@ -97,10 +97,24 @@ pub(crate) fn dispatch_command_effect(
                 let persist = &ctx.window.sub.session_persistence;
                 let recents = persist.app_state.recents().to_vec();
                 let starred = persist.pinned_notes(ctx.workspace.root()).to_vec();
+                let glossary_terms: Vec<(String, String, String)> = ctx
+                    .window
+                    .sub
+                    .workspace_glossary_records
+                    .iter()
+                    .map(|rec| {
+                        let path = rec
+                            .relative_path
+                            .clone()
+                            .unwrap_or_else(|| rec.file_path.to_string_lossy().into_owned());
+                        (rec.term.clone(), rec.summary.clone(), path)
+                    })
+                    .collect();
                 ctx.window
                     .sub
                     .quick_open
                     .open_with_starred(ctx.workspace, &recents, &starred);
+                ctx.window.sub.quick_open.set_glossary_terms(glossary_terms);
             });
             tx.focus_when_shown(crate::quick_open::QUICK_OPEN_QUERY_KEY, false);
         }
@@ -139,6 +153,86 @@ pub(crate) fn dispatch_command_effect(
         CommandEffect::ReopenClosedTab => reopen_closed_tab(state, window_key, tx),
         CommandEffect::ToggleActionsPanel => {
             crate::workbench_chrome::actions::toggle_panel(state, window_key, tx);
+        }
+        CommandEffect::ToggleOutline => {
+            state.with_window_mut(window_key, |w| {
+                let active = w.outline_inspector_open
+                    && w.right_inspector_tab == crate::state::RightInspectorTab::Outline;
+                if active {
+                    w.outline_inspector_open = false;
+                    crate::window::shortcuts::restore_surface_focus(w, tx);
+                } else {
+                    crate::workbench_chrome::actions::show(
+                        w,
+                        crate::state::RightInspectorTab::Outline,
+                    );
+                }
+            });
+        }
+        CommandEffect::FocusWriting if state.is_workspace_session(window_key) => {
+            state.with_window_mut(window_key, |w| {
+                w.focus_writing = !w.focus_writing;
+                if w.focus_writing {
+                    w.outline_inspector_open = false;
+                }
+                tx.focus(w.active_editor_key(), false);
+            });
+        }
+        CommandEffect::ShowLauncher => {
+            crate::workbench_host::show_workspace_launcher(state, window_key, tx);
+        }
+        CommandEffect::QuickNote => {
+            crate::workbench_host::start_quick_note(state, window_key, tx);
+        }
+        CommandEffect::MoveToWorkspace => {
+            crate::workbench_host::open_move_to_workspace_modal(state, window_key, tx);
+        }
+        CommandEffect::PromoteToWorkspace => {
+            crate::workbench_host::promote_single_file_to_workspace(state, window_key, tx);
+        }
+        CommandEffect::ToggleProjection => {
+            dispatch_menu_command(
+                state,
+                window_key,
+                MenuCommand::Action(pica_workbench::actions::TOGGLE_PROJECTION_ID),
+                tx,
+            );
+        }
+        CommandEffect::OpenFile => {
+            dispatch_menu_command(state, window_key, MenuCommand::OpenFile, tx);
+        }
+        CommandEffect::SaveAs => {
+            dispatch_menu_command(state, window_key, MenuCommand::SaveAs, tx);
+        }
+        CommandEffect::RenameEntry => {
+            dispatch_menu_command(state, window_key, MenuCommand::RenameEntry, tx);
+        }
+        CommandEffect::ToggleTheme => {
+            dispatch_menu_command(state, window_key, MenuCommand::ToggleTheme, tx);
+        }
+        CommandEffect::GoBack => {
+            dispatch_menu_command(state, window_key, MenuCommand::GoBack, tx);
+        }
+        CommandEffect::GoForward => {
+            dispatch_menu_command(state, window_key, MenuCommand::GoForward, tx);
+        }
+        CommandEffect::ClosePane => {
+            dispatch_menu_command(state, window_key, MenuCommand::ClosePane, tx);
+        }
+        CommandEffect::PrevTab => {
+            dispatch_menu_command(state, window_key, MenuCommand::PrevTab, tx);
+        }
+        CommandEffect::NextTab => {
+            dispatch_menu_command(state, window_key, MenuCommand::NextTab, tx);
+        }
+        CommandEffect::ZoomIn => {
+            dispatch_menu_command(state, window_key, MenuCommand::ZoomIn, tx);
+        }
+        CommandEffect::ZoomOut => {
+            dispatch_menu_command(state, window_key, MenuCommand::ZoomOut, tx);
+        }
+        CommandEffect::ZoomReset => {
+            dispatch_menu_command(state, window_key, MenuCommand::ZoomReset, tx);
         }
         CommandEffect::RestoreFocus => {
             state.with_window_mut(window_key, |w| {
@@ -390,6 +484,7 @@ pub(crate) fn dispatch_command_effect(
         CommandEffect::ListBookmarks => toggle_bookmarks_popover(state, window_key, None),
         // Workspace-only commands invoked outside Workspace mode are deliberate no-ops.
         CommandEffect::OpenFolders
+        | CommandEffect::FocusWriting
         | CommandEffect::OpenProblems
         | CommandEffect::OpenGlossaryBrowser
         | CommandEffect::OpenReview

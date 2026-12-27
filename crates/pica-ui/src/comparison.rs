@@ -20,7 +20,7 @@ use crate::diff_ui::{
 };
 use crate::i18n::tr;
 use crate::theme::WorkbenchTheme;
-use crate::ui_kit::mount_dialog;
+use crate::ui_kit::mount_dialog_tx;
 
 /// Maximum UTF-8 characters per comparison page for pathological single-line files.
 pub(crate) const PAGE_CHAR_LIMIT: usize = 3_500;
@@ -49,6 +49,8 @@ pub(crate) enum ComparisonKind {
 /// Resolution chosen by the user in the comparison dialog.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum ComparisonResolution {
+    /// Dismiss comparison without applying any change.
+    Cancel,
     /// Overwrite disk with the local/recovered version.
     KeepMine(ComparisonKind),
     /// Discard local/recovered edits and reload from disk.
@@ -247,7 +249,7 @@ pub(crate) fn view<S: 'static>(
         ComparisonKind::CrashRecovery { .. } => tr("status.notice_kind_recovery"),
     };
 
-    let (mode_mut, prev_mut, next_mut, close_mut) =
+    let (mode_mut, prev_mut, next_mut, _) =
         (get_mut.clone(), get_mut.clone(), get_mut.clone(), get_mut);
     let page = dialog.page;
     let total_pages = dialog.page_count();
@@ -325,7 +327,12 @@ pub(crate) fn view<S: 'static>(
         (tr("shell.load_disk"), tr("comparison.keep_mine"))
     };
     let (k_reload, k_copy, k_mine) = (kind.clone(), kind.clone(), kind);
-    let (r_reload, r_copy, r_mine) = (on_resolve.clone(), on_resolve.clone(), on_resolve);
+    let (r_cancel, r_reload, r_copy, r_mine) = (
+        on_resolve.clone(),
+        on_resolve.clone(),
+        on_resolve.clone(),
+        on_resolve.clone(),
+    );
 
     let mut footer = row()
         .w_full()
@@ -350,6 +357,15 @@ pub(crate) fn view<S: 'static>(
             row()
                 .items_center()
                 .gap(8.0)
+                .child(
+                    Button::new(tr("dialog.cancel"))
+                        .variant(ButtonVariant::Ghost)
+                        .on_press(move |s: &mut S, tx: &mut Tx| {
+                            r_cancel(s, ComparisonResolution::Cancel, tx);
+                        })
+                        .build(&kit)
+                        .key("comparison-cancel"),
+                )
                 .child(
                     Button::new(reload_label)
                         .variant(ButtonVariant::Neutral)
@@ -393,7 +409,8 @@ pub(crate) fn view<S: 'static>(
         }
     }
 
-    mount_dialog(
+    let on_dismiss_esc = on_resolve;
+    mount_dialog_tx(
         "comparison-dialog",
         &title,
         None,
@@ -401,7 +418,7 @@ pub(crate) fn view<S: 'static>(
         None,
         body,
         footer,
-        move |s: &mut S| close_mut(s).close(),
+        move |s: &mut S, tx: &mut Tx| on_dismiss_esc(s, ComparisonResolution::Cancel, tx),
         &kit,
         overlays,
     );

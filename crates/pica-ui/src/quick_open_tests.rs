@@ -33,6 +33,7 @@ fn late_titles_and_unsaved_sections_outrank_filename_prefixes_across_large_works
             files: &files,
             recents: &[],
             starred: &[],
+            glossary_terms: &[],
             index: Some(&index),
             query: needle,
             cancel: &ScanCancel::new(),
@@ -150,6 +151,7 @@ fn quick_open_ranks_starred_first_and_matches_h1_title_and_headings() {
             files: &files,
             recents: &[],
             starred,
+            glossary_terms: &[],
             index: Some(&index),
             query: q,
             cancel: &ScanCancel::new(),
@@ -179,38 +181,32 @@ fn quick_open_ranks_starred_first_and_matches_h1_title_and_headings() {
 }
 
 #[test]
-fn fulltext_scan_skips_non_markdown_assets_ahead_of_notes() {
+fn glossary_term_matches_appear_in_quick_open() {
     let dir = tempfile::tempdir().expect("tempdir");
-    std::fs::create_dir_all(dir.path().join("assets")).expect("mkdir assets");
-    for i in 0..500 {
-        std::fs::write(dir.path().join(format!("assets/img-{i:03}.png")), b"png")
-            .expect("write png");
-    }
-    std::fs::create_dir_all(dir.path().join("notes")).expect("mkdir notes");
-    std::fs::write(
-        dir.path().join("notes/needle.md"),
-        "# Note\n\nBody contains xylophone42 token.\n",
-    )
-    .expect("write note");
+    std::fs::write(dir.path().join("note.md"), "# Note\n").expect("write note");
     let session = WorkspaceSession::open(dir.path(), pica_workspace::WorkspaceConfig::default())
         .expect("open");
-    let mut files: Vec<WorkspacePath> = (0..500)
-        .map(|i| ws(&session, &format!("assets/img-{i:03}.png")))
-        .collect();
-    files.push(ws(&session, "notes/needle.md"));
+    let files = vec![ws(&session, "note.md")];
     let index = NoteIndex::new(&session);
+    let terms = vec![(
+        "Entropy".to_owned(),
+        "Measure of uncertainty".to_owned(),
+        ".pica-glossary/entropy.md".to_owned(),
+    )];
     let matches = Query {
         files: &files,
         recents: &[],
         starred: &[],
+        glossary_terms: &terms,
         index: Some(&index),
-        query: "xylophone42",
+        query: "entropy",
         cancel: &ScanCancel::new(),
     }
     .run(|_| {});
-    assert!(
-        matches.rows.iter().any(|r| r.path == "notes/needle.md"),
-        "expected notes/needle.md in fulltext hits, got {:?}",
-        matches.rows.iter().map(|r| &r.path).collect::<Vec<_>>()
+    assert_eq!(matches.rows.len(), 1);
+    assert_eq!(matches.rows[0].matched_glossary.as_deref(), Some("Entropy"));
+    assert_eq!(
+        matches.rows[0].action(),
+        QuickOpenAction::OpenGlossary(".pica-glossary/entropy.md".to_owned())
     );
 }

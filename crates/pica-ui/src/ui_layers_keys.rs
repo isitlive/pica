@@ -273,206 +273,137 @@ pub(crate) enum OverlayKeyResolution {
 }
 
 /// Routes a key event through active overlays in strict reverse visual z-order
-/// matching `mount_overlays`.
+/// derived directly from [`OverlayKind::ALL_BY_Z_DESC`].
 #[must_use]
 pub(crate) fn resolve_overlay_key(
     overlays: ActiveOverlaySet,
     input: OverlayKeyInput,
 ) -> OverlayKeyResolution {
-    if let Some(kind) = first_active(
-        overlays,
-        &[OverlayKind::TabOverflow, OverlayKind::TabContextMenu],
-    ) {
-        return anchored_popover_rule(kind, input, false);
-    }
-
-    if first_active(
-        overlays,
-        &[
-            OverlayKind::PluginApprovalModal,
-            OverlayKind::UnsavedPrompt,
-            OverlayKind::DiscardRecoveryConfirm,
-        ],
-    )
-    .is_some()
-    {
-        return OverlayKeyResolution::DelegateToMountedOverlay;
-    }
-
-    if overlays.is_active(OverlayKind::CodeLangPopover) {
-        return anchored_popover_rule(OverlayKind::CodeLangPopover, input, true);
-    }
-    if overlays.is_active(OverlayKind::LocationSiblings) {
-        return anchored_popover_rule(OverlayKind::LocationSiblings, input, false);
-    }
-    if overlays.is_active(OverlayKind::BookmarksPopover) {
-        return anchored_popover_rule(OverlayKind::BookmarksPopover, input, true);
-    }
-
-    if let Some(kind) = first_active(
-        overlays,
-        &[
-            OverlayKind::MoveToWorkspaceModal,
-            OverlayKind::HistoryModal,
-            OverlayKind::GlossaryBrowser,
-        ],
-    ) {
-        if input.is_escape {
-            if kind == OverlayKind::MoveToWorkspaceModal && input.move_ws_choosing_target {
-                return OverlayKeyResolution::CloseMoveWorkspaceTargetPicker;
-            }
-            return OverlayKeyResolution::CloseOverlay {
-                kind,
-                restore_focus: true,
-            };
+    for kind in OverlayKind::ALL_BY_Z_DESC {
+        if !overlays.is_active(kind) {
+            continue;
         }
-        return OverlayKeyResolution::DelegateToMountedOverlay;
-    }
-
-    if let Some(kind) = first_active(
-        overlays,
-        &[
-            OverlayKind::DefinitionPopover,
-            OverlayKind::SpellPopover,
-            OverlayKind::QuickFixPopover,
-            OverlayKind::SlashMenu,
-        ],
-    ) {
-        return anchored_popover_rule(kind, input, false);
-    }
-
-    if overlays.is_active(OverlayKind::NotificationCenter) {
-        return anchored_popover_rule(OverlayKind::NotificationCenter, input, true);
-    }
-
-    if let Some(kind) = first_active(
-        overlays,
-        &[
-            OverlayKind::ReviewChangesList,
-            OverlayKind::ProjectionMenu,
-            OverlayKind::TableMenu,
-        ],
-    ) {
-        return anchored_popover_rule(kind, input, false);
-    }
-
-    if overlays.is_active(OverlayKind::MenubarMenu) {
-        return OverlayKeyResolution::PassThrough;
-    }
-
-    if first_active(
-        overlays,
-        &[
-            OverlayKind::SiteVisibility,
-            OverlayKind::PublishWizard,
-            OverlayKind::PublishRemoveConfirm,
-            OverlayKind::GitHubDialog,
-            OverlayKind::FeishuModal,
-            OverlayKind::ComparisonDialog,
-            OverlayKind::SiteExport,
-            OverlayKind::FilesDialog,
-        ],
-    )
-    .is_some()
-    {
-        return OverlayKeyResolution::DelegateToMountedOverlay;
-    }
-    if overlays.is_active(OverlayKind::PublishCenter) {
-        return if input.is_escape {
-            OverlayKeyResolution::CloseOverlay {
-                kind: OverlayKind::PublishCenter,
-                restore_focus: true,
-            }
-        } else {
-            OverlayKeyResolution::DelegateToMountedOverlay
-        };
-    }
-    if overlays.is_active(OverlayKind::SyntaxStudioGuard) {
-        return if input.is_escape {
-            OverlayKeyResolution::CloseOverlay {
-                kind: OverlayKind::SyntaxStudioGuard,
-                restore_focus: false,
-            }
-        } else {
-            OverlayKeyResolution::DelegateToMountedOverlay
-        };
-    }
-    if overlays.is_active(OverlayKind::RichBlockEditor) {
-        return if input.is_escape {
-            OverlayKeyResolution::CloseOverlay {
-                kind: OverlayKind::RichBlockEditor,
-                restore_focus: true,
-            }
-        } else {
-            OverlayKeyResolution::DelegateToMountedOverlay
-        };
-    }
-
-    if overlays.is_active(OverlayKind::ExportDrawer) {
-        if input.is_escape {
-            if input.export_format_picker_open {
-                return OverlayKeyResolution::DelegateToMountedOverlay;
-            }
-            if input.export_pending_overwrite {
-                return OverlayKeyResolution::CancelExportOverwrite;
-            }
-            return OverlayKeyResolution::CloseOverlay {
-                kind: OverlayKind::ExportDrawer,
-                restore_focus: true,
-            };
-        }
-        return OverlayKeyResolution::DelegateToMountedOverlay;
-    }
-
-    if let Some(kind) = first_active(
-        overlays,
-        &[OverlayKind::QuickOpen, OverlayKind::CommandPalette],
-    ) {
-        return match input.palette_shortcut {
-            OverlayPaletteShortcut::Dismiss => {
-                if input.key_repeat {
-                    OverlayKeyResolution::ConsumeNoop
+        return match kind {
+            OverlayKind::TabOverflow
+            | OverlayKind::TabContextMenu
+            | OverlayKind::LocationSiblings
+            | OverlayKind::DefinitionPopover
+            | OverlayKind::SpellPopover
+            | OverlayKind::QuickFixPopover
+            | OverlayKind::SlashMenu
+            | OverlayKind::ReviewChangesList
+            | OverlayKind::ProjectionMenu
+            | OverlayKind::TableMenu
+            | OverlayKind::FileMenu => anchored_popover_rule(kind, input, false),
+            OverlayKind::CodeLangPopover
+            | OverlayKind::BookmarksPopover
+            | OverlayKind::NotificationCenter => anchored_popover_rule(kind, input, true),
+            OverlayKind::PluginApprovalModal
+            | OverlayKind::UnsavedPrompt
+            | OverlayKind::DiscardRecoveryConfirm
+            | OverlayKind::SiteVisibility
+            | OverlayKind::PublishWizard
+            | OverlayKind::PublishRemoveConfirm
+            | OverlayKind::GitHubDialog
+            | OverlayKind::FeishuModal
+            | OverlayKind::ComparisonDialog
+            | OverlayKind::SiteExport
+            | OverlayKind::FilesDialog => OverlayKeyResolution::DelegateToMountedOverlay,
+            OverlayKind::MoveToWorkspaceModal => {
+                if input.is_escape {
+                    if input.move_ws_choosing_target {
+                        OverlayKeyResolution::CloseMoveWorkspaceTargetPicker
+                    } else {
+                        OverlayKeyResolution::CloseOverlay {
+                            kind,
+                            restore_focus: true,
+                        }
+                    }
                 } else {
+                    OverlayKeyResolution::DelegateToMountedOverlay
+                }
+            }
+            OverlayKind::HistoryModal
+            | OverlayKind::GlossaryBrowser
+            | OverlayKind::PublishCenter
+            | OverlayKind::RichBlockEditor => {
+                if input.is_escape {
                     OverlayKeyResolution::CloseOverlay {
                         kind,
                         restore_focus: true,
                     }
-                }
-            }
-            OverlayPaletteShortcut::SwitchToPalette => {
-                if input.key_repeat {
-                    OverlayKeyResolution::ConsumeNoop
                 } else {
-                    OverlayKeyResolution::SwitchQuickOpenToPalette
+                    OverlayKeyResolution::DelegateToMountedOverlay
                 }
             }
-            OverlayPaletteShortcut::SwitchToQuickOpen => {
-                if input.key_repeat {
-                    OverlayKeyResolution::ConsumeNoop
+            OverlayKind::SyntaxStudioGuard => {
+                if input.is_escape {
+                    OverlayKeyResolution::CloseOverlay {
+                        kind,
+                        restore_focus: false,
+                    }
                 } else {
-                    OverlayKeyResolution::SwitchPaletteToQuickOpen
+                    OverlayKeyResolution::DelegateToMountedOverlay
                 }
             }
-            OverlayPaletteShortcut::None => OverlayKeyResolution::DelegateToMountedOverlay,
+            OverlayKind::MenubarMenu => OverlayKeyResolution::PassThrough,
+            OverlayKind::ExportDrawer => {
+                if input.is_escape {
+                    if input.export_format_picker_open {
+                        OverlayKeyResolution::DelegateToMountedOverlay
+                    } else if input.export_pending_overwrite {
+                        OverlayKeyResolution::CancelExportOverwrite
+                    } else {
+                        OverlayKeyResolution::CloseOverlay {
+                            kind,
+                            restore_focus: true,
+                        }
+                    }
+                } else {
+                    OverlayKeyResolution::DelegateToMountedOverlay
+                }
+            }
+            OverlayKind::QuickOpen | OverlayKind::CommandPalette => match input.palette_shortcut {
+                OverlayPaletteShortcut::Dismiss => {
+                    if input.key_repeat {
+                        OverlayKeyResolution::ConsumeNoop
+                    } else {
+                        OverlayKeyResolution::CloseOverlay {
+                            kind,
+                            restore_focus: true,
+                        }
+                    }
+                }
+                OverlayPaletteShortcut::SwitchToPalette => {
+                    if input.key_repeat {
+                        OverlayKeyResolution::ConsumeNoop
+                    } else {
+                        OverlayKeyResolution::SwitchQuickOpenToPalette
+                    }
+                }
+                OverlayPaletteShortcut::SwitchToQuickOpen => {
+                    if input.key_repeat {
+                        OverlayKeyResolution::ConsumeNoop
+                    } else {
+                        OverlayKeyResolution::SwitchPaletteToQuickOpen
+                    }
+                }
+                OverlayPaletteShortcut::None => OverlayKeyResolution::DelegateToMountedOverlay,
+            },
+            OverlayKind::FindBar => {
+                if input.is_plain_escape && !input.text_focused {
+                    OverlayKeyResolution::CloseOverlay {
+                        kind,
+                        restore_focus: true,
+                    }
+                } else {
+                    OverlayKeyResolution::PassThrough
+                }
+            }
+            OverlayKind::SettingsOverlay | OverlayKind::SyntaxStudioOverlay => continue,
         };
     }
-
-    if overlays.is_active(OverlayKind::FileMenu) {
-        return anchored_popover_rule(OverlayKind::FileMenu, input, false);
-    }
-
-    if overlays.is_active(OverlayKind::FindBar) && input.is_plain_escape && !input.text_focused {
-        return OverlayKeyResolution::CloseOverlay {
-            kind: OverlayKind::FindBar,
-            restore_focus: true,
-        };
-    }
-
     OverlayKeyResolution::PassThrough
-}
-
-fn first_active(overlays: ActiveOverlaySet, candidates: &[OverlayKind]) -> Option<OverlayKind> {
-    candidates.iter().copied().find(|&k| overlays.is_active(k))
 }
 
 fn anchored_popover_rule(

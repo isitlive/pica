@@ -73,6 +73,8 @@ pub(crate) struct MenuSnapshot {
     pub target: ActionTarget,
     pub is_read_only: bool,
     pub is_workspace: bool,
+    pub is_single_file: bool,
+    pub is_quick_note: bool,
     pub recents: Vec<RecentEntry>,
     pub can_undo: bool,
     pub can_redo: bool,
@@ -83,7 +85,9 @@ pub(crate) struct MenuSnapshot {
     pub can_split: bool,
     pub can_close_pane: bool,
     pub sidebar_visible: bool,
+    pub outline_visible: bool,
     pub comments_visible: bool,
+    pub focus_writing: bool,
     pub agent_read_only: bool,
 }
 
@@ -249,14 +253,19 @@ fn plugin_actions_for(
         .into_iter()
         .filter(|resolved| {
             resolved.spec.menu_section == Some(section)
-                && (snapshot.is_workspace || resolved.spec.id != actions::WORKSPACE_SEARCH_ID)
                 && !matches!(
                     resolved.spec.id,
                     actions::OPEN_SETTINGS_ID
                         | actions::NEW_WINDOW_ID
                         | actions::SHOW_COMMAND_PALETTE_ID
                         | actions::TOGGLE_ACTIONS_PANEL_ID
+                        | actions::TOGGLE_OUTLINE_ID
                         | actions::TOGGLE_PROJECTION_ID
+                        | actions::WORKSPACE_SEARCH_ID
+                        | actions::LIST_BOOKMARKS_ID
+                        | actions::INSERT_MEDIA_ID
+                        | actions::INSERT_PDF_PAGE_LINK_ID
+                        | actions::FORMAT_DOCUMENT_ID
                 )
         })
         .collect()
@@ -356,13 +365,17 @@ fn build_menu_specs(snapshot: &MenuSnapshot) -> Vec<MenuSpec> {
             title: tr("menu.file"),
             entries: menu_entries![
                 cmd "native-file-new", tr("menu.new_file"), true => Cmd::NewNote;
+                cmd "native-file-quick-note", tr("welcome.quick_note"), true => Cmd::QuickNote;
                 item "native-file-new-window", tr("menu.new_window"), S::Action(actions::NEW_WINDOW_ID), true => C::Action(actions::NEW_WINDOW_ID);
-                cmd "native-file-quick-open", tr(if snapshot.is_workspace { "menu.go_to_file" } else { "quick_open.open_tabs" }), snapshot.is_workspace || has_tab => Cmd::QuickOpen;
+                cmd "native-file-launcher", tr("menu.show_launcher"), true => Cmd::ShowLauncher;
                 item "native-file-open-file", tr("menu.open_file"), S::ModShift("O"), true => C::OpenFile;
                 cmd "native-file-open-folder", tr("menu.open_folder"), true => Cmd::OpenFolder;
                 recents;
                 item "native-file-save", tr("menu.save"), S::Mod("S"), editable => C::Save;
                 item "native-file-save-as", tr("menu.save_as"), S::ModShift("S"), has_doc => C::SaveAs;
+                cmd "native-file-local-history", tr("desk.history"), has_doc => Cmd::LocalHistory;
+                cmd "native-file-move-workspace", tr("shell.move_to_workspace"), has_doc && (snapshot.is_single_file || snapshot.is_quick_note) => Cmd::MoveToWorkspace;
+                cmd "native-file-promote-workspace", tr("shell.open_folder_as_workspace"), snapshot.is_single_file => Cmd::PromoteToWorkspace;
                 cmd "native-file-print", tr("menu.print"), has_doc || is_pdf => Cmd::PrintDocument;
                 item "native-file-rename", tr("menu.rename_entry"), S::Fixed("F2"), has_doc && snapshot.is_workspace => C::RenameEntry;
                 plugins MenuSection::File;
@@ -399,6 +412,7 @@ fn build_menu_specs(snapshot: &MenuSnapshot) -> Vec<MenuSpec> {
                     cmd "native-format-highlight", tr("menu.highlight"), can_edit_md => Cmd::ToggleHighlight;
                     sep;
                     cmd "native-format-link", tr("menu.insert_link"), can_edit_md => Cmd::InsertLink;
+                    item "native-format-document", tr("menu.format_document"), S::Action(actions::FORMAT_DOCUMENT_ID), can_edit_md => C::Action(actions::FORMAT_DOCUMENT_ID);
                 ];
                 sub "native-edit-heading", tr("menu.heading") => [
                     cmd "native-heading-0", tr("menu.paragraph"), can_edit_md => Cmd::SetParagraph;
@@ -423,6 +437,9 @@ fn build_menu_specs(snapshot: &MenuSnapshot) -> Vec<MenuSpec> {
                     cmd "native-insert-code", tr("menu.insert_code_block"), can_edit_md => Cmd::InsertCodeBlock;
                     cmd "native-insert-math", tr("menu.insert_math_block"), can_edit_md => Cmd::InsertMathBlock;
                     cmd "native-insert-hr", tr("menu.insert_horizontal_rule"), can_edit_md => Cmd::InsertHorizontalRule;
+                    sep;
+                    item "native-insert-media", tr("menu.insert_media"), S::Action(actions::INSERT_MEDIA_ID), can_edit_md => C::Action(actions::INSERT_MEDIA_ID);
+                    item "native-insert-pdf-link", tr("menu.insert_pdf_page_link"), S::Action(actions::INSERT_PDF_PAGE_LINK_ID), can_edit_md => C::Action(actions::INSERT_PDF_PAGE_LINK_ID);
                 ];
                 sep;
                 cmd "native-edit-find", tr("menu.find"), has_doc || is_pdf => Cmd::Find;
@@ -437,7 +454,9 @@ fn build_menu_specs(snapshot: &MenuSnapshot) -> Vec<MenuSpec> {
             title: tr("menu.view"),
             entries: menu_entries![
                 cmd_check "native-view-sidebar", tr("menu.toggle_sidebar"), true, snapshot.sidebar_visible => Cmd::ToggleSidebar;
+                cmd_check "native-view-outline", tr("menu.toggle_outline"), true, snapshot.outline_visible => Cmd::ToggleOutline;
                 cmd_check "native-view-comments", tr("menu.toggle_comments"), true, snapshot.comments_visible => Cmd::ToggleComments;
+                cmd_check "native-view-focus", tr("menu.focus_writing"), snapshot.is_workspace && has_doc, snapshot.focus_writing => Cmd::FocusWriting;
                 cmd "native-view-notifications", tr("menu.view_notifications"), true => Cmd::ToggleNotifications;
                 item "native-view-palette", tr("command_palette.title"), S::Action(actions::SHOW_COMMAND_PALETTE_ID), true => C::Action(actions::SHOW_COMMAND_PALETTE_ID);
                 item "native-view-actions-panel", tr("menu.toggle_actions_panel"), S::Action(actions::TOGGLE_ACTIONS_PANEL_ID), true => C::Action(actions::TOGGLE_ACTIONS_PANEL_ID);
@@ -445,7 +464,7 @@ fn build_menu_specs(snapshot: &MenuSnapshot) -> Vec<MenuSpec> {
                 item "native-view-projection", tr("menu.toggle_projection"), S::Action(actions::TOGGLE_PROJECTION_ID), snapshot.target.is_markdown() => C::Action(actions::TOGGLE_PROJECTION_ID);
                 item "native-view-theme", tr("menu.toggle_theme"), S::None, true => C::ToggleTheme;
                 cmd "native-view-syntax-studio", tr("syntax_studio.title"), true => Cmd::OpenSyntaxStudio;
-                cmd "native-view-artifacts", tr("menu.artifacts"), true => Cmd::OpenArtifacts;
+                cmd "native-view-artifacts", tr("menu.artifacts"), snapshot.is_workspace => Cmd::OpenArtifacts;
                 cmd_check "native-view-agent-ro", tr("menu.agent_read_only"), true, snapshot.agent_read_only => Cmd::ToggleAgentReadOnly;
                 sep;
                 item "native-view-zoom-in", tr("menu.zoom_in"), S::Platform { disp_mac: "⌘+", disp_other: "Ctrl++", native_mac: "Cmd+=", native_other: "Ctrl+=" }, true => C::ZoomIn;

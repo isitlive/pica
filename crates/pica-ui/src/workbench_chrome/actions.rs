@@ -46,7 +46,6 @@ pub(crate) fn activity_visible(w: &WindowState) -> bool {
         && !w.syntax_studio.is_open()
         && (!w.settings_panel.is_open() || w.settings_panel.show_files)
         && !focused(w)
-        && ((!writing(w) && !tool_tab(&effective_surface(w))) || sidebar_visible(w))
 }
 pub(crate) fn leading(w: &WindowState, wk: &WinKey, sidebar_open: bool, t: WorkbenchTheme) -> El {
     let mut lead = row().items_center().gap(5.).shrink_by(0.);
@@ -77,10 +76,11 @@ pub(crate) fn leading(w: &WindowState, wk: &WinKey, sidebar_open: bool, t: Workb
         sidebar_open && !focused(w),
         t,
     ));
-    if sidebar_open && !focused(w) {
-        lead = lead
-            .child(crate::window::open_launcher_button(wk, t))
-            .child(crate::window::new_window_button(t));
+    if !focused(w) {
+        lead = lead.child(crate::window::open_launcher_button(wk, t));
+        if w.sub.session_mode.is_workspace() {
+            lead = lead.child(crate::window::new_window_button(t));
+        }
     }
     lead
 }

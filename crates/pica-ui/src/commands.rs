@@ -89,6 +89,44 @@ pub enum CommandEffect {
     ToggleSidebar,
     /// Toggle the persistent right Actions sidebar (#542).
     ToggleActionsPanel,
+    /// Toggle the right Outline inspector tab.
+    ToggleOutline,
+    /// Toggle distraction-free focus writing mode.
+    FocusWriting,
+    /// Show the Workspace Launcher.
+    ShowLauncher,
+    /// Open or start Quick Note (Inbox) mode.
+    QuickNote,
+    /// Move the active standalone note into a workspace.
+    MoveToWorkspace,
+    /// Promote the active single file's folder to a workspace.
+    PromoteToWorkspace,
+    /// Cycle Live / Source / Read-only projection.
+    ToggleProjection,
+    /// Open an external file via file dialog.
+    OpenFile,
+    /// Save the active document as a copy/new path.
+    SaveAs,
+    /// Rename the active workspace entry.
+    RenameEntry,
+    /// Toggle Light / Dark theme.
+    ToggleTheme,
+    /// Navigate back in history.
+    GoBack,
+    /// Navigate forward in history.
+    GoForward,
+    /// Close active split pane.
+    ClosePane,
+    /// Activate previous tab.
+    PrevTab,
+    /// Activate next tab.
+    NextTab,
+    /// Editor or PDF zoom in.
+    ZoomIn,
+    /// Editor or PDF zoom out.
+    ZoomOut,
+    /// Reset editor or PDF zoom.
+    ZoomReset,
     /// Restore keyboard focus to the originating surface after canceling an overlay (#542).
     RestoreFocus,
     /// Browse the active document's folder explicitly in Gallery mode (#543).
@@ -274,10 +312,10 @@ registry![
     Undo: "edit.undo", "Undo", "撤销 undo", ("⌘Z", "Ctrl+Z"), Some("menu.undo"), NO_RO, None, None;
     Redo: "edit.redo", "Redo", "重做 redo", ("⇧⌘Z", "Ctrl+Shift+Z"), Some("menu.redo"), NO_RO, None, None;
     SelectAll: "edit.select_all", "Select all", "全选 select all", ("⌘A", "Ctrl+A"), Some("menu.select_all"), 0, None, None;
-    WorkspaceSearch: "workbench.search_workspace", "Search workspace", "工作区搜索 搜索 search", ("", ""), Some("menu.search_workspace"), WS_ONLY | NO_DOC, None, Some(CommandEffect::WorkspaceSearch);
+    WorkspaceSearch: wb_actions::WORKSPACE_SEARCH_ID, "Search workspace", "工作区搜索 搜索 search", ("⇧⌘F", "Ctrl+Shift+F"), Some("menu.search_workspace"), WS_ONLY | NO_DOC, None, Some(CommandEffect::WorkspaceSearch);
     Find: wb_actions::FIND_DOCUMENT_ID, "Find in document", "查找 find search", ("⌘F", "Ctrl+F"), Some("menu.find"), 0, None, Some(CommandEffect::Find);
     Replace: wb_actions::REPLACE_DOCUMENT_ID, "Replace in document", "替换 查找替换 查找和替换 find replace", ("⌥⌘F", "Ctrl+H"), Some("menu.replace"), NO_RO, None, Some(CommandEffect::Replace);
-    Settings: "workbench.settings", "Settings", "设置 偏好 settings preferences", ("⌘,", "Ctrl+,"), Some("settings.title"), NO_WS | NO_DOC, None, Some(CommandEffect::Settings);
+    Settings: wb_actions::OPEN_SETTINGS_ID, "Settings", "设置 偏好 settings preferences", ("⌘,", "Ctrl+,"), Some("settings.title"), NO_WS | NO_DOC, None, Some(CommandEffect::Settings);
     LocalHistory: wb_actions::LOCAL_HISTORY_ID, "Local history", "本地历史 版本 快照 还原 local history versions snapshots restore", ("", ""), Some("desk.history"), 0, None, Some(CommandEffect::LocalHistory);
     OpenSyntaxStudio: "workbench.syntax_studio", "Syntax Studio", "语法工作台 语法样式 自定义语法 syntax style studio", ("", ""), Some("syntax_studio.title"), NO_WS | NO_DOC, None, Some(CommandEffect::OpenSyntaxStudio);
     CloseTab: "workbench.close_tab", "Close tab", "关闭标签 close tab", ("⌘W", "Ctrl+W"), Some("menu.close_tab"), 0, None, Some(CommandEffect::CloseTab);
@@ -290,6 +328,25 @@ registry![
     ReopenClosedTab: "tab.reopen_closed", "Reopen closed tab", "恢复标签 reopen tab", ("⇧⌘T", "Ctrl+Shift+T"), Some("menu.reopen_closed_tab"), NO_DOC, None, Some(CommandEffect::ReopenClosedTab);
     ToggleSidebar: "workbench.toggle_sidebar", "Toggle sidebar", "侧边栏 sidebar", ("⇧⌘B", "Ctrl+Shift+B"), Some("menu.toggle_sidebar"), WS_ONLY | NO_DOC, None, Some(CommandEffect::ToggleSidebar);
     ToggleActionsPanel: wb_actions::TOGGLE_ACTIONS_PANEL_ID, "Toggle actions sidebar", "操作栏 右栏 面板 actions sidebar inspector", ("⌥⌘K", "Ctrl+Alt+K"), Some("menu.toggle_actions_panel"), WS_ONLY | NO_DOC, None, Some(CommandEffect::ToggleActionsPanel);
+    ToggleOutline: wb_actions::TOGGLE_OUTLINE_ID, "Toggle outline", "大纲 目录 标题 outline toc", ("⌥⌘O", "Ctrl+Alt+O"), Some("menu.toggle_outline"), NO_DOC, None, Some(CommandEffect::ToggleOutline);
+    FocusWriting: "workbench.focus_writing", "Focus writing", "专注写作 沉浸 无打扰 focus zen writing", ("", ""), Some("menu.focus_writing"), WS_ONLY, None, Some(CommandEffect::FocusWriting);
+    ShowLauncher: "workbench.show_launcher", "Open launcher", "启动台 切换工作区 launcher welcome switch workspace", ("", ""), Some("menu.show_launcher"), NO_WS | NO_DOC, None, Some(CommandEffect::ShowLauncher);
+    QuickNote: "workbench.quick_note", "Quick note", "随手记 收件箱 草稿 quick note inbox", ("", ""), Some("welcome.quick_note"), NO_WS | NO_DOC, None, Some(CommandEffect::QuickNote);
+    MoveToWorkspace: "file.move_to_workspace", "Move to workspace", "移动到工作区 迁入 move workspace", ("", ""), Some("shell.move_to_workspace"), NO_DOC, None, Some(CommandEffect::MoveToWorkspace);
+    PromoteToWorkspace: "file.open_folder_as_workspace", "Open folder as workspace", "作为工作区打开 升级工作区 promote folder workspace", ("", ""), Some("shell.open_folder_as_workspace"), NO_DOC, None, Some(CommandEffect::PromoteToWorkspace);
+    ToggleProjection: wb_actions::TOGGLE_PROJECTION_ID, "Toggle Live / Source", "切换视图 实时 源码 只读 projection mode view", ("⌘/", "Ctrl+/"), Some("menu.toggle_projection"), MD_ONLY, None, Some(CommandEffect::ToggleProjection);
+    OpenFile: "file.open_file", "Open file", "打开文件 open file", ("⇧⌘O", "Ctrl+Shift+O"), Some("menu.open_file"), NO_WS | NO_DOC, None, Some(CommandEffect::OpenFile);
+    SaveAs: "file.save_as", "Save as", "另存为 save as", ("⇧⌘S", "Ctrl+Shift+S"), Some("menu.save_as"), 0, None, Some(CommandEffect::SaveAs);
+    RenameEntry: "file.rename_entry", "Rename", "重命名 rename", ("F2", "F2"), Some("menu.rename_entry"), WS_ONLY, None, Some(CommandEffect::RenameEntry);
+    ToggleTheme: "view.toggle_theme", "Toggle theme", "切换主题 浅色 深色 theme light dark", ("", ""), Some("menu.toggle_theme"), NO_WS | NO_DOC, None, Some(CommandEffect::ToggleTheme);
+    GoBack: "go.back", "Back", "后退 返回 back", ("⌘[", "Alt+←"), Some("menu.go_back"), WS_ONLY | NO_DOC, None, Some(CommandEffect::GoBack);
+    GoForward: "go.forward", "Forward", "前进 forward", ("⌘]", "Alt+→"), Some("menu.go_forward"), WS_ONLY | NO_DOC, None, Some(CommandEffect::GoForward);
+    ClosePane: "pane.close", "Close pane", "关闭分栏 close pane", ("⇧⌘W", "Ctrl+Shift+W"), Some("menu.close_pane"), WS_ONLY | NO_DOC, None, Some(CommandEffect::ClosePane);
+    PrevTab: "tab.previous", "Previous tab", "上一个标签 prev tab", ("⇧⌘[", "Ctrl+Shift+["), Some("menu.previous_tab"), NO_DOC, None, Some(CommandEffect::PrevTab);
+    NextTab: "tab.next", "Next tab", "下一个标签 next tab", ("⇧⌘]", "Ctrl+Shift+]"), Some("menu.next_tab"), NO_DOC, None, Some(CommandEffect::NextTab);
+    ZoomIn: "view.zoom_in", "Zoom in", "放大 zoom in", ("⌘+", "Ctrl++"), Some("menu.zoom_in"), NO_WS | NO_DOC, None, Some(CommandEffect::ZoomIn);
+    ZoomOut: "view.zoom_out", "Zoom out", "缩小 zoom out", ("⌘-", "Ctrl+-"), Some("menu.zoom_out"), NO_WS | NO_DOC, None, Some(CommandEffect::ZoomOut);
+    ZoomReset: "view.zoom_reset", "Actual size", "重置缩放 实际大小 zoom reset", ("⌘0", "Ctrl+0"), Some("menu.actual_size"), NO_WS | NO_DOC, None, Some(CommandEffect::ZoomReset);
     BrowseCurrentFolderGallery: "workbench.browse_current_gallery", "Browse current folder in gallery", "画廊 当前目录 文件夹卡片 gallery current folder", ("", ""), Some("files.browse_current_gallery"), WS_ONLY | NO_DOC, None, Some(CommandEffect::BrowseCurrentFolderGallery);
     ToggleComments: wb_actions::TOGGLE_COMMENTS_ID, "Toggle comments", "批注 评论 侧栏 comments sidebar", ("", ""), Some("menu.toggle_comments"), NO_DOC, None, Some(CommandEffect::ToggleComments);
     AddComment: wb_actions::ADD_COMMENT_ID, "Add comment", "添加批注 新建批注 评论 add comment annotate", ("⇧⌘M", "Ctrl+Shift+M"), Some("menu.add_comment"), MD_ONLY, None, Some(CommandEffect::AddComment);
@@ -429,6 +486,15 @@ pub fn availability(state: &impl WorkbenchRead, command: CommandId) -> Result<()
 
     let dock = &state.window().sub.dock;
     match command {
+        CommandId::MoveToWorkspace if state.is_workspace_mode() => {
+            return Err(NO_DOCUMENT_REASON);
+        }
+        CommandId::PromoteToWorkspace if !state.window().sub.session_mode.is_single_file() => {
+            return Err(NO_DOCUMENT_REASON);
+        }
+        CommandId::GoBack if !dock.history.has_previous() => return Err(NO_CLOSED_TABS_REASON),
+        CommandId::GoForward if !dock.history.has_next() => return Err(NO_CLOSED_TABS_REASON),
+        CommandId::ClosePane if dock.pane_count() <= 1 => return Err(SINGLE_PANE_REASON),
         CommandId::SplitRight if !dock.can_split() => return Err(PANE_LIMIT_REASON),
         CommandId::SplitRight if !state.window().room_for_split(dock.active_pane) => {
             return Err(PANE_WIDTH_REASON);

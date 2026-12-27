@@ -324,15 +324,11 @@ pub(super) fn render_surface(
             };
             let rel_path = window_view.document_path(doc_id).map_or("", |p| p.as_str());
             let is_focused = pane_slot.is_none_or(|s| s == window.sub.dock.active_pane);
-            let conflict_banner_visible = is_focused
+            let _conflict_banner_visible = is_focused
                 && window.sub.autosave.is_conflicted(doc_id)
                 && !window.sub.is_conflict_hidden(doc_id);
             let save_state = if window.sub.autosave.is_conflicted(doc_id) {
-                if conflict_banner_visible {
-                    None
-                } else {
-                    Some(DocumentSaveState::Conflict)
-                }
+                None
             } else if state.app.save_flow.is_saving(doc_id) {
                 Some(DocumentSaveState::Saving)
             } else if let Some(err) = window.sub.save_error(doc_id).map(str::to_owned) {

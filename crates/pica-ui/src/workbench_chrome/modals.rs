@@ -139,29 +139,25 @@ pub(super) fn move_to_workspace_modal_view(
     let wk = WinKey::new(window_key);
     let kit = theme.kit();
     let mut candidates = Vec::new();
-    if modal.choosing_target {
-        for path in modal
-            .target_workspace
-            .iter()
-            .chain(window.sub.session_persistence.pinned_workspaces())
-            .chain(
-                window
-                    .sub
-                    .session_persistence
-                    .app_state
-                    .recent_workspaces()
-                    .map(|e| &e.path),
-            )
+    for path in modal
+        .target_workspace
+        .iter()
+        .chain(window.sub.session_persistence.pinned_workspaces())
+        .chain(
+            window
+                .sub
+                .session_persistence
+                .app_state
+                .recent_workspaces()
+                .map(|e| &e.path),
+        )
+    {
+        if window.sub.cached_path_exists(path)
+            && path != state.workspace.root()
+            && !candidates.contains(&path)
         {
-            if window.sub.cached_path_exists(path)
-                && path != state.workspace.root()
-                && !candidates.contains(&path)
-            {
-                candidates.push(path);
-            }
+            candidates.push(path);
         }
-    } else if let Some(selected) = modal.target_workspace.as_ref() {
-        candidates.push(selected);
     }
     let height = window.sub.viewport_height;
     let compact = height < 560.0;
@@ -169,9 +165,8 @@ pub(super) fn move_to_workspace_modal_view(
         .key("move-ws-targets")
         .w_full()
         .gap(4.0)
-        .max_h((height - 194.0).clamp(130.0, 360.0))
+        .max_h((height - 260.0).clamp(96.0, 220.0))
         .scroll(rune::ScrollSpec::default());
-    let choosing = modal.choosing_target;
     for (idx, path) in candidates.into_iter().enumerate() {
         let selected = modal.target_workspace.as_ref() == Some(path);
         let name = path
@@ -184,39 +179,30 @@ pub(super) fn move_to_workspace_modal_view(
         let chosen = path.clone();
         ws_list = ws_list.child(
             button_base(
-                if choosing {
-                    format!("move-ws-choice-{idx}")
-                } else {
-                    "move-ws-current".to_owned()
-                },
+                format!("move-ws-choice-{idx}"),
                 path.display().to_string(),
                 theme,
             )
             .w_full()
             .min_w(0.0)
             .px(10.0)
-            .py(7.0)
+            .py(6.0)
             .gap(8.0)
             .items_center()
             .radius(5.0)
-            .fill(if choosing && selected {
+            .fill(if selected {
                 theme.active_tab
             } else {
                 Color::TRANSPARENT
             })
-            .on_press(wk.on_tx(move |s, k, tx| {
+            .on_press(wk.on_tx(move |s, k, _tx| {
                 s.with_window_mut(k, |w| {
                     if let Some(m) = w.sub.move_to_workspace_modal.as_mut() {
-                        m.choosing_target = !choosing;
-                        if choosing {
-                            if m.target_workspace.as_ref() != Some(&chosen) {
-                                m.target_workspace = Some(chosen.clone());
-                                m.error = None;
-                                m.blocking_issues.clear();
-                            }
-                            tx.focus_when_shown("move-ws-current", false);
-                        } else {
-                            tx.focus_when_shown("move-ws-choice-0", false);
+                        m.choosing_target = false;
+                        if m.target_workspace.as_ref() != Some(&chosen) {
+                            m.target_workspace = Some(chosen.clone());
+                            m.error = None;
+                            m.blocking_issues.clear();
                         }
                     }
                 });
@@ -239,11 +225,7 @@ pub(super) fn move_to_workspace_modal_view(
                             .truncate(),
                     ),
             )
-            .children(if choosing {
-                selected.then(|| icon(&glyphs::CHECK, 14.0).color(theme.accent))
-            } else {
-                Some(icon(&glyphs::CHEVRON_DOWN, 14.0).color(theme.muted))
-            }),
+            .children(selected.then(|| icon(&glyphs::CHECK, 14.0).color(theme.accent))),
         );
     }
 
@@ -274,41 +256,6 @@ pub(super) fn move_to_workspace_modal_view(
         .key("move-ws-browse");
 
     let ws_list = rune_kit::ScrollBar::scroll_bar(ws_list, &kit);
-    if choosing {
-        let back = wk.on_tx(|s, k, tx| {
-            s.with_window_mut(k, |w| {
-                if let Some(m) = &mut w.sub.move_to_workspace_modal {
-                    m.choosing_target = false;
-                }
-            });
-            tx.focus_when_shown("move-ws-current", false);
-        });
-        let content = col()
-            .w_full()
-            .gap(12.0)
-            .child(
-                text(tr("shell.move_modal_target_workspace"))
-                    .font(theme.heading_md)
-                    .color(theme.ink),
-            )
-            .child(ws_list)
-            .child(
-                row()
-                    .w_full()
-                    .items_center()
-                    .justify_between()
-                    .child(browse_btn)
-                    .child(
-                        Button::new(tr("files.cancel"))
-                            .variant(ButtonVariant::Ghost)
-                            .on_press(back)
-                            .build(&kit)
-                            .key("move-ws-back"),
-                    ),
-            );
-        return move_card(content, compact, &wk, theme);
-    }
-    let has_target = modal.target_workspace.is_some();
     let subfolder_field = labeled_input::<WorkbenchState>(
         "move-ws-subfolder",
         tr("shell.move_modal_subfolder"),
@@ -409,9 +356,9 @@ pub(super) fn move_to_workspace_modal_view(
                                 .font(theme.detail)
                                 .color(theme.ink),
                         )
-                        .children((!has_target).then_some(browse_btn)),
+                        .child(browse_btn),
                 )
-                .children(has_target.then_some(ws_list)),
+                .child(ws_list),
         )
         .child(
             row()

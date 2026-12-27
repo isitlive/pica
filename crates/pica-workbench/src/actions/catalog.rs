@@ -79,6 +79,22 @@ pub const ACTIONS: &[ActionSpec] = &[
         rebindable: true,
     },
     ActionSpec {
+        id: TOGGLE_OUTLINE_ID,
+        title_key: "menu.toggle_outline",
+        accessibility_key: "menu.toggle_outline",
+        default_binding: Some(DefaultBinding {
+            mac: "cmd-alt-o",
+            other: "ctrl-alt-o",
+            context: None,
+        }),
+        target: ANY_TARGET,
+        unavailable: UnavailablePolicy::Disable,
+        unavailable_key: None,
+        menu_section: None,
+        command_palette: true,
+        rebindable: true,
+    },
+    ActionSpec {
         id: TOGGLE_PROJECTION_ID,
         title_key: "menu.toggle_projection",
         accessibility_key: "menu.toggle_projection",

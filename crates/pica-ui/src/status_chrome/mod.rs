@@ -8,6 +8,7 @@
 
 mod notifications;
 mod status_bar;
+mod status_bar_controls;
 mod task_center;
 mod task_center_rows;
 mod task_center_view;

@@ -28,6 +28,8 @@ pub(super) fn open_glossary_note_path(
         let _ = crate::workbench_host::open_workspace_path_interactive(
             state, window_key, &rel_posix, false, tx,
         );
+    } else if candidate.is_file() {
+        crate::workbench_host::open_recent_path(state, window_key, candidate, tx);
     } else {
         let _ = tx.open_path(candidate);
     }
@@ -420,6 +422,7 @@ pub(super) fn mount_bookmarks_popover_overlay(
         &popover.anchor_key,
         &bookmarks,
         caret_line,
+        popover.selected,
         last_id,
         theme,
         wk.on_action_tx(crate::workbench_host::dispatch_bookmark_ui_action),

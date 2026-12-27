@@ -29,8 +29,6 @@ pub(crate) enum DocumentSaveState {
     Saving,
     /// Last save attempt failed; offers one-click Retry.
     Failed(String),
-    /// Disk changed externally while document has unsaved edits; offers Compare.
-    Conflict,
 }
 
 /// Window session mode rendered in the Document Location bar.
@@ -68,8 +66,6 @@ pub(crate) enum LocationAction {
     },
     /// Retry saving the active document.
     RetrySave,
-    /// Open the read-only Disk Conflict comparison dialog.
-    CompareConflict,
     /// Promote the active Single-File window's parent folder into a full Workspace.
     PromoteToWorkspace,
     ToggleFileMenu,
@@ -328,8 +324,7 @@ pub(crate) fn view_with_projection<S: 'static>(
         .gap(if compact { 6.0 } else { 8.0 });
 
     match props.mode {
-        LocationBarMode::SingleFile => {}
-        LocationBarMode::QuickNote => {
+        LocationBarMode::SingleFile | LocationBarMode::QuickNote => {
             let cb_move = on_action.clone();
             right = right.child(action_chip_tx(
                 format!("{pfx}location-move-workspace"),
@@ -345,10 +340,7 @@ pub(crate) fn view_with_projection<S: 'static>(
     }
 
     if let Some(save_state) = &props.save_state
-        && matches!(
-            save_state,
-            DocumentSaveState::Failed(_) | DocumentSaveState::Conflict
-        )
+        && matches!(save_state, DocumentSaveState::Failed(_))
     {
         right = right.child(save_indicator_view(
             pfx,
@@ -450,18 +442,5 @@ fn save_indicator_view<S: 'static>(
                 )
                 .shrink_by(0.0),
             ),
-        DocumentSaveState::Conflict => row()
-            .key(format!("{pfx}location-save-conflict"))
-            .items_center()
-            .gap(6.0)
-            .child(action_chip_tx(
-                format!("{pfx}location-compare-conflict"),
-                tr("save_state.compare_versions"),
-                Tone::Warning,
-                false,
-                false,
-                theme,
-                move |s: &mut S, tx| on_action(s, LocationAction::CompareConflict, tx),
-            )),
     }
 }

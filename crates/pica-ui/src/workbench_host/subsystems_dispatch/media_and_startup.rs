@@ -427,6 +427,8 @@ pub(crate) fn open_disk_comparison_for(
 }
 
 pub(in crate::workbench_host) fn show_disk_comparison(ctx: &mut WindowCtx<'_>, doc_id: DocumentId) {
+    let origin = ctx.window.active_editor_key();
+    ctx.window.overlay_return_focus.push(origin);
     ctx.prepare_modal_mount(crate::ui_layers::ActiveModalLayer::Comparison, false, None);
     let (Some(rel), Some(doc)) = (
         ctx.workspace.document_path(doc_id).cloned(),

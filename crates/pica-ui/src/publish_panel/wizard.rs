@@ -287,6 +287,13 @@ impl PublishWizardState {
         self.set_step(WizardStep::ConfigureForm);
     }
 
+    /// Refreshes the offline preview when open on Step 3 after visibility rules changed.
+    pub(crate) fn refresh_visibility_preview_if_open(&mut self) {
+        if self.open && matches!(self.step, WizardStep::OfflinePreview(_)) && !self.is_busy() {
+            self.start_preview(None);
+        }
+    }
+
     /// Step 2 -> Step 3: validates schema + secrets, then runs offline preview off-thread.
     pub(crate) fn start_preview(&mut self, notice: Option<PublishError>) {
         let (Some(service), Some(kind)) = (self.service.clone(), self.kind.clone()) else {

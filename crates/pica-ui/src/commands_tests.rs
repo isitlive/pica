@@ -114,7 +114,7 @@ fn availability_and_dirty_close_use_the_real_session() {
             .sub
             .toasts
             .latest()
-            .is_some_and(|t| t.title.starts_with("save changes before closing: note.md"))
+            .is_none()
     );
     assert_eq!(
         execute(&mut state, &mut tx, CommandId::LiveProjection),
@@ -239,7 +239,10 @@ fn runtime_filters_cjk_submits_and_dirty_close_stays_refused() {
     runtime.click(QUERY_KEY);
     runtime.key(KeyEvent::from(Key::Text("关闭".to_owned())));
     runtime.frame(1.0 / 60.0);
-    assert_eq!(ids(&runtime.state.palette), [CommandId::CloseTab]);
+    assert_eq!(
+        ids(&runtime.state.palette),
+        [CommandId::CloseTab, CommandId::ClosePane]
+    );
     assert_eq!(
         live(&runtime, &row_key(CommandId::CloseTab)).map(|row| row.role),
         Some("option")

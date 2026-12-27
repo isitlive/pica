@@ -5,7 +5,7 @@ use std::path::PathBuf;
 
 use rune::Tx;
 
-use super::media_and_startup::{open_disk_comparison_for, open_disk_comparison_for_active};
+use super::media_and_startup::open_disk_comparison_for;
 use crate::comparison::{ComparisonKind, ComparisonResolution};
 use crate::dock::{PaneTab, ReturnOrigin};
 use crate::document_location::LocationAction;
@@ -95,7 +95,6 @@ pub(crate) fn dispatch_location_action(
             crate::workbench_host::toggle_bookmarks_popover(state, window_key, Some(&anchor_key));
         }
         LocationAction::RetrySave => save_active_document_with_feedback(state, window_key, tx),
-        LocationAction::CompareConflict => open_disk_comparison_for_active(state, window_key),
         LocationAction::ToggleFileMenu => {
             state.with_window_mut(window_key, |w| w.file_menu_open = !w.file_menu_open);
         }
@@ -307,12 +306,19 @@ pub(crate) fn dispatch_comparison_resolution(
         ComparisonResolution::SaveCopy(ComparisonKind::DiskConflict { document, .. }) => {
             open_save_as_dialog(state, window_key, Some(document), tx);
         }
+        ComparisonResolution::Cancel => {
+            state.with_window_mut(window_key, |w| {
+                w.sub.comparison.close();
+                crate::window::shortcuts::restore_surface_focus(w, tx);
+            });
+        }
         ComparisonResolution::KeepMine(ComparisonKind::CrashRecovery { path }) => {
             restore_recovery_draft(state, window_key, &path, tx);
         }
         ComparisonResolution::ReloadDisk(ComparisonKind::CrashRecovery { path }) => {
             if let Ok(rel) = state.workspace.resolve(&path) {
                 request_discard_recovery_draft(state, window_key, rel);
+                crate::workbench_host::confirm_discard_recovery_draft(state, window_key, tx);
             }
         }
         ComparisonResolution::SaveCopy(ComparisonKind::CrashRecovery { path }) => {

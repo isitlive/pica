@@ -123,6 +123,13 @@ impl WindowSubsystems {
         }
     }
 
+    pub(crate) fn bookmarks_popover_mut(&mut self) -> Option<&mut BookmarksPopoverState> {
+        match &mut self.active_popover {
+            Some(ActivePopover::Bookmarks(pop)) => Some(pop),
+            _ => None,
+        }
+    }
+
     pub(crate) fn definition_popover(&self) -> Option<&DefinitionPopover> {
         match &self.active_popover {
             Some(ActivePopover::Definition(pop)) => Some(pop),

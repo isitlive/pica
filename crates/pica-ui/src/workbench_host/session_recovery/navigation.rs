@@ -136,9 +136,22 @@ pub(in crate::workbench_host) fn jump_active_document_to_heading(
         ))
     });
     if let Some((offset, row_key)) = target {
+        crate::workbench_host::commands_nav::record_current_nav_place(state, window_key);
+        let dest_path = state
+            .active_doc_id(window_key)
+            .and_then(|id| state.workspace.document_path(id))
+            .map(|p| p.as_str().to_owned());
         state.route(window_key, |w| {
             w.select_buffer_range(offset..offset, false);
         });
+        if let Some(path) = dest_path {
+            state.with_window_mut(window_key, |w| {
+                w.sub.dock.history.visit(crate::dock::NavPlace::Document {
+                    path,
+                    offset: offset.get(),
+                });
+            });
+        }
         tx.focus(state.active_editor_key(window_key), false);
         // A following link opens a new canvas. Position the destination in
         // the first frame rather than animating from the previous scroll.

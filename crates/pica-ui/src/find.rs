@@ -130,6 +130,13 @@ impl FindPanel {
         self.visible = true;
     }
 
+    /// Seeds query and matching options from workspace search without opening the panel.
+    pub fn seed_query(&mut self, query: &str, options: FindOptions) {
+        self.query = TextEdit::new(query);
+        self.options = options;
+        self.error = None;
+    }
+
     /// Dismisses the overlay and cancels any pending search. The typed
     /// query and replacement remain available when the panel is reopened.
     pub fn close(&mut self) {

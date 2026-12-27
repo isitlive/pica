@@ -7,7 +7,7 @@ use pica_workbench::plugins::ids::FEISHU;
 use pica_workbench::tasks::TaskId;
 use pica_workbench::{LineColumn, NoticeSeverity, line_column};
 use pica_workspace::DocumentId;
-use rune::{El, Icon, Tx, el, icon, row, text};
+use rune::{El, Tx, el, icon, row, text};
 use rune_kit::{
     Badge, BadgeVariant, ControlSize, IconButton, IconButtonVariant, Kit, Spinner, glyphs, scrim_tx,
 };
@@ -15,13 +15,15 @@ use rune_kit::{
 use super::notifications::{
     NotificationCenterHost, notice_severity_style, notification_center_popover_view,
 };
+use super::status_bar_controls::{
+    agent_read_only_button, append_target_controls, count_summary, feishu_badge_button,
+    status_badge_button,
+};
 use super::task_center::{TaskCenterHost, TaskFilter, task_activity_summary};
 use super::{
-    BADGE_COUNT_CAP, ICON_BOT, ICON_INBOX, ICON_PENCIL, ICON_REFRESH, ResultAction,
-    STATUS_AGENT_LOCK_KEY, STATUS_BAR_HEIGHT, STATUS_BAR_KEY, STATUS_COMPACT_WIDTH,
-    STATUS_FEISHU_KEY, STATUS_MEDIA_KEY, STATUS_NOTICE_KEY, STATUS_PDF_KEY, STATUS_PDF_ZOOM_KEY,
-    STATUS_POSITION_KEY, STATUS_PROBLEMS_KEY, STATUS_REVIEW_KEY, STATUS_TASKS_ATTENTION_KEY,
-    STATUS_TASKS_KEY, STATUS_WORD_COUNT_KEY, SaveIndicatorKind, SavedElapsedBucket,
+    BADGE_COUNT_CAP, ICON_BOT, ICON_INBOX, ResultAction, STATUS_BAR_HEIGHT, STATUS_BAR_KEY,
+    STATUS_COMPACT_WIDTH, STATUS_NOTICE_KEY, STATUS_PROBLEMS_KEY, STATUS_REVIEW_KEY,
+    STATUS_TASKS_ATTENTION_KEY, STATUS_TASKS_KEY, SaveIndicatorKind, SavedElapsedBucket,
     save_status_view, small_ghost_button, small_icon_button,
 };
 use crate::i18n::{tr, tr_fmt};
@@ -372,7 +374,7 @@ pub(crate) fn status_bar_view<S: 'static>(
         &kit,
         on_action.clone(),
     ));
-    if !props.tasks_reachable && !tasks.is_open() {
+    if !tasks.is_open() {
         bar = bar.child(task_center_trigger(tasks, theme, &kit, on_action.clone()));
     }
 
@@ -395,61 +397,6 @@ pub(crate) fn status_bar_view<S: 'static>(
     bar
 }
 
-fn feishu_badge_button<S: 'static>(
-    state: FeishuSyncBadge,
-    compact: bool,
-    kit: &Kit,
-    on_action: impl Fn(&mut S, StatusAction, &mut Tx) + 'static,
-) -> El {
-    let (key, badge_icon, variant) = match state {
-        FeishuSyncBadge::Synced => (
-            "feishu_sync.state_synced",
-            &glyphs::CHECK,
-            BadgeVariant::Success,
-        ),
-        FeishuSyncBadge::LocalChanges => (
-            "feishu_sync.state_local",
-            &ICON_PENCIL,
-            BadgeVariant::Warning,
-        ),
-        FeishuSyncBadge::RemoteUpdated => (
-            "feishu_sync.state_remote",
-            &ICON_REFRESH,
-            BadgeVariant::Accent,
-        ),
-        FeishuSyncBadge::Conflict => (
-            "feishu_sync.state_conflict",
-            &glyphs::WARNING,
-            BadgeVariant::Danger,
-        ),
-    };
-    let label = tr(key);
-    let tip = format!("{} · {label}", tr("feishu_sync.sync_title"));
-    if compact {
-        IconButton::new(badge_icon)
-            .variant(IconButtonVariant::GhostMuted)
-            .control_size(ControlSize::Small)
-            .label(label)
-            .help(tip)
-            .on_press(move |s: &mut S, tx: &mut Tx| on_action(s, StatusAction::SyncFeishu, tx))
-            .build(kit)
-            .cursor(rune::Cursor::Pointer)
-            .key(STATUS_FEISHU_KEY)
-    } else {
-        let badge = Badge::new(label.clone())
-            .variant(variant)
-            .icon(badge_icon)
-            .build(kit);
-        small_ghost_button(label)
-            .label_with(move |_, _| badge)
-            .help(tip)
-            .on_press(move |s: &mut S, tx: &mut Tx| on_action(s, StatusAction::SyncFeishu, tx))
-            .build(kit)
-            .cursor(rune::Cursor::Pointer)
-            .key(STATUS_FEISHU_KEY)
-    }
-}
-
 fn notice_summary_slot<S: 'static>(
     notices: &NotificationCenterHost,
     theme: WorkbenchTheme,
@@ -457,7 +404,16 @@ fn notice_summary_slot<S: 'static>(
     on_action: impl Fn(&mut S, StatusAction, &mut Tx) + 'static,
 ) -> El {
     let Some(notice) = notices.prominent() else {
-        return el().key(STATUS_NOTICE_KEY).grow(1.0).min_w(0.0);
+        return row().grow(1.0).min_w(0.0).items_center().child(
+            small_icon_button(&ICON_INBOX, tr("menu.view_notifications"))
+                .pressed(notices.is_open())
+                .on_press(move |s: &mut S, tx: &mut Tx| {
+                    on_action(s, StatusAction::ToggleNotificationCenter, tx);
+                })
+                .build(kit)
+                .cursor(rune::Cursor::Pointer)
+                .key(STATUS_NOTICE_KEY),
+        );
     };
     let (sev_icon, tone) = notice_severity_style(notice.severity(), theme);
     let summary = notice.summary().to_owned();
@@ -503,194 +459,6 @@ fn notice_summary_slot<S: 'static>(
             .shrink()
             .max_w(420.0),
     )
-}
-
-fn append_target_controls<S: 'static>(
-    mut bar: El,
-    target: ActiveTargetStatus,
-    compact: bool,
-    show_position: bool,
-    theme: WorkbenchTheme,
-    kit: &Kit,
-    on_action: impl Fn(&mut S, StatusAction, &mut Tx) + 'static,
-) -> El {
-    match target {
-        ActiveTargetStatus::Editor {
-            position,
-            word_count,
-        } => {
-            if let Some(wc) = word_count {
-                bar = bar.child(crate::usage_stats::status_word_count_chip(
-                    STATUS_WORD_COUNT_KEY,
-                    wc,
-                    compact,
-                    theme,
-                    move |s: &mut S, tx| on_action(s, StatusAction::OpenStatistics, tx),
-                ));
-            }
-            if !show_position {
-                return bar;
-            }
-            let pos_label =
-                tr_fmt!("status.position", line => position.line, column => position.column);
-            bar = bar.child(
-                text(pos_label)
-                    .key(STATUS_POSITION_KEY)
-                    .font(theme.caption.features(crate::theme::TNUM))
-                    .color(theme.muted)
-                    .shrink_by(0.0),
-            );
-        }
-        ActiveTargetStatus::Pdf(pdf) => {
-            let shared = std::rc::Rc::new(on_action);
-            let on_goto = std::rc::Rc::clone(&shared);
-            let on_zoom = shared;
-            bar = bar
-                .child(
-                    small_ghost_button(pdf.page_label())
-                        .help(tr("pdf.goto_title"))
-                        .on_press(move |s: &mut S, tx: &mut Tx| {
-                            on_goto(s, StatusAction::OpenPdfGoToPage, tx)
-                        })
-                        .build(kit)
-                        .cursor(rune::Cursor::Pointer)
-                        .key(STATUS_PDF_KEY),
-                )
-                .child(
-                    small_ghost_button(pdf.zoom_label())
-                        .help(tr("pdf.zoom_cycle_tip"))
-                        .on_press(move |s: &mut S, tx: &mut Tx| {
-                            on_zoom(s, StatusAction::CyclePdfZoom, tx)
-                        })
-                        .build(kit)
-                        .cursor(rune::Cursor::Pointer)
-                        .key(STATUS_PDF_ZOOM_KEY),
-                );
-        }
-        ActiveTargetStatus::Media(kind) => {
-            let label = tr(match kind {
-                MediaKind::Audio => "resource.audio",
-                MediaKind::Video => "resource.video",
-                MediaKind::Image => "resource.image",
-            });
-            bar = bar.child(
-                Badge::new(label)
-                    .variant(BadgeVariant::Subtle)
-                    .build(kit)
-                    .key(STATUS_MEDIA_KEY),
-            );
-        }
-    }
-    bar
-}
-
-fn count_summary(title: &str, count: usize, count_key: &str) -> String {
-    if count == 0 {
-        return title.to_owned();
-    }
-    let detail = tr_fmt!(count_key, count => count);
-    format!("{title} · {detail}")
-}
-
-#[allow(clippy::too_many_arguments)]
-fn status_badge_button<S: 'static>(
-    key: &'static str,
-    glyph: &'static Icon,
-    short: String,
-    summary: String,
-    count: usize,
-    variant: BadgeVariant,
-    compact: bool,
-    kit: &Kit,
-    on_press: impl Fn(&mut S, &mut Tx) + 'static,
-) -> El {
-    if count == 0 {
-        return if compact {
-            small_icon_button(glyph, summary)
-                .on_press(on_press)
-                .build(kit)
-                .cursor(rune::Cursor::Pointer)
-                .key(key)
-        } else {
-            small_ghost_button(short)
-                .icon(glyph)
-                .help(summary)
-                .on_press(on_press)
-                .build(kit)
-                .cursor(rune::Cursor::Pointer)
-                .key(key)
-        };
-    }
-    let capped = format_badge_count(count);
-    let a11y_label = format!("{short} {capped}");
-    let badge = Badge::new(capped).variant(variant).mono().build(kit);
-    let btn = small_ghost_button(a11y_label)
-        .icon(glyph)
-        .help(summary)
-        .on_press(on_press);
-    let btn = if compact {
-        btn.label_with(move |_, _| badge)
-    } else {
-        btn.label_with(move |font, ink| {
-            row()
-                .items_center()
-                .gap(4.0)
-                .child(text(short).font(font).color(ink))
-                .child(badge)
-        })
-    };
-    btn.build(kit).cursor(rune::Cursor::Pointer).key(key)
-}
-
-fn agent_read_only_button<S: 'static>(
-    locked: bool,
-    compact: bool,
-    kit: &Kit,
-    on_action: impl Fn(&mut S, StatusAction, &mut Tx) + 'static,
-) -> El {
-    let label = if locked {
-        tr("status.agent_ro_locked_short")
-    } else {
-        tr("status.agent_ro_unlocked_short")
-    };
-    let tip = if locked {
-        tr("status.agent_ro_locked_tip")
-    } else {
-        tr("status.agent_ro_unlocked_tip")
-    };
-    if locked {
-        let badge = Badge::new(label.clone())
-            .variant(BadgeVariant::Warning)
-            .icon(&glyphs::LOCK)
-            .build(kit);
-        small_ghost_button(label)
-            .label_with(move |_, _| badge)
-            .help(tip)
-            .on_press(move |s: &mut S, tx: &mut Tx| {
-                on_action(s, StatusAction::ToggleAgentReadOnly, tx)
-            })
-            .build(kit)
-            .cursor(rune::Cursor::Pointer)
-            .key(STATUS_AGENT_LOCK_KEY)
-    } else if compact {
-        small_icon_button(&glyphs::LOCK, tip)
-            .on_press(move |s: &mut S, tx: &mut Tx| {
-                on_action(s, StatusAction::ToggleAgentReadOnly, tx)
-            })
-            .build(kit)
-            .cursor(rune::Cursor::Pointer)
-            .key(STATUS_AGENT_LOCK_KEY)
-    } else {
-        small_ghost_button(label)
-            .icon(&glyphs::LOCK)
-            .help(tip)
-            .on_press(move |s: &mut S, tx: &mut Tx| {
-                on_action(s, StatusAction::ToggleAgentReadOnly, tx)
-            })
-            .build(kit)
-            .cursor(rune::Cursor::Pointer)
-            .key(STATUS_AGENT_LOCK_KEY)
-    }
 }
 
 mod tasks;

@@ -24,10 +24,10 @@ pub(crate) use self::menu_snapshot::{
 pub(in crate::workbench_host) use self::navigation::navigate_to_place;
 pub(crate) use self::navigation::{
     open_folder_browser_mode, open_source_text_path, open_workspace_path,
-    open_workspace_path_interactive, select_sidebar_tab,
+    open_workspace_path_interactive, record_current_nav_place, select_sidebar_tab,
 };
 pub(in crate::workbench_host) use self::navigation::{
-    open_singleton_surface, open_workspace_path_inner, record_current_nav_place,
+    open_singleton_surface, open_workspace_path_inner,
 };
 pub(crate) use self::panel_actions::{
     dispatch_files_action, dispatch_folder_action, dispatch_pdf_action, dispatch_quick_open_action,

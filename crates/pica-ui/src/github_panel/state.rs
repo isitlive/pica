@@ -146,6 +146,7 @@ pub(super) enum DocsSiteStage {
 
 pub(super) struct DocsSiteDialogState {
     pub(super) run_id: u64,
+    pub(super) context: DocsPublishContext,
     pub(super) stage: DocsSiteStage,
     pub(super) cancel: DocsCancel,
 }

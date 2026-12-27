@@ -111,6 +111,81 @@ pub(super) fn command_key_capture(
         if state
             .windows
             .get(&key)
+            .is_some_and(|w| w.sub.bookmarks_popover().is_some())
+        {
+            let bms = state
+                .with_window_ctx(&key, |ctx| {
+                    let id = ctx.window.active_document_id()?;
+                    let doc = ctx.workspace.document(id)?;
+                    Some(crate::workbench_host::resolved_bookmarks_for_doc(
+                        ctx.window, id, doc,
+                    ))
+                })
+                .flatten()
+                .unwrap_or_default();
+            if !bms.is_empty() {
+                match event.key {
+                    Key::Down | Key::Up => {
+                        if let Some(w) = state.windows.get_mut(&key)
+                            && let Some(pop) = w.sub.bookmarks_popover_mut()
+                        {
+                            let len = bms.len();
+                            pop.selected = if matches!(event.key, Key::Down) {
+                                (pop.selected + 1) % len
+                            } else {
+                                (pop.selected + len - 1) % len
+                            };
+                            tx.scroll_into_view(format!("bookmarks-row-{}", pop.selected));
+                        }
+                        return true;
+                    }
+                    Key::Enter => {
+                        let sel = state
+                            .windows
+                            .get(&key)
+                            .and_then(|w| w.sub.bookmarks_popover().map(|p| p.selected))
+                            .unwrap_or(0)
+                            .min(bms.len() - 1);
+                        let bm = &bms[sel];
+                        crate::workbench_host::dispatch_bookmark_ui_action(
+                            state,
+                            &key,
+                            crate::bookmarks::BookmarkUiAction::Jump {
+                                id: bm.record.id.clone(),
+                                line: bm.line,
+                            },
+                            tx,
+                        );
+                        return true;
+                    }
+                    Key::Delete | Key::Backspace => {
+                        let sel = state
+                            .windows
+                            .get(&key)
+                            .and_then(|w| w.sub.bookmarks_popover().map(|p| p.selected))
+                            .unwrap_or(0)
+                            .min(bms.len() - 1);
+                        let del_id = bms[sel].record.id.clone();
+                        crate::workbench_host::dispatch_bookmark_ui_action(
+                            state,
+                            &key,
+                            crate::bookmarks::BookmarkUiAction::Remove(del_id),
+                            tx,
+                        );
+                        if let Some(w) = state.windows.get_mut(&key)
+                            && let Some(pop) = w.sub.bookmarks_popover_mut()
+                        {
+                            pop.selected = pop.selected.min(bms.len().saturating_sub(2));
+                        }
+                        return true;
+                    }
+                    _ => {}
+                }
+            }
+        }
+        if state
+            .windows
+            .get(&key)
             .is_some_and(|w| w.sub.location_siblings().is_some())
         {
             match event.key {

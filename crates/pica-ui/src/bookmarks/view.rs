@@ -79,6 +79,7 @@ pub(crate) fn mount_bookmarks_popover<S: 'static>(
     anchor_key: &str,
     bookmarks: &[ResolvedBookmark],
     caret_line: usize,
+    selected: usize,
     last_bookmark_id: Option<&str>,
     theme: WorkbenchTheme,
     on_action: impl Fn(&mut S, BookmarkUiAction, &mut Tx) + Clone + 'static,
@@ -198,6 +199,7 @@ pub(crate) fn mount_bookmarks_popover<S: 'static>(
     } else {
         for (idx, bm) in bookmarks.iter().enumerate() {
             let is_current = bm.line == caret_line;
+            let is_selected = idx == selected;
             let is_recent = last_bookmark_id == Some(bm.record.id.as_str());
             let label = bookmark_display_label(bm);
             let jump_id = bm.record.id.clone();
@@ -215,7 +217,9 @@ pub(crate) fn mount_bookmarks_popover<S: 'static>(
                 .items_center()
                 .radius(5.0)
                 .cursor(Cursor::Pointer)
-                .fill(if is_current {
+                .fill(if is_selected {
+                    theme.active_tab
+                } else if is_current {
                     theme.hover
                 } else {
                     Color::TRANSPARENT

@@ -79,7 +79,12 @@ impl Request {
         };
         super::unfold_enclosing_at_offset(state, key, id, range.start);
         state.route(key, |w| {
-            if w.window.find.is_open() {
+            let search = w.window.search_host.search();
+            let search_query = search.query().trim().to_owned();
+            let opts = search.options();
+            if !search_query.is_empty() {
+                w.window.find.seed_query(&search_query, opts);
+            } else if w.window.find.is_open() {
                 w.close_find();
             }
             w.select_buffer_range(range.clone(), false);
@@ -107,6 +112,9 @@ impl Request {
         id: DocumentId,
         tx: &mut Tx,
     ) -> Result<(), WorkbenchError> {
+        if !self.alongside {
+            super::commands_nav::record_current_nav_place(state, key);
+        }
         let Some(w) = state.windows.get_mut(key) else {
             return Ok(());
         };

@@ -170,7 +170,16 @@ pub(crate) fn outline_inspector_button(open: bool, theme: WorkbenchTheme) -> El 
         |state, tx| {
             let key = WorkbenchState::event_key(tx).to_owned();
             if let Some(w) = state.windows.get_mut(&key) {
-                w.outline_inspector_open = !w.outline_inspector_open;
+                let outline_active = w.outline_inspector_open
+                    && w.right_inspector_tab == crate::state::RightInspectorTab::Outline;
+                if outline_active {
+                    w.outline_inspector_open = false;
+                } else {
+                    crate::workbench_chrome::actions::show(
+                        w,
+                        crate::state::RightInspectorTab::Outline,
+                    );
+                }
             }
         },
     )

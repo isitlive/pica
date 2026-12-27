@@ -76,6 +76,10 @@ impl WorkbenchState {
             if ctx.window.settings_panel.is_open() {
                 ctx.window.settings_panel.show_files = true;
             }
+            if !ctx.window.is_search_open() {
+                ctx.window.search_prev_sidebar =
+                    Some((ctx.window.sub.sidebar_collapsed, ctx.window.sub.sidebar_tab));
+            }
             ctx.window.focus_writing = false;
             ctx.window.set_search_open(true);
             ctx.window.sub.sync_visibility(ctx.workspace);

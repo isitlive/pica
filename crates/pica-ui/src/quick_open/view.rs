@@ -47,54 +47,21 @@ pub(crate) fn view<S: 'static>(
 
     let visible_rows = panel.visible_rows();
     if visible_rows.is_empty() {
-        let query = panel.query.text.trim().to_owned();
-        if !panel.busy() && allow_workspace_search && !query.is_empty() {
-            let fallback_action = on_action.clone();
-            let fallback_query = query.clone();
-            let label = format!("{} “{query}”", tr("menu.search_workspace"));
-            list = list.child(
-                button_base("quick-open-search-fallback", label.clone(), theme)
-                    .w_full()
-                    .px(12.0)
-                    .py(10.0)
-                    .radius(6.0)
-                    .fill(theme.active_tab)
-                    .items_center()
-                    .justify_between()
-                    .on_press(move |state: &mut S, tx: &mut Tx| {
-                        fallback_action(
-                            state,
-                            QuickOpenAction::SearchWorkspace(fallback_query.clone()),
-                            tx,
-                        );
+        list = list.child(
+            el().key("quick-open-empty")
+                .w_full()
+                .px(12.0)
+                .py(16.0)
+                .child(
+                    text(if panel.busy() {
+                        tr("search.searching")
+                    } else {
+                        tr("quick_open.empty")
                     })
-                    .child(
-                        text(label)
-                            .font(theme.ui)
-                            .color(theme.ink)
-                            .min_w(0.)
-                            .grow(1.)
-                            .truncate(),
-                    )
-                    .child(text("Enter").font(theme.detail).color(theme.muted)),
-            );
-        } else {
-            list = list.child(
-                el().key("quick-open-empty")
-                    .w_full()
-                    .px(12.0)
-                    .py(16.0)
-                    .child(
-                        text(if panel.busy() {
-                            tr("search.searching")
-                        } else {
-                            tr("quick_open.empty")
-                        })
-                        .font(theme.detail)
-                        .color(theme.muted),
-                    ),
-            );
-        }
+                    .font(theme.detail)
+                    .color(theme.muted),
+                ),
+        );
     } else {
         for (index, item) in visible_rows.iter().enumerate() {
             let selected = index == panel.selected;
@@ -106,9 +73,9 @@ pub(crate) fn view<S: 'static>(
                 .count()
                 .saturating_sub(item.name.chars().count());
             let recent = tr("quick_open.recent");
-            let fulltext_badge = tr("quick_open.fulltext_badge");
-            let badge = if item.matched_snippet.is_some() {
-                fulltext_badge.as_str()
+            let glossary_badge = tr("dialog.glossary_badge");
+            let badge = if item.matched_glossary.is_some() {
+                glossary_badge.as_str()
             } else if item.is_starred {
                 "★"
             } else if item.is_pdf {
@@ -124,18 +91,11 @@ pub(crate) fn view<S: 'static>(
                 &item.positions,
                 theme,
             ));
-            let snippet_detail = item
-                .matched_snippet
-                .as_ref()
-                .map(|(ln, snip)| format!("L{ln}: {snip}"));
-            let context = snippet_detail
-                .as_deref()
-                .or(item.matched_heading.as_deref())
-                .or_else(|| {
-                    item.title.as_deref().filter(|s| {
-                        !s.is_empty() && !s.eq_ignore_ascii_case(item.name.trim_end_matches(".md"))
-                    })
-                });
+            let context = item.matched_heading.as_deref().or_else(|| {
+                item.title.as_deref().filter(|s| {
+                    !s.is_empty() && !s.eq_ignore_ascii_case(item.name.trim_end_matches(".md"))
+                })
+            });
             let detail = match (item.directory.as_str(), context) {
                 ("", None) => String::new(),
                 ("", Some(title)) => title.to_owned(),
@@ -228,54 +188,84 @@ pub(crate) fn view<S: 'static>(
             panel.schedule_rank();
         });
 
-    let mut header_col = col().w_full().min_w(0.0).gap(6.0).child(search_input);
-    if !panel.query.text.trim().is_empty() {
-        let mut tab_row = row().w_full().min_w(0.0).items_center().gap(4.0);
-        for (tab, key, label_key) in [
-            (
-                QuickOpenTab::All,
-                "quick-open-tab-all",
-                "quick_open.tab_all",
-            ),
-            (
-                QuickOpenTab::FilesAndHeadings,
-                "quick-open-tab-files",
-                "quick_open.tab_files",
-            ),
-            (
-                QuickOpenTab::FullText,
-                "quick-open-tab-content",
-                "quick_open.tab_content",
-            ),
-        ] {
-            let active = panel.tab == tab;
-            let t_lens = lens.clone();
-            let label = tr(label_key);
-            tab_row = tab_row.child(
-                button_base(key, label.clone(), theme)
-                    .h(22.0)
+    let header_col = search_input;
+    let query_trimmed = panel.query.text.trim().to_owned();
+    let footer_row = (allow_workspace_search && !query_trimmed.is_empty()).then(|| {
+        let fb_action = on_action.clone();
+        let fb_query = query_trimmed.clone();
+        let hint =
+            crate::i18n::tr_fmt!("quick_open_nav.search_workspace_hint", query => &query_trimmed);
+        let chord = if cfg!(target_os = "macos") {
+            "⌘⇧F / ⇧↵"
+        } else {
+            "Ctrl+Shift+F / Shift+Enter"
+        };
+        let split_hint = format!(
+            "{}: {}",
+            crate::i18n::tr("quick_open_nav.open_in_split"),
+            if cfg!(target_os = "macos") {
+                "⌘↵"
+            } else {
+                "Ctrl+Enter"
+            }
+        );
+        row()
+            .w_full()
+            .min_w(0.0)
+            .pt(6.0)
+            .gap(8.0)
+            .items_center()
+            .justify_between()
+            .border_sides([1.0, 0.0, 0.0, 0.0], theme.rule.alpha(0.45))
+            .child(
+                button_base("quick-open-search-fallback", hint.clone(), theme)
+                    .grow(1.0)
+                    .min_w(0.0)
                     .px(8.0)
-                    .radius(5.0)
+                    .py(6.0)
+                    .radius(6.0)
                     .items_center()
-                    .fill(if active {
-                        theme.active_tab
-                    } else {
-                        rune::Color::TRANSPARENT
-                    })
+                    .justify_between()
+                    .gap(8.0)
                     .hover(theme.hover)
-                    .on_press(move |state: &mut S, _tx: &mut Tx| {
-                        t_lens(state).set_tab(tab);
+                    .on_press(move |state: &mut S, tx: &mut Tx| {
+                        fb_action(
+                            state,
+                            QuickOpenAction::SearchWorkspace(fb_query.clone()),
+                            tx,
+                        );
                     })
                     .child(
-                        text(label)
+                        text(hint)
+                            .font(theme.detail)
+                            .color(theme.accent)
+                            .min_w(0.0)
+                            .truncate(),
+                    )
+                    .child(
+                        text(chord)
                             .font(theme.micro)
-                            .color(if active { theme.ink } else { theme.muted })
-                            .a11y_hidden(),
+                            .color(theme.muted)
+                            .shrink_by(0.0),
                     ),
-            );
-        }
-        header_col = header_col.child(tab_row);
-    }
+            )
+            .child(
+                text(split_hint)
+                    .font(theme.micro)
+                    .color(theme.muted)
+                    .shrink_by(0.0),
+            )
+    });
+    let content_col = if let Some(footer) = footer_row {
+        col()
+            .w_full()
+            .min_w(0.0)
+            .gap(4.0)
+            .child(content_row)
+            .child(footer)
+    } else {
+        col().w_full().min_w(0.0).child(content_row)
+    };
 
     Some(spotlight_modal(
         SpotlightConfig {
@@ -294,9 +284,24 @@ pub(crate) fn view<S: 'static>(
         None,
         header_col,
         false,
-        content_row,
+        content_col,
         SpotlightDismiss::BackdropTx(Box::new(move |state: &mut S, tx| backdrop_close(state, tx))),
         move |state: &mut S, event: &KeyEvent, tx| {
+            let primary = if cfg!(any(target_os = "macos", target_os = "ios")) {
+                event.mods.cmd
+            } else {
+                event.mods.ctrl
+            };
+            let key_ch = match &event.key {
+                Key::Command(ch) => Some(ch.to_ascii_lowercase()),
+                Key::Text(s) if s.len() == 1 => s.chars().next().map(|c| c.to_ascii_lowercase()),
+                _ => None,
+            };
+            if allow_workspace_search && primary && event.mods.shift && key_ch == Some('f') {
+                let q = key_lens(state).query.text.trim().to_owned();
+                key_action(state, QuickOpenAction::SearchWorkspace(q), tx);
+                return true;
+            }
             let ctrl_n = event.mods.ctrl
                 && (matches!(event.key, Key::Command('n'))
                     || matches!(&event.key, Key::Text(t) if t == "n"));
@@ -319,6 +324,23 @@ pub(crate) fn view<S: 'static>(
                     true
                 }
                 Key::Enter => {
+                    if allow_workspace_search && event.mods.shift {
+                        let q = key_lens(state).query.text.trim().to_owned();
+                        if !q.is_empty() {
+                            key_action(state, QuickOpenAction::SearchWorkspace(q), tx);
+                            return true;
+                        }
+                    }
+                    if primary || event.mods.alt {
+                        let panel = key_lens(state);
+                        if let Some(row) = panel.visible_rows().get(panel.selected)
+                            && row.matched_glossary.is_none()
+                        {
+                            let path = row.path.clone();
+                            key_action(state, QuickOpenAction::OpenSplit(path), tx);
+                            return true;
+                        }
+                    }
                     let action = key_lens(state).submit(allow_workspace_search);
                     if let Some(action) = action {
                         key_action(state, action, tx);

@@ -273,12 +273,25 @@ fn open_heading_request(
         .and_then(|w| w.active_document_id())
         .filter(|&id| state.workspace.document_path(id) == Some(&request.path));
     if let Some(doc_id) = active_id {
+        crate::workbench_host::record_current_nav_place(state, &key);
         if let Some(w) = state.windows.get_mut(&key) {
             w.sub.begin_navigation();
         }
         if let Some(range) = request.range {
             crate::workbench_host::unfold_enclosing_at_offset(state, &key, doc_id, range.start);
-            state.route(&key, |w| w.select_buffer_range(range, false));
+            state.route(&key, |w| w.select_buffer_range(range.clone(), false));
+            let dest_path = state
+                .workspace
+                .document_path(doc_id)
+                .map(|p| p.as_str().to_owned());
+            if let Some(path) = dest_path {
+                state.with_window_mut(&key, |w| {
+                    w.sub.dock.history.visit(crate::dock::NavPlace::Document {
+                        path,
+                        offset: range.start.get(),
+                    });
+                });
+            }
         }
         tx.focus(state.active_editor_key(&key), false);
         scroll_to_caret_smooth(state, &key, tx);
@@ -299,14 +312,35 @@ pub(crate) fn search_section(state: &WindowView<'_>, cx: &mut Cx<WorkbenchState>
         .min_h(0.0)
         .w_full()
         .on_key_preview(|state: &mut WorkbenchState, event: &rune::KeyEvent, tx| {
+            let primary = if cfg!(any(target_os = "macos", target_os = "ios")) {
+                event.mods.cmd
+            } else {
+                event.mods.ctrl
+            };
+            if event.key == rune::Key::Enter && (primary || event.mods.alt) {
+                let key = WorkbenchState::event_key(tx).to_owned();
+                let req = state
+                    .windows
+                    .get(&key)
+                    .and_then(|w| w.search_host.search().selected_request());
+                if let Some(req) = req {
+                    let _ = crate::workbench_host::comparison::open(state, &key, &req, true, tx);
+                    return true;
+                }
+            }
             if event.key != rune::Key::Escape {
                 return false;
             }
             let key = WorkbenchState::event_key(tx).to_owned();
             state.route(&key, |view| {
                 let w = &mut view.window;
-                w.sub.sidebar_tab = SidebarTab::Files;
-                w.sub.sidebar_collapsed = false;
+                if let Some((was_collapsed, prev_tab)) = w.search_prev_sidebar.take() {
+                    w.sub.sidebar_tab = prev_tab;
+                    w.sub.sidebar_collapsed = was_collapsed;
+                } else {
+                    w.sub.sidebar_tab = SidebarTab::Files;
+                    w.sub.sidebar_collapsed = true;
+                }
                 if w.settings_panel.is_open() {
                     w.settings_panel.show_files = false;
                     tx.focus("settings-search", false);

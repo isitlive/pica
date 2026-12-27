@@ -9,6 +9,8 @@ fn single_spec_builds_all_five_menus_and_native_items() {
         target: ActionTarget::NoDocument,
         is_read_only: false,
         is_workspace: true,
+        is_single_file: false,
+        is_quick_note: false,
         recents: Vec::new(),
         can_undo: false,
         can_redo: false,
@@ -19,7 +21,9 @@ fn single_spec_builds_all_five_menus_and_native_items() {
         can_split: true,
         can_close_pane: false,
         sidebar_visible: true,
+        outline_visible: false,
         comments_visible: false,
+        focus_writing: false,
         agent_read_only: false,
     };
     let specs = build_menu_specs(&snapshot);
@@ -59,6 +63,8 @@ fn edit_menu_exposes_markdown_formatting_submenus_and_respects_read_only() {
         target: md_target.clone(),
         is_read_only: false,
         is_workspace: true,
+        is_single_file: false,
+        is_quick_note: false,
         recents: Vec::new(),
         can_undo: true,
         can_redo: false,
@@ -69,7 +75,9 @@ fn edit_menu_exposes_markdown_formatting_submenus_and_respects_read_only() {
         can_split: true,
         can_close_pane: false,
         sidebar_visible: true,
+        outline_visible: false,
         comments_visible: false,
+        focus_writing: false,
         agent_read_only: false,
     };
     let specs = build_menu_specs(&editable);

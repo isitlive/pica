@@ -237,10 +237,7 @@ pub(in crate::workbench_host) fn open_singleton_surface(
 /// Updates the current [`NavPlace`] entry in `dock.history` with the live caret
 /// offset / PDF page / Folder Browser place before navigating away so
 /// Back/Forward restores exact reading & editing state (#544).
-pub(in crate::workbench_host) fn record_current_nav_place(
-    state: &mut WorkbenchState,
-    window_key: &str,
-) {
+pub(crate) fn record_current_nav_place(state: &mut WorkbenchState, window_key: &str) {
     state.with_window_ctx(window_key, |ctx| {
         let place = match &ctx.window.sub.active_surface {
             ActiveSurface::Document => ctx.window.active_document_id().and_then(|id| {

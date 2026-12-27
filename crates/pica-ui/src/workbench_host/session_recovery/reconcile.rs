@@ -124,7 +124,6 @@ pub(crate) fn reconcile_open_documents_for_changes(
                                 summary: summary.clone(),
                                 detail: detail.clone(),
                             });
-                        window.sub.toasts.push_warning(detail, now, Some(tx));
                     });
                 }
             }
@@ -443,6 +442,13 @@ pub(crate) fn request_discard_recovery_draft(
     draft: WorkspacePath,
 ) {
     state.with_window_ctx(window_key, |ctx| {
+        let origin = ctx.window.active_editor_key();
+        ctx.window.overlay_return_focus.push(origin);
+        ctx.prepare_modal_mount(
+            crate::ui_layers::ActiveModalLayer::DiscardRecovery,
+            false,
+            None,
+        );
         ctx.window.sub.discard_recovery_confirm = ctx
             .window
             .sub

@@ -70,6 +70,7 @@ use crate::sync_panel::SyncHostAction;
 
 mod app_subsystems;
 mod commands_nav;
+pub(crate) use self::commands_nav::record_current_nav_place;
 pub(crate) mod comparison;
 mod history;
 mod host_methods;

@@ -57,6 +57,8 @@ pub(crate) fn menubar_section(
             target,
             is_read_only,
             is_workspace: window.sub.session_mode.is_workspace(),
+            is_single_file: window.sub.session_mode.is_single_file(),
+            is_quick_note: window.sub.session_mode.is_quick_note(),
             recents: window.sub.session_persistence.app_state.recents().to_vec(),
             can_undo,
             can_redo,
@@ -73,8 +75,11 @@ pub(crate) fn menubar_section(
             } else {
                 false
             },
+            outline_visible: window.outline_inspector_open
+                && window.right_inspector_tab == crate::state::RightInspectorTab::Outline,
             comments_visible: window.outline_inspector_open
                 && window.right_inspector_tab == crate::state::RightInspectorTab::Comments,
+            focus_writing: window.focus_writing,
             agent_read_only: applied.mcp.write_mode == pica_settings::McpWriteMode::ReadOnly,
         };
         let keybindings = window.settings_panel.keybindings();

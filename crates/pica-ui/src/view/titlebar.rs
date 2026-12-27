@@ -224,13 +224,9 @@ pub(super) fn single_tab(window_view: &WindowView<'_>) -> bool {
 pub(crate) fn tab_is_title(v: &WindowView<'_>, id: DocumentId) -> bool {
     let w = v.window;
     crate::workbench_chrome::actions::writing(w)
-        && (w.sub.sidebar_collapsed || w.focus_writing)
-        && !w.sub.dock.history.has_previous()
-        && !w.sub.dock.history.has_next()
-        && w.sub.return_origin.is_none()
+        && w.focus_writing
+        && w.sub.dock.pane_count() == 1
         && v.document_path(id).is_some_and(|p| p.is_markdown())
-        && !w.sub.has_save_error(id)
-        && !(w.sub.autosave.is_conflicted(id) && w.sub.is_conflict_hidden(id))
 }
 
 pub(super) fn tab_close_button(

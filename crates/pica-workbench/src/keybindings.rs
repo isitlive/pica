@@ -535,7 +535,60 @@ pub fn builtin_fixed_bindings(platform: ShortcutPlatform) -> Vec<FixedBinding> {
         ("Bold", format!("{primary}-b"), Some("EditorView")),
         ("Italic", format!("{primary}-i"), Some("EditorView")),
         ("Inline Code", format!("{primary}-e"), Some("EditorView")),
+        ("Command Palette", format!("{primary}-k"), None),
+        (
+            "Paste Plain Text",
+            format!("{primary}-shift-v"),
+            Some("EditorView"),
+        ),
+        (
+            "Strikethrough",
+            format!("{primary}-shift-x"),
+            Some("EditorView"),
+        ),
+        (
+            "Highlight",
+            format!("{primary}-shift-h"),
+            Some("EditorView"),
+        ),
+        (
+            "Insert Link",
+            format!("{primary}-shift-k"),
+            Some("EditorView"),
+        ),
+        (
+            "Ordered List",
+            format!("{primary}-shift-7"),
+            Some("EditorView"),
+        ),
+        (
+            "Unordered List",
+            format!("{primary}-shift-8"),
+            Some("EditorView"),
+        ),
+        (
+            "Task List",
+            format!("{primary}-shift-9"),
+            Some("EditorView"),
+        ),
+        (
+            "Blockquote",
+            format!("{primary}-shift-."),
+            Some("EditorView"),
+        ),
+        (
+            "Toggle Task",
+            format!("{primary}-enter"),
+            Some("EditorView"),
+        ),
     ];
+    for level in 0..=6 {
+        specs.push((
+            "Heading Level",
+            format!("{primary}-alt-{level}"),
+            Some("EditorView"),
+        ));
+    }
     match platform {
         ShortcutPlatform::Mac => {
             specs.push(("Go Back", "cmd-[".to_owned(), None));
@@ -544,6 +597,8 @@ pub fn builtin_fixed_bindings(platform: ShortcutPlatform) -> Vec<FixedBinding> {
         ShortcutPlatform::Other => {
             specs.push(("Go Back", "alt-left".to_owned(), None));
             specs.push(("Go Forward", "alt-right".to_owned(), None));
+            specs.push(("Go Back", "ctrl-[".to_owned(), None));
+            specs.push(("Go Forward", "ctrl-]".to_owned(), None));
         }
     }
     for digit in 1..=9 {

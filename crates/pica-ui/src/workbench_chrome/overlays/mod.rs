@@ -237,9 +237,14 @@ pub(crate) fn mount_overlays(
                         ctx.window.sub.site_export.on_visibility_saved();
                         ctx.window
                             .sub
+                            .publish_wizard
+                            .refresh_visibility_preview_if_open();
+                        ctx.window
+                            .sub
                             .files_panel
                             .sync_from_session(ctx.workspace, site_enabled);
                     });
+                    s.app.github.refresh_docs_preview_if_open();
                 }),
                 on_cancelled: Rc::new(wk.on_win(|w| w.sub.site_export.on_visibility_cancelled())),
             },

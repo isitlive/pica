@@ -34,6 +34,8 @@ pub(crate) fn build_menu_snapshot(state: &WorkbenchState, window_key: &str) -> M
             target,
             is_read_only: false,
             is_workspace: false,
+            is_single_file: false,
+            is_quick_note: false,
             recents: Vec::new(),
             can_undo: false,
             can_redo: false,
@@ -44,7 +46,9 @@ pub(crate) fn build_menu_snapshot(state: &WorkbenchState, window_key: &str) -> M
             can_split: true,
             can_close_pane: false,
             sidebar_visible: true,
+            outline_visible: false,
             comments_visible: false,
+            focus_writing: false,
             agent_read_only: false,
         };
     };
@@ -57,6 +61,8 @@ pub(crate) fn build_menu_snapshot(state: &WorkbenchState, window_key: &str) -> M
         target,
         is_read_only,
         is_workspace: window.sub.session_mode.is_workspace(),
+        is_single_file: window.sub.session_mode.is_single_file(),
+        is_quick_note: window.sub.session_mode.is_quick_note(),
         recents: window.sub.session_persistence.app_state.recents().to_vec(),
         can_undo,
         can_redo,
@@ -68,8 +74,11 @@ pub(crate) fn build_menu_snapshot(state: &WorkbenchState, window_key: &str) -> M
         can_close_pane: window.sub.dock.pane_count() > 1,
         sidebar_visible: (window.sub.session_mode.is_workspace() && !window.sub.sidebar_collapsed)
             || (window.sub.session_mode.is_quick_note() && !window.sub.inbox_sidebar_collapsed),
+        outline_visible: window.outline_inspector_open
+            && window.right_inspector_tab == RightInspectorTab::Outline,
         comments_visible: window.outline_inspector_open
             && window.right_inspector_tab == RightInspectorTab::Comments,
+        focus_writing: window.focus_writing,
         agent_read_only: applied.mcp.write_mode == McpWriteMode::ReadOnly,
     }
 }
@@ -95,7 +104,7 @@ fn hash_menu_signature_fields(
     plugins: &PluginSettings,
     target: &ActionTarget,
     recents: &[RecentEntry],
-    flags: [bool; 12],
+    flags: [bool; 16],
 ) -> u64 {
     let mut hasher = DefaultHasher::new();
     window_key.hash(&mut hasher);
@@ -136,6 +145,7 @@ fn live_menu_signature(state: &WorkbenchState, window_key: &str) -> u64 {
             &[],
             [
                 false, false, false, false, false, false, false, true, false, true, false, false,
+                false, false, false, false,
             ],
         );
     };
@@ -159,6 +169,11 @@ fn live_menu_signature(state: &WorkbenchState, window_key: &str) -> u64 {
             window.outline_inspector_open
                 && window.right_inspector_tab == RightInspectorTab::Comments,
             s.mcp.write_mode == McpWriteMode::ReadOnly,
+            window.sub.session_mode.is_single_file(),
+            is_qn,
+            window.outline_inspector_open
+                && window.right_inspector_tab == RightInspectorTab::Outline,
+            window.focus_writing,
         ];
         hash_menu_signature_fields(
             state, window_key, is_ws, &s.plugins, &target, recents, flags,
@@ -188,6 +203,10 @@ pub(crate) fn menu_snapshot_signature(
         snapshot.sidebar_visible,
         snapshot.comments_visible,
         snapshot.agent_read_only,
+        snapshot.is_single_file,
+        snapshot.is_quick_note,
+        snapshot.outline_visible,
+        snapshot.focus_writing,
     ];
     hash_menu_signature_fields(
         state,

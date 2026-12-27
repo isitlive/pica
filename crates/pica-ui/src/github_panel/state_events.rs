@@ -46,6 +46,7 @@ impl GitHubHostState {
         let cancel = DocsCancel::new();
         self.docs_dialog = Some(DocsSiteDialogState {
             run_id,
+            context: context.clone(),
             stage: DocsSiteStage::Preparing {
                 detail: i18n::tr("github.docs_checking"),
                 progress: None,
@@ -184,6 +185,17 @@ impl GitHubHostState {
     }
 
     /// Cancels and closes the Docs Site dialog (drops staging dir off the UI thread).
+    pub(crate) fn refresh_docs_preview_if_open(&mut self) {
+        let context = self
+            .docs_dialog
+            .as_ref()
+            .filter(|d| matches!(d.stage, DocsSiteStage::Review(_)))
+            .map(|d| d.context.clone());
+        if let Some(context) = context {
+            self.begin_docs_prepare(context);
+        }
+    }
+
     pub(crate) fn close_docs_dialog(&mut self) {
         if let Some(dialog) = self.docs_dialog.take() {
             dialog.cancel.cancel();

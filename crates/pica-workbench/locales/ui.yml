@@ -196,6 +196,15 @@ menu:
   toggle_comments:
     en: "Toggle Comments"
     zh-CN: "切换批注侧栏"
+  toggle_outline:
+    en: "Toggle Outline"
+    zh-CN: "切换大纲栏"
+  focus_writing:
+    en: "Focus Writing"
+    zh-CN: "专注写作"
+  show_launcher:
+    en: "Open Launcher"
+    zh-CN: "打开启动台"
   add_comment:
     en: "Add Comment"
     zh-CN: "添加批注"
@@ -3353,18 +3362,6 @@ quick_open:
   placeholder_enhanced:
     en: "Search files, headings, or full-text content…"
     zh-CN: "搜索文件名、标题或正文全文内容…"
-  tab_all:
-    en: "All"
-    zh-CN: "全部"
-  tab_files:
-    en: "Files & Headings"
-    zh-CN: "文件与标题"
-  tab_content:
-    en: "Full Text"
-    zh-CN: "全文内容"
-  fulltext_badge:
-    en: "Match"
-    zh-CN: "正文"
   preview_empty:
     en: "Select a note to preview its opening lines."
     zh-CN: "选中笔记即可预览正文开头与章节。"
@@ -6960,5 +6957,21 @@ slash:
   fold_template_title:
     en: "Optional Details"
     zh-CN: "选读详情"
+
+quick_open_nav:
+  search_workspace_hint:
+    en: "Search “%{query}” in Workspace"
+    zh-CN: "在工作区全文搜索 “%{query}”"
+  open_in_split:
+    en: "Open in split"
+    zh-CN: "在分栏打开"
+
+dialog:
+  cancel:
+    en: "Cancel"
+    zh-CN: "取消"
+  glossary_badge:
+    en: "Term"
+    zh-CN: "词条"
 
 

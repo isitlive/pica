@@ -36,12 +36,15 @@ pub(crate) struct GlossaryBrowserState {
     pub mastered_filter: Option<bool>,
     /// When `true`, sorts by most recently added/updated first.
     pub sort_recent: bool,
+    /// Highlighted row index for keyboard navigation (`↑` / `↓` / `Enter`).
+    pub selected: usize,
 }
 
 impl GlossaryBrowserState {
     /// Opens the browser modal cleanly.
     pub(crate) fn open_modal(&mut self) {
         self.open = true;
+        self.selected = 0;
     }
 
     /// Closes the browser modal.
@@ -137,6 +140,18 @@ pub(crate) fn glossary_browser_overlay_view<S: 'static>(
     actions: GlossaryBrowserActions<S>,
 ) -> El {
     let filtered = browser.filter_records(records);
+    let visible_targets: Vec<String> = filtered
+        .iter()
+        .take(MAX_VISIBLE_ROWS)
+        .map(|rec| {
+            rec.relative_path
+                .clone()
+                .unwrap_or_else(|| rec.file_path.to_string_lossy().into_owned())
+        })
+        .collect();
+    let selected_idx = browser
+        .selected
+        .min(visible_targets.len().saturating_sub(1));
     let count_label =
         tr_fmt!("glossary_browser.count_summary", shown => filtered.len(), total => records.len());
 
@@ -381,13 +396,20 @@ pub(crate) fn glossary_browser_overlay_view<S: 'static>(
                 move |s: &mut S, tx| (on_open)(s, path_open.clone(), tx),
             ));
 
+            let is_selected = idx == selected_idx;
             let mut item = col()
                 .key(format!("glossary-item-{idx}"))
                 .w_full()
                 .min_w(0.0)
-                .px(4.0)
+                .px(6.0)
                 .py(9.0)
                 .gap(4.0)
+                .radius(5.0)
+                .fill(if is_selected {
+                    theme.active_tab
+                } else {
+                    Color::TRANSPARENT
+                })
                 .border_sides([0.0, 0.0, 1.0, 0.0], theme.rule.alpha(0.45))
                 .child(
                     row()
@@ -471,6 +493,10 @@ pub(crate) fn glossary_browser_overlay_view<S: 'static>(
         .max_w(620.0)
         .on_press(|_: &mut S| {});
 
+    let k_mutate = Rc::clone(&actions.mutate);
+    let k_open = Rc::clone(&actions.on_open_note);
+    let k_targets = visible_targets;
+    let k_len = k_targets.len();
     col()
         .key("glossary-browser-overlay")
         .role("presentation")
@@ -482,6 +508,34 @@ pub(crate) fn glossary_browser_overlay_view<S: 'static>(
         .py(24.0)
         .fill(Color::BLACK.alpha(if theme.dark { 0.45 } else { 0.25 }))
         .modal(true, |_: &mut S| {})
+        .on_key_preview(
+            move |s: &mut S, ev: &rune::KeyEvent, tx: &mut Tx| match ev.key {
+                rune::Key::Down | rune::Key::Up if k_len > 0 => {
+                    let mut next_idx = 0usize;
+                    let down = matches!(ev.key, rune::Key::Down);
+                    (k_mutate)(s, &mut |st| {
+                        let cur = st.selected.min(k_len - 1);
+                        st.selected = if down {
+                            (cur + 1) % k_len
+                        } else {
+                            (cur + k_len - 1) % k_len
+                        };
+                        next_idx = st.selected;
+                    });
+                    tx.scroll_into_view(format!("glossary-item-{next_idx}"));
+                    true
+                }
+                rune::Key::Enter if !k_targets.is_empty() => {
+                    let mut sel = 0usize;
+                    (k_mutate)(s, &mut |st| {
+                        sel = st.selected.min(k_targets.len() - 1);
+                    });
+                    (k_open)(s, k_targets[sel].clone(), tx);
+                    true
+                }
+                _ => false,
+            },
+        )
         .on_press(move |s: &mut S, tx: &mut Tx| (on_close_backdrop)(s, tx))
         .child(panel)
 }
