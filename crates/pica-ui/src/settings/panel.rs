@@ -5,7 +5,6 @@ use pica_export::{ExportRuntime, RuntimeStatus};
 use pica_lark::{CancelToken as LarkCancelToken, FeishuMarkdownCli, LarkEnv, LarkTransport as _};
 use pica_settings::{Settings, SettingsError};
 use pica_workbench::keybindings::KeyChord;
-use pica_workbench::plugin_host::PluginHost;
 use pica_workbench::plugin_packs::PackRegistry;
 use rune::{ShortcutError, TextEdit, Waker};
 use rune_kit::ShortcutRecorderState;
@@ -56,7 +55,6 @@ pub(crate) struct SettingsPanel {
     pub(super) expanded_plugin: Option<&'static str>,
     pub(super) expanded_plugin_tech: std::collections::BTreeSet<String>,
     pub(super) pack_registry: PackRegistry,
-    pub(super) plugin_host: PluginHost,
     pub(super) plugin_doctor_cache: Option<pica_workbench::plugin_doctor::PluginDoctorReport>,
     // Runtime state can differ from the stored default, especially for sandbox workers.
     pub(super) preview_plugins: BTreeMap<String, bool>,
@@ -108,7 +106,6 @@ impl SettingsPanel {
         if !cfg!(test) {
             let _ = pack_registry.reload(None, None, &committed.plugins);
         }
-        let plugin_host = PluginHost::new();
         let waker = WakerSlot::new();
         Self {
             owner: owner.into(),
@@ -135,7 +132,6 @@ impl SettingsPanel {
             expanded_plugin: None,
             expanded_plugin_tech: std::collections::BTreeSet::new(),
             pack_registry,
-            plugin_host,
             plugin_doctor_cache: None,
             preview_plugins: BTreeMap::new(),
             export_health: ExportHealthState::Unchecked,
@@ -252,15 +248,10 @@ impl SettingsPanel {
     pub(super) fn restore_plugin_previews(&mut self) {
         for (id, original) in std::mem::take(&mut self.preview_plugins) {
             let enabled = self.draft.plugins.explicit_enabled(&id).unwrap_or(original);
-            let result = if self.plugin_host.metrics(&id).is_some() {
-                self.plugin_host
-                    .set_enabled(&id, enabled)
-                    .map_err(|e| e.to_string())
-            } else {
-                self.pack_registry
-                    .set_enabled(&id, enabled)
-                    .map_err(|e| e.to_string())
-            };
+            let result = self
+                .pack_registry
+                .set_enabled(&id, enabled)
+                .map_err(|e| e.to_string());
             if let Err(message) = result {
                 self.reject(message);
             }

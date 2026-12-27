@@ -122,7 +122,6 @@ use {
         TypographySettings,
     },
     pica_workbench::keybindings::KeyChord,
-    pica_workbench::plugin_host::{PluginHost, PluginSummary},
     pica_workbench::plugin_packs::PackRegistry,
     rune::{
         Cx, El, InputMode, LiveRegion, ScrollSpec, ShortcutError, TextEdit, TextStyle, Waker, col,

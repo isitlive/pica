@@ -1,11 +1,8 @@
-use std::collections::VecDeque;
-
 use pica_buffer::Revision;
 
-use super::protocol::SandboxPluginManifest;
 use super::{CALL_WARNING_MS, TARGET_LOAD_MS};
 
-/// Lifecycle state of a Layer 1 plugin in [`super::PluginHost`].
+/// Lifecycle state of a Layer 1 plugin.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum PluginRuntimeStatus {
     /// Running and ready to accept background invocations.
@@ -97,17 +94,7 @@ impl PluginMetrics {
     }
 }
 
-/// Read-only snapshot of a registered Layer 1 plugin's metadata and live metrics
-/// for Settings UI and CLI inspection.
-#[derive(Clone, Debug, PartialEq)]
-pub struct PluginSummary {
-    /// Plugin manifest metadata.
-    pub manifest: SandboxPluginManifest,
-    /// Live runtime metrics.
-    pub metrics: PluginMetrics,
-}
-
-/// Errors returned by [`super::PluginHost`] invocations.
+/// Errors returned by plugin runtime/transaction validation.
 #[derive(Clone, Debug, PartialEq, thiserror::Error)]
 pub enum PluginHostError {
     /// No plugin is registered under `plugin_id`.
@@ -164,14 +151,4 @@ pub enum PluginHostError {
         /// Current live revision.
         actual: Revision,
     },
-}
-
-pub(super) fn compute_p95(samples: &VecDeque<f64>) -> f64 {
-    if samples.is_empty() {
-        return 0.0;
-    }
-    let mut sorted: Vec<f64> = samples.iter().copied().collect();
-    sorted.sort_by(f64::total_cmp);
-    let idx = ((sorted.len() * 95).div_ceil(100)).saturating_sub(1);
-    sorted.get(idx).copied().unwrap_or(0.0)
 }

@@ -1,7 +1,6 @@
 use std::rc::Rc;
 
 use pica_workbench::plugin_doctor::map_official_contributions;
-use pica_workbench::plugin_host::{PluginHealthSeverity, PluginRuntimeStatus};
 use pica_workbench::plugin_packs::PackSource;
 use pica_workbench::plugins::{OFFICIAL_PLUGINS, PluginCategory, ids as plugin_ids};
 use rune::{Color, El, col, el, row, text};
@@ -156,12 +155,6 @@ pub(crate) fn plugins_section<S: 'static>(
 
     block = block
         .child(layer0_packs_subsection(
-            panel,
-            theme,
-            Rc::clone(&lens),
-            &query,
-        ))
-        .child(layer1_sandbox_subsection(
             panel,
             theme,
             Rc::clone(&lens),
@@ -332,177 +325,6 @@ fn layer0_packs_subsection<S: 'static>(
                         .key(format!("settings-pack-toggle-{pack_id}")),
                     ),
             );
-        section = section.child(card);
-    }
-    section
-}
-
-fn layer1_sandbox_subsection<S: 'static>(
-    panel: &SettingsPanel,
-    theme: WorkbenchTheme,
-    lens: PanelLens<S>,
-    query: &str,
-) -> El {
-    let mut section = col()
-        .key("settings-plugins-layer1")
-        .w_full()
-        .gap(8.0)
-        .pt(12.0)
-        .child(
-            col()
-                .w_full()
-                .gap(2.0)
-                .child(
-                    text(tr("settings.plugins_layer1_title"))
-                        .font(theme.heading_sm)
-                        .color(theme.ink),
-                )
-                .child(
-                    text(tr("settings.plugins_layer1_description"))
-                        .font(theme.detail)
-                        .color(theme.muted)
-                        .wrap_anywhere(),
-                ),
-        );
-
-    let summaries: Vec<_> = panel
-        .sandbox_plugin_summaries()
-        .into_iter()
-        .filter(|summary| {
-            let m = &summary.manifest;
-            SettingsSection::Plugins.row_matches(
-                query,
-                &[super::SANDBOX_TERMS, &m.id, &m.name, &m.description],
-            )
-        })
-        .collect();
-
-    if summaries.is_empty() && !SettingsSection::Plugins.row_matches(query, &[super::SANDBOX_TERMS])
-    {
-        return el();
-    }
-    for summary in summaries {
-        let id = summary.manifest.id.clone();
-        let name = summary.manifest.name.clone();
-        let metrics = &summary.metrics;
-        let enabled = matches!(metrics.status, PluginRuntimeStatus::Enabled);
-        let paused_reason = metrics.paused_reason().map(str::to_owned);
-        let memory = crate::plugins::format_plugin_bytes(metrics.memory_bytes);
-        let metrics_line = tr_fmt!(
-            "settings.plugins_metrics_line",
-            load_ms => format!("{:.2}", metrics.load_ms),
-            avg_ms => format!("{:.2}", metrics.avg_call_ms),
-            p95_ms => format!("{:.2}", metrics.p95_call_ms),
-            max_ms => format!("{:.2}", metrics.max_call_ms),
-            memory => memory,
-            timeouts => metrics.timeout_count;
-            "Plugin metrics"
-        );
-
-        let (badge_label, badge_color) = match metrics.health() {
-            PluginHealthSeverity::Healthy => (tr("settings.plugins_status_healthy"), theme.saved),
-            PluginHealthSeverity::Warning => (tr("settings.plugins_status_slow"), theme.warning),
-            PluginHealthSeverity::Paused => (tr("settings.plugins_status_paused"), theme.error),
-            PluginHealthSeverity::Disabled => (tr("settings.plugins_status_disabled"), theme.muted),
-        };
-
-        let toggle_lens = Rc::clone(&lens);
-        let toggle_id = id.clone();
-        let mut right = row().items_center().gap(6.0);
-        if paused_reason.is_some() {
-            let resume_lens = Rc::clone(&lens);
-            let resume_id = id.clone();
-            right = right.child(small_button(
-                format!("settings-sandbox-resume-{id}"),
-                tr("settings.plugins_resume"),
-                theme,
-                move |host, _tx| {
-                    resume_lens(host).set_sandbox_plugin_enabled(&resume_id, true);
-                },
-            ));
-        }
-        right = right.child(
-            crate::theme::pica_switch(enabled, name.clone(), false, false, theme, move |host| {
-                toggle_lens(host).set_sandbox_plugin_enabled(&toggle_id, !enabled);
-            })
-            .key(format!("settings-sandbox-toggle-{id}")),
-        );
-
-        let mut card = col()
-            .key(format!("settings-sandbox-card-{id}"))
-            .w_full()
-            .py(10.0)
-            .gap(6.0)
-            .border_sides([1.0, 0.0, 0.0, 0.0], theme.rule.alpha(0.55))
-            .child(
-                row()
-                    .w_full()
-                    .items_center()
-                    .justify_between()
-                    .gap(12.0)
-                    .child(
-                        col()
-                            .grow(1.0)
-                            .min_w(0.0)
-                            .gap(2.0)
-                            .child(
-                                row()
-                                    .items_center()
-                                    .gap(8.0)
-                                    .child(text(name).font(theme.label_sm).color(theme.ink))
-                                    .child(status_pill(
-                                        format!("settings-sandbox-status-{id}"),
-                                        badge_label,
-                                        badge_color,
-                                        theme,
-                                    )),
-                            )
-                            .child(
-                                text(summary.manifest.description.clone())
-                                    .font(theme.detail)
-                                    .color(theme.muted)
-                                    .wrap_anywhere(),
-                            )
-                            .child(
-                                text(metrics_line)
-                                    .key(format!("settings-sandbox-metrics-{id}"))
-                                    .font(theme.detail)
-                                    .color(theme.muted)
-                                    .wrap_anywhere(),
-                            ),
-                    )
-                    .child(right),
-            );
-
-        if let Some(reason) = paused_reason {
-            card = card.child(
-                text(reason)
-                    .key(format!("settings-sandbox-paused-reason-{id}"))
-                    .font(theme.detail)
-                    .color(theme.error)
-                    .wrap_anywhere(),
-            );
-        } else if enabled && let Some(ui_node) = panel.sandbox_last_ui(&id) {
-            let action_lens = Rc::clone(&lens);
-            let action_plugin_id = id.clone();
-            card = card.child(
-                col()
-                    .key(format!("settings-sandbox-preview-{id}"))
-                    .w_full()
-                    .pt(4.0)
-                    .child(crate::plugins::render_plugin_ui_node_with_action(
-                        ui_node,
-                        theme,
-                        move |host: &mut S, action: String, tx: &mut rune::Tx| {
-                            action_lens(host).trigger_sandbox_ui_button(
-                                &action_plugin_id,
-                                &action,
-                                tx,
-                            );
-                        },
-                    )),
-            );
-        }
         section = section.child(card);
     }
     section

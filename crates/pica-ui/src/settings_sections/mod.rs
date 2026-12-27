@@ -244,7 +244,6 @@ impl SettingsSection {
         match self {
             Self::Plugins => {
                 self.row_matches(query, &[PACK_TERMS])
-                    || self.row_matches(query, &[SANDBOX_TERMS])
                     || OFFICIAL_PLUGINS
                         .iter()
                         .any(|p| Self::matches_plugin(query, p))
@@ -264,20 +263,16 @@ impl SettingsSection {
         self.matches_query(query)
             || (self == Self::Typography && crate::settings::typography_target(query).is_some())
             || (self == Self::Plugins
-                && (panel.pack_registry().packs().iter().any(|pack| {
+                && panel.pack_registry().packs().iter().any(|pack| {
                     self.row_matches(
                         query,
                         &[PACK_TERMS, &pack.id, &pack.name, &pack.description],
                     )
-                }) || panel.sandbox_plugin_summaries().iter().any(|summary| {
-                    let m = &summary.manifest;
-                    self.row_matches(query, &[SANDBOX_TERMS, &m.id, &m.name, &m.description])
-                })))
+                }))
     }
 }
 
 const PACK_TERMS: &str = "pack toml layer0 配置包";
-const SANDBOX_TERMS: &str = "sandbox layer1 沙箱";
 
 /// Builds the left navigation rail (visible concrete sections matching the live query).
 pub(crate) fn navigation_rail<S: 'static>(

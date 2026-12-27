@@ -11,7 +11,7 @@ use crate::deadline::StreamTimeout;
 use crate::framing::{FramedConnection, FramedStream, read_json, write_json};
 use crate::http::{HttpDiscoveryRecord, HttpServerConfig, ScopedTokens, TokenScope};
 use crate::protocol::{ClientKind, Handshake, LEGACY_VERSION, PROTOCOL_VERSION, Request, Response};
-use crate::sse::{EventBroadcaster, SseEvent, SseParseError, SseParser};
+use crate::sse::{EventBroadcaster, SseEvent};
 use crate::transport::{IpcError, MAX_HANDSHAKE_BYTES, MAX_MESSAGE_BYTES};
 
 #[derive(Default)]
@@ -248,49 +248,7 @@ fn framing_write_read_handshakes_and_rpc_branches_without_sockets() {
 }
 
 #[test]
-fn sse_parser_and_broadcaster_cover_errors_and_lifecycle() {
-    let mut parser = SseParser::default();
-    let evs = parser
-        .push(b"\xef\xbb\xbf: comment\r\nevent: ping\r\nid: a\x00b\nid: 7\nretry: 1500\nretry: bad\nflag\ndata: hello\ndata: world\n\n")
-        .unwrap();
-    assert_eq!(evs.len(), 1);
-    assert_eq!(evs[0].event.as_deref(), Some("ping"));
-    assert_eq!(evs[0].id.as_deref(), Some("7"));
-    assert_eq!(evs[0].retry_ms, Some(1500));
-    assert_eq!(evs[0].data, "hello\nworld");
-
-    // Trailing frame flushed by finish() without empty line.
-    assert!(parser.push(b"data: tail").unwrap().is_empty());
-    assert_eq!(parser.finish().unwrap().unwrap().data, "tail");
-
-    // LineTooLong discard + finish.
-    let mut line_cap = SseParser::with_limits(8, 64);
-    assert!(matches!(
-        line_cap.push(b"data: 1234567890"),
-        Err(SseParseError::LineTooLong { limit: 8 })
-    ));
-    assert!(line_cap.finish().unwrap().is_none());
-    assert!(matches!(
-        line_cap.push(b"data: 1234567890\n\n"),
-        Err(SseParseError::LineTooLong { limit: 8 })
-    ));
-
-    // FrameTooLarge discard + recovery.
-    let mut frame_cap = SseParser::with_limits(64, 8);
-    assert!(matches!(
-        frame_cap.push(b"data: 12345\ndata: 67890\n"),
-        Err(SseParseError::FrameTooLarge { limit: 8 })
-    ));
-    assert!(frame_cap.finish().unwrap().is_none());
-
-    // Invalid UTF-8.
-    let mut utf8_p = SseParser::new();
-    assert!(matches!(
-        utf8_p.push(b"data: \xff\xfe\n\n"),
-        Err(SseParseError::InvalidUtf8)
-    ));
-
-    // Broadcaster subscribe, publish, drop pruning, and close.
+fn sse_broadcaster_covers_lifecycle() {
     let b = EventBroadcaster::default();
     let sub1 = b.subscribe().unwrap();
     let sub2 = b.subscribe().unwrap();

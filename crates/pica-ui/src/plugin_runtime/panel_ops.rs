@@ -19,10 +19,10 @@ use rune_psychoscript::{Data, Script, ScriptOptions};
 
 use crate::theme::WorkbenchTheme;
 
-use super::backend::load_plugin_sources;
 #[cfg(test)]
 use super::bridge::PanelSnapshotContext;
 use super::bridge::{TransactionBridge, install_three_primitives};
+use super::loader::load_plugin_sources;
 use super::ui_bridge::{
     install_pica_ui_nodes, render_empty_plugin_panel, render_panel_error_card,
     render_plugin_panel_frame,

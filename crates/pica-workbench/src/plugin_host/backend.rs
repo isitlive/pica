@@ -1,15 +1,11 @@
 use std::collections::VecDeque;
-use std::sync::atomic::{AtomicBool, Ordering};
 
 use pica_buffer::{
     BufferOffset, Revision, Rope, SelectionSet, TextEdit, Transaction, TransactionOrigin,
     UndoPolicy,
 };
 
-use super::protocol::{
-    PluginEditProposal, PluginRequest, PluginResponse, SandboxAbort, SandboxContext,
-    SandboxPluginManifest,
-};
+use super::protocol::PluginEditProposal;
 use super::telemetry::PluginHostError;
 use crate::plugin_contract::DORMANT_QUEUE_MAX_BYTES;
 
@@ -161,18 +157,6 @@ impl DormantEventBuffer {
     pub const fn dropped_count(&self) -> u64 {
         self.dropped_count
     }
-}
-
-/// Transactional execution options passed to [`PluginBackend::invoke_backend`]
-/// and [`super::PluginHost::invoke_with_options`].
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct TransactionalExecutionOptions {
-    /// Preview staged edits without committing them to the live buffer.
-    pub dry_run: bool,
-    /// Optional human-readable undo group label for a single atomic `Mod+Z` step.
-    pub undo_group_label: Option<String>,
-    /// Optional expected buffer revision guard.
-    pub expected_revision: Option<Revision>,
 }
 
 /// Result of previewing (`dry_run`) or committing a batched plugin edit
@@ -328,113 +312,4 @@ impl PluginTransactionBatch {
         };
         Ok((updated, outcome))
     }
-}
-
-/// Unified pluggable runtime backend trait implemented by built-in adapters,
-/// `rune-psychoscript` (#502-PR2), and future pure-Rust `wasmi` interpreters
-/// (strictly zero `unsafe`).
-pub trait PluginBackend: Send + Sync + 'static {
-    /// Execution engine category.
-    fn kind(&self) -> PluginBackendKind;
-
-    /// Immutable manifest read statically without instantiating any VM.
-    fn manifest(&self) -> SandboxPluginManifest;
-
-    /// Whether the underlying VM/runtime instance is currently warm in memory.
-    fn is_warm(&self) -> bool;
-
-    /// Lazily instantiates or warms the backend on first trigger.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`SandboxAbort`] if the runtime fails to initialize or compile.
-    fn wake(&self) -> Result<(), SandboxAbort>;
-
-    /// Releases VM/runtime memory when idle or disabled, returning to dormant state.
-    fn reclaim(&self);
-
-    /// Invokes one request on the plugin's background worker thread with
-    /// transactional options (`dry_run`, undo grouping) and resource guardrails.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`SandboxAbort`] on fuel exhaustion, timeout, memory breach, or runtime error.
-    fn invoke_backend(
-        &self,
-        request: &PluginRequest,
-        options: &TransactionalExecutionOptions,
-        ctx: &SandboxContext,
-    ) -> Result<PluginResponse, SandboxAbort>;
-}
-
-/// Adapter bridging any [`SandboxPlugin`] implementation onto [`PluginBackend`]
-/// with [`PluginBackendKind::Builtin`].
-pub struct BuiltinBackendAdapter<P: SandboxPlugin> {
-    plugin: P,
-    warm: AtomicBool,
-}
-
-impl<P: SandboxPlugin> BuiltinBackendAdapter<P> {
-    /// Wraps `plugin` as a [`PluginBackendKind::Builtin`] backend.
-    #[must_use]
-    pub const fn new(plugin: P) -> Self {
-        Self {
-            plugin,
-            warm: AtomicBool::new(false),
-        }
-    }
-}
-
-impl<P: SandboxPlugin> PluginBackend for BuiltinBackendAdapter<P> {
-    fn kind(&self) -> PluginBackendKind {
-        PluginBackendKind::Builtin
-    }
-
-    fn manifest(&self) -> SandboxPluginManifest {
-        self.plugin.manifest()
-    }
-
-    fn is_warm(&self) -> bool {
-        self.warm.load(Ordering::Acquire)
-    }
-
-    fn wake(&self) -> Result<(), SandboxAbort> {
-        self.warm.store(true, Ordering::Release);
-        Ok(())
-    }
-
-    fn reclaim(&self) {
-        self.warm.store(false, Ordering::Release);
-    }
-
-    fn invoke_backend(
-        &self,
-        request: &PluginRequest,
-        _options: &TransactionalExecutionOptions,
-        ctx: &SandboxContext,
-    ) -> Result<PluginResponse, SandboxAbort> {
-        if !self.is_warm() {
-            self.wake()?;
-        }
-        self.plugin.handle(request, ctx)
-    }
-}
-
-/// Trait implemented by every Layer 1 sandbox plugin (whether native reference
-/// prototype or backend adapter).
-pub trait SandboxPlugin: Send + Sync + 'static {
-    /// Immutable manifest describing ID, contribution points, and resource limits.
-    fn manifest(&self) -> SandboxPluginManifest;
-
-    /// Executes one request strictly on a background worker thread.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`SandboxAbort`] on fuel exhaustion, cancellation, memory limit,
-    /// or domain error.
-    fn handle(
-        &self,
-        request: &PluginRequest,
-        ctx: &SandboxContext,
-    ) -> Result<PluginResponse, SandboxAbort>;
 }

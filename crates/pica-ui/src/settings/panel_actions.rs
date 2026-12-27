@@ -8,7 +8,6 @@ use pica_settings::{
     SpellCheckLevel, ThemeSetting,
 };
 use pica_workbench::actions::rebindable_actions;
-use pica_workbench::plugin_host::PluginSummary;
 use pica_workbench::plugin_packs::PackRegistry;
 use rune::TextEdit;
 use rune_kit::{NumberFieldState, ShortcutRecorderState};
@@ -468,49 +467,6 @@ impl SettingsPanel {
             return false;
         };
         if let Err(err) = self.pack_registry.set_enabled(id, enabled) {
-            self.reject(err.to_string());
-            return false;
-        }
-        self.preview_plugins
-            .entry(id.to_owned())
-            .or_insert(previous);
-        self.set_plugin_enabled(id, enabled)
-    }
-
-    /// Snapshots of all registered Layer 1 sandboxed plugins with live metrics.
-    pub(crate) fn sandbox_plugin_summaries(&self) -> Vec<PluginSummary> {
-        self.plugin_host.summaries()
-    }
-
-    /// Most recent declarative native UI output for Layer 1 plugin `id`, if any.
-    pub(crate) fn sandbox_last_ui(
-        &self,
-        id: &str,
-    ) -> Option<&pica_workbench::plugin_host::PluginUiNode> {
-        self.plugin_host
-            .last_response(id)
-            .and_then(|res| res.ui.as_ref())
-    }
-
-    /// Mutable access to the Layer 1 sandbox host (for tests and live invokes).
-    #[cfg(test)]
-    pub(crate) fn plugin_host_mut(&mut self) -> &mut pica_workbench::plugin_host::PluginHost {
-        &mut self.plugin_host
-    }
-
-    /// Toggles a Layer 1 sandbox plugin immediately (unloading its worker and
-    /// freeing memory to `0 B` when disabled, or resetting pause state when
-    /// re-enabled) and records the toggle in `[plugins]`.
-    pub(crate) fn set_sandbox_plugin_enabled(&mut self, id: &str, enabled: bool) -> bool {
-        let Some(previous) = self.plugin_host.metrics(id).map(|m| {
-            matches!(
-                m.status,
-                pica_workbench::plugin_host::PluginRuntimeStatus::Enabled
-            )
-        }) else {
-            return false;
-        };
-        if let Err(err) = self.plugin_host.set_enabled(id, enabled) {
             self.reject(err.to_string());
             return false;
         }

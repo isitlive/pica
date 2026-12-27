@@ -40,7 +40,6 @@ pub mod position;
 pub mod quit;
 /// Byte-budgeted single-flight LRU cache for async sub-renderers.
 pub mod render_queue;
-mod review;
 /// Headless review intelligence: agent attribution, collision summaries, and
 /// `#425` artifact history/diff.
 pub mod review_engine;
@@ -70,7 +69,6 @@ pub use notices::{NoticeCollection, NoticeDraft, NoticeEntry, NoticeKind, Notice
 pub use panel_gate::{PanelGate, Pending};
 pub use position::{LineColumn, line_column};
 pub use quit::{QuitAttempt, QuitConfirmation, QuitDecision, QuitInput};
-pub use review::{ReviewError, ReviewSession};
 pub use review_engine::{
     AgentAttribution, AgentSourceKind, ArtifactDiffLine, ArtifactDiffLineKind, ArtifactDiffReport,
     ArtifactHistoryService, ArtifactHistoryView, ArtifactRestorePlan, ArtifactRestoreResult,

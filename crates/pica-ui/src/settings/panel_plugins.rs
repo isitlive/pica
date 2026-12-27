@@ -1,47 +1,8 @@
-//! Plugin doctor caching, technical-details disclosure, and Layer 1 sandbox UI
-//! button action dispatch for [`SettingsPanel`].
+//! Plugin doctor caching and technical-details disclosure for [`SettingsPanel`].
 
 use super::panel::SettingsPanel;
 
 impl SettingsPanel {
-    /// Dispatches a real interactive [`PluginUiNode::Button`] click into the
-    /// Layer 1 sandbox plugin host and announces user-visible status feedback.
-    pub(crate) fn trigger_sandbox_ui_button(
-        &mut self,
-        plugin_id: &str,
-        action: &str,
-        tx: &mut rune::Tx,
-    ) {
-        let snapshot = pica_workbench::plugin_host::DocumentSnapshot::new(
-            "settings-preview.md",
-            pica_buffer::Revision::default(),
-            "",
-        );
-        match self.plugin_host.invoke(
-            plugin_id,
-            pica_workbench::plugin_host::PluginRequest::Action {
-                action: action.to_owned(),
-                snapshot,
-            },
-        ) {
-            Ok(_) => {
-                let msg = crate::i18n::tr_fmt!(
-                    "plugins_runtime.plugin_button_triggered",
-                    action => action;
-                    "Plugin action invoked"
-                );
-                self.error = None;
-                self.status = Some(msg.clone());
-                tx.announce(msg, rune::LiveRegion::Polite);
-            }
-            Err(err) => {
-                let msg = err.to_string();
-                self.reject(msg.clone());
-                tx.announce(msg, rune::LiveRegion::Assertive);
-            }
-        }
-    }
-
     /// Whether technical details (raw permission IDs, paths, hashes) are expanded
     /// for external plugin `id` in Settings → Plugins.
     #[must_use]
@@ -78,9 +39,6 @@ impl SettingsPanel {
         let mut live = pica_workbench::plugin_doctor::LiveRuntimeSnapshot::default();
         if let super::forms::ExportHealthState::Checked(status) = &self.export_health {
             live.export_runtime_status = Some(status.clone());
-        }
-        for summary in self.plugin_host.summaries() {
-            live.metrics.insert(summary.manifest.id, summary.metrics);
         }
         let report = pica_workbench::plugin_doctor::run_plugin_doctor(
             &self.draft.plugins,

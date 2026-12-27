@@ -22,9 +22,7 @@ use std::time::{Duration, Instant};
 
 use crate::common::{DaemonStopGuard, run, run_daemon_start, s, workspace};
 use pica_cli::Outcome;
-use pica_ipc::{
-    Endpoint, HttpDiscoveryRecord, Request, Response, SingleInstance, SseParser, TokenScope,
-};
+use pica_ipc::{Endpoint, HttpDiscoveryRecord, Request, Response, SingleInstance, TokenScope};
 use pica_mcp::{McpServer, ServerConfig, WriteMode};
 use pica_workspace::{WorkspaceConfig, WorkspaceSession};
 use serde_json::{Value, json};
@@ -451,20 +449,22 @@ fn daemon_serve_exposes_http_v1_scoped_tokens_and_live_sse_events() {
     let (se, ve) = http_call(addr, "POST", "/v1/rpc", Some(agent_tok), Some(&edit_body));
     assert_eq!(se, 200, "{ve}");
 
-    let mut parser = SseParser::new();
-    let mut events = Vec::new();
-    let mut buf = [0_u8; 16];
+    let mut sse_buf = Vec::new();
+    let mut buf = [0_u8; 64];
     let deadline = Instant::now() + Duration::from_secs(3);
-    while events.is_empty() && Instant::now() < deadline {
+    let mut saw_saved = false;
+    while !saw_saved && Instant::now() < deadline {
         let n = sse.read(&mut buf).expect("read sse frame");
         assert!(n > 0);
-        events.extend(parser.push(&buf[..n]).expect("parse sse"));
+        sse_buf.extend_from_slice(&buf[..n]);
+        if String::from_utf8_lossy(&sse_buf).contains("event: document_saved") {
+            saw_saved = true;
+        }
     }
     assert!(
-        events
-            .iter()
-            .any(|e| e.event.as_deref() == Some("document_saved")),
-        "expected document_saved SSE event, got {events:?}"
+        saw_saved,
+        "expected document_saved SSE event, got {:?}",
+        String::from_utf8_lossy(&sse_buf)
     );
     drop(sse);
 

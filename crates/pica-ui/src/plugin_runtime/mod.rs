@@ -2,8 +2,6 @@
 //! opt-in `script-plugins` Cargo feature so default desktop builds stay lean.
 
 #[cfg(feature = "script-plugins")]
-pub(crate) mod backend;
-#[cfg(feature = "script-plugins")]
 pub(crate) mod bridge;
 #[cfg(feature = "script-plugins")]
 mod bridge_ops;
@@ -11,6 +9,8 @@ mod bridge_ops;
 mod graph_guard;
 #[cfg(feature = "script-plugins")]
 pub(crate) mod http_proxy;
+#[cfg(feature = "script-plugins")]
+mod loader;
 #[cfg(feature = "script-plugins")]
 mod panel_ops;
 #[cfg(feature = "script-plugins")]

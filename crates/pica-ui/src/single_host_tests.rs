@@ -16,8 +16,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use pica_ipc::{
-    Endpoint, HttpDiscoveryRecord, IpcClient, SingleInstance, SseParser, TokenScope,
-    redact_sensitive_json,
+    Endpoint, HttpDiscoveryRecord, IpcClient, SingleInstance, TokenScope, redact_sensitive_json,
 };
 use rune::{Env, Tx};
 use serde_json::{Value, json};
@@ -518,19 +517,22 @@ fn read_only_probes_trigger_zero_extra_redraws_and_http_sse_enforces_scopes_and_
         }),
     );
 
-    // Feed SSE bytes in tiny 3-byte chunks (splitting UTF-8 sequences!) into SseParser.
-    let mut parser = SseParser::new();
-    let mut received = Vec::new();
-    let mut chunk = [0_u8; 3];
+    // Read raw SSE bytes until the frame terminator `\n\n` arrives.
+    let mut sse_buf = Vec::new();
+    let mut chunk = [0_u8; 64];
     let deadline = Instant::now() + Duration::from_secs(3);
-    while received.is_empty() && Instant::now() < deadline {
+    while !sse_buf.windows(2).any(|w| w == b"\n\n") && Instant::now() < deadline {
         let n = sse_stream.read(&mut chunk).expect("read sse event");
         assert!(n > 0, "SSE closed prematurely");
-        received.extend(parser.push(&chunk[..n]).expect("parse sse"));
+        sse_buf.extend_from_slice(&chunk[..n]);
     }
-    assert_eq!(received.len(), 1);
-    assert_eq!(received[0].event.as_deref(), Some("document_saved"));
-    let ev_json: Value = serde_json::from_str(&received[0].data).unwrap();
+    let frame = String::from_utf8(sse_buf).expect("valid utf8 sse frame");
+    assert!(frame.contains("event: document_saved"), "{frame}");
+    let data = frame
+        .lines()
+        .find_map(|line| line.strip_prefix("data: "))
+        .expect("sse data line");
+    let ev_json: Value = serde_json::from_str(data).unwrap();
     assert_eq!(ev_json["path"], "笔记🙂.md");
     assert_eq!(ev_json["api_token"], "[redacted]");
 

@@ -16,10 +16,7 @@ use std::time::{Duration, Instant};
 use pica_buffer::Revision;
 use pica_settings::{ExternalPluginSource, Language, ThemeSetting};
 use pica_workbench::plugin_contract::{DORMANT_QUEUE_MAX_BYTES, MAX_PRINT_BYTES};
-use pica_workbench::plugin_host::{
-    DocumentSnapshot, DormantLifecycleState, ExecutionLimits, PluginBackend, PluginBackendKind,
-    PluginHost, PluginRuntimeStatus, SandboxPluginManifest,
-};
+use pica_workbench::plugin_host::{DocumentSnapshot, DormantLifecycleState, PluginRuntimeStatus};
 use pica_workbench::plugin_security::{
     ApprovalReason, ManifestPermissionRequest, PluginApprovalStore, SecretValue, SecretVault,
 };
@@ -32,7 +29,6 @@ use crate::plugin_approval_ui::{
     APPROVAL_CARD_KEY, APPROVAL_HASH_BANNER_KEY, APPROVAL_SELF_DESC_KEY, APPROVAL_VERIFIED_KEY,
     ApprovalKeyAction, PluginApprovalModalState, SETTLE_GUARD_MS,
 };
-use crate::plugin_runtime::backend::PsychoscriptPluginBackend;
 use crate::plugin_runtime::bridge::PanelSnapshotContext;
 use crate::plugin_runtime::http_proxy::PluginHttpResponse;
 use crate::plugin_runtime::ui_bridge::{PLUGIN_PANEL_ERROR_KEY, PLUGIN_PANEL_ROOT_KEY};
@@ -462,39 +458,6 @@ fn resource_guardrails_stop_infinite_loop_oom_print_cap_circuit_breaker_and_work
         rt.invoke_command("ext.abuse", "flood_print", &mut ws, Some(doc_id), false),
         Err(ExternalPluginRuntimeError::Paused { .. })
     ));
-
-    let manifest = SandboxPluginManifest {
-        id: "ext.worker.js".into(),
-        name: "Worker JS".into(),
-        version: "1.0.0".into(),
-        description: "Background PsychoScript backend".into(),
-        layer: 1,
-        fenced_languages: vec!["js-card".into()],
-        panel_title: Some("Worker Panel".into()),
-        permissions: vec!["doc.read".into(), "ui.fenced_block".into()],
-        limits: ExecutionLimits::default(),
-    };
-    let backend = Arc::new(PsychoscriptPluginBackend::new(
-        manifest,
-        "worker.js",
-        r#"module.exports = { handle(req) { const g = JSON.parse(__guide());
-  return { ui: { type: "card", title: req.kind + ":" + (req.language || req.path),
-    badge: "ops=" + g.operations.length, tone: "accent",
-    children: [{ type: "text", content: req.body || "panel", tone: "default", bold: false }] } }; }};"#,
-    ));
-    assert_eq!(backend.kind(), PluginBackendKind::Psychoscript);
-    assert!(!backend.is_warm());
-    let mut host = PluginHost::new();
-    host.register_backend(Arc::clone(&backend) as Arc<dyn PluginBackend>, true)
-        .unwrap();
-    assert!(!backend.is_warm());
-    let resp = host
-        .render_fenced_block("js-card", "hello worker")
-        .unwrap()
-        .expect("fenced response");
-    assert!(backend.is_warm() && resp.ui.is_some());
-    backend.reclaim();
-    assert!(!backend.is_warm());
 }
 
 #[test]

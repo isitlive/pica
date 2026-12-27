@@ -1084,80 +1084,6 @@ body = "Hello Pica"
         true,
     );
 
-    struct TestFixturePlugin;
-    impl pica_workbench::plugin_host::SandboxPlugin for TestFixturePlugin {
-        fn manifest(&self) -> pica_workbench::plugin_host::SandboxPluginManifest {
-            pica_workbench::plugin_host::SandboxPluginManifest {
-                id: "pica.test.fixture-card".to_owned(),
-                name: "Fixture Card".to_owned(),
-                version: "1.0.0".to_owned(),
-                description: "Test-only fixture sandbox plugin".to_owned(),
-                layer: 1,
-                fenced_languages: vec!["fixture-card".to_owned()],
-                panel_title: Some("Fixture Panel".to_owned()),
-                permissions: vec!["doc.read".to_owned(), "ui.fenced_block".to_owned()],
-                limits: pica_workbench::plugin_host::ExecutionLimits::default(),
-            }
-        }
-        fn handle(
-            &self,
-            request: &pica_workbench::plugin_host::PluginRequest,
-            ctx: &pica_workbench::plugin_host::SandboxContext,
-        ) -> Result<
-            pica_workbench::plugin_host::PluginResponse,
-            pica_workbench::plugin_host::SandboxAbort,
-        > {
-            ctx.consume_fuel(5)?;
-            let title = match request {
-                pica_workbench::plugin_host::PluginRequest::RenderFencedBlock { body, .. } => {
-                    body.lines().next().unwrap_or("Card").to_owned()
-                }
-                pica_workbench::plugin_host::PluginRequest::RenderPanel { snapshot } => {
-                    snapshot.path.clone()
-                }
-                pica_workbench::plugin_host::PluginRequest::Action { action, .. } => action.clone(),
-            };
-            Ok(pica_workbench::plugin_host::PluginResponse {
-                ui: Some(pica_workbench::plugin_host::PluginUiNode::Card {
-                    title,
-                    subtitle: None,
-                    badge: Some("OK".to_owned()),
-                    tone: pica_workbench::plugin_host::UiTone::Accent,
-                    children: vec![pica_workbench::plugin_host::PluginUiNode::Text {
-                        content: "Native Rune card.".to_owned(),
-                        tone: pica_workbench::plugin_host::UiTone::Default,
-                        bold: false,
-                    }],
-                }),
-                proposals: Vec::new(),
-                memory_bytes: 512,
-            })
-        }
-    }
-
-    let _ = p.plugin_host_mut().register(TestFixturePlugin, true);
-    let card_res = p
-        .plugin_host_mut()
-        .render_fenced_block("fixture-card", "title: Metrics OK\nNative Rune card.")
-        .unwrap()
-        .expect("fixture-card output");
-    let stats_res = p
-        .plugin_host_mut()
-        .render_panel(
-            "pica.test.fixture-card",
-            pica_workbench::plugin_host::DocumentSnapshot::new(
-                "note.md",
-                pica_buffer::Revision::new(1),
-                "# Hello\n\n测试正文内容\n",
-            ),
-        )
-        .unwrap();
-
-    // Render both declarative PluginUiNode outputs natively with Rune (zero WebView).
-    let theme = WorkbenchTheme::new(false);
-    let _card_el = crate::plugins::render_plugin_ui_node(card_res.ui.as_ref().unwrap(), theme);
-    let _stats_el = crate::plugins::render_plugin_ui_node(stats_res.ui.as_ref().unwrap(), theme);
-
     let mut rt = runtime(p);
     let pack_metrics = element(&rt, "settings-pack-metrics-pack.test-observability");
     assert!(
@@ -1168,51 +1094,16 @@ body = "Hello Pica"
         "expected pack metrics text, got {:?}",
         pack_metrics.text
     );
-    let sandbox_metrics = element(&rt, "settings-sandbox-metrics-pica.test.fixture-card");
-    assert!(
-        sandbox_metrics
-            .text
-            .as_deref()
-            .is_some_and(|t| t.contains("P95") && t.contains("Timeouts 0")),
-        "expected sandbox metrics text, got {:?}",
-        sandbox_metrics.text
-    );
 
-    // One-click disable immediately releases memory for both Layer 0 pack and Layer 1 plugin.
+    // One-click disable immediately releases memory for the Layer 0 pack.
     assert!(
         rt.state
             .panel
             .set_pack_enabled("pack.test-observability", false)
     );
     assert_eq!(rt.state.panel.pack_registry().total_memory_bytes(), 0);
-    assert!(
-        rt.state
-            .panel
-            .set_sandbox_plugin_enabled("pica.test.fixture-card", false)
-    );
-    let disabled_summary = rt
-        .state
-        .panel
-        .sandbox_plugin_summaries()
-        .into_iter()
-        .find(|s| s.manifest.id == "pica.test.fixture-card")
-        .unwrap();
-    assert_eq!(disabled_summary.metrics.memory_bytes, 0);
-    assert_eq!(
-        disabled_summary.metrics.status,
-        pica_workbench::plugin_host::PluginRuntimeStatus::Disabled
-    );
     rt.state.panel.reload();
     assert!(rt.state.panel.pack_registry().total_memory_bytes() > 0);
-    assert_eq!(
-        rt.state
-            .panel
-            .plugin_host_mut()
-            .metrics("pica.test.fixture-card")
-            .unwrap()
-            .status,
-        pica_workbench::plugin_host::PluginRuntimeStatus::Enabled
-    );
 }
 
 #[test]

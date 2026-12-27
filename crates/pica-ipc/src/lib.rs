@@ -30,10 +30,7 @@ pub use redaction::{
     REDACTED_PLACEHOLDER, Redacted, constant_time_eq, constant_time_str_eq, is_sensitive_key,
     redact_sensitive_json, redact_sensitive_json_in_place,
 };
-pub use sse::{
-    EventBroadcaster, EventSubscription, SSE_MAX_FRAME_BYTES, SSE_MAX_LINE_BYTES, SseEvent,
-    SseParseError, SseParser,
-};
+pub use sse::{EventBroadcaster, EventSubscription, SseEvent};
 #[cfg(test)]
 mod coverage_tests;
 

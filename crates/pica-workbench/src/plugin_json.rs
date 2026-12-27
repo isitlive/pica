@@ -104,13 +104,6 @@ impl JsonValue {
         }
     }
 
-    pub(crate) fn as_f64(&self) -> Option<f64> {
-        match self {
-            Self::Number(n) => Some(*n),
-            _ => None,
-        }
-    }
-
     pub(crate) fn as_u64(&self) -> Option<u64> {
         match self {
             Self::Number(n) if n.is_finite() && *n >= 0.0 && n.fract() == 0.0 => {
