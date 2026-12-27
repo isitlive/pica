@@ -17,12 +17,23 @@ pub(super) fn render_dock_pane(
     let pane = window.sub.dock.panes.get(&slot);
     let active_tab = pane.and_then(crate::dock::DockPane::active_tab).cloned();
 
+    let strip_key = format!("{}-tabs", slot.key());
     let mut header_tabs = row()
+        .key(strip_key.clone())
+        .role("tablist")
+        .label(tr("a11y.open_documents"))
         .grow(1.0)
         .min_w(0.0)
         .gap(2.0)
         .items_center()
         .scroll_x();
+    if let Some(tab) = active_tab.as_ref() {
+        let active_key = format!("{}-tab-{}", slot.key(), tab.tab_key());
+        let strip = strip_key.clone();
+        header_tabs = header_tabs.on_layout_tx(move |_: &mut WorkbenchState, _, tx| {
+            tx.scroll_into_view_in(strip.clone(), active_key.clone());
+        });
+    }
     let mut several = false;
     if let Some(p) = pane {
         several = p.tab_count() > 1;
@@ -55,7 +66,7 @@ pub(super) fn render_dock_pane(
             let mut label_row = row()
                 .role("tab")
                 .label(help.clone())
-                .help(help)
+                .help(help.clone())
                 .focusable(true)
                 .checked(is_tab_active)
                 .grow(1.0)
@@ -225,7 +236,7 @@ pub(super) fn render_dock_pane(
                 .children(several.then(|| {
                     button_base(
                         format!("{}-close-{}", slot.key(), tab.tab_key()),
-                        tr("tabs.close"),
+                        crate::i18n::tr_fmt!("a11y.close_tab", name=>help),
                         theme,
                     )
                     .size(18.0, 18.0)
@@ -242,6 +253,14 @@ pub(super) fn render_dock_pane(
                     )
                 }))
                 .child(label_row);
+            // Reveal on insertion without fighting manual scrolling through other tabs.
+            if is_tab_active {
+                let strip = strip_key.clone();
+                let key = format!("{}-tab-{}", slot.key(), tab.tab_key());
+                split_pill = split_pill.on_mount(move |_: &mut WorkbenchState, tx| {
+                    tx.scroll_into_view_in(strip.clone(), key.clone());
+                });
+            }
             if let Some((oy, blur, color)) = tc.shadow {
                 split_pill = split_pill.shadow(oy, blur, color);
             }

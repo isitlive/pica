@@ -11,6 +11,7 @@ use super::types::{DisplayRow, DisplayRowKind, ProblemsCommand};
 pub(super) fn render_display_row<S: 'static>(
     display_row: &DisplayRow,
     scanning: bool,
+    compact: bool,
     theme: WorkbenchTheme,
     kit: &Kit,
     on_command: impl Fn(&mut S, ProblemsCommand, &mut Tx) + Clone + 'static,
@@ -32,7 +33,7 @@ pub(super) fn render_display_row<S: 'static>(
             };
             let mut header = row()
                 .w_full()
-                .px(20.0)
+                .px(if compact { 8. } else { 20. })
                 .py(8.0)
                 .items_center()
                 .gap(8.0)
@@ -42,6 +43,7 @@ pub(super) fn render_display_row<S: 'static>(
                     text(path.as_str().to_owned())
                         .font(theme.ui_strong)
                         .color(theme.ink)
+                        .min_w(0.)
                         .truncate()
                         .shrink(),
                 )
@@ -83,13 +85,14 @@ pub(super) fn render_display_row<S: 'static>(
             diagnostic,
             *expanded,
             scanning,
+            compact,
             theme,
             kit,
             on_command,
         ),
         DisplayRowKind::SkippedHeader { count } => row()
             .w_full()
-            .px(20.0)
+            .px(if compact { 8. } else { 20. })
             .py(10.0)
             .items_center()
             .gap(8.0)
@@ -130,6 +133,7 @@ fn render_diagnostic_row<S: 'static>(
     diagnostic: &Diagnostic,
     expanded: bool,
     scanning: bool,
+    compact: bool,
     theme: WorkbenchTheme,
     kit: &Kit,
     on_command: impl Fn(&mut S, ProblemsCommand, &mut Tx) + Clone + 'static,
@@ -167,11 +171,32 @@ fn render_diagnostic_row<S: 'static>(
             .color(theme.muted),
     );
 
+    let keyboard_cmd = reveal_cmd.clone();
     let jump_area = button_base(
         format!("problem-jump-{file_index}-{diagnostic_index}"),
-        message.clone(),
+        if compact {
+            format!("{sev_label} {} {message}", diagnostic.code.as_str())
+        } else {
+            format!("{sev_label} {message} {}", diagnostic.code.as_str())
+        },
         theme,
     )
+    .on_key(move |s: &mut S, event, tx| {
+        if event.key == rune::Key::Enter {
+            if !tx.key_repeat() {
+                keyboard_cmd(
+                    s,
+                    ProblemsCommand::Reveal {
+                        file_index,
+                        diagnostic_index,
+                    },
+                    tx,
+                );
+            }
+            return true;
+        }
+        false
+    })
     .grow(1.0)
     .min_w(0.0)
     .items_center()
@@ -189,35 +214,46 @@ fn render_diagnostic_row<S: 'static>(
             },
             tx,
         )
-    })
-    .child(
-        Badge::new(sev_label.clone())
-            .variant(sev_variant)
-            .build(kit),
-    )
-    .child(
-        text(message.clone())
-            .font(theme.ui)
-            .color(theme.ink)
-            .truncate()
-            .shrink(),
-    )
-    .child(
-        Badge::new(diagnostic.code.as_str())
-            .variant(BadgeVariant::Subtle)
-            .mono()
-            .build(kit),
-    );
+    });
+    let severity = Badge::new(sev_label.clone())
+        .variant(sev_variant)
+        .build(kit);
+    let code = Badge::new(diagnostic.code.as_str())
+        .variant(BadgeVariant::Subtle)
+        .mono()
+        .build(kit);
+    let msg = text(message.clone())
+        .font(theme.ui)
+        .color(theme.ink)
+        .min_w(0.);
+    let jump_area = if compact {
+        jump_area.child(
+            col()
+                .w_full()
+                .min_w(0.)
+                .gap(4.)
+                .child(row().gap(6.).items_center().child(severity).child(code))
+                .child(msg.w_full().wrap_anywhere()),
+        )
+    } else {
+        jump_area
+            .child(severity)
+            .child(msg.truncate().shrink())
+            .child(code)
+    };
 
     let mut summary_row = row()
         .w_full()
-        .px(16.0)
+        .px(if compact { 6. } else { 16. })
         .py(5.0)
         .items_center()
         .gap(6.0)
         .child(disclosure)
         .child(jump_area);
-    if !expanded && let Some((action_index, action)) = inline_quickfix(diagnostic) {
+    if !compact
+        && !expanded
+        && let Some((action_index, action)) = inline_quickfix(diagnostic)
+    {
         let fix_cmd = on_command.clone();
         summary_row = summary_row.child(
             Button::new(fix_title(diagnostic, action))
@@ -252,8 +288,8 @@ fn render_diagnostic_row<S: 'static>(
         let mut details = col()
             .key(format!("problem-details-{file_index}-{diagnostic_index}"))
             .w_full()
-            .pl(44.0)
-            .pr(20.0)
+            .pl(if compact { 12. } else { 44. })
+            .pr(if compact { 10. } else { 20. })
             .pb(12.0)
             .gap(6.0)
             .child(
@@ -262,11 +298,17 @@ fn render_diagnostic_row<S: 'static>(
                     .color(theme.ink)
                     .wrap_anywhere(),
             )
-            .child(text(rule_line).font(theme.detail).color(theme.muted));
+            .child(
+                text(rule_line)
+                    .font(theme.detail)
+                    .color(theme.muted)
+                    .wrap_anywhere(),
+            );
         for (i, (name, value)) in diagnostic.args.iter().enumerate() {
             details = details.child(
                 text(format!("{name}: {value}"))
                     .key(format!("arg-{i}"))
+                    .wrap_anywhere()
                     .font(theme.detail)
                     .color(theme.muted),
             );

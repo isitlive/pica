@@ -242,6 +242,7 @@ pub(crate) fn dispatch_command_effect(
                 PaneTab::Problems,
                 false,
             );
+            tx.focus_when_shown(crate::problems::PROBLEMS_PAGE_KEY, false);
         }
         CommandEffect::OpenGlossaryBrowser if state.is_workspace_session(window_key) => {
             state.with_window_ctx(window_key, |ctx| {

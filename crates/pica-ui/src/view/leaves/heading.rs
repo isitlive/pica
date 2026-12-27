@@ -59,7 +59,7 @@ pub(super) fn frame(
                 leaf.index
             ))
             .role("note")
-            .label(format!("Heading level {clamped_level}"))
+            .label(crate::i18n::tr_fmt!("a11y.heading",level => clamped_level))
             .w(24.0)
             .h(badge_h)
             .center()

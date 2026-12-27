@@ -19,12 +19,13 @@ pub(in crate::view) fn tab_view(
     index: usize,
     theme: WorkbenchTheme,
 ) -> El {
+    let unknown = crate::i18n::tr("a11y.unknown_document");
     let path = state
         .document_path(id)
-        .map_or("Unknown document", |path| path.as_str());
+        .map_or(unknown.as_str(), |path| path.as_str());
     let title = state
         .document_path(id)
-        .map_or("Unknown document", |path| path.file_name());
+        .map_or(unknown.as_str(), |path| path.file_name());
     let dirty = state.document_is_dirty(id).unwrap_or(false);
     let tc = theme.tab_chrome(active);
     let title_font = theme.tab_label_font(active, is_preview);
@@ -32,7 +33,7 @@ pub(in crate::view) fn tab_view(
     let wk_ctx = wk.clone();
     let close_btn = super::super::titlebar::tab_close_button(
         close_key(id),
-        format!("Close {path}"),
+        crate::i18n::tr_fmt!("a11y.close_tab", name=>path),
         tc.close_icon,
         theme,
         move |state, tx| {
@@ -63,8 +64,16 @@ pub(in crate::view) fn tab_view(
         .role("tab")
         .label(format!(
             "{path}{}{}",
-            if dirty { ", unsaved changes" } else { "" },
-            if is_preview { ", preview" } else { "" }
+            if dirty {
+                crate::i18n::tr("a11y.unsaved_suffix")
+            } else {
+                String::new()
+            },
+            if is_preview {
+                crate::i18n::tr("a11y.preview_suffix")
+            } else {
+                String::new()
+            }
         ))
         .checked(active)
         .position_in_set(index + 1, state.tabs().tabs().len())
@@ -126,7 +135,11 @@ pub(in crate::view) fn tab_view(
                 } else {
                     Color::TRANSPARENT
                 })
-                .label(if dirty { "Unsaved" } else { "Saved" }),
+                .label(crate::i18n::tr(if dirty {
+                    "a11y.unsaved"
+                } else {
+                    "a11y.saved"
+                })),
         );
     let mut pill = row()
         .key(tab_item_key(id))
@@ -202,7 +215,7 @@ pub(in crate::view) fn surface_tab_view(
         }))
         .child(super::super::titlebar::tab_close_button(
             format!("close-surface-tab-{}", tab.tab_key()),
-            "Close tab".to_owned(),
+            crate::i18n::tr_fmt!("a11y.close_tab", name=>title),
             tc.close_icon,
             theme,
             wk.on_tx(move |s, k, tx| {

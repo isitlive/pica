@@ -288,6 +288,7 @@ pub(super) fn render_surface(
         ActiveSurface::Problems => crate::problems::view::<WorkbenchState>(
             state,
             theme,
+            estimated_pane_width(window, pane_slot),
             wk.read(|w| &w.sub.problems),
             wk.on_action_tx(dispatch_problems_command),
         ),

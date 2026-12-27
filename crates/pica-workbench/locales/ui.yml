@@ -1177,6 +1177,9 @@ problems:
   workspace_description:
     en: "Scan every listed Markdown file. Open documents use their current in-memory text; safe fixes are validated again before each per-file transaction."
     zh-CN: "扫描所有列出的 Markdown 文件。打开的文档使用当前内存文本；安全修复会在每个文件事务前重新校验。"
+  scan_short:
+    en: "Scan"
+    zh-CN: "扫描"
   scan:
     en: "Scan workspace"
     zh-CN: "扫描工作区"
@@ -1540,6 +1543,74 @@ pdf:
   page_link_label:
     en: "%{name} · page %{page}"
     zh-CN: "%{name} · 第 %{page} 页"
+
+a11y:
+  navigation:
+    en: "Workbench navigation"
+    zh-CN: "工作台导航"
+  open_documents:
+    en: "Open documents"
+    zh-CN: "打开的文档"
+  workspace:
+    en: "Pica writing workspace"
+    zh-CN: "Pica 写作工作区"
+  launcher:
+    en: "Pica launcher"
+    zh-CN: "Pica 启动台"
+  settings:
+    en: "Pica settings"
+    zh-CN: "Pica 设置"
+  syntax_studio:
+    en: "Pica Syntax Studio"
+    zh-CN: "Pica 语法工作台"
+  outline:
+    en: "Document outline"
+    zh-CN: "文档大纲"
+  headings:
+    en: "Document headings"
+    zh-CN: "文档标题列表"
+  glossary:
+    en: "Document glossary"
+    zh-CN: "文档术语表"
+  diff_mode:
+    en: "Diff view mode"
+    zh-CN: "差异视图模式"
+  agent_changes:
+    en: "Agent changes review"
+    zh-CN: "审阅智能体更改"
+  document:
+    en: "Document: %{path}"
+    zh-CN: "文档 %{path}"
+  heading:
+    en: "Heading level %{level}"
+    zh-CN: "%{level} 级标题"
+  image:
+    en: "Image: %{name}"
+    zh-CN: "图片 %{name}"
+  table:
+    en: "Table: %{rows} rows, %{columns} columns"
+    zh-CN: "表格，%{rows} 行，%{columns} 列"
+  editor:
+    en: "Edit %{path}. Type to edit, click to place the caret or drag to select."
+    zh-CN: "编辑 %{path}。用键盘输入，单击定位光标，拖动选择文本。"
+  close_tab:
+    en: "Close %{name}"
+    zh-CN: "关闭 %{name}"
+  unsaved_suffix:
+    en: ", unsaved changes"
+    zh-CN: "，有未保存的更改"
+  preview_suffix:
+    en: ", preview"
+    zh-CN: "，预览"
+  unsaved:
+    en: "Unsaved"
+    zh-CN: "未保存"
+  saved:
+    en: "Saved"
+    zh-CN: "已保存"
+  unknown_document:
+    en: "Unknown document"
+    zh-CN: "未知文档"
 
 shell:
   quick_note_badge:

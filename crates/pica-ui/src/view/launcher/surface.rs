@@ -377,7 +377,7 @@ fn launcher_settings_view(
         crate::settings_host::panel_view_with_backup(window_view, cx, wk, backup, true);
     let root_el = col()
         .key("workbench")
-        .label("Pica settings")
+        .label(crate::i18n::tr("a11y.settings"))
         .w_full()
         .h_full()
         .fill(theme.canvas)
@@ -408,7 +408,7 @@ fn launcher_syntax_studio_view(
     );
     let root_el = col()
         .key("workbench")
-        .label("Pica Syntax Studio")
+        .label(crate::i18n::tr("a11y.syntax_studio"))
         .w_full()
         .h_full()
         .fill(theme.canvas)
@@ -548,7 +548,7 @@ pub(in crate::view) fn welcome_window_view(
     let wk_drop = wk.clone();
     let root_el = col()
         .key("workbench")
-        .label("Pica launcher")
+        .label(crate::i18n::tr("a11y.launcher"))
         .w_full()
         .h_full()
         .fill(theme.canvas)

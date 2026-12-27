@@ -272,7 +272,7 @@ pub(crate) fn activity_bar_view(
     col()
         .key("activity-bar")
         .role("toolbar")
-        .label("Workbench navigation")
+        .label(crate::i18n::tr("a11y.navigation"))
         .w(42.0)
         .h_full()
         .fill(theme.canvas)

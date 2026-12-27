@@ -297,7 +297,7 @@ pub(crate) fn glossary_block_card<S: 'static>(
     let mut card = col()
         .key(format!("{key_prefix}glossary-card-{idx}"))
         .role("region")
-        .label("Document glossary")
+        .label(crate::i18n::tr("a11y.glossary"))
         .w_full()
         .min_w(0.0)
         .py(10.0)

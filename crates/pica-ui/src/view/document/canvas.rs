@@ -340,9 +340,7 @@ fn document_view_inner(
         .motion(rune::Spring::NONE)
         .instant_changes()
         .role("document")
-        .label(format!(
-            "Edit {path}. Keyboard editing; pointer clicks place the caret, dragging selects."
-        ))
+        .label(crate::i18n::tr_fmt!("a11y.editor",path=>path))
         .focusable(true)
         .w_full()
         .min_h(260.0)
@@ -499,7 +497,7 @@ fn document_view_inner(
     let mut scroll_viewport = col()
         .key(scroll_key.clone())
         .role("region")
-        .label(format!("Document: {path}"))
+        .label(crate::i18n::tr_fmt!("a11y.document",path => path))
         .w_full()
         .grow(1.0)
         .min_h(0.0)

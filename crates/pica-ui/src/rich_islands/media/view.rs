@@ -145,7 +145,7 @@ pub(crate) fn media_island_view_scoped<S: 'static>(
                 .key(format!("{key}-image"))
                 .motion(rune::Spring::NONE)
                 .role("img")
-                .label(format!("Image: {display_name}"))
+                .label(crate::i18n::tr_fmt!("a11y.image",name => display_name))
                 .w(width)
                 .h(height)
                 .radius(7.0)
