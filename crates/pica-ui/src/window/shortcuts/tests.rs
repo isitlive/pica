@@ -485,3 +485,107 @@ fn full_state_graph_closure_exposes_g1_to_g6_nodes_and_traces_in_status_json() {
     );
     assert!(rt.doc_text(doc_id).contains("你好"));
 }
+
+#[test]
+fn notebook_search_shortcuts_focus_inputs_without_searching_sibling_files() {
+    use crate::workbench_host::WindowSessionMode;
+    for mode in [
+        WindowSessionMode::SingleFile {
+            file_rel: "first.md".into(),
+        },
+        WindowSessionMode::QuickNote {
+            session_placeholders: Default::default(),
+        },
+    ] {
+        let mut rt = note();
+        let doc = rt.active_doc();
+        rt.main_win_mut().sub.session_mode = mode;
+        rt.focus_editor();
+        rt.press_cmd('a');
+        rt.press_cmd('p');
+        rt.settle();
+        assert!(rt.element(crate::quick_open::QUICK_OPEN_QUERY_KEY).focused);
+        assert!(rt.settle_until(3000, 2, |r| {
+            !r.state.windows[crate::state::MAIN_WINDOW_KEY]
+                .sub
+                .quick_open
+                .rows()
+                .is_empty()
+        }));
+        assert!(
+            rt.main_win()
+                .sub
+                .quick_open
+                .rows()
+                .iter()
+                .all(|r| r.path == "first.md")
+        );
+        rt.press_key(Key::Text("second".to_owned()));
+        rt.press_key(Key::Escape);
+        rt.settle();
+        rt.focus_editor();
+        rt.press(crate::test_support::shortcut_shift_key('f'));
+        rt.settle();
+        assert!(rt.element(crate::find::QUERY_KEY).focused);
+        rt.press_cmd('a');
+        rt.press_key(Key::Text("topic".to_owned()));
+        assert_eq!(rt.doc_text(doc), "# First");
+        assert!(!rt.state.workspace.document(doc).unwrap().is_dirty());
+    }
+}
+
+#[test]
+fn workspace_search_keeps_focus_across_the_docked_width_threshold() {
+    use crate::workspace_search::SEARCH_FIELD_KEY;
+    for (initial, next) in [(781., 900.), (782., 640.)] {
+        let mut rt = note();
+        let doc = rt.active_doc();
+        rt.press_cmd('\\');
+        rt.resize_settled((initial, 550.), 1.);
+        assert_eq!(rt.main_win().sub.dock.pane_count(), 2);
+        rt.focus_editor();
+        rt.press_cmd('a');
+        rt.press(crate::test_support::shortcut_shift_key('f'));
+        rt.settle();
+        assert!(rt.element(SEARCH_FIELD_KEY).focused);
+        rt.resize_settled((next, 550.), 1.);
+        assert!(rt.element(SEARCH_FIELD_KEY).focused);
+        rt.press_cmd('a');
+        rt.press_key(Key::Text("topic".to_owned()));
+        assert_eq!(rt.doc_text(doc), "# First");
+        assert_eq!(rt.main_win().search_host.search().query(), "topic");
+        rt.press_key(Key::Escape);
+        rt.settle();
+        assert!(!rt.has_key(SEARCH_FIELD_KEY));
+    }
+}
+
+#[test]
+fn quick_open_results_fit_and_reveal_the_selected_row_at_minimum_height() {
+    let mut wb = TestWorkbench::new()
+        .with_file("note.md", "sample")
+        .open_markdown("note.md");
+    for i in 0..25 {
+        wb = wb.with_file(&format!("meeting-{i:02}.md"), "topic");
+    }
+    let mut rt = wb.boot_strict((640., 420.), false);
+    rt.press_cmd('p');
+    rt.press_key(Key::Text("meeting".into()));
+    assert!(rt.settle_until(4000, 2, |r| {
+        r.state.windows[crate::state::MAIN_WINDOW_KEY]
+            .sub
+            .quick_open
+            .rows()
+            .len()
+            >= 25
+    }));
+    rt.press_key(Key::Up);
+    rt.settle();
+    let [_, top, _, height] = rt.element_rect("quick-open-card");
+    assert!(top >= 0. && top + height <= 420.);
+    let [_, last, _, h] = rt.element_rect("quick-open-row-24");
+    assert!(
+        last >= top && last + h <= top + height,
+        "{last} {h} {top} {height}"
+    );
+}

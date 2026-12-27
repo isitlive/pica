@@ -391,6 +391,7 @@ pub(crate) fn select_sidebar_tab(
     state.with_window_ctx(window_key, |ctx| {
         if ctx.window.sub.sidebar_tab == tab && !ctx.window.sub.sidebar_collapsed {
             ctx.window.sub.sidebar_collapsed = true;
+            ctx.window.search_open = false;
         } else {
             ctx.window.sub.sidebar_tab = tab;
             ctx.window.sub.sidebar_collapsed = false;
@@ -402,8 +403,8 @@ pub(crate) fn select_sidebar_tab(
         );
         ctx.window.sub.sync_visibility(ctx.workspace);
     });
-    if tab == SidebarTab::Search {
-        tx.focus(crate::workspace_search::SEARCH_FIELD_KEY, false);
+    if tab == SidebarTab::Search && state.windows.get(window_key).is_some_and(|w| w.search_open) {
+        tx.focus_when_shown(crate::workspace_search::SEARCH_FIELD_KEY, false);
     }
 }
 

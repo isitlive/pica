@@ -139,11 +139,11 @@ pub(crate) fn mount_overlays(
     }
     // 1. Quick Open (`Mod+P`)
     if active_modal == Some(ActiveModalLayer::QuickOpen)
-        && let Some(el) = crate::quick_open::view_with_width::<WorkbenchState>(
+        && let Some(el) = crate::quick_open::view::<WorkbenchState>(
             &window.sub.quick_open,
             theme,
-            true,
-            window.sub.viewport_width,
+            window.sub.session_mode.is_workspace(),
+            [window.sub.viewport_width, window.sub.viewport_height],
             wk.lens(|w| &mut w.sub.quick_open),
             wk.on_action_tx(dispatch_quick_open_action),
             wk.on_win_tx(|w, tx| {

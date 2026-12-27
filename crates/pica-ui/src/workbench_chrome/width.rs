@@ -36,7 +36,12 @@ pub(crate) fn sidebar_visible(window: &crate::state::WindowState) -> bool {
     if window.settings_panel.is_open() {
         return window.settings_panel.show_files;
     }
-    (!window.sub.sidebar_collapsed || window.search_open) && sidebar_fits(window)
+    window.search_open || (!window.sub.sidebar_collapsed && sidebar_fits(window))
+}
+
+/// Keep the search field mounted when the dock cannot yield a full sidebar.
+pub(crate) fn floating_search(w: &crate::state::WindowState) -> bool {
+    w.search_open && sidebar_visible(w) && !sidebar_fits(w)
 }
 
 /// Returns `(left_inset, right_inset, bottom_inset, border_px)` around the
@@ -135,7 +140,7 @@ pub(crate) fn estimated_pane_width(
         } else {
             window.sub.inbox_sidebar_width
         }
-    } else if sidebar_visible(window) {
+    } else if sidebar_visible(window) && !floating_search(window) {
         window.sub.sidebar_width.clamp(
             pica_settings::SIDEBAR_WIDTH_MIN,
             pica_settings::SIDEBAR_WIDTH_MAX,

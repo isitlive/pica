@@ -3270,6 +3270,15 @@ quick_open:
   recent:
     en: "Recent"
     zh-CN: "最近"
+  open_tabs:
+    en: "Go to Open File…"
+    zh-CN: "转到已打开的文件…"
+  search_open_tabs:
+    en: "Search open files, headings and text…"
+    zh-CN: "搜索已打开的文件、标题和正文…"
+  current_only:
+    en: "Searching this file. Open a folder to search across files."
+    zh-CN: "正在查找当前文件。打开文件夹后可跨文件搜索。"
   placeholder_enhanced:
     en: "Search files, headings, or full-text content…"
     zh-CN: "搜索文件名、标题或正文全文内容…"

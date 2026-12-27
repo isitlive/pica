@@ -66,7 +66,7 @@ pub(crate) fn dispatch_command_effect(
             dispatch_menu_command(state, window_key, MenuCommand::CloseTab, tx);
         }
         CommandEffect::QuickOpen => {
-            if !state.is_workspace_session(window_key) {
+            if !state.has_workspace {
                 return;
             }
             state.with_window_ctx(window_key, |ctx| {
@@ -77,6 +77,25 @@ pub(crate) fn dispatch_command_effect(
                     already_open,
                     Some(tx),
                 );
+                if !ctx.window.sub.session_mode.is_workspace() {
+                    let mut paths = Vec::new();
+                    for pane in ctx.window.sub.dock.panes.values() {
+                        for (_, tab) in pane.iter_tabs() {
+                            let path = match tab {
+                                PaneTab::Document(id) => ctx.workspace.document_path(*id),
+                                PaneTab::Pdf(path) | PaneTab::Resource(path) => Some(path),
+                                _ => None,
+                            };
+                            if let Some(path) = path
+                                && !paths.contains(path)
+                            {
+                                paths.push(path.clone());
+                            }
+                        }
+                    }
+                    ctx.window.sub.quick_open.open_tabs(ctx.workspace, paths);
+                    return;
+                }
                 let persist = &ctx.window.sub.session_persistence;
                 let recents = persist.app_state.recents().to_vec();
                 let starred = persist.pinned_notes(ctx.workspace.root()).to_vec();

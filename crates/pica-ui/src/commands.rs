@@ -271,7 +271,7 @@ registry![
     OpenSyntaxStudio: "workbench.syntax_studio", "Syntax Studio", "语法工作台 语法样式 自定义语法 syntax style studio", ("", ""), Some("syntax_studio.title"), NO_WS | NO_DOC, None, Some(CommandEffect::OpenSyntaxStudio);
     CloseTab: "workbench.close_tab", "Close tab", "关闭标签 close tab", ("⌘W", "Ctrl+W"), Some("menu.close_tab"), 0, None, Some(CommandEffect::CloseTab);
     Quit: "workbench.quit", "Quit Pica", "退出 quit exit", ("⌘Q", "Ctrl+Q"), Some("menu.quit"), NO_WS | NO_DOC, None, Some(CommandEffect::Quit);
-    QuickOpen: "workbench.quick_open", "Quick open file", "快速打开 跳转 quick open", ("⌘P", "Ctrl+P"), Some("menu.go_to_file"), WS_ONLY | NO_DOC, None, Some(CommandEffect::QuickOpen);
+    QuickOpen: "workbench.quick_open", "Quick open file", "快速打开 跳转 quick open", ("⌘P", "Ctrl+P"), Some("menu.go_to_file"), NO_DOC, None, Some(CommandEffect::QuickOpen);
     OpenFolder: "workbench.open_folder", "Open folder", "打开目录 folder directory", ("⌘O", "Ctrl+O"), Some("menu.open_folder"), NO_WS | NO_DOC, None, Some(CommandEffect::OpenFolder);
     NewNote: "file.new_markdown", "New Markdown note", "新建笔记 文档 create note", ("⌘N", "Ctrl+N"), Some("menu.new_file"), NO_WS | NO_DOC, None, Some(CommandEffect::NewNote);
     SplitRight: "pane.split_right", "Split editor right", "分屏 拆分 split pane", ("⌘\\", "Ctrl+\\"), Some("menu.split_right"), 0, None, Some(CommandEffect::SplitRight);

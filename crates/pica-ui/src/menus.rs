@@ -148,7 +148,6 @@ pub(crate) struct MenuSnapshot {
     pub target: ActionTarget,
     /// Whether the active editor pane is in read-only Reading mode.
     pub is_read_only: bool,
-    /// Whether the current window is in full Workspace mode (enables `F2` rename).
     pub is_workspace: bool,
     /// Recent files/folders for File → Open Recent.
     pub recents: Vec<RecentEntry>,
@@ -304,6 +303,7 @@ fn plugin_actions_for(
         .into_iter()
         .filter(|resolved| {
             resolved.spec.menu_section == Some(section)
+                && (snapshot.is_workspace || resolved.spec.id != actions::WORKSPACE_SEARCH_ID)
                 && !matches!(
                     resolved.spec.id,
                     actions::OPEN_SETTINGS_ID
@@ -402,7 +402,7 @@ fn build_menu_specs(snapshot: &MenuSnapshot) -> Vec<MenuSpec> {
             entries: menu_entries![
                 item "native-file-new", tr("menu.new_file"), S::Mod("N"), true => C::NewFile;
                 item "native-file-new-window", tr("menu.new_window"), S::Action(actions::NEW_WINDOW_ID), true => C::Action(actions::NEW_WINDOW_ID);
-                item "native-file-quick-open", tr("menu.go_to_file"), S::Mod("P"), true => C::QuickOpen;
+                item "native-file-quick-open", tr(if snapshot.is_workspace { "menu.go_to_file" } else { "quick_open.open_tabs" }), S::Mod("P"), snapshot.is_workspace || has_tab => C::QuickOpen;
                 item "native-file-open-file", tr("menu.open_file"), S::ModShift("O"), true => C::OpenFile;
                 item "native-file-open-folder", tr("menu.open_folder"), S::Mod("O"), true => C::OpenFolder;
                 recents;
