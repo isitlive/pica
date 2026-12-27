@@ -8,7 +8,7 @@ use unicode_segmentation::UnicodeSegmentation;
 
 use super::summary::{MAX_CHUNK, MIN_CHUNK};
 use super::*;
-use crate::coords::{OffsetUtf16, Point};
+use crate::coords::Point;
 use crate::sum_tree::check_invariants;
 
 /// Text atoms covering ASCII, CJK, emoji (with ZWJ sequences and flags),
@@ -83,10 +83,6 @@ fn model_line_ranges(text: &str) -> Vec<Range<usize>> {
     ranges
 }
 
-fn model_utf16(text: &str, at: usize) -> usize {
-    text[..at].encode_utf16().count()
-}
-
 fn check_structure(rope: &Rope) {
     check_invariants(&rope.tree).unwrap();
     let chunks: Vec<&str> = rope.tree.iter().map(Chunk::as_str).collect();
@@ -157,19 +153,10 @@ fn check(rope: &Rope, model: &str) {
             "offset of {point:?}"
         );
 
-        let utf16 = model_utf16(model, at);
-        assert_eq!(rope.offset_to_utf16(offset(at)), OffsetUtf16::new(utf16));
-        assert_eq!(rope.utf16_to_offset(OffsetUtf16::new(utf16)), offset(at));
-
         let chunk = rope.chunk_at(offset(at));
         assert!(model[at..].starts_with(chunk));
         assert_eq!(chunk.is_empty(), at == model.len());
     }
-    let len16 = model_utf16(model, model.len());
-    assert_eq!(
-        rope.utf16_to_offset(OffsetUtf16::new(len16 + 3)),
-        rope.end()
-    );
     assert_eq!(
         rope.offset_to_point(offset(model.len() + 5)),
         rope.max_point()

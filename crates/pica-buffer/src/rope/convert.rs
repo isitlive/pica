@@ -4,7 +4,7 @@ use std::ops::Range;
 
 use super::Rope;
 use crate::bias::Bias;
-use crate::coords::{BufferOffset, OffsetUtf16, Point};
+use crate::coords::{BufferOffset, Point};
 use crate::sum_tree::Dimension;
 
 impl Rope {
@@ -121,42 +121,6 @@ impl Rope {
             None => self.end(),
         };
         Some(start..end)
-    }
-
-    /// Converts a byte offset to a UTF-16 offset. Offsets past the end are
-    /// clamped, and an offset inside a character counts as its start.
-    #[must_use]
-    pub fn offset_to_utf16(&self, offset: BufferOffset) -> OffsetUtf16 {
-        let offset = self.clip_offset(offset, Bias::Left);
-        let Some((before, chunk)) = self.locate(offset, Bias::Right) else {
-            return OffsetUtf16::new(self.summary().len_utf16);
-        };
-        let prefix = chunk
-            .get(..offset.get().saturating_sub(before.len_utf8))
-            .unwrap_or_default();
-        OffsetUtf16::new(before.len_utf16 + prefix.encode_utf16().count())
-    }
-
-    /// Converts a UTF-16 offset to a byte offset. Offsets past the end are
-    /// clamped, and an offset between the two halves of a surrogate pair maps
-    /// to the start of that character.
-    #[must_use]
-    pub fn utf16_to_offset(&self, offset: OffsetUtf16) -> BufferOffset {
-        let mut cursor = self.tree.cursor();
-        cursor.seek(&offset, Bias::Right);
-        let Some(chunk) = cursor.item() else {
-            return self.end();
-        };
-        let mut bytes = BufferOffset::from_summary(cursor.start());
-        let mut units = OffsetUtf16::from_summary(cursor.start()).get();
-        for character in chunk.as_str().chars() {
-            units += character.len_utf16();
-            if units > offset.get() {
-                break;
-            }
-            bytes += character.len_utf8();
-        }
-        bytes
     }
 
     /// Returns the offset where row `row` starts, or `None` past the last row.

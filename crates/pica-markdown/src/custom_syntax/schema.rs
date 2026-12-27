@@ -6,8 +6,33 @@ use std::collections::HashSet;
 use serde::{Deserialize, Serialize};
 
 use super::check::check_syntax_rules;
-use super::manifest::{BorderLineStyle, EditSemantics};
 pub use super::match_types::{BlockAttributeOverrides, CustomBlockMatch, InlineRuleMatch};
+
+/// Declarative line style for custom block `border_sides`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BorderLineStyle {
+    /// Continuous solid rule.
+    #[default]
+    Solid,
+    /// Dashed rule (`---`).
+    Dashed,
+    /// Dotted rule (`...`).
+    Dotted,
+}
+
+/// Explicit Live WYSIWYG editing contract for a custom syntax rule.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum EditSemantics {
+    /// Screen characters map 1:1 bijectively to editable `Rope` bytes.
+    #[default]
+    InlineEditableSpan,
+    /// Non-bijective / generative island edited atomically via Z-axis floating draft editor.
+    AtomicIsland,
+    /// Read-only synthesized decoration; caret skips it.
+    ReadOnlyAdornment,
+}
 
 /// Standard workspace-root filename for project-local custom syntax rules.
 pub const WORKSPACE_SYNTAX_FILE: &str = ".pica-syntax.toml";

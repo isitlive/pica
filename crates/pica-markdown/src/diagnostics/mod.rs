@@ -20,7 +20,6 @@ mod html;
 mod inline;
 mod lint;
 mod prefix;
-mod registry;
 mod table;
 mod unclosed;
 mod walk;
@@ -40,11 +39,6 @@ pub use config::{
     MAX_CONSECUTIVE_BLANK_LINES, MIN_CONSECUTIVE_BLANK_LINES,
 };
 pub use lint::{LintFixError, preferred_diagnostic_edits, preferred_lint_edits};
-pub use registry::{
-    DeclarativeDiagnosticRule, DeclarativeRuleSpec, DiagnosticRule, DiagnosticRuleDescriptor,
-    DiagnosticRuleRegistry, DiagnosticTier, DynTextSource, MAX_DECLARATIVE_RULE_PATTERN_BYTES,
-    RuleContext, RuleRegistrationError,
-};
 
 /// The stable identifier of a diagnostic rule.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize)]
@@ -522,50 +516,4 @@ pub fn diagnostics_with_lints_cancellable(
     tree.diagnostic_cache()
         .insert_linted_document(tree.green(), config, Arc::clone(&items));
     Some(DiagnosticSet { items })
-}
-
-/// Computes structural, lint, and plugin-registered diagnostics.
-#[must_use]
-pub fn diagnostics_with_registry(
-    tree: &SyntaxTree,
-    source: &(impl TextSource + ?Sized),
-    config: &LintConfig,
-    registry: &DiagnosticRuleRegistry,
-) -> DiagnosticSet {
-    diagnostics_with_registry_cancellable(tree, source, config, registry, None, || false)
-        .unwrap_or_default()
-}
-
-/// Computes structural, lint, and plugin-registered diagnostics with cooperative cancellation.
-#[must_use]
-pub fn diagnostics_with_registry_cancellable(
-    tree: &SyntaxTree,
-    source: &(impl TextSource + ?Sized),
-    config: &LintConfig,
-    registry: &DiagnosticRuleRegistry,
-    plugin_tier: Option<DiagnosticTier>,
-    cancelled: impl Fn() -> bool,
-) -> Option<DiagnosticSet> {
-    let base = diagnostics_with_lints_cancellable(tree, source, config, &cancelled)?;
-    let extra = registry.run(tree, source, plugin_tier, &cancelled)?;
-    if cancelled() {
-        return None;
-    }
-    if extra.is_empty() {
-        return Some(base);
-    }
-    let mut items = Vec::with_capacity(base.items.len() + extra.len());
-    items.extend(base.items.iter().cloned());
-    items.extend(extra);
-    items.sort_by(|a, b| {
-        (a.span.start, a.span.end, a.code, a.rule_id.as_deref()).cmp(&(
-            b.span.start,
-            b.span.end,
-            b.code,
-            b.rule_id.as_deref(),
-        ))
-    });
-    (!cancelled()).then_some(DiagnosticSet {
-        items: Arc::from(items),
-    })
 }

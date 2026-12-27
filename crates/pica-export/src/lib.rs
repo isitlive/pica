@@ -15,7 +15,6 @@ mod emoji;
 mod environment;
 mod error;
 mod glossary;
-pub mod ir_lowering;
 mod job;
 mod markdown_bundle;
 mod materialize;
@@ -56,7 +55,6 @@ pub use emoji::{contains_emoji, contains_emoji_chunks};
 pub use environment::{BundledEnvironment, ExportEnvironment, require_ready};
 pub use error::ExportError;
 pub use glossary::{export_html_with_glossary, export_markdown_with_glossary};
-pub use ir_lowering::{lower_ir_to_pandoc_json, lower_ir_to_typst};
 pub use job::{ExportJob, ExportReport, ExportStage};
 pub use markdown_bundle::{MarkdownBundleRequest, export_markdown_bundle, validate_assets_dir};
 pub use pandoc::{

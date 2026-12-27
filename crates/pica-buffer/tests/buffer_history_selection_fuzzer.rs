@@ -8,7 +8,7 @@
 //!    `BulkPositions` pages, forward & inverted!) + `SelectionSet` (multi-cursor,
 //!    reversed, overlapping) + coalescing / `Ignore` / `mark_saved` / `mark_saved_at`.
 //! 3. `Rope` coordinate conversions (`offset_to_point`, `point_to_offset`,
-//!    `line_range`, `offset_to_utf16`, `utf16_to_offset`), UAX #29 grapheme &
+//!    `line_range`), UAX #29 grapheme &
 //!    word stepping (ZWJ emoji, regional indicators, long ignorable runs, CRLF),
 //!    and `BufferMetadata` byte-exact file round-trips.
 
@@ -17,9 +17,9 @@
 use std::time::Duration;
 
 use pica_buffer::{
-    Bias, BufferMetadata, BufferOffset, BulkEditBuilder, EditSpan, HistoryConfig, OffsetUtf16,
-    Point, Rope, Selection, SelectionSet, TextEdit, TextSource, Timestamp, Transaction,
-    UndoHistory, UndoPolicy, transform_offset, transform_offset_spans,
+    Bias, BufferMetadata, BufferOffset, BulkEditBuilder, EditSpan, HistoryConfig, Point, Rope,
+    Selection, SelectionSet, TextEdit, TextSource, Timestamp, Transaction, UndoHistory, UndoPolicy,
+    transform_offset, transform_offset_spans,
 };
 use unicode_segmentation::UnicodeSegmentation;
 
@@ -461,32 +461,13 @@ fn fuzz_rope_conversions_graphemes_words_and_metadata() {
             );
         }
 
-        // 2. UTF-16 conversion parity at every byte offset (including mid-char!).
-        let mut utf16_at_byte = vec![0usize; text.len() + 1];
-        let mut u16_acc = 0usize;
-        for (byte_idx, ch) in text.char_indices() {
-            for k in 0..ch.len_utf8() {
-                utf16_at_byte[byte_idx + k] = u16_acc;
-            }
-            u16_acc += ch.len_utf16();
-        }
-        utf16_at_byte[text.len()] = u16_acc;
-
-        for (byte_idx, &expected_u16) in utf16_at_byte.iter().enumerate() {
+        // 2. Point round-trip stays on char boundaries (including mid-char offsets).
+        for byte_idx in 0..=text.len() {
             let off = BufferOffset::new(byte_idx);
-            assert_eq!(
-                rope.offset_to_utf16(off),
-                OffsetUtf16::new(expected_u16),
-                "seed={seed}: offset_to_utf16({byte_idx}) mismatch"
-            );
             let pt = rope.offset_to_point(off);
             let round = rope.point_to_offset(pt);
             assert!(rope.is_char_boundary(round));
         }
-        assert_eq!(
-            rope.utf16_to_offset(OffsetUtf16::new(usize::MAX)),
-            rope.end()
-        );
 
         // 3. UAX #29 grapheme & word boundary invariants.
         let mut expected_graphemes: Vec<usize> =

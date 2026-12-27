@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use crate::coords::{BufferOffset, OffsetUtf16, Point};
+use crate::coords::{BufferOffset, Point};
 use crate::sum_tree::{Dimension, Item, Summary};
 
 /// Largest chunk, in bytes. Unit tests use tiny chunks so that short inputs
@@ -48,8 +48,6 @@ impl Item for Chunk {
 pub struct TextSummary {
     /// Length in UTF-8 bytes.
     pub len_utf8: usize,
-    /// Length in UTF-16 code units.
-    pub len_utf16: usize,
     /// Number of `\n` bytes.
     pub lines: usize,
     /// Bytes before the first `\n` (the whole length when there is none).
@@ -80,7 +78,6 @@ impl TextSummary {
         let last_line_len = text.len() - line_start;
         Self {
             len_utf8: text.len(),
-            len_utf16: text.chars().map(char::len_utf16).sum(),
             lines,
             first_line_len: first_line_len.unwrap_or(last_line_len),
             last_line_len,
@@ -104,7 +101,6 @@ impl Summary for TextSummary {
             self.last_line_len = other.last_line_len;
         }
         self.len_utf8 += other.len_utf8;
-        self.len_utf16 += other.len_utf16;
         self.lines += other.lines;
     }
 }
@@ -112,12 +108,6 @@ impl Summary for TextSummary {
 impl Dimension<TextSummary> for BufferOffset {
     fn accumulate(&mut self, summary: &TextSummary) {
         *self += summary.len_utf8;
-    }
-}
-
-impl Dimension<TextSummary> for OffsetUtf16 {
-    fn accumulate(&mut self, summary: &TextSummary) {
-        *self = Self::new(self.get() + summary.len_utf16);
     }
 }
 
@@ -187,7 +177,6 @@ mod tests {
     fn summary_counts_lines_and_lengths() {
         let summary = TextSummary::from_text("ab\r\n你\n\r🙂");
         assert_eq!(summary.len_utf8, 3 + 1 + 3 + 1 + 1 + 4);
-        assert_eq!(summary.len_utf16, 3 + 1 + 1 + 1 + 1 + 2);
         assert_eq!(summary.lines, 2);
         assert_eq!(summary.first_line_len, 3);
         assert_eq!(summary.last_line_len, 5);

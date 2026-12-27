@@ -442,6 +442,19 @@ fn validate_and_compile_inline_matcher(
     }
 }
 
+fn is_overridable_grammar(id: &str) -> bool {
+    matches!(
+        id,
+        "bold"
+            | "italic"
+            | "thematic_break"
+            | "strikethrough"
+            | "highlight"
+            | "callout"
+            | "fenced_container"
+    )
+}
+
 fn check_inline_against_corpus(
     rule: &CustomInlineRule,
     matcher: &CompiledInlineMatcher,
@@ -468,8 +481,7 @@ fn check_inline_against_corpus(
                         .override_target
                         .as_deref()
                         .is_some_and(|t| t.eq_ignore_ascii_case(canonical))
-                    && super::manifest::lookup_covered_grammar(canonical)
-                        .is_some_and(|e| e.allow_controlled_override);
+                    && is_overridable_grammar(canonical);
                 if controlled {
                     let reason = format!(
                         "规则 {label} 显式受控覆写核心语法 {zh_name} (controlled core override of {en_name})"

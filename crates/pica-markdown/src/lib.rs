@@ -21,19 +21,16 @@ mod green;
 mod html;
 mod html_safety;
 mod inline;
-pub mod lang_compiler;
 mod lexer;
 mod lru;
 mod outline;
 mod red;
 mod refs;
-pub mod sniper;
 pub mod spell_filter;
 pub mod spell_ranges;
 mod syntax_kind;
 mod text;
 mod tree;
-pub mod typeset_ir;
 mod uri;
 
 pub use block_ref::{
@@ -43,24 +40,20 @@ pub use block_ref::{
 };
 pub use cst::TermRefParts;
 pub use custom_syntax::{
-    BlockAttributeOverrides, BlockExportStrategy, BorderLineStyle, COVERED_GRAMMAR_MANIFEST,
-    CompiledSyntaxRules, ConfigPrecedenceLayer, ConflictKind, ConflictSeverity,
-    CoveredGrammarEntry, CustomBlockKind, CustomBlockMatch, CustomBlockRule, CustomInlineRule,
-    CustomSyntaxRuleSet, EditSemantics, ExportDegradeTarget, GrammarLayer, InlineExportStrategy,
-    InlineRuleMatch, SyntaxCheckReport, SyntaxConflict, WORKSPACE_SYNTAX_FILE, check_syntax_rules,
-    collect_protected_ranges, degrade_markdown_for_export, extract_manifest_delimiters,
-    lookup_covered_grammar,
+    BlockAttributeOverrides, BlockExportStrategy, BorderLineStyle, CompiledSyntaxRules,
+    ConflictKind, ConflictSeverity, CustomBlockKind, CustomBlockMatch, CustomBlockRule,
+    CustomInlineRule, CustomSyntaxRuleSet, EditSemantics, ExportDegradeTarget,
+    InlineExportStrategy, InlineRuleMatch, SyntaxCheckReport, SyntaxConflict,
+    WORKSPACE_SYNTAX_FILE, check_syntax_rules, collect_protected_ranges,
+    degrade_markdown_for_export,
 };
 pub use debug::debug_tree;
 pub use diagnostics::{
-    CodeAction, CodeActionKind, DeclarativeDiagnosticRule, DeclarativeRuleSpec, Diagnostic,
-    DiagnosticCacheStats, DiagnosticCode, DiagnosticRule, DiagnosticRuleDescriptor,
-    DiagnosticRuleRegistry, DiagnosticSet, DiagnosticSeverity, DiagnosticTier, DynTextSource,
-    LINT_CONFIG_VERSION, LintConfig, LintConfigError, LintFixError, LintLevel, LintOptions,
-    LintRules, MAX_CONSECUTIVE_BLANK_LINES, MAX_DECLARATIVE_RULE_PATTERN_BYTES,
-    MIN_CONSECUTIVE_BLANK_LINES, RuleContext, RuleRegistrationError, diagnostics,
-    diagnostics_with_lints, diagnostics_with_lints_cancellable, diagnostics_with_registry,
-    diagnostics_with_registry_cancellable, preferred_diagnostic_edits, preferred_lint_edits,
+    CodeAction, CodeActionKind, Diagnostic, DiagnosticCacheStats, DiagnosticCode, DiagnosticSet,
+    DiagnosticSeverity, LINT_CONFIG_VERSION, LintConfig, LintConfigError, LintFixError, LintLevel,
+    LintOptions, LintRules, MAX_CONSECUTIVE_BLANK_LINES, MIN_CONSECUTIVE_BLANK_LINES, diagnostics,
+    diagnostics_with_lints, diagnostics_with_lints_cancellable, preferred_diagnostic_edits,
+    preferred_lint_edits,
 };
 pub use dialect::DialectFlags;
 pub use glossary::{
@@ -76,10 +69,6 @@ pub use html_safety::{
     scan_html_media_references,
 };
 pub use inline::{InlineCacheStats, decode_reference, parse_inline, unescape};
-pub use lang_compiler::{
-    CompiledLang, LangCompileDiagnostic, LangErrorKind, LangSpec, MAX_COMPILE_BUDGET_MS,
-    MAX_DFA_STATES, SyncBoundaryKind, WORKSPACE_LANG_FILE, compile_lang_spec, compile_lang_toml,
-};
 pub use lexer::{Tokens, token_text_matches, tokenize};
 pub use outline::{OutlineItem, block_preview_text, outline, slugify};
 /// The change hull accepted by [`SyntaxTree::reparse`], re-exported from
@@ -87,10 +76,6 @@ pub use outline::{OutlineItem, block_preview_text, outline, slugify};
 pub use pica_buffer::InputEdit;
 pub use red::{RedElement, RedNode, RedToken};
 pub use refs::{FootnoteEntry, LinkDefinition, ReferenceIndex, ReferenceSnapshot, normalize_label};
-pub use sniper::{
-    SniperConfig, SniperEditStep, SniperFailure, SniperReport, delta_shrink_sequence,
-    run_syntax_sniper,
-};
 pub use spell_filter::{
     ENGLISH_ANCHOR_SILENCE_THRESHOLD, damerau_levenshtein_distance, english_anchor_ratio,
     has_non_latin_prose, is_at_handle, is_code_like_identifier, is_git_sha,
@@ -103,8 +88,4 @@ pub use spell_ranges::{
 };
 pub use syntax_kind::{SyntaxKind, TokenKind};
 pub use tree::{BlockChange, SyntaxId, SyntaxTree};
-pub use typeset_ir::{
-    AdornmentPlacement, CrossRefTarget, SynthesizedAdornment, TypesetBlock, TypesetBlockKind,
-    TypesetDocument, TypesetInline, lower_to_typeset_ir,
-};
 pub use uri::{is_link_scheme_allowed, uri_scheme};

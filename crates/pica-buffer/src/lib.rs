@@ -9,8 +9,7 @@
 //! - [`sum_tree`]: the generic persistent B-tree the rope is built on, reused
 //!   by `pica-editor` for its display-map and height trees.
 //! - [`Rope`]: chunked UTF-8 text with O(log N) edits, slicing and
-//!   byte / row-column / UTF-16 conversions, plus UAX #29 grapheme and word
-//!   stepping.
+//!   byte / row-column conversions, plus UAX #29 grapheme and word stepping.
 //! - [`transform_offset`], [`Selection`], [`SelectionSet`]:
 //!   positions that follow edits.
 //! - [`Transaction`] and [`UndoHistory`]: attributable atomic changes and
@@ -35,7 +34,7 @@ mod transaction;
 pub use anchor::{transform_offset, transform_offset_spans};
 pub use bias::Bias;
 pub use bulk::{BulkEdit, BulkEditBuilder, BulkPositions};
-pub use coords::{BufferOffset, OffsetUtf16, Point};
+pub use coords::{BufferOffset, Point};
 pub use edit::{EditSpan, InputEdit, TextEdit};
 pub use error::{DecodeError, EditError, RangeError, TransactionError};
 pub use history::{HistoryChange, HistoryConfig, Revision, Snapshot, Timestamp, UndoHistory};

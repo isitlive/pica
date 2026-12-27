@@ -4,7 +4,7 @@
 // Tests may unwrap: a panic is the failure report.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
-use pica_buffer::{BufferOffset, OffsetUtf16, Point, Rope, TextEdit, TextSource, TextSummary};
+use pica_buffer::{BufferOffset, Point, Rope, TextEdit, TextSource, TextSummary};
 
 /// A small deterministic xorshift generator, so the test needs no extra
 /// dependency and always replays the same edits.
@@ -103,9 +103,6 @@ fn ten_megabytes_with_thousands_of_edits() {
         let column = offset - before.rfind('\n').map_or(0, |index| index + 1);
         let point = Point::new(row as u32, column as u32);
         assert_eq!(rope.offset_to_point(BufferOffset::new(offset)), point);
-        let utf16 = OffsetUtf16::new(before.encode_utf16().count());
-        assert_eq!(rope.offset_to_utf16(BufferOffset::new(offset)), utf16);
-        assert_eq!(rope.utf16_to_offset(utf16), BufferOffset::new(offset));
         let end = floor_boundary(&model, (offset + 3000).min(model.len()));
         assert_eq!(
             rope.slice(BufferOffset::new(offset)..BufferOffset::new(end)),

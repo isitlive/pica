@@ -1,12 +1,10 @@
 //! Issue #595: 5 Agent-pitfall diagnostic rules (`VMD007`, `VMD008`, `VMD009`,
-//! `VMD105`, `VMD106`), plugin rule registration contract (`DiagnosticRuleRegistry`),
-//! and fast top-level `BlockIndex` lookup.
+//! `VMD105`, `VMD106`) and fast top-level `BlockIndex` lookup.
 
 use crate::diagnostics_support::{apply, diags, with_code};
 use pica_markdown::{
-    BlockIndex, BlockRef, CodeActionKind, DeclarativeRuleSpec, DiagnosticCode,
-    DiagnosticRuleRegistry, DiagnosticSeverity, DiagnosticTier, DialectFlags, LintConfig,
-    SyntaxTree, diagnostics_with_registry,
+    BlockIndex, BlockRef, CodeActionKind, DiagnosticCode, DiagnosticSeverity, DialectFlags,
+    SyntaxTree,
 };
 
 #[test]
@@ -157,65 +155,6 @@ fn vmd106_detects_host_absolute_paths_without_flagging_site_root_or_web_urls() {
                 .any(|f| f.kind == CodeActionKind::RewriteRelativePath)
         );
     }
-}
-
-#[test]
-fn plugin_rule_registry_runs_declarative_rules_with_cst_protection_and_overrides() {
-    let mut registry = DiagnosticRuleRegistry::new();
-    registry
-        .register_declarative(DeclarativeRuleSpec {
-            id: "docs.no_wip".to_owned(),
-            plugin_id: "org.pica.docs_lint".to_owned(),
-            severity: DiagnosticSeverity::Warning,
-            tier: DiagnosticTier::Fast,
-            description: "Disallow WIP marker in prose".to_owned(),
-            message: "Replace WIP with final copy".to_owned(),
-            pattern: r"\bWIP\b".to_owned(),
-            fenced_language: None,
-            replacement: Some("DONE".to_owned()),
-            fix_title: Some("Mark as DONE".to_owned()),
-        })
-        .expect("register prose rule");
-    registry
-        .register_declarative(DeclarativeRuleSpec {
-            id: "sql.no_select_star".to_owned(),
-            plugin_id: "org.pica.sql_lint".to_owned(),
-            severity: DiagnosticSeverity::Error,
-            tier: DiagnosticTier::Fast,
-            description: "Avoid SELECT * in SQL blocks".to_owned(),
-            message: "Avoid SELECT *".to_owned(),
-            pattern: r"SELECT \*".to_owned(),
-            fenced_language: Some("sql".to_owned()),
-            replacement: None,
-            fix_title: None,
-        })
-        .expect("register fenced rule");
-
-    let doc = "# Guide\n\nThis paragraph is WIP while `WIP` in code is fine.\n\n```sql\nSELECT * FROM notes;\n```\n\n```txt\nWIP inside fenced code is ignored\n```\n";
-    let tree = SyntaxTree::parse(doc, DialectFlags::pica());
-    let set = diagnostics_with_registry(&tree, doc, &LintConfig::default(), &registry);
-    let plugin_diags: Vec<_> = set
-        .iter()
-        .filter(|d| d.code == DiagnosticCode::Plugin)
-        .collect();
-    assert_eq!(plugin_diags.len(), 2, "{plugin_diags:?}");
-    assert_eq!(plugin_diags[0].rule_code(), "docs.no_wip");
-    assert_eq!(plugin_diags[0].severity, DiagnosticSeverity::Warning);
-    assert_eq!(plugin_diags[0].fixes[0].kind, CodeActionKind::PluginFix);
-    assert_eq!(plugin_diags[1].rule_code(), "sql.no_select_star");
-    assert_eq!(plugin_diags[1].severity, DiagnosticSeverity::Error);
-
-    // Severity override & disable.
-    registry.set_severity_override("docs.no_wip", Some(DiagnosticSeverity::Error));
-    registry.set_severity_override("sql.no_select_star", None);
-    let overridden = diagnostics_with_registry(&tree, doc, &LintConfig::default(), &registry);
-    let plugin_diags2: Vec<_> = overridden
-        .iter()
-        .filter(|d| d.code == DiagnosticCode::Plugin)
-        .collect();
-    assert_eq!(plugin_diags2.len(), 1);
-    assert_eq!(plugin_diags2[0].rule_code(), "docs.no_wip");
-    assert_eq!(plugin_diags2[0].severity, DiagnosticSeverity::Error);
 }
 
 #[test]

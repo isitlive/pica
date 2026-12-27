@@ -1,8 +1,7 @@
 //! Strongly typed text coordinates.
 //!
 //! Pica keeps exactly two core coordinate spaces (`docs/architecture.zh-CN.md`
-//! §6.1). This module defines the buffer-side one, plus the UTF-16 offset that
-//! exists only at the OS input-method boundary. Display coordinates live in
+//! §6.1). This module defines the buffer-side one; display coordinates live in
 //! `pica-editor`. Raw `usize` coordinates must never cross a crate boundary.
 
 use std::ops::{Add, AddAssign, Range};
@@ -66,33 +65,6 @@ impl Add<usize> for BufferOffset {
 impl AddAssign<usize> for BufferOffset {
     fn add_assign(&mut self, bytes: usize) {
         self.0 += bytes;
-    }
-}
-
-/// An offset measured in UTF-16 code units.
-///
-/// Only the OS / GPUI input-handler boundary may use this type; it is converted
-/// to and from [`BufferOffset`] through the rope's UTF-16 summary.
-#[derive(
-    Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize,
-)]
-#[serde(transparent)]
-pub struct OffsetUtf16(usize);
-
-impl OffsetUtf16 {
-    /// The start of the buffer.
-    pub const ZERO: Self = Self(0);
-
-    /// Wraps a UTF-16 code unit offset.
-    #[must_use]
-    pub const fn new(code_units: usize) -> Self {
-        Self(code_units)
-    }
-
-    /// Returns the UTF-16 code unit offset.
-    #[must_use]
-    pub const fn get(self) -> usize {
-        self.0
     }
 }
 
