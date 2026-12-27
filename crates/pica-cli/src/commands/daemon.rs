@@ -12,7 +12,7 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc;
 use std::thread;
 use std::time::{Duration, Instant};
@@ -34,6 +34,7 @@ use crate::error::CliError;
 use crate::output::write_json_pretty;
 
 const MAX_DAEMON_EVENTS: usize = 256;
+const MAX_CONCURRENT_PEERS: usize = 64;
 const STARTUP_WAIT: Duration = Duration::from_secs(5);
 const STOP_WAIT: Duration = Duration::from_secs(3);
 
@@ -550,6 +551,7 @@ pub(crate) fn run_serve(
     }
 
     let shutdown_bg = Arc::clone(&shutdown);
+    let active_peers = Arc::new(AtomicUsize::new(0));
     let tx_accept = tx.clone();
     let acceptor = thread::Builder::new()
         .name("pica-daemon-accept".to_owned())
@@ -568,13 +570,30 @@ pub(crate) fn run_serve(
                 if shutdown_bg.load(Ordering::Acquire) {
                     break;
                 }
+                if active_peers.load(Ordering::Acquire) >= MAX_CONCURRENT_PEERS {
+                    drop(pending);
+                    thread::sleep(Duration::from_millis(5));
+                    continue;
+                }
+                active_peers.fetch_add(1, Ordering::AcqRel);
+                let active_peer = Arc::clone(&active_peers);
                 let tx_peer = tx_accept.clone();
                 let shutdown_peer = Arc::clone(&shutdown_bg);
-                let _ = thread::Builder::new()
+                let spawned = thread::Builder::new()
                     .name("pica-daemon-peer".to_owned())
                     .spawn(move || {
+                        struct PeerGuard(Arc<AtomicUsize>);
+                        impl Drop for PeerGuard {
+                            fn drop(&mut self) {
+                                self.0.fetch_sub(1, Ordering::AcqRel);
+                            }
+                        }
+                        let _guard = PeerGuard(active_peer);
                         handle_daemon_peer(pending, &tx_peer, &shutdown_peer);
                     });
+                if spawned.is_err() {
+                    active_peers.fetch_sub(1, Ordering::AcqRel);
+                }
             }
             drop(listener);
         })
@@ -646,7 +665,7 @@ fn handle_daemon_peer(
                     mode,
                 },
             ) => {
-                let is_stop = command == "daemon_stop";
+                let is_stop = matches!(command.as_str(), "daemon_stop" | "shutdown" | "stop");
                 let (reply_tx, reply_rx) = mpsc::sync_channel::<Response>(1);
                 if tx
                     .send(HostRequest {
@@ -871,10 +890,29 @@ impl WarmWorkspace {
         let (outcome, events) = self.inner.execute(command, args, client, mode);
         self.emit_events(events, broadcaster);
         match outcome {
-            Ok(data) => Response::CommandResult {
-                data: redact_sensitive_json(&data),
-            },
-            Err(failure) => Response::error(failure.code.as_str(), failure.message),
+            Ok(data) => {
+                let payload = if matches!(
+                    command,
+                    "doc_read" | "doc_read_multimodal" | "doc_frontmatter" | "doc_context" | "doc_ast"
+                ) {
+                    data
+                } else {
+                    redact_sensitive_json(&data)
+                };
+                Response::CommandResult { data: payload }
+            }
+            Err(failure) => {
+                let details = failure.to_value();
+                if details.as_object().is_some_and(|obj| obj.len() > 2) {
+                    Response::error_with_hint(
+                        failure.code.as_str(),
+                        failure.message,
+                        details.to_string(),
+                    )
+                } else {
+                    Response::error(failure.code.as_str(), failure.message)
+                }
+            }
         }
     }
 }

@@ -7,9 +7,13 @@ use std::time::Duration;
 
 use pica_export::{
     CancelToken, ExportEnvironment, ExportFormat, ExportRequest, ExportTheme, PrepareOptions,
-    StagedExport, prepare_export_with_options, require_ready, stage_export,
+    StagedExport, load_workspace_custom_syntax, prepare_export_with_options, require_ready,
+    stage_export,
 };
-use pica_workspace::WorkspacePath;
+use pica_markdown::CustomSyntaxRuleSet;
+use pica_workspace::{
+    GLOSSARY_VAULT_DIR, GlossaryVault, LEGACY_GLOSSARY_FILE, WorkspacePath,
+};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -263,6 +267,18 @@ impl ExportJob {
         check_cancelled(cancel)?;
         let action = self.action;
         let output_real = self.output_real;
+        let custom_syntax = load_workspace_custom_syntax(
+            &self.workspace_root,
+            &CustomSyntaxRuleSet::default(),
+        )
+        .unwrap_or_default();
+        let workspace_glossary = if self.workspace_root.join(GLOSSARY_VAULT_DIR).is_dir()
+            || self.workspace_root.join(LEGACY_GLOSSARY_FILE).is_file()
+        {
+            GlossaryVault::load(&self.workspace_root, None).to_entries()
+        } else {
+            Vec::new()
+        };
         let prepared = prepare_export_with_options(
             &self.syntax,
             &self.text,
@@ -270,6 +286,8 @@ impl ExportJob {
             action.format,
             action.theme,
             &PrepareOptions {
+                custom_syntax: custom_syntax.has_enabled_rules().then_some(&custom_syntax),
+                workspace_glossary: &workspace_glossary,
                 resource_root: Some(&self.workspace_root),
                 ..PrepareOptions::default()
             },

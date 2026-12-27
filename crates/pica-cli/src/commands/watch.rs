@@ -73,7 +73,7 @@ pub fn run(args: &WatchArgs, output: &mut dyn Write) -> Result<Outcome, CliError
                     )?;
                     emitted = true;
                 }
-                if prev.dirty && !curr.dirty {
+                if curr.active_document == prev.active_document && prev.dirty && !curr.dirty {
                     emit_event(
                         output,
                         args.ipc.json,
@@ -87,7 +87,8 @@ pub fn run(args: &WatchArgs, output: &mut dyn Write) -> Result<Outcome, CliError
                         ),
                     )?;
                     emitted = true;
-                } else if !prev.dirty && curr.dirty {
+                } else if curr.active_document == prev.active_document && !prev.dirty && curr.dirty
+                {
                     emit_event(
                         output,
                         args.ipc.json,

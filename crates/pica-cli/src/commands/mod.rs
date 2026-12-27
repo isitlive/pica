@@ -56,6 +56,25 @@ pub mod update;
 pub mod verify;
 pub mod watch;
 
+/// Reads up to `max_bytes` from `input`, failing explicitly instead of silently truncating.
+pub(crate) fn read_bounded_stdin(
+    input: &mut dyn std::io::BufRead,
+    max_bytes: usize,
+) -> Result<Vec<u8>, crate::error::CliError> {
+    use std::io::Read as _;
+    let mut raw = Vec::new();
+    input
+        .take(max_bytes as u64 + 1)
+        .read_to_end(&mut raw)
+        .map_err(|err| crate::error::CliError::io("reading stdin", err))?;
+    if raw.len() > max_bytes {
+        return Err(crate::error::CliError::Usage(format!(
+            "stdin input exceeds maximum allowed size of {max_bytes} bytes"
+        )));
+    }
+    Ok(raw)
+}
+
 /// How a command that ran to completion ended.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Outcome {

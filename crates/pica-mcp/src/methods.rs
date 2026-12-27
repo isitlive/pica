@@ -42,6 +42,7 @@ struct PreOpFileState {
     was_open: bool,
     was_dirty: bool,
     pre_revision: Option<Revision>,
+    pre_text: Option<String>,
     pre_saved_revision: Option<Revision>,
 }
 
@@ -486,15 +487,16 @@ impl McpServer {
             let disk_bytes = std::fs::read(&disk_path).ok();
             let existed_on_disk = disk_bytes.is_some();
             let open_id = self.workspace.find_open(&rel);
-            let (was_open, was_dirty, pre_revision, pre_saved_revision) =
+            let (was_open, was_dirty, pre_revision, pre_text, pre_saved_revision) =
                 match open_id.and_then(|id| self.workspace.document(id)) {
                     Some(doc) => (
                         true,
                         doc.is_dirty(),
                         Some(doc.revision()),
+                        Some(doc.text().to_string()),
                         Some(doc.saved_revision()),
                     ),
-                    None => (false, false, None, None),
+                    None => (false, false, None, None, None),
                 };
             snapshots.push(PreOpFileState {
                 rel,
@@ -504,6 +506,7 @@ impl McpServer {
                 was_open,
                 was_dirty,
                 pre_revision,
+                pre_text,
                 pre_saved_revision,
             });
         }
@@ -538,19 +541,21 @@ impl McpServer {
                     continue;
                 }
 
-                // Undo any committed in-memory transaction on open documents.
+                // Undo committed in-memory transactions until text matches pre-op snapshot.
                 if let Some(id) = self.workspace.find_open(&pre.rel) {
-                    let changed_rev = self
-                        .workspace
-                        .document(id)
-                        .is_some_and(|doc| pre.pre_revision != Some(doc.revision()));
-                    if changed_rev && let Some(doc) = self.workspace.document_mut(id) {
-                        let _ = doc.undo(None);
-                    }
-                    if let Some(saved_rev) = pre.pre_saved_revision
+                    if let Some(pre_text) = &pre.pre_text
                         && let Some(doc) = self.workspace.document_mut(id)
+                        && doc.revision() != pre.pre_revision.unwrap_or_else(|| doc.revision())
                     {
-                        doc.mark_saved_at(saved_rev);
+                        for _ in 0..64 {
+                            if doc.text().to_string() == *pre_text {
+                                break;
+                            }
+                            match doc.undo(None) {
+                                Ok(Some(_)) => {}
+                                _ => break,
+                            }
+                        }
                     }
                     if let Some(bytes) = &pre.disk_bytes {
                         let disk_changed =
@@ -566,6 +571,18 @@ impl McpServer {
                             if !pre.was_dirty && step.command == "doc_rename" {
                                 let _ = self.workspace.reconcile_with_disk(id);
                             }
+                        }
+                    }
+                    if let Some(doc) = self.workspace.document_mut(id) {
+                        if !pre.was_dirty
+                            && pre.pre_text.as_deref() == Some(doc.text().to_string().as_str())
+                        {
+                            let rev = doc.revision();
+                            doc.mark_saved_at(rev);
+                        } else if pre.was_dirty
+                            && let Some(saved_rev) = pre.pre_saved_revision
+                        {
+                            doc.mark_saved_at(saved_rev);
                         }
                     }
                     if !pre.was_open && !pre.was_dirty {

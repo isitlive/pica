@@ -152,11 +152,7 @@ fn run_stdin(
             "`--stdin` cannot be combined with file paths".to_owned(),
         ));
     }
-    let mut raw = Vec::new();
-    input
-        .take(pica_ipc::MAX_MESSAGE_BYTES as u64 + 1)
-        .read_to_end(&mut raw)
-        .map_err(|err| CliError::io("reading stdin", err))?;
+    let raw = super::read_bounded_stdin(input, pica_ipc::MAX_MESSAGE_BYTES)?;
     let (rope, meta) = BufferMetadata::decode(&raw).map_err(|source| CliError::Decode {
         path: std::path::PathBuf::from("<stdin>"),
         source,
