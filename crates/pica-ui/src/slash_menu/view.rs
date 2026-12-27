@@ -1,6 +1,7 @@
 //! Caret-anchored floating view for the inline `/` slash command menu.
 
-use rune::{Align, Color, Cursor, El, Side, col, row, text};
+use rune::{Align, Color, Cursor, El, GrowthSpec, ScrollSpec, Side, col, row, text};
+use rune_kit::ScrollBar as _;
 
 use super::{SLASH_MENU_KEY, active_query_for, execute_command, filter_commands};
 use crate::state::{WinKey, WindowHost as _, WindowView, WorkbenchRead, WorkbenchState};
@@ -28,6 +29,7 @@ pub(crate) fn mount_slash_menu_popover(
         return;
     };
     let items = filter_commands(&query);
+    let selected_idx = menu.selected.min(items.len().saturating_sub(1));
     let is_zh = crate::i18n::current_locale().starts_with("zh");
 
     let header = row()
@@ -49,15 +51,24 @@ pub(crate) fn mount_slash_menu_popover(
                 format!("/{query}")
             })
             .font(theme.caption_strong)
-            .color(theme.muted),
+            .color(theme.muted)
+            .min_w(0.)
+            .grow(1.)
+            .truncate(),
         )
         .child(
-            text(if preedit.is_some() { "IME" } else { "↵" })
-                .font(theme.micro)
-                .color(theme.accent),
+            text(if preedit.is_some() {
+                "IME".to_owned()
+            } else if items.is_empty() {
+                String::new()
+            } else {
+                format!("{}/{}  ↵", selected_idx + 1, items.len())
+            })
+            .font(theme.micro)
+            .color(theme.accent),
         );
 
-    let mut list = col().w_full().min_w(0.0).px(4.0).py(4.0).gap(2.0);
+    let mut list = col().w_full().min_w(0.0).gap(2.0);
     if items.is_empty() {
         list = list.child(
             row().w_full().px(8.0).py(8.0).child(
@@ -71,8 +82,14 @@ pub(crate) fn mount_slash_menu_popover(
             ),
         );
     } else {
-        let selected_idx = menu.selected.min(items.len() - 1);
-        for (idx, spec) in items.iter().take(8).enumerate() {
+        // The same complete collection drives keyboard selection and rendering.
+        // Rune reveals the selected key without taking focus away from the editor.
+        list = list
+            .key("slash-rows")
+            .growth(GrowthSpec::default())
+            .virtualize(28.)
+            .reveal_selected(true);
+        for (idx, spec) in items.iter().enumerate() {
             let active = idx == selected_idx;
             let title = if is_zh { spec.title_zh } else { spec.title_en };
             let subtitle = if is_zh { spec.title_en } else { spec.title_zh };
@@ -83,6 +100,7 @@ pub(crate) fn mount_slash_menu_popover(
                 .role("option")
                 .label(format!("{title} · {subtitle}"))
                 .checked(active)
+                .focus_selected(active)
                 .focusable(true)
                 .focus_ring(1.5, 1.0, crate::theme::focus_color(theme))
                 .w_full()
@@ -133,7 +151,7 @@ pub(crate) fn mount_slash_menu_popover(
                 .child(
                     text(subtitle)
                         .font(theme.micro)
-                        .color(theme.muted.alpha(0.75))
+                        .color(theme.muted)
                         .shrink_by(0.0)
                         .a11y_hidden(),
                 );
@@ -141,18 +159,41 @@ pub(crate) fn mount_slash_menu_popover(
         }
     }
 
+    let height = (items.len().clamp(1, 8) as f32 * 30.0) + 6.;
+    let list = col()
+        .key("slash-scroll")
+        .w_full()
+        .min_w(0.)
+        .h(height)
+        .min_h(0.)
+        .shrink()
+        .px(4.)
+        .py(4.)
+        .pr(10.)
+        .scroll(ScrollSpec::default())
+        .child(list)
+        .scroll_bar(&theme.kit());
+
     let card = frosted_surface(
         col()
             .key(SLASH_MENU_KEY)
             .role("listbox")
-            .label("Slash commands")
-            .w(248.0)
-            .max_w(248.0)
+            .label(if is_zh {
+                "斜杠命令"
+            } else {
+                "Slash commands"
+            })
+            .w(260.0)
+            .max_w(260.0)
+            .min_h(0.)
             .child(header)
             .child(list),
         theme,
         8.0,
     );
 
-    overlays.push(card.anchored_fit(crate::view::EDITOR_CARET, Side::Bottom, Align::Start, 6.0));
+    overlays.push(
+        card.anchored_fit(crate::view::EDITOR_CARET, Side::Bottom, Align::Start, 6.0)
+            .anchored_unscaled(),
+    );
 }

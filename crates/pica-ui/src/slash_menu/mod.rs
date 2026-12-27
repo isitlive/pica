@@ -481,14 +481,11 @@ pub(crate) fn sync_after_input(state: &mut WindowViewMut<'_>, just_typed_slash: 
         if matches.is_empty() && preedit.is_none() && (q.contains(' ') || q.chars().count() > 8) {
             return None;
         }
-        Some(matches.len())
+        Some(())
     });
     match keep {
-        Some(len) => {
-            if len == 0 || state.window.sub.slash_menu.selected >= len {
-                state.window.sub.slash_menu.selected = 0;
-            }
-        }
+        // A new query ranks a different set. Start on its best match.
+        Some(_) => state.window.sub.slash_menu.selected = 0,
         None => state.window.sub.slash_menu.close(),
     }
 }
@@ -641,3 +638,6 @@ fn find_line_start(rope: &pica_buffer::Rope, offset: usize) -> usize {
     let row = rope.offset_to_point(BufferOffset::new(clamped)).row;
     rope.line_range(row).map_or(0, |r| r.start.get())
 }
+
+#[cfg(test)]
+mod tests;
