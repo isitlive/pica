@@ -93,6 +93,8 @@ pub fn required_scope_for_command(command: &str) -> TokenScope {
             | "doc_backlinks"
             | "doc_context"
             | "doc_metadata_suggest"
+            | "doc_verify"
+            | "editor_reveal"
             | "workspace_list"
             | "workspace_search"
             | "workspace_search_structured"

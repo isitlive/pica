@@ -5,9 +5,7 @@
 
 use std::collections::BTreeMap;
 use std::fs;
-use std::io::Write as _;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use chrono::Utc;
@@ -104,31 +102,8 @@ impl LocalDirBackend {
 
 impl SyncBackend for LocalDirBackend {
     fn put_object(&self, key: &str, bytes: &[u8]) -> SyncResult<()> {
-        static NEXT_TMP_SEQ: AtomicU64 = AtomicU64::new(0);
         let target = self.resolve(key)?;
-        if let Some(parent) = target.parent() {
-            fs::create_dir_all(parent).map_err(|e| SyncError::io(parent, e))?;
-        }
-        let file_name = target.file_name().and_then(|n| n.to_str()).unwrap_or("obj");
-        let seq = NEXT_TMP_SEQ.fetch_add(1, Ordering::Relaxed);
-        let tmp = target.with_file_name(format!(
-            ".{file_name}.{}.{seq}.pica-tmp",
-            std::process::id()
-        ));
-        let write_res = (|| -> std::io::Result<()> {
-            let mut f = fs::File::create(&tmp)?;
-            f.write_all(bytes)?;
-            f.sync_all()
-        })();
-        if let Err(e) = write_res {
-            let _ = fs::remove_file(&tmp);
-            return Err(SyncError::io(&tmp, e));
-        }
-        if let Err(e) = fs::rename(&tmp, &target) {
-            let _ = fs::remove_file(&tmp);
-            return Err(SyncError::io(&target, e));
-        }
-        Ok(())
+        crate::atomic::write_atomic_synced(&target, bytes)
     }
 
     fn get_object(&self, key: &str) -> SyncResult<Option<Vec<u8>>> {
@@ -574,6 +549,20 @@ impl WebDavBackend {
         })
     }
 
+    fn url_for_base_rel(&self, rel: &str) -> String {
+        let base = self.base_url.as_str().trim_end_matches('/');
+        let encoded: Vec<String> = rel
+            .split('/')
+            .filter(|s| !s.is_empty())
+            .map(uri_encode_segment)
+            .collect();
+        if encoded.is_empty() {
+            base.to_owned()
+        } else {
+            format!("{base}/{}", encoded.join("/"))
+        }
+    }
+
     fn url_for_rel(&self, rel: &str) -> String {
         let base = self.base_url.as_str().trim_end_matches('/');
         let mut parts = Vec::new();
@@ -629,24 +618,19 @@ impl WebDavBackend {
     }
 
     fn ensure_collections(&self, key: &str) -> SyncResult<()> {
+        let mut all_segs: Vec<&str> = self.root_path.split('/').filter(|s| !s.is_empty()).collect();
+        let key_dirs: Vec<&str> = key.split('/').collect();
+        if key_dirs.len() > 1 {
+            all_segs.extend(&key_dirs[..key_dirs.len() - 1]);
+        }
         let mut acc = String::new();
-        // Ensure root_path itself exists.
-        if !self.root_path.is_empty() {
-            let root_url = self.url_for_rel("");
-            let _ = self.run_raw("MKCOL", &root_url, &[], &[])?;
-        }
-        let segments: Vec<&str> = key.split('/').collect();
-        if segments.len() <= 1 {
-            return Ok(());
-        }
-        for seg in &segments[..segments.len() - 1] {
+        for seg in all_segs {
             if !acc.is_empty() {
                 acc.push('/');
             }
             acc.push_str(seg);
-            let url = format!("{}/", self.url_for_rel(&acc).trim_end_matches('/'));
+            let url = format!("{}/", self.url_for_base_rel(&acc));
             let (status, _) = self.run_raw("MKCOL", &url, &[], &[])?;
-            // 201 Created, 405 Method Not Allowed / 301 / 409 already exists.
             if !(200..300).contains(&status) && !matches!(status, 301 | 405 | 409) {
                 return Err(SyncError::Backend(format!(
                     "WebDAV MKCOL {acc} returned HTTP {status}"
@@ -697,7 +681,7 @@ impl WebDavBackend {
             if trimmed.is_empty() || trimmed == norm_self {
                 continue;
             }
-            let is_dir = resp_block.contains("collection") || decoded_path.ends_with('/');
+            let is_dir = is_webdav_collection(&resp_block) || decoded_path.ends_with('/');
             if is_dir {
                 self.list_dir_recursive(trimmed, out)?;
             } else {
@@ -951,6 +935,22 @@ fn extract_xml_tags(xml: &str, local_name: &str) -> Vec<String> {
 }
 
 /// Extracts full inner XML blocks of `<response>` / `<d:response>` tags.
+fn is_webdav_collection(resp_block: &str) -> bool {
+    extract_xml_tags(resp_block, "resourcetype")
+        .iter()
+        .any(|rt| {
+            rt.split('<').skip(1).any(|part| {
+                let tag = part
+                    .split(|c: char| c.is_whitespace() || c == '/' || c == '>')
+                    .next()
+                    .unwrap_or("");
+                tag.rsplit(':')
+                    .next()
+                    .is_some_and(|local| local.eq_ignore_ascii_case("collection"))
+            })
+        })
+}
+
 fn extract_xml_blocks(xml: &str, local_name: &str) -> Vec<String> {
     extract_xml_tags(xml, local_name)
 }

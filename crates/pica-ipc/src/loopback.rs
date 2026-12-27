@@ -1,15 +1,14 @@
 //! Local loopback TCP transport (`127.0.0.1:<ephemeral-port>`) with a
 //! per-user discovery file and per-instance random handshake token.
 
-use std::collections::hash_map::RandomState;
 use std::fmt;
 use std::fs::{File, OpenOptions, TryLockError};
-use std::hash::{BuildHasher, Hasher};
 use std::io::Write;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr, TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::Duration;
 
+use ring::rand::{SecureRandom, SystemRandom};
 use serde::{Deserialize, Serialize};
 
 use crate::framing::{FramedConnection, FramedStream};
@@ -290,33 +289,12 @@ impl LoopbackClient {
     }
 }
 
-/// Generates a fresh 256-bit (64 hex char) random authentication token without `unsafe`.
+/// Generates a fresh 256-bit (64 hex char) cryptographically random authentication token.
 pub(crate) fn generate_auth_token() -> Result<String, IpcError> {
     let mut raw = [0_u8; TOKEN_BYTES];
-    #[cfg(unix)]
-    let filled_from_os = {
-        use std::io::Read as _;
-        File::open("/dev/urandom")
-            .and_then(|mut file| file.read_exact(&mut raw))
-            .is_ok()
-    };
-    #[cfg(not(unix))]
-    let filled_from_os = false;
-
-    if !filled_from_os {
-        let pid = std::process::id();
-        let nanos = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map_or(0_u128, |d| d.as_nanos());
-        let (chunks, _) = raw.as_chunks_mut::<8>();
-        for (chunk_idx, chunk) in chunks.iter_mut().enumerate() {
-            let mut hasher = RandomState::new().build_hasher();
-            hasher.write_u32(pid);
-            hasher.write_u128(nanos);
-            hasher.write_usize(chunk_idx);
-            *chunk = hasher.finish().to_le_bytes();
-        }
-    }
+    SystemRandom::new()
+        .fill(&mut raw)
+        .map_err(|_| IpcError::Protocol("OS CSPRNG failed to generate auth token".to_owned()))?;
 
     let mut hex = String::with_capacity(TOKEN_BYTES * 2);
     for byte in raw {
@@ -345,38 +323,58 @@ pub(crate) fn open_private_file(path: &Path, create: bool) -> Result<File, IpcEr
 }
 
 /// Atomically writes a JSON discovery record to a `0600` private file via a
-/// unique sibling temp file, `sync_all`, and atomic rename.
+/// unique sibling temp file, `sync_all`, and atomic replace.
 pub(crate) fn write_private_json_atomic<T: Serialize>(
     path: &Path,
     record: &T,
 ) -> Result<(), IpcError> {
-    static NEXT_TMP_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
     let payload = serde_json::to_vec(record).map_err(|err| IpcError::Protocol(err.to_string()))?;
-    let seq = NEXT_TMP_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let tmp_name = format!(
-        ".{}.tmp-{}-{seq}",
-        path.file_name().and_then(|n| n.to_str()).unwrap_or("ipc"),
-        std::process::id()
-    );
-    let tmp_path = path
+    let parent = path
         .parent()
-        .map_or_else(|| PathBuf::from(&tmp_name), |parent| parent.join(&tmp_name));
-    let write_res = (|| -> Result<(), IpcError> {
-        let mut file = open_private_file(&tmp_path, true)?;
-        file.set_len(0)?;
-        file.write_all(&payload)?;
-        file.sync_all()?;
-        Ok(())
-    })();
-    if let Err(err) = write_res {
-        let _ = std::fs::remove_file(&tmp_path);
-        return Err(err);
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."));
+    let prefix = format!(
+        ".{}.tmp-",
+        path.file_name().and_then(|n| n.to_str()).unwrap_or("ipc")
+    );
+    let mut temp = tempfile::Builder::new().prefix(&prefix).tempfile_in(parent)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        temp.as_file()
+            .set_permissions(std::fs::Permissions::from_mode(0o600))?;
     }
-    if let Err(err) = std::fs::rename(&tmp_path, path) {
-        let _ = std::fs::remove_file(&tmp_path);
-        return Err(err.into());
-    }
+    temp.as_file_mut().write_all(&payload)?;
+    temp.as_file().sync_all()?;
+    persist_replace(temp, path)?;
     Ok(())
+}
+
+#[cfg(not(windows))]
+fn persist_replace(temp: tempfile::NamedTempFile, target: &Path) -> Result<(), IpcError> {
+    temp.persist(target)
+        .map(|_| ())
+        .map_err(|err| err.error.into())
+}
+
+#[cfg(windows)]
+fn persist_replace(mut temp: tempfile::NamedTempFile, target: &Path) -> Result<(), IpcError> {
+    for delay_ms in [5_u64, 10, 20, 40, 80] {
+        match temp.persist(target) {
+            Ok(_) => return Ok(()),
+            Err(err)
+                if err.error.kind() == std::io::ErrorKind::PermissionDenied
+                    || matches!(err.error.raw_os_error(), Some(5 | 32)) =>
+            {
+                temp = err.file;
+                std::thread::sleep(std::time::Duration::from_millis(delay_ms));
+            }
+            Err(err) => return Err(err.error.into()),
+        }
+    }
+    temp.persist(target)
+        .map(|_| ())
+        .map_err(|err| err.error.into())
 }
 
 fn read_discovery_file(path: &Path) -> Result<DiscoveryRecord, IpcError> {

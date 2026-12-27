@@ -213,16 +213,20 @@ pub(super) fn place(stage: &Path, output: &Path, existing: Existing) -> Result<(
         .prefix(".pica-export-old-")
         .tempdir_in(parent)
         .map_err(|error| ExportError::io("creating the backup directory", error))?;
-    std::fs::rename(output, backup.path())
+    // Remove the empty placeholder created by tempdir_in so rename works cross-platform.
+    let backup_path = backup.path().to_path_buf();
+    std::fs::remove_dir(&backup_path)
+        .map_err(|error| ExportError::io("preparing the backup slot", error))?;
+    std::fs::rename(output, &backup_path)
         .map_err(|error| ExportError::io("moving the previous site aside", error))?;
     // Put the previous site back on any failure; the original error is what
     // matters. The backup guard then finds its path gone and removes nothing.
-    if let Err(error) = verify_owned(backup.path(), output) {
-        let _ = std::fs::rename(backup.path(), output);
+    if let Err(error) = verify_owned(&backup_path, output) {
+        let _ = std::fs::rename(&backup_path, output);
         return Err(error);
     }
     if let Err(error) = publish(stage, output) {
-        let _ = std::fs::rename(backup.path(), output);
+        let _ = std::fs::rename(&backup_path, output);
         return Err(error);
     }
     Ok(())

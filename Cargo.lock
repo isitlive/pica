@@ -2836,6 +2836,7 @@ version = "1.2.3"
 name = "pica-ipc"
 version = "1.2.3"
 dependencies = [
+ "ring",
  "rustix",
  "serde",
  "serde_json",

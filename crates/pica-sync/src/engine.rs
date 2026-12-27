@@ -56,8 +56,6 @@ struct LocalSyncState {
     #[serde(default)]
     device_id: String,
     baseline_snapshot_id: Option<String>,
-    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
-    known_remote_blobs: BTreeSet<String>,
 }
 
 /// Remote per-device baseline cursor stored at `cursors/<device-id>.json` so
@@ -300,12 +298,14 @@ impl<'a> SyncEngine<'a> {
             });
         }
 
-        // Deduplicate by SHA-256 before uploading so identical images upload ONCE.
-        let mut unique_map: BTreeMap<String, (String, u64)> = BTreeMap::new();
+        // Deduplicate by SHA-256 while retaining every sibling path so a TOCTOU edit
+        // on the first path still lets another unmodified path supply the original blob.
+        let mut unique_map: BTreeMap<String, (Vec<String>, u64)> = BTreeMap::new();
         for entry in &entries {
             unique_map
                 .entry(entry.sha256.clone())
-                .or_insert_with(|| (entry.path.clone(), entry.bytes));
+                .and_modify(|(paths, _)| paths.push(entry.path.clone()))
+                .or_insert_with(|| (vec![entry.path.clone()], entry.bytes));
         }
 
         let total_unique = unique_map.len();
@@ -314,11 +314,8 @@ impl<'a> SyncEngine<'a> {
         let mut uploaded_bytes = 0_u64;
         let mut deduped_bytes = 0_u64;
         let mut rel_hash_overrides: BTreeMap<String, (String, u64)> = BTreeMap::new();
+        let mut uploaded_actual: BTreeSet<String> = BTreeSet::new();
 
-        // Hashes referenced by the current latest remote snapshot are guaranteed live
-        // (GC always retains at least the latest snapshot). Any other hash—even if present
-        // in local `known_remote_blobs`—must be verified with `head_object` so a peer GC
-        // cannot poison our cache and create a snapshot referencing a deleted blob.
         let latest_live_hashes: BTreeSet<&str> = latest
             .map(|snap| snap.entries.iter().map(|e| e.sha256.as_str()).collect())
             .unwrap_or_default();
@@ -329,32 +326,36 @@ impl<'a> SyncEngine<'a> {
         let remote_blob_keys = fetch_remote_blob_keys(self.backend, uncovered_count)?;
         let remote_keys = remote_blob_keys.as_ref();
 
-        for (idx, (sha, (entry_path, entry_bytes))) in unique_map.iter().enumerate() {
+        for (idx, (sha, (paths, entry_bytes))) in unique_map.iter().enumerate() {
             on_progress(SyncProgress {
                 completed: idx,
                 total: total_unique,
                 phase: "Uploading deduplicated blobs".into(),
             });
             let blob_key = blob_object_key(sha);
-            let exists = latest_live_hashes.contains(sha.as_str())
-                || remote_blob_exists(self.backend, remote_keys, &blob_key)?;
-
-            if exists {
+            if latest_live_hashes.contains(sha.as_str())
+                || uploaded_actual.contains(sha.as_str())
+                || remote_blob_exists(self.backend, remote_keys, &blob_key)?
+            {
                 deduped_blobs += 1;
                 deduped_bytes = deduped_bytes.saturating_add(*entry_bytes);
-            } else {
+                continue;
+            }
+            let mut matched_expected = false;
+            for entry_path in paths {
                 let full_path = validate_workspace_rel_path(self.workspace_root, entry_path)?;
                 let raw = fs::read(&full_path).map_err(|e| SyncError::io(&full_path, e))?;
-                // Re-verify SHA-256 on the exact uploaded bytes so an external write
-                // between scan and upload can never poison a content-addressed blob key!
                 let actual_sha = sha256_hex(&raw);
                 let actual_bytes = raw.len() as u64;
                 let actual_key = blob_object_key(&actual_sha);
                 if actual_sha != *sha {
                     rel_hash_overrides
                         .insert(entry_path.clone(), (actual_sha.clone(), actual_bytes));
+                } else {
+                    matched_expected = true;
                 }
                 let already_there = latest_live_hashes.contains(actual_sha.as_str())
+                    || uploaded_actual.contains(actual_sha.as_str())
                     || (actual_sha != *sha
                         && remote_blob_exists(self.backend, remote_keys, &actual_key)?);
                 if already_there {
@@ -362,12 +363,15 @@ impl<'a> SyncEngine<'a> {
                     deduped_bytes = deduped_bytes.saturating_add(actual_bytes);
                 } else {
                     self.put_encrypted_or_plain(&actual_key, &raw)?;
+                    uploaded_actual.insert(actual_sha);
                     uploaded_blobs += 1;
                     uploaded_bytes = uploaded_bytes.saturating_add(actual_bytes);
                 }
+                if matched_expected {
+                    break;
+                }
             }
         }
-        state.known_remote_blobs.clear();
 
         if !rel_hash_overrides.is_empty() {
             for entry in &mut entries {
@@ -627,6 +631,12 @@ impl<'a> SyncEngine<'a> {
         let needs_new_snapshot = plan.local_change_count() > 0
             || !conflict_copies.is_empty()
             || (!plan.conflicts.is_empty() && policy == ConflictPolicy::KeepLocal);
+        let latest_id = self.list_snapshot_ids_newest_first()?.into_iter().next();
+        if latest_id != plan.remote_snapshot_id {
+            return Err(SyncError::Backend(
+                "remote snapshot advanced during sync; retry sync to avoid lost update".into(),
+            ));
+        }
 
         if needs_new_snapshot {
             let backup = self.backup(note, on_progress)?;
@@ -806,7 +816,7 @@ impl<'a> SyncEngine<'a> {
                 reclaimed_bytes: 0,
             });
         }
-        let pinned_ids = self.collect_active_peer_baselines();
+        let pinned_ids = self.collect_active_peer_baselines_from(self.load_local_state())?;
         let (kept_ids, pruned_ids) = partition_kept_pruned(snapshot_ids, keep, &pinned_ids);
         for old_id in &pruned_ids {
             self.backend.delete_object(&snapshot_object_key(old_id))?;
@@ -815,7 +825,6 @@ impl<'a> SyncEngine<'a> {
         let all_blobs = self.backend.list_prefix_with_sizes(BLOBS_PREFIX)?;
         let mut deleted_blobs = 0_usize;
         let mut reclaimed_bytes = 0_u64;
-        let mut state = self.load_local_state();
         for (key, size) in all_blobs {
             let Some(hash) = key.rsplit('/').next() else {
                 continue;
@@ -826,7 +835,7 @@ impl<'a> SyncEngine<'a> {
                 deleted_blobs += 1;
             }
         }
-        state.known_remote_blobs.clear();
+        let state = self.load_local_state();
         self.save_local_state_without_cursor(&state);
         Ok(GcReport {
             pruned_snapshots: pruned_ids.len(),
@@ -851,7 +860,8 @@ impl<'a> SyncEngine<'a> {
                 reclaimable_bytes: 0,
             });
         }
-        let pinned_ids = self.collect_active_peer_baselines_readonly();
+        let pinned_ids =
+            self.collect_active_peer_baselines_from(self.load_local_state_readonly())?;
         let (kept_ids, pruned_ids) = partition_kept_pruned(snapshot_ids, keep, &pinned_ids);
         let live_hashes = self.collect_live_hashes_for_ids(&kept_ids)?;
         let all_blobs = self.backend.list_prefix_with_sizes(BLOBS_PREFIX)?;
@@ -1170,7 +1180,6 @@ impl<'a> SyncEngine<'a> {
                 repo_id: self.config.repo_id.clone(),
                 device_id: String::new(),
                 baseline_snapshot_id: None,
-                known_remote_blobs: BTreeSet::new(),
             });
         if state.device_id.is_empty() {
             state.device_id = derive_device_id(dir);
@@ -1211,10 +1220,6 @@ impl<'a> SyncEngine<'a> {
         }
     }
 
-    fn collect_active_peer_baselines(&self) -> BTreeSet<String> {
-        self.collect_active_peer_baselines_from(self.load_local_state())
-    }
-
     fn unique_conflict_copy_path(
         &self,
         rel_path: &str,
@@ -1240,29 +1245,23 @@ impl<'a> SyncEngine<'a> {
         Ok(with_hash)
     }
 
-    fn collect_active_peer_baselines_readonly(&self) -> BTreeSet<String> {
-        self.collect_active_peer_baselines_from(self.load_local_state_readonly())
-    }
-
-    fn collect_active_peer_baselines_from(&self, local: LocalSyncState) -> BTreeSet<String> {
-        let mut pinned = BTreeSet::new();
-        if let Some(ref base) = local.baseline_snapshot_id {
-            pinned.insert(base.clone());
-        }
+    fn collect_active_peer_baselines_from(
+        &self,
+        local: LocalSyncState,
+    ) -> SyncResult<BTreeSet<String>> {
+        let mut pinned: BTreeSet<String> = local.baseline_snapshot_id.into_iter().collect();
         let now = now_unix_secs();
-        if let Ok(keys) = self.backend.list_prefix(CURSORS_PREFIX) {
-            for key in keys {
-                if !key.ends_with(".json") {
-                    continue;
-                }
-                if let Ok(Some(bytes)) = self.get_decrypted_or_plain(&key)
-                    && let Ok(cursor) = serde_json::from_slice::<DeviceCursor>(&bytes)
-                    && now.saturating_sub(cursor.updated_at_secs) <= ACTIVE_CURSOR_MAX_AGE_SECS
-                {
-                    pinned.insert(cursor.baseline_snapshot_id);
-                }
+        for key in self.backend.list_prefix(CURSORS_PREFIX)? {
+            if !key.ends_with(".json") {
+                continue;
+            }
+            if let Some(bytes) = self.get_decrypted_or_plain(&key)?
+                && let Ok(cursor) = serde_json::from_slice::<DeviceCursor>(&bytes)
+                && now.saturating_sub(cursor.updated_at_secs) <= ACTIVE_CURSOR_MAX_AGE_SECS
+            {
+                pinned.insert(cursor.baseline_snapshot_id);
             }
         }
-        pinned
+        Ok(pinned)
     }
 }

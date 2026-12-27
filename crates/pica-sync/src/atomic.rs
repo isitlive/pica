@@ -3,46 +3,67 @@
 use std::fs;
 use std::io::{ErrorKind, Write as _};
 use std::path::Path;
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use serde::de::DeserializeOwned;
 
 use crate::error::{SyncError, SyncResult};
 
-static NEXT_TMP_SEQ: AtomicU64 = AtomicU64::new(1);
-
 /// Atomically writes `bytes` to `target` via a unique sibling temp file,
-/// `sync_all` (`fsync`), and atomic rename (cleaning up the temp file on failure).
+/// `sync_all` (`fsync`), and atomic replace (cleaning up the temp file on failure).
 pub(crate) fn write_atomic_synced(target: &Path, bytes: &[u8]) -> SyncResult<()> {
-    if let Some(parent) = target.parent() {
-        fs::create_dir_all(parent).map_err(|e| SyncError::io(parent, e))?;
-    }
+    let parent = target
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."));
+    fs::create_dir_all(parent).map_err(|e| SyncError::io(parent, e))?;
     let name = target
         .file_name()
         .and_then(|n| n.to_str())
         .unwrap_or("pica-sync");
-    let seq = NEXT_TMP_SEQ.fetch_add(1, Ordering::Relaxed);
-    let tmp = target.with_file_name(format!(".{name}.{}.{seq}.pica-tmp", std::process::id()));
-    let write_res = (|| -> std::io::Result<()> {
-        let mut f = fs::File::create(&tmp)?;
-        f.write_all(bytes)?;
-        f.sync_all()
-    })();
-    if let Err(e) = write_res {
-        let _ = fs::remove_file(&tmp);
-        return Err(SyncError::io(&tmp, e));
-    }
-    if let Err(e) = fs::rename(&tmp, target) {
-        let _ = fs::remove_file(&tmp);
-        return Err(SyncError::io(target, e));
-    }
+    let prefix = format!(".{name}.pica-tmp-");
+    let mut temp = tempfile::Builder::new()
+        .prefix(&prefix)
+        .tempfile_in(parent)
+        .map_err(|e| SyncError::io(parent, e))?;
+    temp.as_file_mut()
+        .write_all(bytes)
+        .map_err(|e| SyncError::io(temp.path(), e))?;
+    temp.as_file()
+        .sync_all()
+        .map_err(|e| SyncError::io(temp.path(), e))?;
+    persist_replace(temp, target)?;
     #[cfg(unix)]
-    if let Some(parent) = target.parent()
-        && let Ok(dir) = fs::File::open(parent)
-    {
+    if let Ok(dir) = fs::File::open(parent) {
         let _ = dir.sync_all();
     }
     Ok(())
+}
+
+#[cfg(not(windows))]
+fn persist_replace(temp: tempfile::NamedTempFile, target: &Path) -> SyncResult<()> {
+    temp.persist(target)
+        .map(|_| ())
+        .map_err(|e| SyncError::io(target, e.error))
+}
+
+#[cfg(windows)]
+fn persist_replace(mut temp: tempfile::NamedTempFile, target: &Path) -> SyncResult<()> {
+    for delay_ms in [5_u64, 10, 20, 40, 80] {
+        match temp.persist(target) {
+            Ok(_) => return Ok(()),
+            Err(err)
+                if err.error.kind() == ErrorKind::PermissionDenied
+                    || matches!(err.error.raw_os_error(), Some(5 | 32)) =>
+            {
+                temp = err.file;
+                std::thread::sleep(std::time::Duration::from_millis(delay_ms));
+            }
+            Err(err) => return Err(SyncError::io(target, err.error)),
+        }
+    }
+    temp.persist(target)
+        .map(|_| ())
+        .map_err(|e| SyncError::io(target, e.error))
 }
 
 /// Returns `true` when `path` already exists on disk but cannot be read or

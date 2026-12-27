@@ -183,23 +183,26 @@ pub fn is_sensitive_key(key: &str) -> bool {
 /// Splits camelCase / kebab-case / snake_case identifiers into lowercase
 /// underscore-separated words.
 fn normalize_key_words(key: &str) -> String {
+    let chars: Vec<char> = key.chars().collect();
     let mut out = String::with_capacity(key.len() + 4);
-    let mut prev_is_lower_or_digit = false;
-    for ch in key.chars() {
+    for (i, &ch) in chars.iter().enumerate() {
         if ch == '-' || ch == '_' || ch == '.' || ch == ' ' {
             if !out.ends_with('_') {
                 out.push('_');
             }
-            prev_is_lower_or_digit = false;
         } else if ch.is_ascii_uppercase() {
-            if prev_is_lower_or_digit && !out.ends_with('_') {
+            let prev = i.checked_sub(1).map(|j| chars[j]);
+            let next = chars.get(i + 1).copied();
+            let prev_is_lower_or_digit =
+                prev.is_some_and(|p| p.is_ascii_lowercase() || p.is_ascii_digit());
+            let ends_acronym = prev.is_some_and(|p| p.is_ascii_uppercase())
+                && next.is_some_and(|n| n.is_ascii_lowercase());
+            if (prev_is_lower_or_digit || ends_acronym) && !out.is_empty() && !out.ends_with('_') {
                 out.push('_');
             }
             out.push(ch.to_ascii_lowercase());
-            prev_is_lower_or_digit = false;
         } else {
             out.push(ch.to_ascii_lowercase());
-            prev_is_lower_or_digit = ch.is_ascii_lowercase() || ch.is_ascii_digit();
         }
     }
     out
@@ -271,6 +274,9 @@ mod tests {
             "tokens": { "owner": "raw-owner", "agent": "raw-agent" },
             "nested": {
                 "apiKey": "sk-live-123",
+                "APIToken": "tok-acronym-1",
+                "OAuthToken": "tok-acronym-2",
+                "JWTSecret": "sec-acronym-3",
                 "client_secret": "shh",
                 "password": "hunter2",
                 "credentials": ["a", "b"],
@@ -288,6 +294,9 @@ mod tests {
         assert_eq!(clean["auth_token"], "[redacted]");
         assert_eq!(clean["tokens"], "[redacted]");
         assert_eq!(clean["nested"]["apiKey"], "[redacted]");
+        assert_eq!(clean["nested"]["APIToken"], "[redacted]");
+        assert_eq!(clean["nested"]["OAuthToken"], "[redacted]");
+        assert_eq!(clean["nested"]["JWTSecret"], "[redacted]");
         assert_eq!(clean["nested"]["client_secret"], "[redacted]");
         assert_eq!(clean["nested"]["password"], "[redacted]");
         assert_eq!(clean["nested"]["credentials"], "[redacted]");
