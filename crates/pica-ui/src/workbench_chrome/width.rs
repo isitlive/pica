@@ -37,12 +37,13 @@ pub(crate) fn sidebar_visible(window: &crate::state::WindowState) -> bool {
     if window.settings_panel.is_open() {
         return window.settings_panel.show_files;
     }
-    window.search_open || (!window.sub.sidebar_collapsed && sidebar_fits(window))
+    !window.sub.sidebar_collapsed
+        && (sidebar_fits(window) || window.sub.sidebar_tab == SidebarTab::Search)
 }
 
 /// Close the search panel after opening a result when it displaced a pane.
 pub(crate) fn compact_search(w: &crate::state::WindowState) -> bool {
-    w.search_open && sidebar_visible(w) && !sidebar_fits(w)
+    w.is_search_open() && sidebar_visible(w) && !sidebar_fits(w)
 }
 
 /// Returns `(left_inset, right_inset, bottom_inset, border_px)` around the

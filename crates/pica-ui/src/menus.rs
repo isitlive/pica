@@ -1,5 +1,5 @@
 //! Application menus built from a single declarative [`MenuSpec`] tree over
-//! the closed action registry, active plugins, keybindings, and recents.
+//! the closed command/action registries, active plugins, keybindings, and recents.
 //! Supplies native OS [`rune::MenuItem`]s and the in-window [`rune_kit::Menubar`].
 
 use pica_settings::{PluginSettings, RecentEntry};
@@ -7,116 +7,49 @@ use pica_workbench::actions::{self, ActionSurface, ActionTarget, MenuSection};
 use rune::{El, Tx};
 use rune_kit::{ControlSize, Kit, Menu, MenuEntry, MenuItem as KitMenuItem, Menubar, MenubarMenu};
 
+use crate::commands::CommandId;
 use crate::i18n::tr;
 use crate::keybindings::KeybindingsHost;
-use crate::state::{WindowHost, WorkbenchState};
 
 /// Action emitted when any menu item (native or in-window) is invoked.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum MenuCommand {
     /// Dispatch a registered product action ID from `pica_workbench::actions`.
     Action(&'static str),
-    /// Create a new Markdown note.
-    NewFile,
-    /// Open Quick Open (`Mod+P`).
-    QuickOpen,
+    /// Dispatch a registered command from `crate::commands::CommandId`.
+    Command(CommandId),
     /// Open an existing file picker.
     OpenFile,
-    /// Open a workspace folder picker.
-    OpenFolder,
     /// Open a recent file or workspace path.
     OpenRecent(String),
     /// Clear recent history.
     ClearRecents,
-    /// Save the active document.
+    /// Save the active document (or open Settings draft).
     Save,
     /// Save As dialog.
     SaveAs,
-    /// Print the active Markdown or PDF document via Rune's native print dialog.
-    PrintDocument,
     /// Rename the active entry (`F2`).
     RenameEntry,
     /// Close the active tab.
     CloseTab,
-    /// Reopen the most recently closed tab (`Mod+Shift+T`).
-    ReopenClosedTab,
-    /// Undo active editor.
-    Undo,
-    /// Redo active editor.
-    Redo,
     Cut,
     Copy,
     Paste,
     PastePlain,
-    SelectAll,
-    /// Toggle bold (`Mod+B`).
-    ToggleBold,
-    /// Toggle italic (`Mod+I`).
-    ToggleItalic,
-    /// Toggle inline code (`Mod+E`).
-    ToggleCode,
-    /// Toggle strikethrough (`Mod+Shift+X`).
-    ToggleStrikethrough,
-    /// Toggle highlight (`Mod+Shift+H`).
-    ToggleHighlight,
-    /// Insert or wrap Markdown link (`Mod+Shift+K`).
-    InsertLink,
-    /// Set heading level (`0` = paragraph, `1..=6` = H1..H6).
-    SetHeadingLevel(u8),
-    /// Toggle unordered bullet list (`Mod+Shift+8`).
-    ToggleUnorderedList,
-    /// Toggle ordered numbered list (`Mod+Shift+7`).
-    ToggleOrderedList,
-    /// Toggle task list (`Mod+Shift+9`).
-    ToggleTaskList,
-    /// Toggle task checkbox on the caret line (`Mod+Enter`).
-    ToggleTaskCheckbox,
-    /// Toggle blockquote (`Mod+Shift+.`).
-    ToggleBlockquote,
-    /// Insert a GFM table (2 body rows × 3 columns).
-    InsertTable,
-    /// Insert a fenced code block.
-    InsertCodeBlock,
-    /// Insert a display math block.
-    InsertMathBlock,
-    /// Insert a horizontal rule (`---`).
-    InsertHorizontalRule,
-    /// Open in-document Find bar.
-    Find,
-    /// Anchor a new W3C sidecar comment to the current text selection.
-    AddComment,
-    /// Toggle left sidebar visibility (`Mod+Shift+B`).
-    ToggleSidebar,
-    /// Toggle right-dock W3C Comments sidebar.
-    ToggleComments,
-    /// Toggle persistent Notification Center (`Mod+Shift+N`).
-    ToggleNotifications,
     /// Cycle Light / Dark theme.
     ToggleTheme,
-    /// Open the independent Syntax Studio.
-    OpenSyntaxStudio,
-    /// Open the `#425` Artifact history, diff & restore viewer.
-    OpenArtifacts,
-    /// Open the Site Publishing sidebar panel (`site_publishing` plugin).
-    OpenPublish,
-    /// Toggle the persistent Agent/MCP Read-Only Safety Lock.
-    ToggleAgentReadOnly,
-    /// Editor zoom in (`Mod+=`).
+    /// Editor or PDF zoom in (`Mod+=`).
     ZoomIn,
-    /// Editor zoom out (`Mod+-`).
+    /// Editor or PDF zoom out (`Mod+-`).
     ZoomOut,
-    /// Reset editor zoom (`Mod+0`).
+    /// Reset editor or PDF zoom (`Mod+0`).
     ZoomReset,
     /// Navigate back in history.
     GoBack,
     /// Navigate forward in history.
     GoForward,
-    /// Split active pane right (`Mod+\`).
-    SplitRight,
     /// Close active pane (`Mod+Shift+W`).
     ClosePane,
-    /// Focus next split pane (`Mod+Alt+Right`).
-    FocusNextPane,
     /// Activate previous tab.
     PrevTab,
     /// Activate next tab.
@@ -127,49 +60,30 @@ pub(crate) enum MenuCommand {
     About,
     /// Open Settings → About and run a manual release check.
     CheckUpdates,
-    /// Request guarded workspace quit.
-    Quit,
 }
 
 /// Snapshot of state needed to render the menubar without borrowing mutable state.
 #[derive(Clone, Debug)]
 pub(crate) struct MenuSnapshot {
-    /// Currently open top-level menu key in the in-window menubar, if any.
     #[cfg_attr(target_os = "macos", allow(dead_code))]
     pub open_menu: Option<String>,
-    /// Currently open nested submenu key inside the in-window menubar, if any.
     #[cfg_attr(target_os = "macos", allow(dead_code))]
     pub open_submenu: Option<String>,
-    /// Active plugin configuration.
     pub plugins: PluginSettings,
-    /// Active action target for target-gated menu items.
     pub target: ActionTarget,
-    /// Whether the active editor pane is in read-only Reading mode.
     pub is_read_only: bool,
     pub is_workspace: bool,
-    /// Recent files/folders for File → Open Recent.
     pub recents: Vec<RecentEntry>,
-    /// Whether the active document can undo.
     pub can_undo: bool,
-    /// Whether the active document can redo.
     pub can_redo: bool,
-    /// Whether back navigation is available.
     pub can_go_back: bool,
-    /// Whether forward navigation is available.
     pub can_go_forward: bool,
-    /// A visible utility tab may have no document target.
     pub has_active_tab: bool,
-    /// Whether a closed tab can be reopened.
     pub has_closed_tab: bool,
-    /// Whether another pane split is allowed (< 4 panes).
     pub can_split: bool,
-    /// Whether more than one pane exists.
     pub can_close_pane: bool,
-    /// Whether the sidebar is currently shown.
     pub sidebar_visible: bool,
-    /// Whether the right-dock Comments sidebar is currently shown.
     pub comments_visible: bool,
-    /// Whether the Agent/MCP Read-Only Safety Lock is currently active.
     pub agent_read_only: bool,
 }
 
@@ -177,9 +91,9 @@ pub(crate) struct MenuSnapshot {
 enum ShortcutSpec {
     None,
     Action(&'static str),
+    Command(CommandId),
     Mod(&'static str),
     ModShift(&'static str),
-    ModAlt(&'static str),
     Fixed(&'static str),
     Platform {
         disp_mac: &'static str,
@@ -187,6 +101,40 @@ enum ShortcutSpec {
         native_mac: &'static str,
         native_other: &'static str,
     },
+}
+
+fn parse_display_shortcut(label: &str) -> Option<rune::Shortcut> {
+    if label.is_empty() {
+        return None;
+    }
+    if cfg!(target_os = "macos") {
+        let mut parts = Vec::new();
+        let mut rest = label;
+        loop {
+            if let Some(next) = rest.strip_prefix('⌘') {
+                parts.push("Cmd");
+                rest = next;
+            } else if let Some(next) = rest.strip_prefix('⇧') {
+                parts.push("Shift");
+                rest = next;
+            } else if let Some(next) = rest.strip_prefix('⌥') {
+                parts.push("Alt");
+                rest = next;
+            } else {
+                break;
+            }
+        }
+        let key = match rest {
+            "↵" => "Return",
+            "→" => "Right",
+            "←" => "Left",
+            other => other,
+        };
+        parts.push(key);
+        parts.join("+").parse().ok()
+    } else {
+        label.replace("Enter", "Return").parse().ok()
+    }
 }
 
 impl ShortcutSpec {
@@ -200,13 +148,12 @@ impl ShortcutSpec {
         match self {
             Self::None => None,
             Self::Action(id) => keybindings.label(id),
+            Self::Command(cmd) => {
+                let s = cmd.spec().shortcut_label(keybindings);
+                (!s.is_empty()).then_some(s)
+            }
             Self::Mod(k) => Some(format!("{primary}{k}")),
             Self::ModShift(k) => Some(format!("{primary}Shift+{k}")),
-            Self::ModAlt(k) => Some(if cfg!(target_os = "macos") {
-                format!("⌥⌘{k}")
-            } else {
-                format!("Ctrl+Alt+{k}")
-            }),
             Self::Fixed(k) => Some(k.to_owned()),
             Self::Platform {
                 disp_mac,
@@ -232,9 +179,10 @@ impl ShortcutSpec {
         match self {
             Self::None => None,
             Self::Action(id) => action_shortcut(keybindings, id),
+            Self::Command(cmd) => action_shortcut(keybindings, cmd.id())
+                .or_else(|| cmd.spec().shortcut().and_then(parse_display_shortcut)),
             Self::Mod(k) => format!("{prefix}+{k}").parse().ok(),
             Self::ModShift(k) => format!("{prefix}+Shift+{k}").parse().ok(),
-            Self::ModAlt(k) => format!("{prefix}+Alt+{k}").parse().ok(),
             Self::Fixed(k) => k.parse().ok(),
             Self::Platform {
                 native_mac,
@@ -328,17 +276,24 @@ fn recent_label(recent: &RecentEntry) -> (String, String) {
 
 macro_rules! menu_entries {
     (@push $out:ident;) => {};
+    (@push $out:ident; cmd $id:literal, $label:expr, $en:expr => $cmd:expr; $($rest:tt)*) => {
+        $out.push(MenuEntrySpec::Item(MenuItemSpec {
+            native_id: $id, label: $label, shortcut: ShortcutSpec::Command($cmd), enabled: $en,
+            checked: None, cmd: MenuCommand::Command($cmd), scope: MenuScope::Both,
+        }));
+        menu_entries!(@push $out; $($rest)*);
+    };
+    (@push $out:ident; cmd_check $id:literal, $label:expr, $en:expr, $chk:expr => $cmd:expr; $($rest:tt)*) => {
+        $out.push(MenuEntrySpec::Item(MenuItemSpec {
+            native_id: $id, label: $label, shortcut: ShortcutSpec::Command($cmd), enabled: $en,
+            checked: Some($chk), cmd: MenuCommand::Command($cmd), scope: MenuScope::Both,
+        }));
+        menu_entries!(@push $out; $($rest)*);
+    };
     (@push $out:ident; item $id:literal, $label:expr, $sc:expr, $en:expr => $cmd:expr; $($rest:tt)*) => {
         $out.push(MenuEntrySpec::Item(MenuItemSpec {
             native_id: $id, label: $label, shortcut: $sc, enabled: $en,
             checked: None, cmd: $cmd, scope: MenuScope::Both,
-        }));
-        menu_entries!(@push $out; $($rest)*);
-    };
-    (@push $out:ident; check $id:literal, $label:expr, $sc:expr, $en:expr, $chk:expr => $cmd:expr; $($rest:tt)*) => {
-        $out.push(MenuEntrySpec::Item(MenuItemSpec {
-            native_id: $id, label: $label, shortcut: $sc, enabled: $en,
-            checked: Some($chk), cmd: $cmd, scope: MenuScope::Both,
         }));
         menu_entries!(@push $out; $($rest)*);
     };
@@ -375,6 +330,8 @@ macro_rules! menu_entries {
     };
     ($($tt:tt)*) => {{
         #[allow(unused_imports)]
+        use CommandId as Cmd;
+        #[allow(unused_imports)]
         use MenuCommand as C;
         #[allow(unused_imports)]
         use ShortcutSpec as S;
@@ -398,26 +355,26 @@ fn build_menu_specs(snapshot: &MenuSnapshot) -> Vec<MenuSpec> {
             native_top: "File",
             title: tr("menu.file"),
             entries: menu_entries![
-                item "native-file-new", tr("menu.new_file"), S::Mod("N"), true => C::NewFile;
+                cmd "native-file-new", tr("menu.new_file"), true => Cmd::NewNote;
                 item "native-file-new-window", tr("menu.new_window"), S::Action(actions::NEW_WINDOW_ID), true => C::Action(actions::NEW_WINDOW_ID);
-                item "native-file-quick-open", tr(if snapshot.is_workspace { "menu.go_to_file" } else { "quick_open.open_tabs" }), S::Mod("P"), snapshot.is_workspace || has_tab => C::QuickOpen;
+                cmd "native-file-quick-open", tr(if snapshot.is_workspace { "menu.go_to_file" } else { "quick_open.open_tabs" }), snapshot.is_workspace || has_tab => Cmd::QuickOpen;
                 item "native-file-open-file", tr("menu.open_file"), S::ModShift("O"), true => C::OpenFile;
-                item "native-file-open-folder", tr("menu.open_folder"), S::Mod("O"), true => C::OpenFolder;
+                cmd "native-file-open-folder", tr("menu.open_folder"), true => Cmd::OpenFolder;
                 recents;
                 item "native-file-save", tr("menu.save"), S::Mod("S"), editable => C::Save;
                 item "native-file-save-as", tr("menu.save_as"), S::ModShift("S"), has_doc => C::SaveAs;
-                item "native-file-print", tr("menu.print"), S::None, has_doc || is_pdf => C::PrintDocument;
+                cmd "native-file-print", tr("menu.print"), has_doc || is_pdf => Cmd::PrintDocument;
                 item "native-file-rename", tr("menu.rename_entry"), S::Fixed("F2"), has_doc && snapshot.is_workspace => C::RenameEntry;
                 plugins MenuSection::File;
-                item "native-file-publish-panel", tr("publish_center.panel"), S::None, snapshot.is_workspace && snapshot.plugins.enabled(pica_workbench::plugins::ids::SITE_PUBLISHING) => C::OpenPublish;
+                cmd "native-file-publish-panel", tr("publish_center.panel"), snapshot.is_workspace && snapshot.plugins.enabled(pica_workbench::plugins::ids::SITE_PUBLISHING) => Cmd::OpenPublish;
                 sep;
                 bar tr("menu.settings"), S::Action(actions::OPEN_SETTINGS_ID), true => C::Action(actions::OPEN_SETTINGS_ID);
                 item "native-file-close-tab", tr("menu.close_tab"), S::Mod("W"), has_tab => C::CloseTab;
-                item "native-file-reopen-tab", tr("menu.reopen_closed_tab"), S::ModShift("T"), snapshot.has_closed_tab => C::ReopenClosedTab;
+                cmd "native-file-reopen-tab", tr("menu.reopen_closed_tab"), snapshot.has_closed_tab => Cmd::ReopenClosedTab;
                 bar_sep;
                 bar tr("menu.about"), S::None, true => C::About;
                 bar tr("settings.about_check_updates"), S::None, true => C::CheckUpdates;
-                bar tr("menu.quit"), S::Mod("Q"), true => C::Quit;
+                bar tr("menu.quit"), S::Mod("Q"), true => C::Command(Cmd::Quit);
             ],
         },
         MenuSpec {
@@ -425,52 +382,52 @@ fn build_menu_specs(snapshot: &MenuSnapshot) -> Vec<MenuSpec> {
             native_top: "Edit",
             title: tr("menu.edit"),
             entries: menu_entries![
-                item "native-edit-undo", tr("menu.undo"), S::Mod("Z"), editable && snapshot.can_undo => C::Undo;
-                item "native-edit-redo", tr("menu.redo"), S::ModShift("Z"), editable && snapshot.can_redo => C::Redo;
+                cmd "native-edit-undo", tr("menu.undo"), editable && snapshot.can_undo => Cmd::Undo;
+                cmd "native-edit-redo", tr("menu.redo"), editable && snapshot.can_redo => Cmd::Redo;
                 sep;
                 item "native-edit-cut", tr("menu.cut"), S::Mod("X"), editable => C::Cut;
                 item "native-edit-copy", tr("menu.copy"), S::Mod("C"), has_doc => C::Copy;
                 item "native-edit-paste", tr("menu.paste"), S::Mod("V"), editable => C::Paste;
                 item "native-edit-paste-plain", tr("menu.paste_plain"), S::ModShift("V"), editable => C::PastePlain;
-                item "native-edit-select-all", tr("menu.select_all"), S::Mod("A"), has_doc => C::SelectAll;
+                cmd "native-edit-select-all", tr("menu.select_all"), has_doc => Cmd::SelectAll;
                 sep;
                 sub "native-edit-format", tr("menu.format") => [
-                    item "native-format-bold", tr("menu.bold"), S::Mod("B"), can_edit_md => C::ToggleBold;
-                    item "native-format-italic", tr("menu.italic"), S::Mod("I"), can_edit_md => C::ToggleItalic;
-                    item "native-format-code", tr("menu.inline_code"), S::Mod("E"), can_edit_md => C::ToggleCode;
-                    item "native-format-strike", tr("menu.strikethrough"), S::ModShift("X"), can_edit_md => C::ToggleStrikethrough;
-                    item "native-format-highlight", tr("menu.highlight"), S::ModShift("H"), can_edit_md => C::ToggleHighlight;
+                    cmd "native-format-bold", tr("menu.bold"), can_edit_md => Cmd::ToggleBold;
+                    cmd "native-format-italic", tr("menu.italic"), can_edit_md => Cmd::ToggleItalic;
+                    cmd "native-format-code", tr("menu.inline_code"), can_edit_md => Cmd::ToggleCode;
+                    cmd "native-format-strike", tr("menu.strikethrough"), can_edit_md => Cmd::ToggleStrikethrough;
+                    cmd "native-format-highlight", tr("menu.highlight"), can_edit_md => Cmd::ToggleHighlight;
                     sep;
-                    item "native-format-link", tr("menu.insert_link"), S::ModShift("K"), can_edit_md => C::InsertLink;
+                    cmd "native-format-link", tr("menu.insert_link"), can_edit_md => Cmd::InsertLink;
                 ];
                 sub "native-edit-heading", tr("menu.heading") => [
-                    item "native-heading-0", tr("menu.paragraph"), S::ModAlt("0"), can_edit_md => C::SetHeadingLevel(0);
+                    cmd "native-heading-0", tr("menu.paragraph"), can_edit_md => Cmd::SetParagraph;
                     sep;
-                    item "native-heading-1", tr("menu.heading_1"), S::ModAlt("1"), can_edit_md => C::SetHeadingLevel(1);
-                    item "native-heading-2", tr("menu.heading_2"), S::ModAlt("2"), can_edit_md => C::SetHeadingLevel(2);
-                    item "native-heading-3", tr("menu.heading_3"), S::ModAlt("3"), can_edit_md => C::SetHeadingLevel(3);
-                    item "native-heading-4", tr("menu.heading_4"), S::ModAlt("4"), can_edit_md => C::SetHeadingLevel(4);
-                    item "native-heading-5", tr("menu.heading_5"), S::ModAlt("5"), can_edit_md => C::SetHeadingLevel(5);
-                    item "native-heading-6", tr("menu.heading_6"), S::ModAlt("6"), can_edit_md => C::SetHeadingLevel(6);
+                    cmd "native-heading-1", tr("menu.heading_1"), can_edit_md => Cmd::SetHeading1;
+                    cmd "native-heading-2", tr("menu.heading_2"), can_edit_md => Cmd::SetHeading2;
+                    cmd "native-heading-3", tr("menu.heading_3"), can_edit_md => Cmd::SetHeading3;
+                    cmd "native-heading-4", tr("menu.heading_4"), can_edit_md => Cmd::SetHeading4;
+                    cmd "native-heading-5", tr("menu.heading_5"), can_edit_md => Cmd::SetHeading5;
+                    cmd "native-heading-6", tr("menu.heading_6"), can_edit_md => Cmd::SetHeading6;
                 ];
                 sub "native-edit-lists", tr("menu.lists_blocks") => [
-                    item "native-list-unordered", tr("menu.unordered_list"), S::ModShift("8"), can_edit_md => C::ToggleUnorderedList;
-                    item "native-list-ordered", tr("menu.ordered_list"), S::ModShift("7"), can_edit_md => C::ToggleOrderedList;
-                    item "native-list-task", tr("menu.task_list"), S::ModShift("9"), can_edit_md => C::ToggleTaskList;
-                    item "native-task-toggle", tr("menu.toggle_task"), S::Platform { disp_mac: "⌘↵", disp_other: "Ctrl+Enter", native_mac: "Cmd+Return", native_other: "Ctrl+Return" }, can_edit_md => C::ToggleTaskCheckbox;
+                    cmd "native-list-unordered", tr("menu.unordered_list"), can_edit_md => Cmd::ToggleUnorderedList;
+                    cmd "native-list-ordered", tr("menu.ordered_list"), can_edit_md => Cmd::ToggleOrderedList;
+                    cmd "native-list-task", tr("menu.task_list"), can_edit_md => Cmd::ToggleTaskList;
+                    cmd "native-task-toggle", tr("menu.toggle_task"), can_edit_md => Cmd::ToggleTaskCheckbox;
                     sep;
-                    item "native-blockquote", tr("menu.blockquote"), S::ModShift("."), can_edit_md => C::ToggleBlockquote;
+                    cmd "native-blockquote", tr("menu.blockquote"), can_edit_md => Cmd::ToggleBlockquote;
                 ];
                 sub "native-edit-insert", tr("menu.insert") => [
-                    item "native-insert-table", tr("menu.insert_table"), S::None, can_edit_md => C::InsertTable;
-                    item "native-insert-code", tr("menu.insert_code_block"), S::None, can_edit_md => C::InsertCodeBlock;
-                    item "native-insert-math", tr("menu.insert_math_block"), S::None, can_edit_md => C::InsertMathBlock;
-                    item "native-insert-hr", tr("menu.insert_horizontal_rule"), S::None, can_edit_md => C::InsertHorizontalRule;
+                    cmd "native-insert-table", tr("menu.insert_table"), can_edit_md => Cmd::InsertTable;
+                    cmd "native-insert-code", tr("menu.insert_code_block"), can_edit_md => Cmd::InsertCodeBlock;
+                    cmd "native-insert-math", tr("menu.insert_math_block"), can_edit_md => Cmd::InsertMathBlock;
+                    cmd "native-insert-hr", tr("menu.insert_horizontal_rule"), can_edit_md => Cmd::InsertHorizontalRule;
                 ];
                 sep;
-                item "native-edit-find", tr("menu.find"), S::Action(actions::FIND_DOCUMENT_ID), has_doc || is_pdf => C::Find;
+                cmd "native-edit-find", tr("menu.find"), has_doc || is_pdf => Cmd::Find;
                 item "native-edit-replace", tr("menu.replace"), S::Action(actions::REPLACE_DOCUMENT_ID), editable => C::Action(actions::REPLACE_DOCUMENT_ID);
-                item "native-edit-add-comment", tr("menu.add_comment"), S::Action(actions::ADD_COMMENT_ID), snapshot.target.is_markdown() => C::AddComment;
+                cmd "native-edit-add-comment", tr("menu.add_comment"), snapshot.target.is_markdown() => Cmd::AddComment;
                 plugins MenuSection::Edit;
             ],
         },
@@ -479,17 +436,17 @@ fn build_menu_specs(snapshot: &MenuSnapshot) -> Vec<MenuSpec> {
             native_top: "View",
             title: tr("menu.view"),
             entries: menu_entries![
-                check "native-view-sidebar", tr("menu.toggle_sidebar"), S::ModShift("B"), true, snapshot.sidebar_visible => C::ToggleSidebar;
-                check "native-view-comments", tr("menu.toggle_comments"), S::Action(actions::TOGGLE_COMMENTS_ID), true, snapshot.comments_visible => C::ToggleComments;
-                item "native-view-notifications", tr("menu.view_notifications"), S::ModShift("N"), true => C::ToggleNotifications;
+                cmd_check "native-view-sidebar", tr("menu.toggle_sidebar"), true, snapshot.sidebar_visible => Cmd::ToggleSidebar;
+                cmd_check "native-view-comments", tr("menu.toggle_comments"), true, snapshot.comments_visible => Cmd::ToggleComments;
+                cmd "native-view-notifications", tr("menu.view_notifications"), true => Cmd::ToggleNotifications;
                 item "native-view-palette", tr("command_palette.title"), S::Action(actions::SHOW_COMMAND_PALETTE_ID), true => C::Action(actions::SHOW_COMMAND_PALETTE_ID);
                 item "native-view-actions-panel", tr("menu.toggle_actions_panel"), S::Action(actions::TOGGLE_ACTIONS_PANEL_ID), true => C::Action(actions::TOGGLE_ACTIONS_PANEL_ID);
                 sep;
                 item "native-view-projection", tr("menu.toggle_projection"), S::Action(actions::TOGGLE_PROJECTION_ID), snapshot.target.is_markdown() => C::Action(actions::TOGGLE_PROJECTION_ID);
                 item "native-view-theme", tr("menu.toggle_theme"), S::None, true => C::ToggleTheme;
-                item "native-view-syntax-studio", tr("syntax_studio.title"), S::None, true => C::OpenSyntaxStudio;
-                item "native-view-artifacts", tr("menu.artifacts"), S::None, true => C::OpenArtifacts;
-                check "native-view-agent-ro", tr("menu.agent_read_only"), S::None, true, snapshot.agent_read_only => C::ToggleAgentReadOnly;
+                cmd "native-view-syntax-studio", tr("syntax_studio.title"), true => Cmd::OpenSyntaxStudio;
+                cmd "native-view-artifacts", tr("menu.artifacts"), true => Cmd::OpenArtifacts;
+                cmd_check "native-view-agent-ro", tr("menu.agent_read_only"), true, snapshot.agent_read_only => Cmd::ToggleAgentReadOnly;
                 sep;
                 item "native-view-zoom-in", tr("menu.zoom_in"), S::Platform { disp_mac: "⌘+", disp_other: "Ctrl++", native_mac: "Cmd+=", native_other: "Ctrl+=" }, true => C::ZoomIn;
                 item "native-view-zoom-out", tr("menu.zoom_out"), S::Mod("-"), true => C::ZoomOut;
@@ -511,9 +468,9 @@ fn build_menu_specs(snapshot: &MenuSnapshot) -> Vec<MenuSpec> {
             native_top: "Window",
             title: tr("menu.window"),
             entries: menu_entries![
-                item "native-window-split-right", tr("menu.split_right"), S::Mod("\\"), snapshot.can_split => C::SplitRight;
+                cmd "native-window-split-right", tr("menu.split_right"), snapshot.can_split => Cmd::SplitRight;
                 item "native-window-close-pane", tr("menu.close_pane"), S::ModShift("W"), snapshot.can_close_pane => C::ClosePane;
-                item "native-window-focus-next-pane", tr("menu.focus_next_pane"), S::Platform { disp_mac: "⌥⌘→", disp_other: "Ctrl+Alt+→", native_mac: "Cmd+Alt+Right", native_other: "Ctrl+Alt+Right" }, snapshot.can_close_pane => C::FocusNextPane;
+                cmd "native-window-focus-next-pane", tr("menu.focus_next_pane"), snapshot.can_close_pane => Cmd::FocusNextPane;
                 sep;
                 item "native-window-prev-tab", tr("menu.previous_tab"), S::ModShift("["), true => C::PrevTab;
                 item "native-window-next-tab", tr("menu.next_tab"), S::ModShift("]"), true => C::NextTab;
@@ -614,8 +571,6 @@ pub(crate) fn menubar_view<S: 'static>(
                 }
                 MenuEntrySpec::Separator(_) => menu = menu.separator(),
                 MenuEntrySpec::Recents => {
-                    // Keep About and Check for Updates reachable in a short
-                    // window, independent of how many files have been opened.
                     let mut entries = Vec::new();
                     for recent in snapshot.recents.iter().take(10) {
                         let (label, path) = recent_label(recent);
@@ -668,244 +623,8 @@ pub(crate) fn menubar_view<S: 'static>(
     bar.build(kit, overlays)
 }
 
-/// Installs Rune's localized label resolver so native macOS menu headers
-/// (`File`, `Edit`, `View`, `Go`, `Window`) and AppKit/Win32 system labels
-/// follow the active Pica interface language (`tr(...)`).
-pub(crate) fn install_rune_labels() {
-    use std::sync::Once;
-    static INSTALLED: Once = Once::new();
-    INSTALLED.call_once(|| {
-        rune::set_labels(|label| match label {
-            rune::Label::Menu("File") => Some(tr("menu.file")),
-            rune::Label::Menu("Edit") => Some(tr("menu.edit")),
-            rune::Label::Menu("View") => Some(tr("menu.view")),
-            rune::Label::Menu("Go") => Some(tr("menu.go")),
-            rune::Label::Menu("Window") => Some(tr("menu.window")),
-            rune::Label::Cut => Some(tr("menu.cut")),
-            rune::Label::Copy => Some(tr("menu.copy")),
-            rune::Label::Paste => Some(tr("menu.paste")),
-            rune::Label::SelectAll => Some(tr("menu.select_all")),
-            rune::Label::Undo => Some(tr("menu.undo")),
-            rune::Label::Redo => Some(tr("menu.redo")),
-            rune::Label::About(_) => Some(tr("menu.about")),
-            rune::Label::Services => Some(tr("menu.services")),
-            rune::Label::Hide(_) => Some(tr("menu.hide")),
-            rune::Label::HideOthers => Some(tr("menu.hide_others")),
-            rune::Label::ShowAll => Some(tr("menu.show_all")),
-            rune::Label::Quit(_) => Some(tr("menu.quit")),
-            rune::Label::CloseTab => Some(tr("tabs.close")),
-            _ => None,
-        });
-    });
-}
-
-fn dispatch_native(state: &mut WorkbenchState, command: MenuCommand, tx: &mut Tx) {
-    let key = WorkbenchState::event_key(tx).to_owned();
-    crate::workbench_host::dispatch_menu_command(state, &key, command, tx);
-}
-
-/// Builds native OS [`rune::MenuItem`] entries installed on [`rune::App`] and
-/// refreshed dynamically via [`rune::AppHandle::set_menu`] whenever language,
-/// keybindings, plugins, recents, or active document target change.
-pub(crate) fn native_menu_items(
-    snapshot: &MenuSnapshot,
-    keybindings: &KeybindingsHost,
-) -> Vec<rune::MenuItem<WorkbenchState>> {
-    let make = |id: &str,
-                title: String,
-                top: &'static str,
-                shortcut: Option<rune::Shortcut>,
-                enabled: bool,
-                checked: Option<bool>,
-                cmd: MenuCommand|
-     -> rune::MenuItem<WorkbenchState> {
-        let mut entry =
-            rune::MenuItem::with_action(title, move |s: &mut WorkbenchState, tx: &mut Tx| {
-                dispatch_native(s, cmd.clone(), tx);
-            })
-            .id(id)
-            .menu(top)
-            .enabled(enabled)
-            .keys_first();
-        if let Some(sc) = shortcut {
-            entry = entry.key_equivalent(sc);
-        }
-        if let Some(is_checked) = checked {
-            entry = entry.checked(is_checked);
-        }
-        entry
-    };
-
-    let mut items = Vec::new();
-
-    // Replace AppKit's stock About entry so a second About item is never appended.
-    items.push(
-        rune::MenuItem::about(tr("menu.about"), |s, tx| {
-            dispatch_native(s, MenuCommand::About, tx);
-        })
-        .id("native-app-about"),
-    );
-    items.push(
-        rune::MenuItem::with_action(tr("settings.about_check_updates"), |s, tx| {
-            dispatch_native(s, MenuCommand::CheckUpdates, tx);
-        })
-        .id("native-app-check-updates"),
-    );
-    let mut app_settings = rune::MenuItem::with_action(
-        tr("menu.settings"),
-        move |s: &mut WorkbenchState, tx: &mut Tx| {
-            dispatch_native(s, MenuCommand::Action(actions::OPEN_SETTINGS_ID), tx);
-        },
-    )
-    .id("native-app-settings")
-    .keys_first();
-    if let Some(sc) = action_shortcut(keybindings, actions::OPEN_SETTINGS_ID) {
-        app_settings = app_settings.key_equivalent(sc);
-    }
-    items.push(app_settings);
-
-    for spec in build_menu_specs(snapshot) {
-        let top = spec.native_top;
-        for entry_spec in spec.entries {
-            match entry_spec {
-                MenuEntrySpec::Item(it) if it.scope == MenuScope::Both => {
-                    items.push(make(
-                        it.native_id,
-                        it.label,
-                        top,
-                        it.shortcut.native_shortcut(keybindings),
-                        it.enabled,
-                        it.checked,
-                        it.cmd,
-                    ));
-                }
-                MenuEntrySpec::Item(_) => {}
-                MenuEntrySpec::Submenu { id, title, entries } => {
-                    let mut children = Vec::with_capacity(entries.len());
-                    for sub_entry in entries {
-                        match sub_entry {
-                            MenuEntrySpec::Item(it) if it.scope == MenuScope::Both => {
-                                let cmd = it.cmd;
-                                let mut child = rune::MenuItem::with_action(
-                                    it.label,
-                                    move |s: &mut WorkbenchState, tx: &mut Tx| {
-                                        dispatch_native(s, cmd.clone(), tx);
-                                    },
-                                )
-                                .id(it.native_id)
-                                .enabled(it.enabled)
-                                .keys_first();
-                                if let Some(sc) = it.shortcut.native_shortcut(keybindings) {
-                                    child = child.key_equivalent(sc);
-                                }
-                                if let Some(is_checked) = it.checked {
-                                    child = child.checked(is_checked);
-                                }
-                                children.push(child);
-                            }
-                            MenuEntrySpec::Separator(MenuScope::Both) => {
-                                children.push(rune::MenuItem::separator());
-                            }
-                            _ => {}
-                        }
-                    }
-                    items.push(rune::MenuItem::submenu(title, children).id(id).menu(top));
-                }
-                MenuEntrySpec::Separator(MenuScope::Both) => {
-                    items.push(rune::MenuItem::separator().menu(top));
-                }
-                MenuEntrySpec::Separator(MenuScope::MenubarOnly) => {}
-                MenuEntrySpec::Recents => {
-                    let mut recent_children = Vec::new();
-                    for (idx, recent) in snapshot.recents.iter().take(10).enumerate() {
-                        let (label, path_str) = recent_label(recent);
-                        recent_children.push(
-                            rune::MenuItem::with_action(
-                                label,
-                                move |s: &mut WorkbenchState, tx: &mut Tx| {
-                                    dispatch_native(
-                                        s,
-                                        MenuCommand::OpenRecent(path_str.clone()),
-                                        tx,
-                                    );
-                                },
-                            )
-                            .id(format!("native-recent-{idx}")),
-                        );
-                    }
-                    if !recent_children.is_empty() {
-                        recent_children.push(rune::MenuItem::separator());
-                    }
-                    recent_children.push(
-                        rune::MenuItem::with_action(
-                            tr("menu.clear_recents"),
-                            move |s: &mut WorkbenchState, tx: &mut Tx| {
-                                dispatch_native(s, MenuCommand::ClearRecents, tx);
-                            },
-                        )
-                        .id("native-recent-clear")
-                        .enabled(!snapshot.recents.is_empty()),
-                    );
-                    items.push(
-                        rune::MenuItem::submenu(tr("menu.open_recent"), recent_children)
-                            .id("native-file-open-recent")
-                            .menu(top),
-                    );
-                    items.push(rune::MenuItem::separator().menu(top));
-                }
-                MenuEntrySpec::PluginSection(section) => {
-                    let plugins = plugin_actions_for(snapshot, section);
-                    if !plugins.is_empty() {
-                        items.push(rune::MenuItem::separator().menu(top));
-                        for resolved in plugins {
-                            items.push(make(
-                                &format!("native-action-{}", resolved.spec.id),
-                                resolved.spec.title(),
-                                top,
-                                action_shortcut(keybindings, resolved.spec.id),
-                                resolved.enabled,
-                                None,
-                                MenuCommand::Action(resolved.spec.id),
-                            ));
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    // macOS Dock right-click quick actions (ignored gracefully on non-macOS).
-    let make_dock = |id: &str, title: String, cmd: MenuCommand| -> rune::MenuItem<WorkbenchState> {
-        rune::MenuItem::with_action(title, move |s: &mut WorkbenchState, tx: &mut Tx| {
-            dispatch_native(s, cmd.clone(), tx);
-        })
-        .id(id)
-        .dock()
-    };
-    items.push(make_dock(
-        "native-dock-new-window",
-        tr("menu.new_window"),
-        MenuCommand::Action(actions::NEW_WINDOW_ID),
-    ));
-    items.push(make_dock(
-        "native-dock-open-folder",
-        tr("menu.open_folder"),
-        MenuCommand::OpenFolder,
-    ));
-    items.push(rune::MenuItem::separator().dock());
-    items.push(make_dock(
-        "native-dock-statistics",
-        tr("stats.nav_label"),
-        MenuCommand::OpenStatistics,
-    ));
-    items.push(make_dock(
-        "native-dock-settings",
-        tr("menu.settings"),
-        MenuCommand::Action(actions::OPEN_SETTINGS_ID),
-    ));
-
-    items
-}
+mod native;
+pub(crate) use self::native::{install_rune_labels, native_menu_items};
 
 #[cfg(test)]
 mod tests;

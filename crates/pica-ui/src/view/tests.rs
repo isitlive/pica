@@ -492,7 +492,7 @@ fn palette_workspace_search_opens_the_panel_and_results_jump_to_the_hit() {
     rt.press_key(Key::Text("workspace".to_owned()));
     rt.press_key(Key::Enter);
     rt.settle();
-    assert!(rt.main_win().search_open);
+    assert!(rt.main_win().is_search_open());
     assert!(rt.has_key(crate::workspace_search::SEARCH_KEY));
     assert!(
         rt.element(crate::workspace_search::SEARCH_FIELD_KEY)
@@ -580,7 +580,7 @@ fn escape_closes_workspace_search_and_returns_focus_to_the_editor() {
     );
 
     rt.press_key(Key::Escape);
-    assert!(!rt.main_win().search_open);
+    assert!(!rt.main_win().is_search_open());
     assert!(rt.element(EDITOR_KEY).focused);
     rt.settle();
     assert!(!rt.has_key(crate::workspace_search::SEARCH_KEY));
@@ -606,10 +606,17 @@ fn workspace_search_runs_per_window_over_the_shared_workspace() {
         window.frame(FRAME_DT);
         window.key(KeyEvent::from(Key::Enter));
         window.frame(FRAME_DT);
-        assert!(window.state.view(Some(&key)).unwrap().window.search_open);
+        assert!(
+            window
+                .state
+                .view(Some(&key))
+                .unwrap()
+                .window
+                .is_search_open()
+        );
         window.key(Key::Text("RUNE".to_owned()).into());
     });
-    assert!(!rt.main_win().search_open);
+    assert!(!rt.main_win().is_search_open());
 
     assert!(
         wait_for_window(&mut rt, &key, |window, key| {
@@ -1462,8 +1469,8 @@ fn issue_465_memoized_heading_badge_and_footnote_jump_hit_live_offsets() {
         match rt
             .main_win()
             .sub
-            .definition_popover
-            .clone()
+            .definition_popover()
+            .cloned()
             .expect("footnote popover")
             .kind
         {
@@ -1482,8 +1489,8 @@ fn issue_465_memoized_heading_badge_and_footnote_jump_hit_live_offsets() {
         match rt
             .main_win()
             .sub
-            .definition_popover
-            .clone()
+            .definition_popover()
+            .cloned()
             .expect("glossary popover")
             .kind
         {
@@ -1630,7 +1637,12 @@ fn issue_467_virtualized_custom_block_fold_toggle_updates_immediately() {
     assert!(has_chevron(&rt, "▸") && !rt.has_text("第一个隐藏正文内容_UNIQUE_ONE"));
 
     click_fold_header(&mut rt);
-    assert!(rt.main_win().sub.toggled_custom_blocks.contains(&(id, 2)));
+    assert!(
+        rt.main_win()
+            .sub
+            .doc_ephemeral(id)
+            .is_some_and(|e| e.toggled_custom_blocks.contains(&2))
+    );
     assert!(has_chevron(&rt, "▾") && rt.has_text("第一个隐藏正文内容_UNIQUE_ONE"));
 
     rt.scroll_wheel("document-scroll", 12, -300.0);
@@ -1732,7 +1744,14 @@ fn issue_468_adjacent_footnote_references_render_separate_chips() {
         ("footnote-ref-b0-l0-1", "b", 2, "第二个中文注释", "[^b]:"),
     ] {
         rt.click_frame(key);
-        match rt.main_win().sub.definition_popover.clone().unwrap().kind {
+        match rt
+            .main_win()
+            .sub
+            .definition_popover()
+            .cloned()
+            .unwrap()
+            .kind
+        {
             crate::definitions::DefinitionPopoverKind::Footnote {
                 id: fid,
                 number,
@@ -2617,7 +2636,7 @@ fn issue_490_table_active_cell_math_popover_and_cmd_a_selection_preserve_2d_grid
         .find_key_prefix("glossary-term-")
         .expect("glossary term chip in table");
     rt.click_frame(&term_key);
-    assert!(rt.main_win().sub.definition_popover.is_some());
+    assert!(rt.main_win().sub.definition_popover().is_some());
 
     // 3. `Cmd/Ctrl+A` selects entire document: 2D table stays rendered AND marks cells selected!
     rt.with_tx(|s, _| {

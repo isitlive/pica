@@ -342,26 +342,31 @@ impl PublishSidebarState {
                 .title()
                 .map_or_else(|| target.kind.clone(), str::to_owned);
             let (a_close, a_cancel, a_confirm) = (access.clone(), access.clone(), access);
-            crate::ui_kit::mount_dialog(
-                PUBLISH_REMOVE_DIALOG_KEY,
-                &i18n::tr("publish_center.remove_title"),
-                None,
-                420.0,
-                None,
-                text(i18n::tr_fmt!("publish_center.remove_message", name => &name))
-                    .font(theme.ui)
-                    .color(theme.ink)
-                    .wrap_anywhere(),
-                crate::ui_kit::dialog_footer(
-                    &kit,
-                    i18n::tr("components.cancel"),
-                    move |s: &mut S| a_cancel(s).cancel_remove(),
-                    i18n::tr("publish_center.remove"),
-                    ButtonVariant::Danger,
-                    false,
-                    move |s: &mut S, _| a_confirm(s).confirm_remove(),
-                ),
-                move |s: &mut S| a_close(s).cancel_remove(),
+            crate::ui_kit::confirm_dialog_view(
+                crate::ui_kit::ConfirmDialogConfig {
+                    key: PUBLISH_REMOVE_DIALOG_KEY,
+                    title: i18n::tr("publish_center.remove_title"),
+                    width: 420.0,
+                    scrollable: false,
+                    body: text(i18n::tr_fmt!("publish_center.remove_message", name => &name))
+                        .font(theme.ui)
+                        .color(theme.ink)
+                        .wrap_anywhere(),
+                    cancel: crate::ui_kit::ConfirmAction {
+                        label: i18n::tr("components.cancel"),
+                        variant: ButtonVariant::Neutral,
+                        key: None,
+                        on_press: Box::new(move |s: &mut S, _| a_cancel(s).cancel_remove()),
+                    },
+                    confirm: crate::ui_kit::ConfirmAction {
+                        label: i18n::tr("publish_center.remove"),
+                        variant: ButtonVariant::Danger,
+                        key: None,
+                        on_press: Box::new(move |s: &mut S, _| a_confirm(s).confirm_remove()),
+                    },
+                    secondary_confirm: None,
+                    on_close: Box::new(move |s: &mut S, _| a_close(s).cancel_remove()),
+                },
                 &kit,
                 overlays,
             );

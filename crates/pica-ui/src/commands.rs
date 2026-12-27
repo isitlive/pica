@@ -230,6 +230,16 @@ macro_rules! registry {
             const fn meta(self) -> &'static CommandMeta {
                 &COMMAND_META[self as usize]
             }
+
+            /// Returns the host effect associated with this command, if any.
+            pub(crate) const fn effect(self) -> Option<CommandEffect> {
+                self.meta().effect
+            }
+
+            /// Returns the static display/shortcut spec for this command.
+            pub(crate) fn spec(self) -> &'static CommandSpec {
+                &COMMANDS[self.index()]
+            }
         }
 
         static COMMAND_META: [CommandMeta; COMMAND_COUNT] = [$(

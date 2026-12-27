@@ -5,28 +5,6 @@ use rune_kit::{Button, ButtonVariant, Dialog, Kit};
 
 use crate::theme::{WorkbenchTheme, frosted_surface};
 
-/// Standard `Cancel` + `Confirm` dialog footer row.
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn dialog_footer<S: 'static>(
-    kit: &Kit,
-    cancel_label: String,
-    on_cancel: impl Fn(&mut S) + 'static,
-    confirm_label: String,
-    confirm_variant: ButtonVariant,
-    confirm_disabled: bool,
-    on_confirm: impl Fn(&mut S, &mut Tx) + 'static,
-) -> El {
-    dialog_footer_tx(
-        kit,
-        cancel_label,
-        move |s: &mut S, _: &mut Tx| on_cancel(s),
-        confirm_label,
-        confirm_variant,
-        confirm_disabled,
-        on_confirm,
-    )
-}
-
 /// Standard `Cancel` + `Confirm` dialog footer row whose Cancel callback receives [`Tx`].
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn dialog_footer_tx<S: 'static>(
@@ -115,6 +93,87 @@ pub(crate) fn mount_dialog_tx<S: 'static>(
         Some(h) => dlg.height(h),
         None => dlg.fit(),
     };
+    dlg.build(kit, overlays);
+}
+
+type DialogCallback<S> = dyn Fn(&mut S, &mut Tx);
+
+/// One action button inside [`confirm_dialog_view`].
+pub(crate) struct ConfirmAction<S: 'static> {
+    pub label: String,
+    pub variant: ButtonVariant,
+    pub key: Option<&'static str>,
+    pub on_press: Box<DialogCallback<S>>,
+}
+
+/// Configuration for [`confirm_dialog_view`].
+pub(crate) struct ConfirmDialogConfig<S: 'static> {
+    pub key: &'static str,
+    pub title: String,
+    pub width: f32,
+    pub scrollable: bool,
+    pub body: El,
+    pub cancel: ConfirmAction<S>,
+    pub confirm: ConfirmAction<S>,
+    pub secondary_confirm: Option<ConfirmAction<S>>,
+    pub on_close: Box<DialogCallback<S>>,
+}
+
+fn build_confirm_button<S: 'static>(action: ConfirmAction<S>, kit: &Kit) -> El {
+    let mut btn = Button::new(action.label)
+        .variant(action.variant)
+        .on_press(action.on_press)
+        .build(kit);
+    if let Some(key) = action.key {
+        btn = btn.key(key);
+    }
+    btn.cursor(Cursor::Pointer)
+}
+
+/// Unified confirmation dialog shell for 2-button and 3-button consent gates.
+pub(crate) fn confirm_dialog_view<S: 'static>(
+    config: ConfirmDialogConfig<S>,
+    kit: &Kit,
+    overlays: &mut Vec<El>,
+) {
+    let footer = if let Some(secondary) = config.secondary_confirm {
+        row()
+            .w_full()
+            .items_center()
+            .justify_between()
+            .gap(8.0)
+            .child(build_confirm_button(secondary, kit))
+            .child(
+                row()
+                    .items_center()
+                    .gap(8.0)
+                    .child(build_confirm_button(config.cancel, kit))
+                    .child(build_confirm_button(config.confirm, kit)),
+            )
+    } else {
+        row()
+            .w_full()
+            .justify_end()
+            .gap(8.0)
+            .child(build_confirm_button(config.cancel, kit))
+            .child(build_confirm_button(config.confirm, kit))
+    };
+    let on_close: std::rc::Rc<DialogCallback<S>> = std::rc::Rc::from(config.on_close);
+    let mut dlg = Dialog::new(
+        config.key,
+        crate::text_bounds::soft_break_unbreakable(&config.title),
+    )
+    .open(true)
+    .width(config.width)
+    .fit()
+    .body_padded(true)
+    .close_button(false)
+    .child(config.body)
+    .footer(footer)
+    .on_close_tx(move |s: &mut S, tx: &mut Tx| on_close(s, tx));
+    if config.scrollable {
+        dlg = dlg.body_scrollable(true);
+    }
     dlg.build(kit, overlays);
 }
 

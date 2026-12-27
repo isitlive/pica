@@ -113,9 +113,7 @@ fn request_document_action(
             for w in state.windows.values_mut() {
                 w.sub.autosave.clear_conflict(done.document);
                 w.sub.autosave.clear_failure(done.document);
-                w.sub.save_errors.remove(&done.document);
-                w.sub.hidden_conflict_docs.remove(&done.document);
-                w.sub.missing_on_disk_docs.remove(&done.document);
+                w.sub.clear_save_status(done.document);
                 if let Some(ref rel) = rel {
                     w.sub.recovery.discard(state.workspace.root(), rel);
                 }
@@ -235,8 +233,7 @@ pub(crate) fn resolve_unsaved_prompt(
                         for w in state.windows.values_mut() {
                             w.sub.autosave.clear_conflict(*doc_id);
                             w.sub.autosave.clear_failure(*doc_id);
-                            w.sub.hidden_conflict_docs.remove(doc_id);
-                            w.sub.missing_on_disk_docs.remove(doc_id);
+                            w.sub.clear_conflict_and_missing(*doc_id);
                             if let Some(ref rel) = rel {
                                 w.sub.recovery.discard(state.workspace.root(), rel);
                             }
@@ -245,7 +242,9 @@ pub(crate) fn resolve_unsaved_prompt(
                     Err(pica_workspace::WorkspaceError::DiskChanged { .. }) => {
                         for w in state.windows.values_mut() {
                             w.sub.autosave.mark_conflict(*doc_id);
-                            w.sub.hidden_conflict_docs.remove(doc_id);
+                            if let Some(eph) = w.sub.doc_ephemeral.get_mut(doc_id) {
+                                eph.conflict_hidden = false;
+                            }
                         }
                         state.toast_warning(window_key, crate::i18n::tr("save_state.conflict"), tx);
                         return;
@@ -595,8 +594,7 @@ pub(in crate::workbench_host) fn release_document(
             sub.comments_panel
                 .forget_document(id, sub.sidecar.active().map(|a| a.doc_id));
             sub.autosave.clear_conflict(id);
-            ctx.window.sub.hidden_conflict_docs.remove(&id);
-            ctx.window.sub.missing_on_disk_docs.remove(&id);
+            ctx.window.sub.clear_conflict_and_missing(id);
             for pane in ctx.window.sub.dock.panes.values_mut() {
                 pane.close_tab(&PaneTab::Document(id));
             }

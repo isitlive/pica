@@ -31,11 +31,11 @@ pub(in crate::view) fn open_definition_popover(
     let is_closing = state
         .windows
         .get(window_key)
-        .and_then(|w| w.sub.definition_popover.as_ref())
+        .and_then(|w| w.sub.definition_popover())
         .is_some_and(|existing| existing.anchor_key == popover.anchor_key);
     if is_closing {
         if let Some(w) = state.windows.get_mut(window_key) {
-            w.sub.definition_popover = None;
+            w.sub.clear_popover();
         }
         return;
     }
@@ -112,7 +112,14 @@ pub(in crate::view) fn open_definition_popover(
     }
     popover.doc_id = Some(doc_id);
     if let Some(w) = state.windows.get_mut(window_key) {
-        toggle_definition_popover(&mut w.sub.definition_popover, popover);
+        let mut slot = w.sub.definition_popover().cloned();
+        toggle_definition_popover(&mut slot, popover);
+        match slot {
+            Some(pop) => w
+                .sub
+                .set_popover(crate::workbench_host::ActivePopover::Definition(pop)),
+            None => w.sub.clear_popover(),
+        }
     }
 }
 

@@ -636,8 +636,8 @@ pub(super) fn active_section_folds_for_motion(
         |blk_idx| {
             window
                 .sub
-                .toggled_heading_sections
-                .contains(&(doc_id, blk_idx))
+                .doc_ephemeral(doc_id)
+                .is_some_and(|e| e.toggled_heading_sections.contains(&blk_idx))
         },
     ))
 }

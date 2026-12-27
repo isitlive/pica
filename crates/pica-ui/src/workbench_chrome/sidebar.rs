@@ -22,14 +22,8 @@ pub(crate) fn sidebar_view(
         .sidebar_width
         .clamp(pica_settings::SIDEBAR_WIDTH_MIN, max_width);
 
-    let effective_tab = if window.search_open {
-        SidebarTab::Search
-    } else {
-        window.sub.sidebar_tab
-    };
-
     let wk = WinKey::new(window_key);
-    let body = match effective_tab {
+    let body = match window.sub.sidebar_tab {
         SidebarTab::Files => {
             let pinned_notes = window
                 .sub

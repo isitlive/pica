@@ -38,7 +38,9 @@ pub(crate) fn reconcile_open_documents_for_changes(
         match state.workspace.reconcile_with_disk(doc_id) {
             Ok(DiskState::Unchanged) => {
                 for window in state.windows.values_mut() {
-                    window.sub.missing_on_disk_docs.remove(&doc_id);
+                    if let Some(eph) = window.sub.doc_ephemeral.get_mut(&doc_id) {
+                        eph.missing_on_disk = false;
+                    }
                 }
             }
             Err(err) => {
@@ -46,15 +48,14 @@ pub(crate) fn reconcile_open_documents_for_changes(
                 let err_text = err.to_string();
                 let mut newly_reported = false;
                 for window in state.windows.values_mut() {
-                    if window.sub.save_errors.get(&doc_id).map(String::as_str)
-                        != Some(err_text.as_str())
-                    {
+                    if window.sub.save_error(doc_id) != Some(err_text.as_str()) {
                         newly_reported = true;
-                        window.sub.save_errors.insert(doc_id, err_text.clone());
+                        window.sub.doc_ephemeral_mut(doc_id).save_error = Some(err_text.clone());
                     }
                     if is_not_found {
-                        window.sub.missing_on_disk_docs.insert(doc_id);
-                        window.sub.hidden_conflict_docs.remove(&doc_id);
+                        let eph = window.sub.doc_ephemeral_mut(doc_id);
+                        eph.missing_on_disk = true;
+                        eph.conflict_hidden = false;
                         window.sub.autosave.mark_conflict(doc_id);
                     }
                 }
@@ -86,7 +87,9 @@ pub(crate) fn reconcile_open_documents_for_changes(
             }
             Ok(DiskState::Reloaded(_)) => {
                 for window in state.windows.values_mut() {
-                    window.sub.missing_on_disk_docs.remove(&doc_id);
+                    if let Some(eph) = window.sub.doc_ephemeral.get_mut(&doc_id) {
+                        eph.missing_on_disk = false;
+                    }
                 }
                 notify_windows_doc_reloaded(state, doc_id, false);
                 let msg = crate::i18n::tr_fmt!("disk.reloaded", name => rel.file_name());
@@ -95,13 +98,15 @@ pub(crate) fn reconcile_open_documents_for_changes(
             Ok(DiskState::Diverged) => {
                 let mut newly_marked = false;
                 for window in state.windows.values_mut() {
-                    window.sub.missing_on_disk_docs.remove(&doc_id);
+                    if let Some(eph) = window.sub.doc_ephemeral.get_mut(&doc_id) {
+                        eph.missing_on_disk = false;
+                    }
                     if !window.sub.autosave.is_conflicted(doc_id) {
                         newly_marked = true;
                     }
                     window.sub.autosave.mark_conflict(doc_id);
-                    if newly_marked {
-                        window.sub.hidden_conflict_docs.remove(&doc_id);
+                    if newly_marked && let Some(eph) = window.sub.doc_ephemeral.get_mut(&doc_id) {
+                        eph.conflict_hidden = false;
                     }
                 }
                 if newly_marked {
@@ -276,7 +281,7 @@ pub(crate) fn hide_conflict_banner(
     doc_id: DocumentId,
 ) {
     state.with_window_mut(window_key, |w| {
-        w.sub.hidden_conflict_docs.insert(doc_id);
+        w.sub.doc_ephemeral_mut(doc_id).conflict_hidden = true;
     });
 }
 

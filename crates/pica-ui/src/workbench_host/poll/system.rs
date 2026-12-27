@@ -369,7 +369,7 @@ pub(super) fn poll_active_doc_and_channels(
         changed = true;
     }
     if let Some((dir_key, batch)) = ctx.window.sub.location_siblings_titles_slot.poll()
-        && let Some(pop) = ctx.window.sub.location_siblings.as_mut()
+        && let Some(pop) = ctx.window.sub.location_siblings_mut()
         && pop.dir == dir_key
     {
         for (rel, title) in batch {

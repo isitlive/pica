@@ -47,7 +47,7 @@ pub(super) fn titlebar(
                 let launcher_help = crate::i18n::tr("shell.open_launcher_help");
                 if studio {
                     row()
-                } else if writing || tool || window.search_open || (prefs && !hide_ws_chrome) {
+                } else if writing || tool || window.is_search_open() || (prefs && !hide_ws_chrome) {
                     crate::workbench_chrome::actions::leading(
                         window,
                         window_key,
@@ -171,7 +171,7 @@ pub(super) fn titlebar(
         })
         .trailing(if studio {
             row().key("titlebar-studio-spacer")
-        } else if prefs || tool || window.search_open {
+        } else if prefs || tool || window.is_search_open() {
             crate::window::command_palette_button(state, compact_titlebar, theme).shrink_by(0.0)
         } else if writing {
             crate::workbench_chrome::actions::toggle(state, window, window_key, theme)
@@ -230,8 +230,8 @@ pub(crate) fn tab_is_title(v: &WindowView<'_>, id: DocumentId) -> bool {
         && !w.sub.dock.history.has_next()
         && w.sub.return_origin.is_none()
         && v.document_path(id).is_some_and(|p| p.is_markdown())
-        && !w.sub.save_errors.contains_key(&id)
-        && !(w.sub.autosave.is_conflicted(id) && w.sub.hidden_conflict_docs.contains(&id))
+        && !w.sub.has_save_error(id)
+        && !(w.sub.autosave.is_conflicted(id) && w.sub.is_conflict_hidden(id))
 }
 
 pub(super) fn tab_close_button(

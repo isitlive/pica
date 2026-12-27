@@ -167,7 +167,12 @@ fn open_from_settings_command_menu_and_activity_bar_replaces_old_inline_editors(
     assert!(!rt.main_win().syntax_studio.is_open());
 
     rt.with_tx(|s, tx| {
-        dispatch_menu_command(s, MAIN_WINDOW_KEY, MenuCommand::OpenSyntaxStudio, tx);
+        dispatch_menu_command(
+            s,
+            MAIN_WINDOW_KEY,
+            MenuCommand::Command(crate::commands::CommandId::OpenSyntaxStudio),
+            tx,
+        );
     });
     rt.settle();
     assert!(rt.main_win().syntax_studio.is_open());

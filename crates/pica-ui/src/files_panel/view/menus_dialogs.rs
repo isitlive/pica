@@ -559,26 +559,38 @@ pub(in crate::files_panel) fn build_active_dialog<S: 'static, E: EditHook<S>, A:
             let name = state.path.file_name().to_owned();
             let title = tr_fmt!("files.delete_named", name => name.clone());
             let message = tr_fmt!("files.delete_confirm", path => state.path);
-            mount_dialog(
-                "files-delete-dialog",
-                &title,
-                None,
-                440.0,
-                None,
-                text(message)
-                    .font(theme.detail)
-                    .color(theme.ink)
-                    .w_full()
-                    .min_w(0.0)
-                    .wrap_anywhere(),
-                hooks.dialog_footer(
-                    kit,
-                    tr("files.delete"),
-                    ButtonVariant::Danger,
-                    false,
-                    FilesPanel::confirm_delete,
-                ),
-                hooks.close_dialog_cb(),
+            let cancel_hooks = hooks.clone();
+            let confirm_hooks = hooks.clone();
+            let close_hooks = hooks.clone();
+            crate::ui_kit::confirm_dialog_view(
+                crate::ui_kit::ConfirmDialogConfig {
+                    key: "files-delete-dialog",
+                    title,
+                    width: 440.0,
+                    scrollable: false,
+                    body: text(message)
+                        .font(theme.detail)
+                        .color(theme.ink)
+                        .w_full()
+                        .min_w(0.0)
+                        .wrap_anywhere(),
+                    cancel: crate::ui_kit::ConfirmAction {
+                        label: tr("files.cancel"),
+                        variant: ButtonVariant::Neutral,
+                        key: None,
+                        on_press: Box::new(cancel_hooks.close_dialog_cb()),
+                    },
+                    confirm: crate::ui_kit::ConfirmAction {
+                        label: tr("files.delete"),
+                        variant: ButtonVariant::Danger,
+                        key: None,
+                        on_press: Box::new(move |s: &mut S, tx| {
+                            confirm_hooks.run_actions(s, tx, FilesPanel::confirm_delete);
+                        }),
+                    },
+                    secondary_confirm: None,
+                    on_close: Box::new(close_hooks.close_dialog_cb()),
+                },
                 kit,
                 overlays,
             );

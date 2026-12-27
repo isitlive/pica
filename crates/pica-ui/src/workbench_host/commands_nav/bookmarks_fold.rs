@@ -33,9 +33,10 @@ pub(crate) fn resolved_bookmarks_for_doc(
     }
     window
         .sub
-        .ephemeral_bookmarks
-        .get(&doc_id)
-        .map_or_else(Vec::new, |records| resolve_bookmarks(records, doc.text()))
+        .doc_ephemeral(doc_id)
+        .map_or_else(Vec::new, |eph| {
+            resolve_bookmarks(&eph.ephemeral_bookmarks, doc.text())
+        })
 }
 
 /// Unfolds any collapsed heading section, callout, `<details>`, or custom
@@ -75,11 +76,10 @@ pub(crate) fn unfold_enclosing_at_offset(
             let persisted = sidecar_lk
                 .and_then(|lk| lk.presentation)
                 .and_then(|p| p.folded);
-            let toggled = ctx
-                .window
-                .sub
-                .toggled_heading_sections
-                .contains(&(doc_id, sec.heading_block_index));
+            let toggled = ctx.window.sub.doc_ephemeral(doc_id).is_some_and(|e| {
+                e.toggled_heading_sections
+                    .contains(&sec.heading_block_index)
+            });
             let is_collapsed = persisted.unwrap_or(sec.default_collapsed ^ toggled);
             if is_collapsed {
                 if is_workspace && let Some(lk) = sidecar_lk {
@@ -87,13 +87,12 @@ pub(crate) fn unfold_enclosing_at_offset(
                 } else if sec.default_collapsed {
                     ctx.window
                         .sub
+                        .doc_ephemeral_mut(doc_id)
                         .toggled_heading_sections
-                        .insert((doc_id, sec.heading_block_index));
-                } else {
-                    ctx.window
-                        .sub
-                        .toggled_heading_sections
-                        .remove(&(doc_id, sec.heading_block_index));
+                        .insert(sec.heading_block_index);
+                } else if let Some(eph) = ctx.window.sub.doc_ephemeral.get_mut(&doc_id) {
+                    eph.toggled_heading_sections
+                        .remove(&sec.heading_block_index);
                 }
             }
         }
@@ -106,19 +105,19 @@ pub(crate) fn unfold_enclosing_at_offset(
             let toggled = ctx
                 .window
                 .sub
-                .toggled_details_blocks
-                .contains(&(doc_id, d.start_block_index));
+                .doc_ephemeral(doc_id)
+                .is_some_and(|e| e.toggled_details_blocks.contains(&d.start_block_index));
             if !(d.default_open ^ toggled) {
                 if d.default_open {
-                    ctx.window
-                        .sub
-                        .toggled_details_blocks
-                        .remove(&(doc_id, d.start_block_index));
+                    if let Some(eph) = ctx.window.sub.doc_ephemeral.get_mut(&doc_id) {
+                        eph.toggled_details_blocks.remove(&d.start_block_index);
+                    }
                 } else {
                     ctx.window
                         .sub
+                        .doc_ephemeral_mut(doc_id)
                         .toggled_details_blocks
-                        .insert((doc_id, d.start_block_index));
+                        .insert(d.start_block_index);
                 }
             }
         }
@@ -152,21 +151,19 @@ pub(crate) fn unfold_enclosing_at_offset(
             let toggled = ctx
                 .window
                 .sub
-                .toggled_custom_blocks
-                .contains(&(doc_id, cb.start_block_index));
+                .doc_ephemeral(doc_id)
+                .is_some_and(|e| e.toggled_custom_blocks.contains(&cb.start_block_index));
             if persisted.unwrap_or(default_collapsed ^ toggled) {
                 if is_workspace && let Some(lk) = sidecar_lk {
                     heading_keys_to_unfold.push(lk.fold_key.to_owned());
                 } else if default_collapsed {
                     ctx.window
                         .sub
+                        .doc_ephemeral_mut(doc_id)
                         .toggled_custom_blocks
-                        .insert((doc_id, cb.start_block_index));
-                } else {
-                    ctx.window
-                        .sub
-                        .toggled_custom_blocks
-                        .remove(&(doc_id, cb.start_block_index));
+                        .insert(cb.start_block_index);
+                } else if let Some(eph) = ctx.window.sub.doc_ephemeral.get_mut(&doc_id) {
+                    eph.toggled_custom_blocks.remove(&cb.start_block_index);
                 }
             }
         }
@@ -221,11 +218,10 @@ pub(crate) fn toggle_current_section_fold(
         let persisted = sidecar_lk
             .and_then(|lk| lk.presentation)
             .and_then(|p| p.folded);
-        let toggled = ctx
-            .window
-            .sub
-            .toggled_heading_sections
-            .contains(&(doc_id, sec.heading_block_index));
+        let toggled = ctx.window.sub.doc_ephemeral(doc_id).is_some_and(|e| {
+            e.toggled_heading_sections
+                .contains(&sec.heading_block_index)
+        });
         let currently_collapsed = persisted.unwrap_or(sec.default_collapsed ^ toggled);
         let next_collapsed = !currently_collapsed;
         let heading_end_raw = doc
@@ -282,9 +278,9 @@ pub(crate) fn toggle_current_section_fold(
             }
         });
     } else if let Some(w) = state.windows.get_mut(window_key) {
-        let pair = (doc_id, blk_idx);
-        if !w.sub.toggled_heading_sections.remove(&pair) {
-            w.sub.toggled_heading_sections.insert(pair);
+        let set = &mut w.sub.doc_ephemeral_mut(doc_id).toggled_heading_sections;
+        if !set.remove(&blk_idx) {
+            set.insert(blk_idx);
         }
     }
     tx.instant();
@@ -325,17 +321,18 @@ pub(crate) fn toggle_line_bookmark(
                 for id in &matching_ids {
                     let _ = ctx.window.sub.sidecar.delete_bookmark(target, id);
                 }
-            } else if let Some(list) = ctx.window.sub.ephemeral_bookmarks.get_mut(&doc_id) {
-                list.retain(|b| !matching_ids.iter().any(|id| id == &b.id));
+            } else if let Some(eph) = ctx.window.sub.doc_ephemeral.get_mut(&doc_id) {
+                eph.ephemeral_bookmarks
+                    .retain(|b| !matching_ids.iter().any(|id| id == &b.id));
             }
             if ctx
                 .window
                 .sub
-                .last_bookmark_id
-                .get(&doc_id)
+                .doc_ephemeral(doc_id)
+                .and_then(|e| e.last_bookmark_id.as_deref())
                 .is_some_and(|last| matching_ids.iter().any(|id| id == last))
             {
-                ctx.window.sub.last_bookmark_id.remove(&doc_id);
+                ctx.window.sub.doc_ephemeral_mut(doc_id).last_bookmark_id = None;
             }
             return Some((false, target_line));
         }
@@ -354,12 +351,11 @@ pub(crate) fn toggle_line_bookmark(
         } else {
             ctx.window
                 .sub
+                .doc_ephemeral_mut(doc_id)
                 .ephemeral_bookmarks
-                .entry(doc_id)
-                .or_default()
                 .push(record);
         }
-        ctx.window.sub.last_bookmark_id.insert(doc_id, id);
+        ctx.window.sub.doc_ephemeral_mut(doc_id).last_bookmark_id = Some(id);
         Some((true, target_line))
     });
 
@@ -418,9 +414,11 @@ pub(crate) fn jump_to_bookmark(
     };
     unfold_enclosing_at_offset(state, window_key, doc_id, target_off);
     state.route(window_key, |w| {
-        w.window.sub.bookmarks_popover = None;
+        if w.window.sub.bookmarks_popover().is_some() {
+            w.window.sub.clear_popover();
+        }
         if let Some(id) = active_id {
-            w.window.sub.last_bookmark_id.insert(doc_id, id);
+            w.window.sub.doc_ephemeral_mut(doc_id).last_bookmark_id = Some(id);
         }
         w.select_buffer_range(target_off..target_off, false);
         if !w.window.sub.navigating_history
@@ -486,7 +484,9 @@ pub(crate) fn toggle_bookmarks_popover(
 ) {
     state.with_window_mut(window_key, |w| {
         if w.active_document_id().is_none() {
-            w.sub.bookmarks_popover = None;
+            if w.sub.bookmarks_popover().is_some() {
+                w.sub.clear_popover();
+            }
             return;
         }
         let target_anchor = anchor_key.map_or_else(
@@ -494,17 +494,17 @@ pub(crate) fn toggle_bookmarks_popover(
             str::to_owned,
         );
         if w.sub
-            .bookmarks_popover
-            .as_ref()
+            .bookmarks_popover()
             .is_some_and(|p| p.anchor_key == target_anchor)
         {
-            w.sub.bookmarks_popover = None;
+            w.sub.clear_popover();
         } else {
-            w.sub.close_transient_popovers();
-            w.sub.bookmarks_popover = Some(BookmarksPopoverState {
-                anchor_key: target_anchor,
-                selected: 0,
-            });
+            w.sub.set_popover(super::super::ActivePopover::Bookmarks(
+                BookmarksPopoverState {
+                    anchor_key: target_anchor,
+                    selected: 0,
+                },
+            ));
         }
     });
 }
@@ -545,17 +545,17 @@ pub(crate) fn dispatch_bookmark_ui_action(
                         },
                         &id,
                     );
-                } else if let Some(list) = ctx.window.sub.ephemeral_bookmarks.get_mut(&doc_id) {
-                    list.retain(|b| b.id != id);
+                } else if let Some(eph) = ctx.window.sub.doc_ephemeral.get_mut(&doc_id) {
+                    eph.ephemeral_bookmarks.retain(|b| b.id != id);
                 }
                 if ctx
                     .window
                     .sub
-                    .last_bookmark_id
-                    .get(&doc_id)
-                    .is_some_and(|last| last == &id)
+                    .doc_ephemeral(doc_id)
+                    .and_then(|e| e.last_bookmark_id.as_deref())
+                    .is_some_and(|last| last == id)
                 {
-                    ctx.window.sub.last_bookmark_id.remove(&doc_id);
+                    ctx.window.sub.doc_ephemeral_mut(doc_id).last_bookmark_id = None;
                 }
             });
         }
@@ -578,15 +578,19 @@ pub(crate) fn dispatch_bookmark_ui_action(
                         doc_rel: path.as_str(),
                         doc,
                     });
-                } else {
-                    ctx.window.sub.ephemeral_bookmarks.remove(&doc_id);
+                } else if let Some(eph) = ctx.window.sub.doc_ephemeral.get_mut(&doc_id) {
+                    eph.ephemeral_bookmarks.clear();
                 }
-                ctx.window.sub.last_bookmark_id.remove(&doc_id);
+                if let Some(eph) = ctx.window.sub.doc_ephemeral.get_mut(&doc_id) {
+                    eph.last_bookmark_id = None;
+                }
             });
         }
         BookmarkUiAction::Dismiss => {
             state.with_window_mut(window_key, |w| {
-                w.sub.bookmarks_popover = None;
+                if w.sub.bookmarks_popover().is_some() {
+                    w.sub.clear_popover();
+                }
             });
         }
     }

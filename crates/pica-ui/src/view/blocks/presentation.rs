@@ -9,8 +9,6 @@ use crate::i18n::tr;
 use crate::sidecar_host::{SidecarDocRef, SidecarHost};
 use crate::state::{WindowHost as _, WorkbenchState};
 
-use super::containers::toggle_doc_block_flag;
-
 /// Outcome of attempting to persist a presentation change to the workspace sidecar.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(in crate::view) enum PresentationWriteOutcome {
@@ -162,15 +160,16 @@ impl BlockControl {
                 PresentationWriteOutcome::Persisted => {
                     // Persisted cleanly: clear any stale ephemeral fallback toggle.
                     if let Some(w) = host.windows.get_mut(window) {
+                        let eph = w.sub.doc_ephemeral_mut(self.id);
                         match change {
                             DisplayChange::Callout(_) => {
-                                w.sub.toggled_callouts.remove(&(self.id, block));
+                                eph.toggled_callouts.remove(&block);
                             }
                             DisplayChange::Custom(_) => {
-                                w.sub.toggled_custom_blocks.remove(&(self.id, block));
+                                eph.toggled_custom_blocks.remove(&block);
                             }
                             DisplayChange::HeadingSection { .. } => {
-                                w.sub.toggled_heading_sections.remove(&(self.id, block));
+                                eph.toggled_heading_sections.remove(&block);
                             }
                             DisplayChange::CodeWrap(_, _) | DisplayChange::CodeFold(_, _) => {}
                         }
@@ -190,28 +189,30 @@ impl BlockControl {
         }
         // Standalone files and non-persistable blocks have window-local state.
         if let Some(w) = host.windows.get_mut(window) {
-            let (flags, value, relative) = match change {
-                DisplayChange::CodeWrap(value, relative) => {
-                    (&mut w.sub.ephemeral_code_wrap, value, relative)
-                }
-                DisplayChange::CodeFold(value, relative) => {
-                    (&mut w.sub.ephemeral_folded_code, value, relative)
-                }
-                DisplayChange::Callout(_) => {
-                    return toggle_doc_block_flag(&mut w.sub.toggled_callouts, self.id, block);
-                }
-                DisplayChange::Custom(_) => {
-                    return toggle_doc_block_flag(&mut w.sub.toggled_custom_blocks, self.id, block);
-                }
-                DisplayChange::HeadingSection { .. } => {
-                    return toggle_doc_block_flag(
-                        &mut w.sub.toggled_heading_sections,
-                        self.id,
-                        block,
-                    );
+            let eph = w.sub.doc_ephemeral_mut(self.id);
+            let toggle = |set: &mut std::collections::BTreeSet<usize>, idx: usize| {
+                if !set.remove(&idx) {
+                    set.insert(idx);
                 }
             };
-            let key = (self.id, (block, relative));
+            let (flags, value, relative) = match change {
+                DisplayChange::CodeWrap(value, relative) => {
+                    (&mut eph.ephemeral_code_wrap, value, relative)
+                }
+                DisplayChange::CodeFold(value, relative) => {
+                    (&mut eph.ephemeral_folded_code, value, relative)
+                }
+                DisplayChange::Callout(_) => {
+                    return toggle(&mut eph.toggled_callouts, block);
+                }
+                DisplayChange::Custom(_) => {
+                    return toggle(&mut eph.toggled_custom_blocks, block);
+                }
+                DisplayChange::HeadingSection { .. } => {
+                    return toggle(&mut eph.toggled_heading_sections, block);
+                }
+            };
+            let key = (block, relative);
             if value {
                 flags.insert(key);
             } else {

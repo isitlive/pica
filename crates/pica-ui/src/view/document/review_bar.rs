@@ -74,7 +74,7 @@ pub(in crate::view) fn build_inline_review_bar(
         )
     };
     let menu_open = host.with_window(window_key, |w| {
-        w.sub.review_changes_menu_open
+        w.sub.review_changes_menu_open()
             && crate::ui_layers::resolve_window_popover_unblocked(w)
                 == Some(crate::ui_layers::ActivePopoverLayer::ReviewChangesList)
     }) == Some(true);
@@ -98,9 +98,12 @@ pub(in crate::view) fn build_inline_review_bar(
         .on_press(wk.on_tx(|s, k, tx| {
             tx.instant();
             s.with_window_mut(k, |w| {
-                let next = !w.sub.review_changes_menu_open;
+                let next = !w.sub.review_changes_menu_open();
                 w.dismiss_all_popovers();
-                w.sub.review_changes_menu_open = next;
+                if next {
+                    w.sub
+                        .set_popover(crate::workbench_host::ActivePopover::ReviewChangesList);
+                }
             });
         }))
         .child(

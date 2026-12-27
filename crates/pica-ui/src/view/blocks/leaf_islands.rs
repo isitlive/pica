@@ -16,8 +16,8 @@ pub(super) fn render_glossary_leaf_card(
         .state
         .window
         .sub
-        .expanded_glossary_blocks
-        .contains(&(doc_id, gl_block.block_index));
+        .doc_ephemeral(doc_id)
+        .is_some_and(|e| e.expanded_glossary_blocks.contains(&gl_block.block_index));
     crate::definitions::glossary_block_card::<WorkbenchState>(
         ctx.key_prefix,
         gl_block,
@@ -26,7 +26,10 @@ pub(super) fn render_glossary_leaf_card(
         ctx.theme,
         ctx.wk.on_action_tx(move |s, k, blk_idx, _| {
             s.with_window_mut(k, |w| {
-                toggle_doc_block_flag(&mut w.sub.expanded_glossary_blocks, doc_id, blk_idx);
+                let set = &mut w.sub.doc_ephemeral_mut(doc_id).expanded_glossary_blocks;
+                if !set.remove(&blk_idx) {
+                    set.insert(blk_idx);
+                }
             });
         }),
         ctx.wk.on_action_tx(focus_fixed_offset),

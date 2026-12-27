@@ -14,45 +14,42 @@ pub(super) fn mount_discard_recovery_dialog(
 ) {
     let kit = theme.kit();
     let body = crate::i18n::tr_fmt!("recovery.discard_confirm", path => draft.as_str());
-    let footer = row()
-        .w_full()
-        .justify_end()
-        .gap(8.0)
-        .child(
-            Button::new(tr("documents.cancel"))
-                .variant(ButtonVariant::Ghost)
-                .on_press(wk.on_win_tx(|w, tx| {
-                    w.sub.discard_recovery_confirm = None;
-                    crate::window::shortcuts::restore_surface_focus(w, tx);
-                }))
-                .build(&kit)
-                .key("recovery-discard-cancel"),
-        )
-        .child(
-            Button::new(tr("shell.discard"))
-                .variant(ButtonVariant::Danger)
-                .on_press(wk.on_tx(crate::workbench_host::confirm_discard_recovery_draft))
-                .build(&kit)
-                .key("recovery-discard-confirm"),
-        );
-    Dialog::new("recovery-discard-dialog", tr("recovery.discard_title"))
-        .open(true)
-        .width(440.0)
-        .close_button(false)
-        .child(
-            text(body)
+    crate::ui_kit::confirm_dialog_view(
+        crate::ui_kit::ConfirmDialogConfig {
+            key: "recovery-discard-dialog",
+            title: tr("recovery.discard_title"),
+            width: 440.0,
+            scrollable: false,
+            body: text(body)
                 .font(theme.ui)
                 .color(theme.ink)
                 .w_full()
                 .min_w(0.0)
                 .wrap_anywhere(),
-        )
-        .footer(footer)
-        .on_close_tx(wk.on_win_tx(|w, tx| {
-            w.sub.discard_recovery_confirm = None;
-            crate::window::shortcuts::restore_surface_focus(w, tx);
-        }))
-        .build(&kit, overlays);
+            cancel: crate::ui_kit::ConfirmAction {
+                label: tr("documents.cancel"),
+                variant: ButtonVariant::Ghost,
+                key: Some("recovery-discard-cancel"),
+                on_press: Box::new(wk.on_win_tx(|w, tx| {
+                    w.sub.discard_recovery_confirm = None;
+                    crate::window::shortcuts::restore_surface_focus(w, tx);
+                })),
+            },
+            confirm: crate::ui_kit::ConfirmAction {
+                label: tr("shell.discard"),
+                variant: ButtonVariant::Danger,
+                key: Some("recovery-discard-confirm"),
+                on_press: Box::new(wk.on_tx(crate::workbench_host::confirm_discard_recovery_draft)),
+            },
+            secondary_confirm: None,
+            on_close: Box::new(wk.on_win_tx(|w, tx| {
+                w.sub.discard_recovery_confirm = None;
+                crate::window::shortcuts::restore_surface_focus(w, tx);
+            })),
+        },
+        &kit,
+        overlays,
+    );
 }
 
 pub(super) fn mount_unsaved_prompt_dialog(
@@ -146,53 +143,56 @@ pub(super) fn mount_unsaved_prompt_dialog(
         body = body.child(list);
     }
 
-    let choice_btn = |label: String, variant: ButtonVariant, key: &'static str, choice| {
-        Button::new(label)
-            .variant(variant)
-            .on_press(wk.on_tx(move |s, k, tx| resolve_unsaved_prompt(s, k, choice, tx)))
-            .build(&kit)
-            .key(key)
+    let make_action = |label: String, variant: ButtonVariant, key: &'static str, choice| {
+        crate::ui_kit::ConfirmAction {
+            label,
+            variant,
+            key: Some(key),
+            on_press: Box::new(wk.on_tx(move |s, k, tx| resolve_unsaved_prompt(s, k, choice, tx))),
+        }
     };
-    let mut choices = row().items_center().gap(8.0).child(choice_btn(
+    let cancel_action = make_action(
         tr("documents.cancel"),
         ButtonVariant::Ghost,
         "unsaved-prompt-cancel",
         UnsavedPromptChoice::Cancel,
-    ));
-    if let Some(save) = save_label {
-        choices = choices.child(choice_btn(
-            save,
-            ButtonVariant::Submit,
-            "unsaved-prompt-save",
-            UnsavedPromptChoice::Save,
-        ));
-    }
-    let footer = row()
-        .w_full()
-        .items_center()
-        .justify_between()
-        .gap(8.0)
-        .child(choice_btn(
-            discard_label,
-            ButtonVariant::Danger,
-            "unsaved-prompt-dont-save",
-            UnsavedPromptChoice::DontSave,
-        ))
-        .child(choices);
-    Dialog::new(
-        "unsaved-prompt-dialog",
-        crate::text_bounds::soft_break_unbreakable(&title),
-    )
-    .open(true)
-    .width(460.0)
-    .fit()
-    .body_padded(true)
-    .body_scrollable(true)
-    .close_button(false)
-    .child(body)
-    .footer(footer)
-    .on_close_tx(wk.on_tx(|s, k, tx| resolve_unsaved_prompt(s, k, UnsavedPromptChoice::Cancel, tx)))
-    .build(&kit, overlays);
+    );
+    let discard_action = make_action(
+        discard_label,
+        ButtonVariant::Danger,
+        "unsaved-prompt-dont-save",
+        UnsavedPromptChoice::DontSave,
+    );
+    let (confirm, secondary_confirm) = if let Some(save) = save_label {
+        (
+            make_action(
+                save,
+                ButtonVariant::Submit,
+                "unsaved-prompt-save",
+                UnsavedPromptChoice::Save,
+            ),
+            Some(discard_action),
+        )
+    } else {
+        (discard_action, None)
+    };
+    crate::ui_kit::confirm_dialog_view(
+        crate::ui_kit::ConfirmDialogConfig {
+            key: "unsaved-prompt-dialog",
+            title,
+            width: 460.0,
+            scrollable: true,
+            body,
+            cancel: cancel_action,
+            confirm,
+            secondary_confirm,
+            on_close: Box::new(
+                wk.on_tx(|s, k, tx| resolve_unsaved_prompt(s, k, UnsavedPromptChoice::Cancel, tx)),
+            ),
+        },
+        &kit,
+        overlays,
+    );
 }
 
 pub(super) fn mount_location_siblings_popover(
@@ -259,7 +259,7 @@ pub(super) fn mount_location_siblings_popover(
         .fill(theme.hover)
         .hover_fill(theme.active_tab)
         .on_press(wk.on_tx(move |s, k, tx| {
-            s.with_window_mut(k, |w| w.sub.location_siblings = None);
+            s.with_window_mut(k, |w| w.sub.clear_popover());
             crate::workbench_host::open_folder_browser_mode(
                 s,
                 k,
@@ -360,7 +360,7 @@ pub(super) fn mount_location_siblings_popover(
                         if is_dir {
                             crate::workbench_host::open_location_siblings_popover(s, k, &rel, None);
                         } else {
-                            s.with_window_mut(k, |w| w.sub.location_siblings = None);
+                            s.with_window_mut(k, |w| w.sub.clear_popover());
                             let _ = crate::workbench_host::open_workspace_path_interactive(
                                 s, k, &rel, false, tx,
                             );
@@ -424,7 +424,7 @@ pub(super) fn mount_location_siblings_popover(
         Some(header),
         list,
         theme,
-        wk.on_win(|w| w.sub.location_siblings = None),
+        wk.on_win(|w| w.sub.clear_popover()),
         overlays,
     );
 }

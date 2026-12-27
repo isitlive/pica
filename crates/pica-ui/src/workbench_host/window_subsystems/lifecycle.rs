@@ -1,6 +1,6 @@
 //! Initialization, waker fan-out, visibility syncing, and plugin transitions on [`WindowSubsystems`].
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -186,9 +186,9 @@ impl WindowSubsystems {
             comparison: ComparisonDialog::new(),
             media_import: MediaImportHost::new(),
             agent_decorations: AgentDecorationStore::default(),
-            quickfix_popover: None,
             spell: SpellHost::new(isolated),
-            definition_popover: None,
+            active_popover: None,
+            doc_ephemeral: BTreeMap::new(),
             local_history: if session_mode.is_single_file() && !isolated {
                 LocalHistoryStore::single_file(&root)
             } else {
@@ -199,8 +199,6 @@ impl WindowSubsystems {
             last_media_sync_at: None,
             workspace_stats: WorkspaceStatsHost::new(root.clone()),
             scattered_media_banner_dismissed: !is_workspace,
-            expanded_glossary_blocks: BTreeSet::new(),
-            expanded_frontmatter: BTreeSet::new(),
             workspace_glossary: initial_glossary_entries,
             workspace_glossary_records: initial_glossary_records,
             glossary_epoch: 1,
@@ -212,18 +210,8 @@ impl WindowSubsystems {
             } else {
                 CustomSyntaxRuleSet::default()
             },
-            toggled_custom_blocks: BTreeSet::new(),
-            toggled_callouts: BTreeSet::new(),
-            toggled_details_blocks: BTreeSet::new(),
-            toggled_heading_sections: BTreeSet::new(),
-            ephemeral_bookmarks: BTreeMap::new(),
-            last_bookmark_id: BTreeMap::new(),
-            bookmarks_popover: None,
-            code_lang_popover: None,
             slash_menu: crate::slash_menu::SlashMenuState::default(),
             table_menu: TableMenuState::new(),
-            projection_menu: None,
-            review_changes_menu_open: false,
             mermaid_zoom: MermaidZoomMap::new(),
             rich_editor: crate::rich_editor::RichBlockEditorState::default(),
             open_menu: None,
@@ -254,20 +242,14 @@ impl WindowSubsystems {
             pending_tab_restores: BTreeMap::new(),
             restore_nav_gen: 0,
             tracked_tasks: Vec::new(),
-            save_errors: BTreeMap::new(),
-            last_saved_at: HashMap::new(),
             last_clock_secs: 0.0,
             pending_initial_file: None,
             unsaved_prompt: None,
             discard_recovery_confirm: None,
-            hidden_conflict_docs: BTreeSet::new(),
-            missing_on_disk_docs: BTreeSet::new(),
             collision_ui: CollisionUiState::default(),
             watch_degraded_reported: None,
             pending_frame_save: None,
             pending_notebook_size_save: None,
-            tab_context_menu: None,
-            tab_overflow_open: None,
             dragging_tab: None,
             navigating_history: false,
             session_mode,
@@ -281,7 +263,6 @@ impl WindowSubsystems {
                 Vec::new()
             },
             empty_stage_slot: TaskSlot::new(),
-            location_siblings: None,
             location_siblings_titles_slot: TaskSlot::new(),
             path_exists_cache: BTreeMap::new(),
             path_probe_slot: TaskSlot::new(),
@@ -293,8 +274,6 @@ impl WindowSubsystems {
             sidecar,
             comments_panel: CommentsPanelState::default(),
             table_resize_preview: None,
-            ephemeral_code_wrap: BTreeSet::new(),
-            ephemeral_folded_code: BTreeSet::new(),
             external_plugins,
             plugin_approval_modal: None,
             last_plugin_panel_doc_sig: None,

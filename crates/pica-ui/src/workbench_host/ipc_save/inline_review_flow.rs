@@ -70,7 +70,9 @@ pub(crate) fn inline_review_advance_after_decision(
         .advance_to_next_remaining(&state.workspace, active_doc)
     else {
         state.with_window_mut(window_key, |w| {
-            w.sub.review_changes_menu_open = false;
+            if w.sub.review_changes_menu_open() {
+                w.sub.clear_popover();
+            }
         });
         tx.focus(state.active_editor_key(window_key), false);
         return false;
@@ -257,7 +259,9 @@ pub(crate) fn inline_review_decide_all_unified(
         let _ = inline_review_decide_all_proposals(state, window_key, accept, tx);
     }
     state.with_window_mut(window_key, |w| {
-        w.sub.review_changes_menu_open = false;
+        if w.sub.review_changes_menu_open() {
+            w.sub.clear_popover();
+        }
     });
 }
 
@@ -297,7 +301,9 @@ pub(crate) fn inline_review_jump_to_file(
 ) {
     tx.instant();
     state.with_window_mut(window_key, |w| {
-        w.sub.review_changes_menu_open = false;
+        if w.sub.review_changes_menu_open() {
+            w.sub.clear_popover();
+        }
     });
     state.app.inline_review.focus_target(first_target);
     let dest = crate::agent_inline_review::ReviewNavDestination {

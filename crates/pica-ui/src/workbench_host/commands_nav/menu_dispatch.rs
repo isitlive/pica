@@ -7,7 +7,7 @@ use pica_settings::{ThemeSetting, ZoomStep, zoomed_font_size};
 use pica_workbench::actions;
 use rune::Tx;
 
-use super::command_effect::{dispatch_command_effect, toggle_agent_read_only};
+use super::command_effect::dispatch_command_effect;
 use super::navigation::{navigate_to_place, record_current_nav_place};
 use crate::commands::{CommandEffect, CommandId};
 use crate::dock::{NavPlace, PaneTab};
@@ -18,64 +18,9 @@ use crate::state::{WindowHost as _, WorkbenchRead as _, WorkbenchState};
 use crate::workbench_host::{
     SidebarTab, close_pane_tab_guarded, close_split_pane_guarded, cycle_active_pane_tab,
     dispatch_feishu_command, format_active_document_with_feedback, mark_session_dirty,
-    open_recent_path, open_save_as_dialog, open_statistics_section, open_syntax_studio,
+    open_recent_path, open_save_as_dialog, open_statistics_section,
     save_active_document_with_feedback,
 };
-
-const fn menu_to_command_effect(command: &MenuCommand) -> Option<CommandEffect> {
-    match command {
-        MenuCommand::Quit => Some(CommandEffect::Quit),
-        MenuCommand::OpenFolder => Some(CommandEffect::OpenFolder),
-        MenuCommand::NewFile => Some(CommandEffect::NewNote),
-        MenuCommand::PrintDocument => Some(CommandEffect::PrintDocument),
-        MenuCommand::Find => Some(CommandEffect::Find),
-        MenuCommand::AddComment => Some(CommandEffect::AddComment),
-        MenuCommand::ToggleSidebar => Some(CommandEffect::ToggleSidebar),
-        MenuCommand::ToggleComments => Some(CommandEffect::ToggleComments),
-        MenuCommand::QuickOpen => Some(CommandEffect::QuickOpen),
-        MenuCommand::SplitRight => Some(CommandEffect::SplitRight),
-        MenuCommand::FocusNextPane => Some(CommandEffect::FocusNextPane),
-        MenuCommand::ReopenClosedTab => Some(CommandEffect::ReopenClosedTab),
-        MenuCommand::ToggleNotifications => Some(CommandEffect::ToggleNotifications),
-        _ => None,
-    }
-}
-
-/// Reuse the same availability checks and mutations as the command palette.
-fn editor_command(command: &MenuCommand) -> Option<CommandId> {
-    use CommandId as Cmd;
-    Some(match command {
-        MenuCommand::ToggleBold => Cmd::ToggleBold,
-        MenuCommand::ToggleItalic => Cmd::ToggleItalic,
-        MenuCommand::ToggleCode => Cmd::ToggleCode,
-        MenuCommand::ToggleStrikethrough => Cmd::ToggleStrikethrough,
-        MenuCommand::ToggleHighlight => Cmd::ToggleHighlight,
-        MenuCommand::InsertLink => Cmd::InsertLink,
-        MenuCommand::ToggleUnorderedList => Cmd::ToggleUnorderedList,
-        MenuCommand::ToggleOrderedList => Cmd::ToggleOrderedList,
-        MenuCommand::ToggleTaskList => Cmd::ToggleTaskList,
-        MenuCommand::ToggleTaskCheckbox => Cmd::ToggleTaskCheckbox,
-        MenuCommand::ToggleBlockquote => Cmd::ToggleBlockquote,
-        MenuCommand::InsertTable => Cmd::InsertTable,
-        MenuCommand::InsertCodeBlock => Cmd::InsertCodeBlock,
-        MenuCommand::InsertMathBlock => Cmd::InsertMathBlock,
-        MenuCommand::InsertHorizontalRule => Cmd::InsertHorizontalRule,
-        MenuCommand::Undo => Cmd::Undo,
-        MenuCommand::Redo => Cmd::Redo,
-        MenuCommand::SelectAll => Cmd::SelectAll,
-        MenuCommand::SetHeadingLevel(level) => *[
-            Cmd::SetParagraph,
-            Cmd::SetHeading1,
-            Cmd::SetHeading2,
-            Cmd::SetHeading3,
-            Cmd::SetHeading4,
-            Cmd::SetHeading5,
-            Cmd::SetHeading6,
-        ]
-        .get(*level as usize)?,
-        _ => return None,
-    })
-}
 
 /// Dispatches native macOS / in-window [`MenuCommand`]s into the active window.
 pub(crate) fn dispatch_menu_command(
@@ -94,15 +39,22 @@ pub(crate) fn dispatch_menu_command(
             MenuCommand::Save => {
                 crate::rich_editor::apply_and_save_rich_editor(state, window_key, tx);
             }
-            MenuCommand::Quit => {
+            MenuCommand::Command(Cmd::Quit) => {
                 dispatch_command_effect(state, window_key, CommandEffect::Quit, tx);
             }
             _ => {}
         }
         return;
     }
-    if let Some(cmd) = editor_command(&command) {
-        if crate::window::shortcuts::action_available(state, window_key, cmd.id()) {
+    if let MenuCommand::Command(cmd) = command {
+        if let Some(effect) = cmd.effect() {
+            if matches!(cmd, Cmd::Find | Cmd::AddComment | Cmd::PrintDocument)
+                && !crate::window::shortcuts::action_available(state, window_key, cmd.id())
+            {
+                return;
+            }
+            dispatch_command_effect(state, window_key, effect, tx);
+        } else if crate::window::shortcuts::action_available(state, window_key, cmd.id()) {
             crate::commands::execute_in(state, window_key, tx, cmd);
             tx.focus(state.active_editor_key(window_key), false);
         }
@@ -118,9 +70,6 @@ pub(crate) fn dispatch_menu_command(
             None
         }
         MenuCommand::Save | MenuCommand::SaveAs => Some(Cmd::Save),
-        MenuCommand::Find => Some(Cmd::Find),
-        MenuCommand::AddComment => Some(Cmd::AddComment),
-        MenuCommand::PrintDocument => Some(Cmd::PrintDocument),
         MenuCommand::Copy => Some(Cmd::SelectAll),
         _ => None,
     };
@@ -136,10 +85,6 @@ pub(crate) fn dispatch_menu_command(
         crate::commands::availability(&v, Cmd::SelectAll).is_ok()
             && !v.projection().is_some_and(|p| p.is_read_only())
     }) {
-        return;
-    }
-    if let Some(effect) = menu_to_command_effect(&command) {
-        dispatch_command_effect(state, window_key, effect, tx);
         return;
     }
 
@@ -238,21 +183,6 @@ pub(crate) fn dispatch_menu_command(
                 let _ = window.settings_panel.save();
             });
         }
-        MenuCommand::OpenSyntaxStudio => {
-            open_syntax_studio(
-                state,
-                window_key,
-                crate::syntax_studio::StudioLaunchTarget::Default,
-                Some(tx),
-            );
-        }
-        MenuCommand::OpenArtifacts => {
-            dispatch_command_effect(state, window_key, CommandEffect::OpenArtifacts, tx);
-        }
-        MenuCommand::OpenPublish => {
-            dispatch_command_effect(state, window_key, CommandEffect::OpenPublish, tx);
-        }
-        MenuCommand::ToggleAgentReadOnly => toggle_agent_read_only(state, window_key, tx),
         MenuCommand::ZoomIn | MenuCommand::ZoomOut | MenuCommand::ZoomReset => {
             let handled_pdf = state
                 .with_window_mut(window_key, |window| {
@@ -321,49 +251,17 @@ pub(crate) fn dispatch_menu_command(
         }
         MenuCommand::PrevTab => cycle_active_pane_tab(state, window_key, -1, tx),
         MenuCommand::NextTab => cycle_active_pane_tab(state, window_key, 1, tx),
-        // Already handled by `menu_to_command_effect` or `editor_command`.
-        _ => {}
+        MenuCommand::Command(_) => {}
     }
 }
 
-const ACTION_EFFECT_TABLE: &[(&str, CommandEffect)] = &[
-    (actions::OPEN_SETTINGS_ID, CommandEffect::Settings),
-    (actions::LOCAL_HISTORY_ID, CommandEffect::LocalHistory),
-    (actions::FIND_DOCUMENT_ID, CommandEffect::Find),
-    (actions::REPLACE_DOCUMENT_ID, CommandEffect::Replace),
-    (actions::ADD_COMMENT_ID, CommandEffect::AddComment),
-    (actions::TOGGLE_COMMENTS_ID, CommandEffect::ToggleComments),
-    (
-        actions::TOGGLE_SECTION_FOLD_ID,
-        CommandEffect::ToggleSectionFold,
-    ),
-    (actions::TOGGLE_BOOKMARK_ID, CommandEffect::ToggleBookmark),
-    (actions::NEXT_BOOKMARK_ID, CommandEffect::NextBookmark),
-    (actions::PREV_BOOKMARK_ID, CommandEffect::PrevBookmark),
-    (actions::LIST_BOOKMARKS_ID, CommandEffect::ListBookmarks),
-    (actions::NEW_WINDOW_ID, CommandEffect::NewWindow),
-    (actions::WORKSPACE_SEARCH_ID, CommandEffect::WorkspaceSearch),
-    (actions::INSERT_MEDIA_ID, CommandEffect::InsertMedia),
-    (actions::EXPORT_DOCUMENT_ID, CommandEffect::ExportDocument),
-    (
-        actions::SITE_TOGGLE_VISIBILITY_ID,
-        CommandEffect::ManageSiteVisibility,
-    ),
-    (actions::SITE_PUBLISH_ID, CommandEffect::PublishSite),
-    (
-        actions::SITE_PUBLISH_GITHUB_DOCS_ID,
-        CommandEffect::PublishGitHubDocs,
-    ),
-    (actions::GITHUB_SIGN_IN_ID, CommandEffect::GitHubSignIn),
-    (
-        actions::GITHUB_CREATE_REPOSITORY_ID,
-        CommandEffect::GitHubCreateRepo,
-    ),
-    (
-        actions::GITHUB_OPEN_MANAGER_ID,
-        CommandEffect::GitHubOpenManager,
-    ),
-];
+fn action_effect(action_id: &str) -> Option<CommandEffect> {
+    match action_id {
+        actions::OPEN_SETTINGS_ID => Some(CommandEffect::Settings),
+        actions::WORKSPACE_SEARCH_ID => Some(CommandEffect::WorkspaceSearch),
+        other => CommandId::from_id(other).and_then(CommandId::effect),
+    }
+}
 
 /// Dispatches any registered product action ID from `pica_workbench::actions`.
 pub(crate) fn dispatch_action_id(
@@ -375,7 +273,7 @@ pub(crate) fn dispatch_action_id(
     if !crate::window::shortcuts::action_available(state, window_key, action_id) {
         return;
     }
-    if let Some(&(_, effect)) = ACTION_EFFECT_TABLE.iter().find(|&&(id, _)| id == action_id) {
+    if let Some(effect) = action_effect(action_id) {
         dispatch_command_effect(state, window_key, effect, tx);
         return;
     }

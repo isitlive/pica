@@ -648,8 +648,14 @@ fn closing_document_evicts_only_its_window_caches() {
         let w = state.windows.get_mut(MAIN_WINDOW_KEY).unwrap();
         for id in [first, second] {
             let pid = w.active_pane_id(id).unwrap();
-            w.sub.ephemeral_code_wrap.insert((id, (0, 0)));
-            w.sub.ephemeral_folded_code.insert((id, (0, 0)));
+            w.sub
+                .doc_ephemeral_mut(id)
+                .ephemeral_code_wrap
+                .insert((0, 0));
+            w.sub
+                .doc_ephemeral_mut(id)
+                .ephemeral_folded_code
+                .insert((0, 0));
             w.virtual_height_table
                 .borrow_mut()
                 .record(id, pid, stamp, 0, 32.0);
@@ -662,8 +668,16 @@ fn closing_document_evicts_only_its_window_caches() {
         let w = &state.windows[MAIN_WINDOW_KEY];
         assert_eq!(w.virtual_height_table.borrow().measured_count(first), 0);
         assert_eq!(w.virtual_height_table.borrow().measured_count(second), 1);
-        assert!(!w.sub.ephemeral_code_wrap.contains(&(first, (0, 0))));
-        assert!(w.sub.ephemeral_folded_code.contains(&(second, (0, 0))));
+        assert!(
+            !w.sub
+                .doc_ephemeral(first)
+                .is_some_and(|e| e.ephemeral_code_wrap.contains(&(0, 0)))
+        );
+        assert!(
+            w.sub
+                .doc_ephemeral(second)
+                .is_some_and(|e| e.ephemeral_folded_code.contains(&(0, 0)))
+        );
     }
 }
 

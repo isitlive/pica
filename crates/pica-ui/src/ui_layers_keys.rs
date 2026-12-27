@@ -1,9 +1,14 @@
 //! Authoritative overlay z-order table, blocking-input check, and Escape /
 //! palette key routing for Pica windows.
 
+use pica_workbench::plugins::ids as plugin_ids;
 use pica_workbench::write_gate::HostWriteContext;
+use pica_workspace::DocumentId;
 
+use super::{ActiveModalLayer, ActivePopoverLayer};
 use crate::state::WindowState;
+use crate::workbench_chrome::effective_surface;
+use crate::workbench_host::ActiveSurface;
 
 /// Every floating overlay, popover, drawer, and modal managed by Pica windows,
 /// ordered strictly from highest to lowest visual z-order.
@@ -43,11 +48,15 @@ pub(crate) enum OverlayKind {
     RichBlockEditor = 30,
     SlashMenu = 31,
     BookmarksPopover = 32,
+    ReviewChangesList = 33,
+    ProjectionMenu = 34,
+    TableMenu = 35,
+    MenubarMenu = 36,
 }
 
 impl OverlayKind {
     /// All overlay variants in strict highest-to-lowest z-order.
-    pub(crate) const ALL_BY_Z_DESC: [Self; 33] = [
+    pub(crate) const ALL_BY_Z_DESC: [Self; 37] = [
         Self::TabOverflow,
         Self::TabContextMenu,
         Self::PluginApprovalModal,
@@ -65,6 +74,10 @@ impl OverlayKind {
         Self::QuickFixPopover,
         Self::SlashMenu,
         Self::NotificationCenter,
+        Self::ReviewChangesList,
+        Self::ProjectionMenu,
+        Self::TableMenu,
+        Self::MenubarMenu,
         Self::PublishWizard,
         Self::PublishRemoveConfirm,
         Self::GitHubDialog,
@@ -82,6 +95,56 @@ impl OverlayKind {
         Self::SettingsOverlay,
         Self::SyntaxStudioOverlay,
     ];
+
+    /// Maps blocking modal variants to [`ActiveModalLayer`].
+    #[must_use]
+    pub(crate) const fn as_modal(self) -> Option<ActiveModalLayer> {
+        Some(match self {
+            Self::PluginApprovalModal => ActiveModalLayer::PluginApproval,
+            Self::UnsavedPrompt => ActiveModalLayer::UnsavedPrompt,
+            Self::DiscardRecoveryConfirm => ActiveModalLayer::DiscardRecovery,
+            Self::SiteVisibility => ActiveModalLayer::SiteVisibility,
+            Self::MoveToWorkspaceModal => ActiveModalLayer::MoveToWorkspace,
+            Self::HistoryModal => ActiveModalLayer::LocalHistory,
+            Self::GlossaryBrowser => ActiveModalLayer::GlossaryBrowser,
+            Self::PublishWizard => ActiveModalLayer::PublishWizard,
+            Self::PublishRemoveConfirm => ActiveModalLayer::PublishRemoveConfirm,
+            Self::GitHubDialog => ActiveModalLayer::GitHubDialog,
+            Self::FeishuModal => ActiveModalLayer::FeishuModal,
+            Self::ComparisonDialog => ActiveModalLayer::Comparison,
+            Self::SiteExport => ActiveModalLayer::SiteExport,
+            Self::FilesDialog => ActiveModalLayer::FilesDialog,
+            Self::SyntaxStudioGuard => ActiveModalLayer::SyntaxStudioGuard,
+            Self::RichBlockEditor => ActiveModalLayer::RichBlockEditor,
+            Self::ExportDrawer => ActiveModalLayer::ExportDrawer,
+            Self::QuickOpen => ActiveModalLayer::QuickOpen,
+            Self::CommandPalette => ActiveModalLayer::CommandPalette,
+            _ => return None,
+        })
+    }
+
+    /// Maps anchored popover/menu variants to [`ActivePopoverLayer`].
+    #[must_use]
+    pub(crate) const fn as_popover(self) -> Option<ActivePopoverLayer> {
+        Some(match self {
+            Self::TabOverflow => ActivePopoverLayer::TabOverflow,
+            Self::TabContextMenu => ActivePopoverLayer::TabContextMenu,
+            Self::CodeLangPopover => ActivePopoverLayer::CodeLang,
+            Self::LocationSiblings => ActivePopoverLayer::LocationSiblings,
+            Self::BookmarksPopover => ActivePopoverLayer::Bookmarks,
+            Self::DefinitionPopover => ActivePopoverLayer::Definition,
+            Self::SpellPopover => ActivePopoverLayer::Spell,
+            Self::QuickFixPopover => ActivePopoverLayer::QuickFix,
+            Self::SlashMenu => ActivePopoverLayer::SlashMenu,
+            Self::NotificationCenter => ActivePopoverLayer::NotificationCenter,
+            Self::ReviewChangesList => ActivePopoverLayer::ReviewChangesList,
+            Self::ProjectionMenu => ActivePopoverLayer::ProjectionMenu,
+            Self::TableMenu => ActivePopoverLayer::TableMenu,
+            Self::MenubarMenu => ActivePopoverLayer::MenubarMenu,
+            Self::FileMenu => ActivePopoverLayer::FileMenu,
+            _ => return None,
+        })
+    }
 
     /// Whether mounting this overlay blocks background editor keyboard, paste,
     /// IME, and mutating plugin commits.
@@ -138,6 +201,20 @@ impl ActiveOverlaySet {
     #[must_use]
     pub(crate) const fn is_active(self, kind: OverlayKind) -> bool {
         (self.0 & kind.bit()) != 0
+    }
+
+    #[must_use]
+    pub(crate) fn first_modal(self) -> Option<ActiveModalLayer> {
+        OverlayKind::ALL_BY_Z_DESC
+            .into_iter()
+            .find_map(|kind| self.is_active(kind).then(|| kind.as_modal()).flatten())
+    }
+
+    #[must_use]
+    pub(crate) fn first_popover(self) -> Option<ActivePopoverLayer> {
+        OverlayKind::ALL_BY_Z_DESC
+            .into_iter()
+            .find_map(|kind| self.is_active(kind).then(|| kind.as_popover()).flatten())
     }
 
     #[must_use]
@@ -264,6 +341,21 @@ pub(crate) fn resolve_overlay_key(
         return anchored_popover_rule(OverlayKind::NotificationCenter, input, true);
     }
 
+    if let Some(kind) = first_active(
+        overlays,
+        &[
+            OverlayKind::ReviewChangesList,
+            OverlayKind::ProjectionMenu,
+            OverlayKind::TableMenu,
+        ],
+    ) {
+        return anchored_popover_rule(kind, input, false);
+    }
+
+    if overlays.is_active(OverlayKind::MenubarMenu) {
+        return OverlayKeyResolution::PassThrough;
+    }
+
     if first_active(
         overlays,
         &[
@@ -387,13 +479,28 @@ fn anchored_popover_rule(
 }
 
 impl WindowState {
-    /// Projects all mounted overlays on this window into [`ActiveOverlaySet`].
+    /// Projects all overlays on this window into [`ActiveOverlaySet`].
+    ///
+    /// When `guard_visibility` is `true`, applies plugin-enablement, active-surface,
+    /// and document-availability guards used by visual layer arbitration.
     #[must_use]
-    pub(crate) fn overlay_set(&self, github_dialog_active: bool) -> ActiveOverlaySet {
+    pub(crate) fn compute_overlay_set(
+        &self,
+        github_dialog_active: bool,
+        guard_visibility: bool,
+        doc_available: impl Fn(DocumentId) -> bool,
+    ) -> ActiveOverlaySet {
         let sub = &self.sub;
+        let plugins = &self.settings_panel.applied_settings().plugins;
+        let doc_surface = !guard_visibility || effective_surface(self) == ActiveSurface::Document;
+        let active_doc = self.active_document_id();
+
         let mut set = ActiveOverlaySet::empty();
-        set.set(OverlayKind::TabOverflow, sub.tab_overflow_open.is_some());
-        set.set(OverlayKind::TabContextMenu, sub.tab_context_menu.is_some());
+        set.set(OverlayKind::TabOverflow, sub.tab_overflow_open().is_some());
+        set.set(
+            OverlayKind::TabContextMenu,
+            sub.tab_context_menu().is_some(),
+        );
         set.set(
             OverlayKind::PluginApprovalModal,
             sub.plugin_approval_modal.is_some(),
@@ -405,37 +512,87 @@ impl WindowState {
         );
         set.set(
             OverlayKind::CodeLangPopover,
-            sub.code_lang_popover.is_some(),
+            sub.code_lang_popover().is_some(),
         );
         set.set(
             OverlayKind::LocationSiblings,
-            sub.location_siblings.is_some(),
+            sub.location_siblings().is_some(),
         );
         set.set(
             OverlayKind::BookmarksPopover,
-            sub.bookmarks_popover.is_some(),
+            doc_surface && sub.bookmarks_popover().is_some(),
         );
         set.set(
             OverlayKind::MoveToWorkspaceModal,
             sub.move_to_workspace_modal.is_some(),
         );
-        set.set(OverlayKind::HistoryModal, sub.history_ui.open);
+        set.set(
+            OverlayKind::HistoryModal,
+            sub.history_ui.open && (!guard_visibility || active_doc.is_some_and(doc_available)),
+        );
         set.set(OverlayKind::GlossaryBrowser, sub.glossary_browser.open);
         set.set(
             OverlayKind::DefinitionPopover,
-            sub.definition_popover.is_some(),
+            doc_surface
+                && sub.definition_popover().is_some_and(|popover| {
+                    !guard_visibility || popover.doc_id.is_none_or(|d| active_doc == Some(d))
+                }),
         );
-        set.set(OverlayKind::SpellPopover, sub.spell.popover().is_some());
-        set.set(OverlayKind::QuickFixPopover, sub.quickfix_popover.is_some());
-        set.set(OverlayKind::SlashMenu, sub.slash_menu.is_open());
+        set.set(
+            OverlayKind::SpellPopover,
+            doc_surface
+                && sub
+                    .spell
+                    .popover()
+                    .is_some_and(|popover| !guard_visibility || active_doc == Some(popover.doc_id)),
+        );
+        set.set(
+            OverlayKind::QuickFixPopover,
+            doc_surface
+                && sub.quickfix_popover().is_some_and(|popover| {
+                    !guard_visibility
+                        || (active_doc == Some(popover.doc_id)
+                            && sub.problems.active_doc_id() == Some(popover.doc_id)
+                            && sub
+                                .problems
+                                .active_rows()
+                                .get(popover.diagnostic_index)
+                                .is_some())
+                }),
+        );
+        set.set(
+            OverlayKind::SlashMenu,
+            doc_surface && sub.slash_menu.is_open(),
+        );
         set.set(OverlayKind::NotificationCenter, sub.notifications.is_open());
-        set.set(OverlayKind::PublishWizard, sub.publish_wizard.is_open());
+        set.set(
+            OverlayKind::ReviewChangesList,
+            doc_surface && sub.review_changes_menu_open(),
+        );
+        set.set(
+            OverlayKind::ProjectionMenu,
+            doc_surface && sub.projection_menu().is_some(),
+        );
+        set.set(OverlayKind::TableMenu, doc_surface && sub.table_menu.open);
+        set.set(OverlayKind::MenubarMenu, sub.open_menu.is_some());
+        set.set(
+            OverlayKind::PublishWizard,
+            (!guard_visibility || plugins.enabled(plugin_ids::SITE_PUBLISHING))
+                && sub.publish_wizard.is_open(),
+        );
         set.set(
             OverlayKind::PublishRemoveConfirm,
             sub.publish_sidebar.confirming_remove(),
         );
-        set.set(OverlayKind::GitHubDialog, github_dialog_active);
-        set.set(OverlayKind::FeishuModal, sub.feishu.modal().is_some());
+        set.set(
+            OverlayKind::GitHubDialog,
+            (!guard_visibility || plugins.enabled(plugin_ids::GITHUB)) && github_dialog_active,
+        );
+        set.set(
+            OverlayKind::FeishuModal,
+            (!guard_visibility || plugins.enabled(plugin_ids::FEISHU))
+                && sub.feishu.modal().is_some(),
+        );
         set.set(OverlayKind::ComparisonDialog, sub.comparison.is_open());
         set.set(OverlayKind::SiteExport, sub.site_export.is_active());
         set.set(OverlayKind::SiteVisibility, sub.site_visibility.is_open());
@@ -451,7 +608,11 @@ impl WindowState {
         set.set(OverlayKind::ExportDrawer, sub.export_panel.is_open());
         set.set(OverlayKind::QuickOpen, sub.quick_open.is_open());
         set.set(OverlayKind::CommandPalette, self.palette.is_open());
-        set.set(OverlayKind::FileMenu, self.file_menu_open);
+        set.set(
+            OverlayKind::FileMenu,
+            self.file_menu_open
+                && (!guard_visibility || (sub.session_mode.is_single_file() && doc_surface)),
+        );
         set.set(OverlayKind::FindBar, self.find.is_open());
         set.set(OverlayKind::SettingsOverlay, self.settings_panel.is_open());
         set.set(
@@ -459,6 +620,12 @@ impl WindowState {
             self.syntax_studio.is_open(),
         );
         set
+    }
+
+    /// Projects all mounted overlays on this window into [`ActiveOverlaySet`].
+    #[must_use]
+    pub(crate) fn overlay_set(&self, github_dialog_active: bool) -> ActiveOverlaySet {
+        self.compute_overlay_set(github_dialog_active, false, |_| true)
     }
 
     /// Captures the unified write-gate context for this window.

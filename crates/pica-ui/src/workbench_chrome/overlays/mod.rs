@@ -320,7 +320,7 @@ pub(crate) fn mount_overlays(
 
     // 10. Diagnostic QuickFix Popover
     if active_popover == Some(ActivePopoverLayer::QuickFix)
-        && let Some(popover) = &window.sub.quickfix_popover
+        && let Some(popover) = window.sub.quickfix_popover()
         && let Some(row) = window
             .sub
             .problems
@@ -354,14 +354,14 @@ pub(crate) fn mount_overlays(
                     if let Some(Err(err)) = res {
                         s.toast_error(k, err.to_string(), tx);
                     }
-                    s.with_window_mut(k, |w| w.sub.quickfix_popover = None);
+                    s.with_window_mut(k, |w| w.sub.clear_popover());
                 }),
-                wk.on_win_tx(|w, _| w.sub.quickfix_popover = None),
+                wk.on_win_tx(|w, _| w.sub.clear_popover()),
             )
             .on_any_press(move |s: &mut WorkbenchState, _btn, ev, _tx| {
                 let inside = (0.0..=ev.w).contains(&ev.x) && (0.0..=ev.h).contains(&ev.y);
                 if !inside {
-                    s.with_window_mut(&k_dismiss, |w| w.sub.quickfix_popover = None);
+                    s.with_window_mut(&k_dismiss, |w| w.sub.clear_popover());
                 }
             }),
         );
@@ -440,7 +440,7 @@ pub(crate) fn mount_overlays(
 
     // 10a. Footnote & Glossary Term Popover (`El::anchored_fit` frosted card)
     if active_popover == Some(ActivePopoverLayer::Definition)
-        && let Some(popover) = &window.sub.definition_popover
+        && let Some(popover) = window.sub.definition_popover()
     {
         let expected_doc = popover.doc_id;
         let math_opt = Some((&state.app.islands.math, window.display_scale.max(1.0)));
@@ -464,14 +464,14 @@ pub(crate) fn mount_overlays(
                             })
                             .unwrap_or(false)
                         };
-                        s.with_window_mut(k, |w| w.sub.definition_popover = None);
+                        s.with_window_mut(k, |w| w.sub.clear_popover());
                         if jumped {
                             tx.focus(s.active_editor_key(k), false);
                             crate::view::scroll_to_caret_smooth(s, k, tx);
                         }
                     })),
                     on_open_note: Box::new(wk.on_action_tx(|s, k, path_str: String, tx| {
-                        s.with_window_mut(k, |w| w.sub.definition_popover = None);
+                        s.with_window_mut(k, |w| w.sub.clear_popover());
                         open_glossary_note_path(s, k, &path_str, tx);
                     })),
                     on_toggle_mastered: {
@@ -486,13 +486,13 @@ pub(crate) fn mount_overlays(
                             save_glossary_term_to_vault(s, &k, &term, &summary, tx);
                         })
                     },
-                    on_close: Box::new(wk.on_win_tx(|w, _| w.sub.definition_popover = None)),
+                    on_close: Box::new(wk.on_win_tx(|w, _| w.sub.clear_popover())),
                 },
             )
             .on_any_press(move |s: &mut WorkbenchState, _btn, ev, _tx| {
                 let inside = (0.0..=ev.w).contains(&ev.x) && (0.0..=ev.h).contains(&ev.y);
                 if !inside {
-                    s.with_window_mut(&k_dismiss, |w| w.sub.definition_popover = None);
+                    s.with_window_mut(&k_dismiss, |w| w.sub.clear_popover());
                 }
             }),
         );
@@ -579,21 +579,21 @@ pub(crate) fn mount_overlays(
 
     // 10b2. Document Location Breadcrumb Sibling Switcher Popover
     if active_popover == Some(ActivePopoverLayer::LocationSiblings)
-        && let Some(popover) = window.sub.location_siblings.as_ref()
+        && let Some(popover) = window.sub.location_siblings()
     {
         mount_location_siblings_popover(popover, &wk, theme, overlays);
     }
 
     // 10b3. Code Block Language Picker Popover
     if active_popover == Some(ActivePopoverLayer::CodeLang)
-        && let Some(popover) = window.sub.code_lang_popover.as_ref()
+        && let Some(popover) = window.sub.code_lang_popover()
     {
         mount_code_lang_popover(popover, &wk, theme, overlays);
     }
 
     // 10b3b. Document Location Line Bookmarks Popover
     if active_popover == Some(ActivePopoverLayer::Bookmarks)
-        && let Some(popover) = window.sub.bookmarks_popover.as_ref()
+        && let Some(popover) = window.sub.bookmarks_popover()
     {
         mount_bookmarks_popover_overlay(window_view, popover, &wk, theme, overlays);
     }
@@ -622,14 +622,14 @@ pub(crate) fn mount_overlays(
 
     // 10d. Tab Right-Click Context Menu (`tabs.*`)
     if active_popover == Some(ActivePopoverLayer::TabContextMenu)
-        && let Some(ctx_menu) = window.sub.tab_context_menu.clone()
+        && let Some(ctx_menu) = window.sub.tab_context_menu().cloned()
     {
         mount_tab_context_menu_overlay(state, window_view, &wk, &ctx_menu, theme, overlays);
     }
 
     // 10e. Open Tabs Overflow Dropdown (`shell.tab_overflow`)
     if active_popover == Some(ActivePopoverLayer::TabOverflow)
-        && let Some(ov_slot) = window.sub.tab_overflow_open
+        && let Some(ov_slot) = window.sub.tab_overflow_open()
     {
         mount_tab_overflow_overlay(window_view, &wk, ov_slot, theme, overlays);
     }
@@ -657,7 +657,7 @@ pub(crate) fn mount_overlays(
             Some(header),
             list,
             theme,
-            wk.on_win(|w| w.sub.review_changes_menu_open = false),
+            wk.on_win(|w| w.sub.clear_popover()),
             overlays,
         );
     }

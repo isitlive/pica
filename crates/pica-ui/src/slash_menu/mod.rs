@@ -549,10 +549,9 @@ fn toggle_bookmark_at_offset(
         state
             .window
             .sub
-            .ephemeral_bookmarks
-            .get(&doc_id)
-            .map_or_else(Vec::new, |r| {
-                pica_workspace::resolve_bookmarks(r, doc.text())
+            .doc_ephemeral(doc_id)
+            .map_or_else(Vec::new, |eph| {
+                pica_workspace::resolve_bookmarks(&eph.ephemeral_bookmarks, doc.text())
             })
     };
     let matching_ids: Vec<String> = existing
@@ -570,17 +569,18 @@ fn toggle_bookmark_at_offset(
             for id in &matching_ids {
                 let _ = state.window.sub.sidecar.delete_bookmark(target, id);
             }
-        } else if let Some(list) = state.window.sub.ephemeral_bookmarks.get_mut(&doc_id) {
-            list.retain(|b| !matching_ids.iter().any(|id| id == &b.id));
+        } else if let Some(eph) = state.window.sub.doc_ephemeral.get_mut(&doc_id) {
+            eph.ephemeral_bookmarks
+                .retain(|b| !matching_ids.iter().any(|id| id == &b.id));
         }
         if state
             .window
             .sub
-            .last_bookmark_id
-            .get(&doc_id)
+            .doc_ephemeral(doc_id)
+            .and_then(|e| e.last_bookmark_id.as_deref())
             .is_some_and(|last| matching_ids.iter().any(|id| id == last))
         {
-            state.window.sub.last_bookmark_id.remove(&doc_id);
+            state.window.sub.doc_ephemeral_mut(doc_id).last_bookmark_id = None;
         }
         return;
     }
@@ -600,12 +600,11 @@ fn toggle_bookmark_at_offset(
         state
             .window
             .sub
+            .doc_ephemeral_mut(doc_id)
             .ephemeral_bookmarks
-            .entry(doc_id)
-            .or_default()
             .push(record);
     }
-    state.window.sub.last_bookmark_id.insert(doc_id, id);
+    state.window.sub.doc_ephemeral_mut(doc_id).last_bookmark_id = Some(id);
 }
 
 fn command_template(cmd: SlashCommandId) -> (String, usize) {

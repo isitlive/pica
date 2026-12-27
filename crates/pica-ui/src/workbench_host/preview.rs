@@ -14,7 +14,7 @@ pub(super) fn has_work(state: &WorkbenchState, w: &WindowState, id: DocumentId) 
         || state.workspace.is_saving(id)
         || state.app.save_flow.is_saving(id)
         || sub.autosave.is_conflicted(id)
-        || sub.save_errors.contains_key(&id)
+        || sub.has_save_error(id)
         || sub.recovery.has_pending(id)
         || sub
             .comments_panel

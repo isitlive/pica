@@ -107,8 +107,7 @@ pub(super) fn render_default_leaf(
             .state
             .window
             .sub
-            .code_lang_popover
-            .as_ref()
+            .code_lang_popover()
             .is_some_and(|p| p.doc_id == ctx.id && p.block_index == block.index);
         let pinned = caret_here || edit_active || lang_picker_open;
         let can_edit = !ctx.policy.is_read_only();

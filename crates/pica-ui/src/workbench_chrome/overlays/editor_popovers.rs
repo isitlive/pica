@@ -58,7 +58,7 @@ pub(super) fn toggle_glossary_note_mastered(
             for w in state.windows.values_mut() {
                 w.sub
                     .schedule_glossary_reload(root.clone(), global_dir.clone());
-                if let Some(pop) = w.sub.definition_popover.as_mut()
+                if let Some(pop) = w.sub.definition_popover_mut()
                     && let crate::definitions::DefinitionPopoverKind::GlossaryTerm {
                         term,
                         mastered,
@@ -111,7 +111,7 @@ pub(super) fn save_glossary_term_to_vault(
                     .schedule_glossary_reload(root.clone(), global_dir.clone());
             }
             state.with_window_mut(window_key, |w| {
-                if let Some(pop) = w.sub.definition_popover.as_mut()
+                if let Some(pop) = w.sub.definition_popover_mut()
                     && let crate::definitions::DefinitionPopoverKind::GlossaryTerm {
                         source,
                         vault_path,
@@ -197,7 +197,7 @@ pub(super) fn apply_code_language_choice(
         .chars()
         .take_while(|c| !c.is_whitespace() && *c != '`')
         .collect();
-    state.with_window_mut(window_key, |w| w.sub.code_lang_popover = None);
+    state.with_window_mut(window_key, |w| w.sub.clear_popover());
     let _ = crate::state::WindowHost::route(state, window_key, |w| {
         if w.active_document() != Some(doc_id) {
             return;
@@ -216,7 +216,7 @@ pub(super) fn apply_code_language_choice(
         }
     });
     state.with_window_mut(window_key, |w| {
-        w.sub.code_lang_popover = None;
+        w.sub.clear_popover();
         crate::window::shortcuts::restore_surface_focus(w, tx);
     });
 }
@@ -277,8 +277,7 @@ pub(super) fn mount_code_lang_popover(
         .on_edit(wk.lens(|w| {
             &mut w
                 .sub
-                .code_lang_popover
-                .as_mut()
+                .code_lang_popover_mut()
                 .unwrap_or_else(|| unreachable!("code lang popover open"))
                 .filter
         }))
@@ -387,7 +386,7 @@ pub(super) fn mount_code_lang_popover(
         Some(search_header),
         list,
         theme,
-        wk.on_win(|w| w.sub.code_lang_popover = None),
+        wk.on_win(|w| w.sub.clear_popover()),
         overlays,
     );
 }
@@ -413,7 +412,10 @@ pub(super) fn mount_bookmarks_popover_overlay(
         .offset_to_point(pane.selections().primary().head)
         .row as usize
         + 1;
-    let last_id = window.sub.last_bookmark_id.get(&doc_id).map(String::as_str);
+    let last_id = window
+        .sub
+        .doc_ephemeral(doc_id)
+        .and_then(|e| e.last_bookmark_id.as_deref());
     crate::bookmarks::view::mount_bookmarks_popover::<WorkbenchState>(
         &popover.anchor_key,
         &bookmarks,

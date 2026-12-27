@@ -1393,8 +1393,8 @@ fn m4_save_failure_retry_notification_files_dirty_and_pdf_zoom_cycle() {
             .get_mut(MAIN_WINDOW_KEY)
             .unwrap()
             .sub
-            .save_errors
-            .insert(doc_id, "disk full".to_owned());
+            .doc_ephemeral_mut(doc_id)
+            .save_error = Some("disk full".to_owned());
     });
     rt.frame(2.0 * FRAME_DT);
     assert!(rt.has_key("location-retry-save"));
@@ -1402,7 +1402,7 @@ fn m4_save_failure_retry_notification_files_dirty_and_pdf_zoom_cycle() {
     rt.click("location-retry-save");
     rt.frame(3.0 * FRAME_DT);
     rt.wait_for_saves();
-    assert!(!rt.main_win().sub.save_errors.contains_key(&doc_id));
+    assert!(!rt.main_win().sub.has_save_error(doc_id));
 
     let pdf_rel = rt.state.workspace.resolve("sample.pdf").unwrap();
     rt.with_tx(|s, tx| {

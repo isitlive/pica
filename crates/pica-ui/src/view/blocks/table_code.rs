@@ -374,7 +374,10 @@ pub(super) fn render_html_details_card(
     .items_center()
     .gap(8.0)
     .on_press(ctx.wk.on_win_tx(move |w, _| {
-        toggle_doc_block_flag(&mut w.sub.toggled_details_blocks, doc_id, start_idx);
+        let set = &mut w.sub.doc_ephemeral_mut(doc_id).toggled_details_blocks;
+        if !set.remove(&start_idx) {
+            set.insert(start_idx);
+        }
     }))
     .child(
         text(chevron)

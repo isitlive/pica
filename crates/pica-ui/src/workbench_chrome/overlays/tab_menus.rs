@@ -304,7 +304,7 @@ pub(super) fn mount_tab_overflow_overlay(
             })
             .hover(theme.hover)
             .on_press(wk.on_tx(move |s, k, tx| {
-                s.with_window_mut(k, |w| w.sub.tab_overflow_open = None);
+                s.with_window_mut(k, |w| w.sub.clear_popover());
                 crate::workbench_host::activate_pane_tab(s, k, slot, &tab_pick, tx);
             }))
             .child(
@@ -347,7 +347,7 @@ pub(super) fn mount_tab_overflow_overlay(
         None,
         rows,
         theme,
-        wk.on_win(|w| w.sub.tab_overflow_open = None),
+        wk.on_win(|w| w.sub.clear_popover()),
         overlays,
     );
 }

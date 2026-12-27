@@ -73,7 +73,10 @@ pub(super) fn memoized_block_row(
     let is_callout_toggled = matches!(
         kind,
         Some(pica_markdown::SyntaxKind::Callout | pica_markdown::SyntaxKind::BlockQuote)
-    ) && window.sub.toggled_callouts.contains(&(id, block_index));
+    ) && window
+        .sub
+        .doc_ephemeral(id)
+        .is_some_and(|e| e.toggled_callouts.contains(&block_index));
     let is_code_block = matches!(
         kind,
         Some(
@@ -232,8 +235,7 @@ pub(super) fn memoized_block_row(
     let code_lang_open_here = is_code_block
         && window
             .sub
-            .code_lang_popover
-            .as_ref()
+            .code_lang_popover()
             .is_some_and(|p| p.doc_id == id && p.block_index == block_index);
     let is_live = policy.is_rendered();
     let is_read_only = policy.is_read_only();

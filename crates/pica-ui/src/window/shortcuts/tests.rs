@@ -92,7 +92,7 @@ fn utility_tabs_and_reading_mode_never_edit_a_background_note() {
         crate::workbench_host::dispatch_menu_command(
             state,
             crate::state::MAIN_WINDOW_KEY,
-            crate::menus::MenuCommand::Undo,
+            crate::menus::MenuCommand::Command(CommandId::Undo),
             tx,
         );
     });

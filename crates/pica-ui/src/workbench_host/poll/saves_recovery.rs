@@ -24,9 +24,7 @@ pub(super) fn handle_save_outcome(
         Ok(pica_workspace::SaveOutcome::Saved) => {
             ctx.window.sub.autosave.clear_conflict(doc_id);
             ctx.window.sub.autosave.clear_failure(doc_id);
-            ctx.window.sub.save_errors.remove(&doc_id);
-            ctx.window.sub.hidden_conflict_docs.remove(&doc_id);
-            ctx.window.sub.missing_on_disk_docs.remove(&doc_id);
+            ctx.window.sub.clear_save_status(doc_id);
         }
         Ok(pica_workspace::SaveOutcome::Superseded)
         | Err(pica_workspace::WorkspaceError::DiskChanged { .. }) => {
@@ -80,7 +78,7 @@ pub(super) fn handle_save_outcome(
                     );
                 }
             }
-            ctx.window.sub.last_saved_at.insert(doc_id, now);
+            ctx.window.sub.doc_ephemeral_mut(doc_id).last_saved_at = Some(now);
             if newer_edits {
                 ctx.window.sub.toasts.dismiss_top_center(now, Some(tx));
             } else if completed.trigger == crate::persistence::SaveTrigger::Manual
@@ -140,7 +138,9 @@ pub(super) fn handle_save_outcome(
         }
         Ok(pica_workspace::SaveOutcome::Superseded) => {}
         Err(pica_workspace::WorkspaceError::DiskChanged { .. }) => {
-            ctx.window.sub.save_errors.remove(&doc_id);
+            if let Some(eph) = ctx.window.sub.doc_ephemeral.get_mut(&doc_id) {
+                eph.save_error = None;
+            }
             let path_str = ctx
                 .workspace
                 .document_path(doc_id)
@@ -164,7 +164,7 @@ pub(super) fn handle_save_outcome(
         }
         Err(error) => {
             let err_text = error.to_string();
-            ctx.window.sub.save_errors.insert(doc_id, err_text.clone());
+            ctx.window.sub.doc_ephemeral_mut(doc_id).save_error = Some(err_text.clone());
             let path_str = ctx
                 .workspace
                 .document_path(doc_id)

@@ -165,8 +165,15 @@ pub(crate) fn split_tab_right(
                 pane.set_selections(selections);
             }
             state.with_window_mut(key, |w| {
-                if source.is_some_and(|p| w.sub.expanded_frontmatter.contains(&(*id, p))) {
-                    w.sub.expanded_frontmatter.insert((*id, pid));
+                if source.is_some_and(|p| {
+                    w.sub
+                        .doc_ephemeral(*id)
+                        .is_some_and(|e| e.expanded_frontmatter.contains(&p))
+                }) {
+                    w.sub
+                        .doc_ephemeral_mut(*id)
+                        .expanded_frontmatter
+                        .insert(pid);
                 }
             });
         }

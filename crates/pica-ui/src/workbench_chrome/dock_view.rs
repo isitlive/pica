@@ -326,7 +326,7 @@ pub(super) fn render_surface(
             let is_focused = pane_slot.is_none_or(|s| s == window.sub.dock.active_pane);
             let conflict_banner_visible = is_focused
                 && window.sub.autosave.is_conflicted(doc_id)
-                && !window.sub.hidden_conflict_docs.contains(&doc_id);
+                && !window.sub.is_conflict_hidden(doc_id);
             let save_state = if window.sub.autosave.is_conflicted(doc_id) {
                 if conflict_banner_visible {
                     None
@@ -335,7 +335,7 @@ pub(super) fn render_surface(
                 }
             } else if state.app.save_flow.is_saving(doc_id) {
                 Some(DocumentSaveState::Saving)
-            } else if let Some(err) = window.sub.save_errors.get(&doc_id) {
+            } else if let Some(err) = window.sub.save_error(doc_id).map(str::to_owned) {
                 Some(DocumentSaveState::Failed(err.clone()))
             } else if window_view.document_is_dirty(doc_id).unwrap_or(false) {
                 Some(DocumentSaveState::Unsaved)
@@ -354,7 +354,7 @@ pub(super) fn render_surface(
                 if is_focused
                     && !actions_panel_visible
                     && !window.sub.session_mode.is_quick_note()
-                    && !window.search_open
+                    && !window.is_search_open()
                 {
                     let compact_actions = estimated_pane_width(window, pane_slot) < 560.0;
                     let is_read_only = matches!(proj, pica_editor::ProjectionPolicy::Reading);
@@ -554,16 +554,14 @@ pub(super) fn disk_conflict_banner_view(
     theme: WorkbenchTheme,
 ) -> El {
     let window = window_view.window;
-    if !window.sub.autosave.is_conflicted(doc_id)
-        || window.sub.hidden_conflict_docs.contains(&doc_id)
-    {
+    if !window.sub.autosave.is_conflicted(doc_id) || window.sub.is_conflict_hidden(doc_id) {
         return el().key(format!("{key_prefix}disk-conflict-banner-empty"));
     }
     let name = window_view
         .document_path(doc_id)
         .map_or("Document", |p| p.file_name());
     let saving = window.sub.recovery.backing_up(doc_id);
-    let missing_on_disk = window.sub.missing_on_disk_docs.contains(&doc_id);
+    let missing_on_disk = window.sub.is_missing_on_disk(doc_id);
     let msg = crate::i18n::tr_fmt!(
         if missing_on_disk {
             "shell.disk_missing"

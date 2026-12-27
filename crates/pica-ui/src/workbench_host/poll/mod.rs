@@ -130,7 +130,7 @@ pub(crate) fn poll_all(
         let prev_clock = ctx.window.sub.last_clock_secs;
         ctx.window.sub.last_clock_secs = now;
         if let Some(active_id) = ctx.window.active_document_id()
-            && let Some(&saved_at) = ctx.window.sub.last_saved_at.get(&active_id)
+            && let Some(saved_at) = ctx.window.sub.last_saved_at(active_id)
             && !ctx
                 .workspace
                 .document(active_id)
@@ -325,9 +325,7 @@ pub(crate) fn poll_all(
             }
             w.sub.autosave.clear_conflict(*doc_id);
             w.sub.autosave.clear_failure(*doc_id);
-            w.sub.save_errors.remove(doc_id);
-            w.sub.hidden_conflict_docs.remove(doc_id);
-            w.sub.missing_on_disk_docs.remove(doc_id);
+            w.sub.clear_save_status(*doc_id);
             let notice_gen = w
                 .sub
                 .notifications
@@ -356,9 +354,7 @@ pub(crate) fn poll_all(
                 continue;
             }
             w.sub.autosave.mark_conflict(*doc_id);
-            w.sub.save_errors.remove(doc_id);
-            w.sub.hidden_conflict_docs.remove(doc_id);
-            w.sub.missing_on_disk_docs.remove(doc_id);
+            w.sub.clear_save_status(*doc_id);
         }
     }
     for doc_id in &deferred.mutated_docs {

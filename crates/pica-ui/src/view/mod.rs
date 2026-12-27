@@ -154,7 +154,7 @@ pub(crate) fn view(state: &WorkbenchState, cx: &mut Cx<WorkbenchState>) -> El {
                     dock_pane.is_preview(tab).hash(&mut h);
                 }
             }
-            window_view.window.sub.tab_overflow_open.hash(&mut h);
+            window_view.window.sub.tab_overflow_open().hash(&mut h);
         }
         h.finish()
     };
@@ -288,13 +288,15 @@ pub(crate) fn view(state: &WorkbenchState, cx: &mut Cx<WorkbenchState>) -> El {
                                 24.0,
                                 theme,
                                 window_key.on_win(move |w| {
-                                    w.sub.tab_context_menu = None;
-                                    w.sub.tab_overflow_open =
-                                        if w.sub.tab_overflow_open == Some(active_slot) {
-                                            None
-                                        } else {
-                                            Some(active_slot)
-                                        };
+                                    if w.sub.tab_overflow_open() == Some(active_slot) {
+                                        w.sub.clear_popover();
+                                    } else {
+                                        w.sub.set_popover(
+                                            crate::workbench_host::ActivePopover::TabOverflow(
+                                                active_slot,
+                                            ),
+                                        );
+                                    }
                                 }),
                             )
                             .shrink_by(0.0),
@@ -318,7 +320,7 @@ pub(crate) fn view(state: &WorkbenchState, cx: &mut Cx<WorkbenchState>) -> El {
     let tool_page = window.syntax_studio.is_open()
         || window.settings_panel.is_open()
         || crate::workbench_chrome::actions::tool_tab(&active_surface);
-    let menubar = ((!writing && !tool_page && !window.search_open) || window.menu_expanded)
+    let menubar = ((!writing && !tool_page && !window.is_search_open()) || window.menu_expanded)
         .then(|| menubar_section(state, &window_key, theme, &mut overlays));
     let activity = if !crate::workbench_chrome::actions::activity_visible(window) {
         el().key("activity-bar-hidden")

@@ -263,7 +263,9 @@ pub(in crate::workbench_host) fn close_document_in_slot(
                         .snapshot_cache
                         .borrow_mut()
                         .remove(&(doc_id, pid));
-                    ctx.window.sub.expanded_frontmatter.remove(&(doc_id, pid));
+                    if let Some(eph) = ctx.window.sub.doc_ephemeral.get_mut(&doc_id) {
+                        eph.expanded_frontmatter.remove(&pid);
+                    }
                     ctx.window.sub.mermaid_zoom.remove_pane(doc_id, pid);
                     ctx.window
                         .virtual_height_table
@@ -346,17 +348,14 @@ pub(in crate::workbench_host) fn close_split_pane_unchecked(
             sync_active_surface_from_dock(ctx.window);
             ctx.window.sub.sync_visibility(ctx.workspace);
         }
-        if ctx.window.sub.tab_overflow_open == Some(slot) {
-            ctx.window.sub.tab_overflow_open = None;
-        }
-        if ctx
-            .window
-            .sub
-            .tab_context_menu
-            .as_ref()
-            .is_some_and(|m| m.slot == slot)
+        if ctx.window.sub.tab_overflow_open() == Some(slot)
+            || ctx
+                .window
+                .sub
+                .tab_context_menu()
+                .is_some_and(|m| m.slot == slot)
         {
-            ctx.window.sub.tab_context_menu = None;
+            ctx.window.sub.clear_popover();
         }
     });
     mark_session_dirty(state, window_key);
@@ -433,14 +432,21 @@ pub(crate) fn open_tab_context_menu(
     pos: [f32; 2],
 ) {
     state.with_window_mut(window_key, |window| {
-        window.sub.tab_overflow_open = None;
-        window.sub.tab_context_menu = Some(TabContextMenuState { slot, tab, pos });
+        window
+            .sub
+            .set_popover(super::super::ActivePopover::TabContextMenu(
+                TabContextMenuState { slot, tab, pos },
+            ));
     });
 }
 
 /// Closes any open tab context menu.
 pub(crate) fn close_tab_context_menu(state: &mut WorkbenchState, window_key: &str) {
-    state.with_window_mut(window_key, |w| w.sub.tab_context_menu = None);
+    state.with_window_mut(window_key, |w| {
+        if w.sub.tab_context_menu().is_some() {
+            w.sub.clear_popover();
+        }
+    });
 }
 
 /// Promotes a temporary preview tab to permanent ("Keep Open").

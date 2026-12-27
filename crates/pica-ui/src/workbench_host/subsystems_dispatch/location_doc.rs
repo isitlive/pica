@@ -81,7 +81,11 @@ pub(crate) fn dispatch_location_action(
             dispatch_menu_command(state, window_key, MenuCommand::GoForward, tx);
         }
         LocationAction::OpenFolder(folder) => {
-            state.with_window_mut(window_key, |w| w.sub.location_siblings = None);
+            state.with_window_mut(window_key, |w| {
+                if w.sub.location_siblings().is_some() {
+                    w.sub.clear_popover();
+                }
+            });
             open_folder_browser_mode(state, window_key, Some(&folder), None, None, true, tx);
         }
         LocationAction::ToggleSiblings { dir, anchor_key } => {
@@ -112,13 +116,12 @@ fn toggle_location_siblings_popover(
     let already_same = state
         .with_window(window_key, |w| {
             w.sub
-                .location_siblings
-                .as_ref()
+                .location_siblings()
                 .is_some_and(|p| p.dir == dir && p.anchor_key == anchor_key)
         })
         .unwrap_or(false);
     if already_same {
-        state.with_window_mut(window_key, |w| w.sub.location_siblings = None);
+        state.with_window_mut(window_key, |w| w.sub.clear_popover());
         return;
     }
     open_location_siblings_popover(state, window_key, dir, Some(anchor_key));
@@ -207,8 +210,7 @@ pub(crate) fn open_location_siblings_popover(
             .or_else(|| {
                 ctx.window
                     .sub
-                    .location_siblings
-                    .as_ref()
+                    .location_siblings()
                     .map(|p| p.anchor_key.clone())
             })
             .unwrap_or_else(|| {
@@ -217,14 +219,18 @@ pub(crate) fn open_location_siblings_popover(
                     ctx.window.active_pane_key_prefix()
                 )
             });
-        ctx.window.sub.location_siblings = Some(LocationSiblingPopover {
-            dir: dir.to_owned(),
-            anchor_key: resolved_anchor,
-            heading,
-            entries,
-            active_rel,
-            selected,
-        });
+        ctx.window
+            .sub
+            .set_popover(super::super::ActivePopover::LocationSiblings(
+                LocationSiblingPopover {
+                    dir: dir.to_owned(),
+                    anchor_key: resolved_anchor,
+                    heading,
+                    entries,
+                    active_rel,
+                    selected,
+                },
+            ));
         if !async_probes.is_empty() {
             let dir_owned = dir.to_owned();
             let _ = ctx.window.sub.location_siblings_titles_slot.spawn(

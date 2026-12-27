@@ -10,7 +10,7 @@ use pica_workbench::actions::ActionTarget;
 use pica_workbench::plugins::ids as plugin_ids;
 use pica_workspace::DocumentId;
 use rune::{Color, Cursor, Cx, El, Icon, Tx, col, el, icon, row, spacer, text};
-use rune_kit::{Button, ButtonVariant, Dialog, glyphs};
+use rune_kit::{Button, ButtonVariant, glyphs};
 
 use crate::document_location::{DocumentSaveState, LocationBarMode, LocationBarProps};
 use crate::export_panel::ExportPanelActions;
@@ -124,7 +124,7 @@ pub(crate) fn activity_bar_view(
         theme.cache_signature(),
         collapsed,
         active_tab,
-        window.search_open,
+        window.is_search_open(),
         window_key,
     );
     let top = rune::region_with(format!("activity-bar-top-{window_key}"), top_sig, || {
@@ -143,7 +143,7 @@ pub(crate) fn activity_bar_view(
             ACTIVITY_SEARCH_KEY,
             &ICON_SEARCH,
             tr("panels.search"),
-            !collapsed && (active_tab == SidebarTab::Search || window.search_open),
+            !collapsed && active_tab == SidebarTab::Search,
             theme,
             &wk,
             |s, key, tx| toggle_or_select_sidebar(s, key, SidebarTab::Search, tx),
@@ -253,9 +253,6 @@ fn toggle_or_select_sidebar(
     if should_collapse {
         if let Some(w) = state.windows.get_mut(window_key) {
             w.sub.sidebar_collapsed = true;
-            if tab == SidebarTab::Search {
-                w.search_open = false;
-            }
             w.settings_panel
                 .persist_layout(w.sub.sidebar_width, w.sub.sidebar_collapsed);
             w.sub.sync_visibility(&mut state.workspace);
@@ -367,7 +364,7 @@ pub(crate) fn outline_inspector_visible(window: &crate::state::WindowState) -> b
         _ => document_tools_fit(window),
     };
     window.outline_inspector_open
-        && !window.search_open
+        && !window.is_search_open()
         && !actions::focused(window)
         && (window.sub.sidebar_collapsed || both_panels_fit(window))
         && fits
@@ -405,7 +402,7 @@ pub(crate) fn effective_surface(window: &crate::state::WindowState) -> ActiveSur
 pub(crate) fn can_show_media_reminder(window: &crate::state::WindowState) -> bool {
     sidebar_visible(window)
         && window.sub.sidebar_tab == SidebarTab::Files
-        && !window.search_open
+        && !window.is_search_open()
         && !window.sub.scattered_media_banner_dismissed
         && !actions::focused(window)
         && effective_surface(window) == ActiveSurface::Document
@@ -470,7 +467,7 @@ pub(crate) fn status_bar_section(
     let save_kind = active.map(|id| {
         if window.sub.autosave.is_conflicted(id) {
             crate::status_chrome::SaveIndicatorKind::Conflict
-        } else if window.sub.save_errors.contains_key(&id) {
+        } else if window.sub.has_save_error(id) {
             crate::status_chrome::SaveIndicatorKind::Failed
         } else if state.app.save_flow.is_saving(id) {
             crate::status_chrome::SaveIndicatorKind::Saving
@@ -482,7 +479,7 @@ pub(crate) fn status_bar_section(
     });
     let saved_elapsed = active.and_then(|id| {
         (save_kind == Some(crate::status_chrome::SaveIndicatorKind::Saved)).then(|| {
-            window.sub.last_saved_at.get(&id).map(|&saved_at| {
+            window.sub.last_saved_at(id).map(|saved_at| {
                 crate::status_chrome::SavedElapsedBucket::from_elapsed(
                     window.sub.last_clock_secs - saved_at,
                 )

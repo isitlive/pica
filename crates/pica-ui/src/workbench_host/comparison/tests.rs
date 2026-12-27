@@ -18,7 +18,7 @@ fn boot() -> TestRuntime {
         .open_markdown("source.md")
         .live()
         .boot_strict((1400., 760.), true);
-    rt.main_win_mut().search_open = true;
+    rt.main_win_mut().set_search_open(true);
     rt.settle();
     rt
 }
@@ -37,7 +37,10 @@ fn start(rt: &mut TestRuntime, leave: bool) {
         );
         assert_eq!(w.sub.dock.pane_count(), 1);
         if leave {
-            s.windows.get_mut(MAIN_WINDOW_KEY).unwrap().search_open = false;
+            s.windows
+                .get_mut(MAIN_WINDOW_KEY)
+                .unwrap()
+                .set_search_open(false);
         }
     });
 }
@@ -93,7 +96,7 @@ fn ordinary_large_hits_and_comparison_hits_reveal_the_range_on_screen() {
                 .live()
                 .enable_all_plugins()
                 .boot_strict((1390., 710.), false);
-            rt.main_win_mut().search_open = true;
+            rt.main_win_mut().set_search_open(true);
             rt.with_tx(|s, tx| {
                 let path = s.workspace.resolve("large.md").unwrap();
                 let range =
@@ -201,7 +204,7 @@ fn comparison_leaves_a_scrolled_source_in_place() {
             .open_markdown("source.md")
             .live()
             .boot_strict((1400., 760.), false);
-        rt.main_win_mut().search_open = true;
+        rt.main_win_mut().set_search_open(true);
         rt.settle();
         rt.with_tx(|_, tx| tx.scroll_to_instant("document-scroll", 0., 1120.));
         rt.settle_frames(6);
@@ -244,7 +247,7 @@ fn comparison_and_split_keep_their_viewports_on_focus_changes() {
             .open_markdown("source.md")
             .live()
             .boot_strict((1400., 760.), false);
-        rt.main_win_mut().search_open = true;
+        rt.main_win_mut().set_search_open(true);
         rt.settle();
         rt.with_tx(|_, tx| tx.scroll_to_instant("document-scroll", 0., 1270.));
         rt.settle_frames(3);

@@ -616,12 +616,15 @@ pub(in crate::view) fn leaf_element(
                     .hover_fill(sev_color.alpha(if theme.dark { 0.22 } else { 0.15 }))
                     .on_press(move |s: &mut WorkbenchState, _: &mut rune::Tx| {
                         if let Some(w) = s.windows.get_mut(&wkey_cb) {
-                            w.sub.quickfix_popover = Some(QuickFixPopover {
-                                anchor_key: anchor_cb.clone(),
-                                doc_id: diag_target.0,
-                                pane_id: diag_target.1,
-                                diagnostic_index: diag_idx,
-                            });
+                            w.sub
+                                .set_popover(crate::workbench_host::ActivePopover::QuickFix(
+                                    QuickFixPopover {
+                                        anchor_key: anchor_cb.clone(),
+                                        doc_id: diag_target.0,
+                                        pane_id: diag_target.1,
+                                        diagnostic_index: diag_idx,
+                                    },
+                                ));
                         }
                     })
                     .child(diagnostic_squiggle(14.0, severity, theme).shrink_by(0.0))

@@ -338,11 +338,15 @@ impl SharedDocMeta {
                 0,
             )
         };
-        for &(doc_id, blk_idx) in &state.window.sub.expanded_glossary_blocks {
-            if doc_id == id {
-                glossary_sig ^= (blk_idx as u64).wrapping_add(1);
-                glossary_sig = glossary_sig.wrapping_mul(0x0100_0000_01b3);
-            }
+        for &blk_idx in state
+            .window
+            .sub
+            .doc_ephemeral(id)
+            .into_iter()
+            .flat_map(|e| e.expanded_glossary_blocks.iter())
+        {
+            glossary_sig ^= (blk_idx as u64).wrapping_add(1);
+            glossary_sig = glossary_sig.wrapping_mul(0x0100_0000_01b3);
         }
         let mut raw_agent_ranges: Vec<Range<BufferOffset>> = state
             .window
@@ -434,8 +438,8 @@ impl SharedDocMeta {
                 state
                     .window
                     .sub
-                    .toggled_heading_sections
-                    .contains(&(id, blk_idx))
+                    .doc_ephemeral(id)
+                    .is_some_and(|e| e.toggled_heading_sections.contains(&blk_idx))
             },
         );
         let selected_comment = state.window.sub.comments_panel.selected_thread.as_deref();
@@ -452,15 +456,13 @@ impl SharedDocMeta {
                 fast_hash_bytes(tk.as_bytes()) ^ ((col as u64) << 32) ^ u64::from(w.to_bits());
         }
         let mut sidecar_blocks_sig = sidecar_doc.map_or(0, |s| s.blocks_sig);
-        for &(did, (blk, offset)) in &state.window.sub.ephemeral_code_wrap {
-            if did == id {
+        if let Some(eph) = state.window.sub.doc_ephemeral(id) {
+            for &(blk, offset) in &eph.ephemeral_code_wrap {
                 sidecar_blocks_sig = sidecar_blocks_sig.wrapping_mul(0x0100_0000_01b3)
                     ^ (offset as u64).rotate_left(32)
                     ^ ((blk as u64) | 0x8000_0000);
             }
-        }
-        for &(did, (blk, offset)) in &state.window.sub.ephemeral_folded_code {
-            if did == id {
+            for &(blk, offset) in &eph.ephemeral_folded_code {
                 sidecar_blocks_sig = sidecar_blocks_sig.wrapping_mul(0x0100_0000_01b3)
                     ^ (offset as u64).rotate_left(32)
                     ^ ((blk as u64) | 0x4000_0000);

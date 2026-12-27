@@ -391,11 +391,9 @@ pub(crate) fn select_sidebar_tab(
     state.with_window_ctx(window_key, |ctx| {
         if ctx.window.sub.sidebar_tab == tab && !ctx.window.sub.sidebar_collapsed {
             ctx.window.sub.sidebar_collapsed = true;
-            ctx.window.search_open = false;
         } else {
             ctx.window.sub.sidebar_tab = tab;
             ctx.window.sub.sidebar_collapsed = false;
-            ctx.window.search_open = tab == SidebarTab::Search;
         }
         ctx.window.settings_panel.persist_layout(
             ctx.window.sub.sidebar_width,
@@ -403,7 +401,12 @@ pub(crate) fn select_sidebar_tab(
         );
         ctx.window.sub.sync_visibility(ctx.workspace);
     });
-    if tab == SidebarTab::Search && state.windows.get(window_key).is_some_and(|w| w.search_open) {
+    if tab == SidebarTab::Search
+        && state
+            .windows
+            .get(window_key)
+            .is_some_and(crate::state::WindowState::is_search_open)
+    {
         tx.focus_when_shown(crate::workspace_search::SEARCH_FIELD_KEY, false);
     }
 }
@@ -511,15 +514,19 @@ pub(crate) fn open_code_lang_popover_at_caret(
         .flatten();
     if let Some((doc_id, block_index, rel_offset, current_language)) = found {
         state.with_window_ctx(window_key, |ctx| {
-            ctx.prepare_overlay_mount(ctx.window.sub.code_lang_popover.is_some(), Some(tx));
-            ctx.window.sub.code_lang_popover = Some(CodeLanguagePopover {
-                doc_id,
-                block_index,
-                rel_offset,
-                anchor_key: crate::view::EDITOR_KEY.to_owned(),
-                current_language,
-                filter: rune::TextEdit::default(),
-            });
+            ctx.prepare_overlay_mount(ctx.window.sub.code_lang_popover().is_some(), Some(tx));
+            ctx.window
+                .sub
+                .set_popover(super::super::ActivePopover::CodeLang(Box::new(
+                    CodeLanguagePopover {
+                        doc_id,
+                        block_index,
+                        rel_offset,
+                        anchor_key: crate::view::EDITOR_KEY.to_owned(),
+                        current_language,
+                        filter: rune::TextEdit::default(),
+                    },
+                )));
             tx.focus("code-lang-filter-input", false);
         });
     }

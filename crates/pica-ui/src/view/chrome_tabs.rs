@@ -305,8 +305,8 @@ pub(crate) fn search_section(state: &WindowView<'_>, cx: &mut Cx<WorkbenchState>
             let key = WorkbenchState::event_key(tx).to_owned();
             state.route(&key, |view| {
                 let w = &mut view.window;
-                w.search_open = false;
                 w.sub.sidebar_tab = SidebarTab::Files;
+                w.sub.sidebar_collapsed = false;
                 if w.settings_panel.is_open() {
                     w.settings_panel.show_files = false;
                     tx.focus("settings-search", false);
@@ -424,9 +424,8 @@ pub(crate) fn outline_section(
         let last_id = state
             .window
             .sub
-            .last_bookmark_id
-            .get(&doc_id)
-            .map(String::as_str);
+            .doc_ephemeral(doc_id)
+            .and_then(|e| e.last_bookmark_id.as_deref());
         let wk = WinKey::new(window_key);
         crate::bookmarks::view::outline_bookmarks_strip::<WorkbenchState>(
             &list,

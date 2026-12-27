@@ -1,12 +1,14 @@
 //! Per-window workbench subsystems struct owned inside [`crate::state::WindowState`].
 
 mod lifecycle;
+mod state_groups;
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+pub(crate) use self::state_groups::{ActivePopover, DocEphemeralState};
+
+use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
 use std::time::Instant;
 
-use pica_editor::PaneId;
 use pica_markdown::{CustomSyntaxRuleSet, GlossaryEntry};
 use pica_settings::{SessionState, WindowFrame};
 use pica_workbench::tasks::{TaskKind, TaskToken};
@@ -14,9 +16,8 @@ use pica_workspace::{DocumentId, GlossaryRecord, RecoveryEntry, WorkspacePath};
 use rune::Waker;
 
 use super::{
-    ActiveSurface, CodeLanguagePopover, EmptyStageNote, LocationSiblingPopover,
-    MoveToWorkspaceModal, PendingTabRestore, PreparedSessionRestore, SavedDocScroll,
-    SiblingTitlesPayload, SidebarTab, TabContextMenuState, UnsavedPrompt, WindowSessionMode,
+    ActiveSurface, EmptyStageNote, MoveToWorkspaceModal, PendingTabRestore, PreparedSessionRestore,
+    SavedDocScroll, SiblingTitlesPayload, SidebarTab, UnsavedPrompt, WindowSessionMode,
     pending_open,
 };
 use crate::agent_inline_review::CollisionUiState;
@@ -24,9 +25,8 @@ use crate::artifact_panel::ArtifactPanelState;
 use crate::async_slot::{TaskSlot, WakerSlot};
 use crate::comments_panel::CommentsPanelState;
 use crate::comparison::ComparisonDialog;
-use crate::definitions::DefinitionPopover;
 use crate::dock::{PaneSlotId, PaneTab, ReturnOrigin, WindowDock};
-use crate::editor_decorations::{AgentDecorationStore, QuickFixPopover};
+use crate::editor_decorations::AgentDecorationStore;
 use crate::export_panel::ExportPanel;
 use crate::feishu_panel::FeishuHostState;
 use crate::files_panel::FilesPanel;
@@ -128,12 +128,12 @@ pub(crate) struct WindowSubsystems {
     pub(crate) media_import: MediaImportHost,
     /// Transient 5-second Agent edit highlight store.
     pub(crate) agent_decorations: AgentDecorationStore,
-    /// Active anchored QuickFix popover in the editor, if any.
-    pub(crate) quickfix_popover: Option<QuickFixPopover>,
     /// Offline & OS-native spellcheck / grammar host and anchored QuickFix popover.
     pub(crate) spell: SpellHost,
-    /// Active anchored footnote / glossary term popover in the editor, if any.
-    pub(crate) definition_popover: Option<DefinitionPopover>,
+    /// Active floating popover owned directly by this window (mutually exclusive).
+    pub(crate) active_popover: Option<ActivePopover>,
+    /// Per-document ephemeral UI state (folds, frontmatter disclosure, save errors, bookmarks).
+    pub(crate) doc_ephemeral: BTreeMap<DocumentId, DocEphemeralState>,
     /// Workspace-scoped human local history snapshots (deduplicated open/save/manual).
     pub(crate) local_history: LocalHistoryStore,
     /// Transient modal state for the Local History Timeline & Three-View Diff overlay.
@@ -146,30 +146,10 @@ pub(crate) struct WindowSubsystems {
     pub(crate) workspace_stats: WorkspaceStatsHost,
     /// True once the user explicitly dismissed the scattered-media consolidation suggestion banner.
     pub(crate) scattered_media_banner_dismissed: bool,
-    /// Only explicit metadata disclosures expand, independently in split panes.
-    pub(crate) expanded_frontmatter: BTreeSet<(DocumentId, PaneId)>,
-    /// Document glossary blocks (`(DocumentId, block_index)`) currently expanded in Live/Reading view.
-    pub(crate) expanded_glossary_blocks: BTreeSet<(DocumentId, usize)>,
     /// Cached workspace + global glossary entries loaded from `.pica-glossary/` & `.pica-glossary.md`.
     pub(crate) workspace_glossary: Vec<GlossaryEntry>,
     /// Cached workspace-local custom syntax rules parsed from `.pica-syntax.toml`.
     pub(crate) workspace_custom_syntax: CustomSyntaxRuleSet,
-    /// Custom collapsible blocks (`(DocumentId, start_block_index)`) whose fold state was toggled by the user.
-    pub(crate) toggled_custom_blocks: BTreeSet<(DocumentId, usize)>,
-    /// Collapsible callout blocks (`(DocumentId, block_index)`) whose fold state (`[!TYPE]-`/`+`) was toggled by the user.
-    pub(crate) toggled_callouts: BTreeSet<(DocumentId, usize)>,
-    /// Collapsible HTML `<details>` blocks (`(DocumentId, start_block_index)`) whose fold state was toggled by the user.
-    pub(crate) toggled_details_blocks: BTreeSet<(DocumentId, usize)>,
-    /// Collapsible heading sections (`(DocumentId, heading_block_index)`) toggled ephemerally (non-workspace / fallback).
-    pub(crate) toggled_heading_sections: BTreeSet<(DocumentId, usize)>,
-    /// Ephemeral per-document line bookmarks used when `.pica-meta` sidecar is disabled (Single-File / Quick Note / isolated runs).
-    pub(crate) ephemeral_bookmarks: BTreeMap<DocumentId, Vec<pica_workspace::BookmarkRecord>>,
-    /// Most recently added or jumped-to bookmark ID per document (for quick jump-back indicator).
-    pub(crate) last_bookmark_id: BTreeMap<DocumentId, String>,
-    /// Active anchored Document Location Bookmarks popover, if any.
-    pub(crate) bookmarks_popover: Option<crate::bookmarks::BookmarksPopoverState>,
-    /// Active anchored code-block language picker popover, if any.
-    pub(crate) code_lang_popover: Option<CodeLanguagePopover>,
     /// Inline `/` slash block-insert command palette (IME-safe, caret-anchored).
     pub(crate) slash_menu: crate::slash_menu::SlashMenuState,
     /// Full vault records powering the Glossary Vault browser & quick actions.
@@ -180,10 +160,6 @@ pub(crate) struct WindowSubsystems {
     pub(crate) glossary_browser: GlossaryBrowserState,
     /// Floating interactive 2D table menu state.
     pub(crate) table_menu: TableMenuState,
-    /// Scope the view picker to the document and pane that opened it.
-    pub(crate) projection_menu: Option<(DocumentId, Option<PaneSlotId>)>,
-    /// Whether the single-line Review Bar's Change List dropdown popover is open (#585 §3).
-    pub(crate) review_changes_menu_open: bool,
     /// Per-diagram Mermaid zoom/pan state map.
     pub(crate) mermaid_zoom: MermaidZoomMap,
     /// Z-axis in-app floating draft editor for atomic rich blocks (Math, Mermaid, Code, Image).
@@ -241,18 +217,12 @@ pub(crate) struct WindowSubsystems {
     pub(crate) restore_nav_gen: u64,
     /// Live cancellable Task Center tokens keyed by subsystem [`TaskKind`].
     pub(crate) tracked_tasks: Vec<(TaskKind, TaskToken)>,
-    /// Last per-document save failure message shown in Document Location bar with Retry.
-    pub(crate) save_errors: BTreeMap<DocumentId, String>,
     /// Non-Markdown file passed on the CLI to open once the app is ready.
     pub(crate) pending_initial_file: Option<String>,
     /// Active Save / Don't Save / Cancel modal prompt.
     pub(crate) unsaved_prompt: Option<UnsavedPrompt>,
     /// Active crash-recovery draft awaiting Discard confirmation.
     pub(crate) discard_recovery_confirm: Option<RecoveryEntry>,
-    /// Documents whose top Disk Conflict banner was explicitly hidden by the user.
-    pub(crate) hidden_conflict_docs: BTreeSet<DocumentId>,
-    /// Open documents whose backing path is currently missing on disk (moved or deleted).
-    pub(crate) missing_on_disk_docs: BTreeSet<DocumentId>,
     /// Multi-agent collision banner dismissal, toast dedup, and real-time expiry tracking (#535).
     pub(crate) collision_ui: CollisionUiState,
     /// Last watcher degradation reason surfaced to Notification Center / Toast.
@@ -261,10 +231,6 @@ pub(crate) struct WindowSubsystems {
     pub(crate) pending_frame_save: Option<(Instant, WindowFrame)>,
     /// Debounced Notebook window-size save deadline & `(width, height)` (Quick Note / Single-File).
     pub(crate) pending_notebook_size_save: Option<(Instant, (f32, f32))>,
-    /// Active tab right-click context menu, if any.
-    pub(crate) tab_context_menu: Option<TabContextMenuState>,
-    /// Which split pane currently has the Open Tabs overflow popover open, if any.
-    pub(crate) tab_overflow_open: Option<PaneSlotId>,
     /// Currently dragged tab (`(source_slot, tab)`), if a tab drag is in progress.
     pub(crate) dragging_tab: Option<(PaneSlotId, PaneTab)>,
     /// True while replaying a `GoBack` / `GoForward` navigation so `open_workspace_path`
@@ -284,8 +250,6 @@ pub(crate) struct WindowSubsystems {
     pub(crate) empty_stage_recent_notes: Vec<EmptyStageNote>,
     /// Generation-fenced background loader for Empty Workspace Stage recent notes.
     pub(crate) empty_stage_slot: TaskSlot<Vec<EmptyStageNote>>,
-    /// Active frosted sibling-switcher popover opened from `document-location-bar`.
-    pub(crate) location_siblings: Option<LocationSiblingPopover>,
     /// Generation-fenced background loader for `location_siblings` titles.
     pub(crate) location_siblings_titles_slot: TaskSlot<SiblingTitlesPayload>,
     /// Off-thread path existence cache for Welcome & Move-to-Workspace launchers (zero `stat()` in `view()`).
@@ -308,16 +272,10 @@ pub(crate) struct WindowSubsystems {
     pub(crate) comments_panel: CommentsPanelState,
     /// Transient live width preview while dragging a table column divider `(table_key, col_idx, width_pt)`.
     pub(crate) table_resize_preview: Option<(String, usize, f32)>,
-    /// Ephemeral per-session code-block soft-wrap overrides when outside Workspace mode.
-    pub(crate) ephemeral_code_wrap: BTreeSet<(DocumentId, (usize, usize))>,
-    /// Ephemeral per-session code-block fold overrides when outside Workspace mode.
-    pub(crate) ephemeral_folded_code: BTreeSet<(DocumentId, (usize, usize))>,
     /// Dormant-first external `rune-psychoscript` plugin runtime (`0` VMs at startup).
     pub(crate) external_plugins: ExternalPluginRuntime,
     /// Active `DecisionCard` + `SettleGuard` high-risk plugin approval modal, if open.
     pub(crate) plugin_approval_modal: Option<PluginApprovalModalState>,
-    /// Last per-document save completion timestamp on Rune's monotonic clock (seconds).
-    pub(crate) last_saved_at: HashMap<DocumentId, f64>,
     /// Most recent Rune frame clock observed during `poll_all` (seconds).
     pub(crate) last_clock_secs: f64,
     /// Last `(doc_id, revision)` synced into external panel plugins (zero disk I/O in `view()`).

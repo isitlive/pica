@@ -14,7 +14,7 @@ pub(crate) fn projection_control(
 ) -> (ProjectionPolicy, El) {
     use rune_kit::{Menu, MenuItem, Placement, glyphs};
     let (doc_id, pane_slot) = target;
-    let open = view.window.sub.projection_menu == Some(target)
+    let open = view.window.sub.projection_menu() == Some(target)
         && crate::ui_layers::resolve_window_popover_unblocked(view.window)
             == Some(crate::ui_layers::ActivePopoverLayer::ProjectionMenu);
     let key_prefix = view.window.pane_key_prefix(pane_slot);
@@ -85,9 +85,15 @@ pub(crate) fn projection_control(
     )
     .on_press(wk.on_tx(move |state, key, _| {
         state.with_window_mut(key, |w| {
-            let next = (w.sub.projection_menu != Some(target)).then_some(target);
+            let next = (w.sub.projection_menu() != Some(target)).then_some(target);
             w.dismiss_all_popovers();
-            w.sub.projection_menu = next;
+            if let Some((doc_id, pane_slot)) = next {
+                w.sub
+                    .set_popover(crate::workbench_host::ActivePopover::ProjectionMenu {
+                        doc_id,
+                        pane_slot,
+                    });
+            }
         });
     }));
     let mut menu = Menu::new(format!("{key_prefix}projection-menu"))
@@ -98,8 +104,8 @@ pub(crate) fn projection_control(
         .min_width(210.0)
         .on_close_tx(wk.on_tx(move |state, key, _| {
             state.with_window_mut(key, |w| {
-                if w.sub.projection_menu == Some(target) {
-                    w.sub.projection_menu = None;
+                if w.sub.projection_menu() == Some(target) {
+                    w.sub.clear_popover();
                 }
             });
         }));
@@ -111,7 +117,7 @@ pub(crate) fn projection_control(
                 .checked(policy == projection)
                 .on_select_tx(wk.on_tx(move |state, key, tx| {
                     if let Some(w) = state.windows.get_mut(key) {
-                        w.sub.projection_menu = None;
+                        w.sub.clear_popover();
                         if let Some(slot) = target.1
                             && w.sub.dock.active_pane != slot
                         {
@@ -191,7 +197,10 @@ pub(in crate::view) fn build_frontmatter_card(
     editable: bool,
     theme: WorkbenchTheme,
 ) -> El {
-    let expanded = window.sub.expanded_frontmatter.contains(&target);
+    let expanded = window
+        .sub
+        .doc_ephemeral(target.0)
+        .is_some_and(|e| e.expanded_frontmatter.contains(&target.1));
     let (doc_id, pane_id) = target;
     let current = move |w: &crate::state::WindowViewMut<'_>| {
         w.active_document() == Some(doc_id)
@@ -220,9 +229,13 @@ pub(in crate::view) fn build_frontmatter_card(
                 {
                     return;
                 }
-                let set = &mut w.window.sub.expanded_frontmatter;
-                if !set.remove(&target) {
-                    set.insert(target);
+                let set = &mut w
+                    .window
+                    .sub
+                    .doc_ephemeral_mut(target.0)
+                    .expanded_frontmatter;
+                if !set.remove(&target.1) {
+                    set.insert(target.1);
                 }
             });
         },

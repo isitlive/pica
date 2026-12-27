@@ -59,19 +59,11 @@ impl WindowSubsystems {
     /// switching tabs, panes, or surfaces or losing window focus never leaves
     /// floating popovers orphaned over unrelated content (#553).
     pub(crate) fn close_transient_popovers(&mut self) {
-        self.tab_context_menu = None;
-        self.tab_overflow_open = None;
-        self.location_siblings = None;
-        self.bookmarks_popover = None;
-        self.code_lang_popover = None;
+        self.active_popover = None;
         self.slash_menu.close();
-        self.quickfix_popover = None;
         self.spell.close_popover();
-        self.definition_popover = None;
         self.notifications.set_open(false);
         self.table_menu.close();
-        self.projection_menu = None;
-        self.review_changes_menu_open = false;
         self.open_menu = None;
         self.open_submenu = None;
     }

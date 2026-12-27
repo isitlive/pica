@@ -242,8 +242,6 @@ pub(crate) struct WindowState {
     /// so a stale `Ime::Commit` flushed later by Rune's `AppComposition` is ignored once.
     pub(crate) ime_cancelled_waiting_reset: bool,
     pub(crate) next_window: u64,
-    /// Whether the workspace search section is visible in this window's sidebar.
-    pub(crate) search_open: bool,
     /// This window's search/outline tasks and their background scheduling.
     pub(crate) search_host: SearchHost,
     /// This window's settings draft; the shared session holds at most one
@@ -364,7 +362,7 @@ impl WindowState {
         if self.sub.viewport_width >= 720.0 && width < 720.0 {
             if self.sub.session_mode.is_quick_note() {
                 self.sub.inbox_sidebar_collapsed = true;
-            } else if !self.search_open {
+            } else if !self.is_search_open() {
                 self.sub.sidebar_collapsed = true;
             }
         }
@@ -390,6 +388,23 @@ impl WindowState {
             auxiliary,
             crate::workbench_host::WindowSessionMode::Workspace,
         )
+    }
+
+    /// Whether the workspace search panel is currently visible in the sidebar.
+    #[must_use]
+    pub(crate) fn is_search_open(&self) -> bool {
+        !self.sub.sidebar_collapsed
+            && self.sub.sidebar_tab == crate::workbench_host::SidebarTab::Search
+    }
+
+    /// Shows or hides workspace search via the single `(sidebar_collapsed, sidebar_tab)` source.
+    pub(crate) fn set_search_open(&mut self, open: bool) {
+        if open {
+            self.sub.sidebar_collapsed = false;
+            self.sub.sidebar_tab = crate::workbench_host::SidebarTab::Search;
+        } else if self.sub.sidebar_tab == crate::workbench_host::SidebarTab::Search {
+            self.sub.sidebar_collapsed = true;
+        }
     }
 
     pub(crate) fn push_toast_error(&mut self, msg: String) {
@@ -432,7 +447,6 @@ impl WindowState {
             ime_indicator_visible_until: None,
             ime_cancelled_waiting_reset: false,
             next_window: 1,
-            search_open: false,
             search_host: SearchHost::new(),
             settings_panel: crate::settings::SettingsPanel::new_with_keybindings(
                 key,

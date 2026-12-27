@@ -194,13 +194,25 @@ fn damaged_display_settings_do_not_pretend_to_save_or_replace_the_file() {
     let code = rt.find_key_prefix("code-fold-btn-b").unwrap();
     rt.click_frame(&code);
     assert!(!rt.has_key_prefix("code-folded-summary-b"));
-    assert!(rt.main_win().sub.ephemeral_folded_code.is_empty());
+    assert!(
+        rt.main_win()
+            .sub
+            .doc_ephemeral
+            .values()
+            .all(|e| e.ephemeral_folded_code.is_empty())
+    );
     assert!(rt.has_text(&crate::i18n::tr("comments.presentation_error")));
 
     rt.place_caret_at("compute_layout");
     let wrap_btn = rt.find_key_prefix("code-wrap-btn-b").unwrap();
     rt.click_frame(&wrap_btn);
-    assert!(rt.main_win().sub.ephemeral_code_wrap.is_empty());
+    assert!(
+        rt.main_win()
+            .sub
+            .doc_ephemeral
+            .values()
+            .all(|e| e.ephemeral_code_wrap.is_empty())
+    );
     assert!(!rt.has_key_prefix(&wrap_btn.replace("-btn-", "-")));
 
     let table = rt.find_key_prefix("rich-table-r").unwrap();

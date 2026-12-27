@@ -94,7 +94,7 @@ pub(crate) fn toggle_menu(w: &mut WindowState) {
 }
 pub(crate) fn show(w: &mut WindowState, tab: Tab) {
     w.focus_writing = false;
-    w.search_open = false;
+    w.set_search_open(false);
     if !both_panels_fit(w) {
         w.sub.sidebar_collapsed = true;
     }

@@ -153,9 +153,7 @@ impl WindowViewMut<'_> {
             .agent_decorations
             .clear_for_doc(id, self.workspace.document_mut(id));
         let sub = &mut self.window.sub;
-        sub.expanded_frontmatter.retain(|(doc, _)| *doc != id);
-        sub.ephemeral_code_wrap.retain(|(doc, _)| *doc != id);
-        sub.ephemeral_folded_code.retain(|(doc, _)| *doc != id);
+        sub.purge_doc_ephemeral(id);
         sub.doc_word_stats.remove_doc(id);
         sub.saved_doc_scroll_anchors
             .retain(|&(_, doc), _| doc != id);
@@ -164,29 +162,13 @@ impl WindowViewMut<'_> {
             sub.local_history.dismiss_timeline();
         }
         self.window.sub.mermaid_zoom.remove_document(id);
-        self.window.sub.toggled_callouts.retain(|(d, _)| *d != id);
-        self.window
-            .sub
-            .toggled_custom_blocks
-            .retain(|(d, _)| *d != id);
-        self.window
-            .sub
-            .toggled_details_blocks
-            .retain(|(d, _)| *d != id);
-        self.window
-            .sub
-            .toggled_heading_sections
-            .retain(|(d, _)| *d != id);
-        self.window.sub.ephemeral_bookmarks.remove(&id);
-        self.window.sub.last_bookmark_id.remove(&id);
         if self
             .window
             .sub
-            .code_lang_popover
-            .as_ref()
+            .code_lang_popover()
             .is_some_and(|p| p.doc_id == id)
         {
-            self.window.sub.code_lang_popover = None;
+            self.window.sub.clear_popover();
         }
         let last = WorkspacePane::is_last_pane(self.workspace, id);
         self.window.pane.detach_pane(self.workspace, id);
@@ -289,9 +271,9 @@ impl WindowViewMut<'_> {
                 .document(id)
                 .is_some_and(pica_editor::DocumentSession::is_dirty)
             || self.window.sub.autosave.is_conflicted(id)
-            || self.window.sub.save_errors.contains_key(&id);
+            || self.window.sub.has_save_error(id);
         if !is_dirty_or_err {
-            self.window.sub.last_saved_at.insert(id, tx.clock());
+            self.window.sub.doc_ephemeral_mut(id).last_saved_at = Some(tx.clock());
             self.window.sub.toasts.push_success(
                 crate::i18n::tr("save_state.saved"),
                 tx.clock(),
@@ -308,7 +290,7 @@ impl WindowViewMut<'_> {
                     .workspace
                     .document_path(id)
                     .map(|p| p.as_str().to_owned());
-                self.window.sub.save_errors.insert(id, err_text.clone());
+                self.window.sub.doc_ephemeral_mut(id).save_error = Some(err_text.clone());
                 self.window
                     .sub
                     .notifications
@@ -347,7 +329,7 @@ impl WindowViewMut<'_> {
             return Err(error.into());
         }
         let now = self.window.sub.toasts.last_clock();
-        self.window.sub.last_saved_at.insert(id, now);
+        self.window.sub.doc_ephemeral_mut(id).last_saved_at = Some(now);
         self.window
             .sub
             .toasts

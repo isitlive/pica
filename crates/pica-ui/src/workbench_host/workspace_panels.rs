@@ -77,9 +77,7 @@ impl WorkbenchState {
                 ctx.window.settings_panel.show_files = true;
             }
             ctx.window.focus_writing = false;
-            ctx.window.search_open = true;
-            ctx.window.sub.sidebar_collapsed = false;
-            ctx.window.sub.sidebar_tab = SidebarTab::Search;
+            ctx.window.set_search_open(true);
             ctx.window.sub.sync_visibility(ctx.workspace);
         });
         tx.focus_when_shown(crate::workspace_search::SEARCH_FIELD_KEY, false);

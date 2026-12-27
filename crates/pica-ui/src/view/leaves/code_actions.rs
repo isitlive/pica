@@ -125,14 +125,15 @@ pub(in crate::view) fn overlay(
             ],
         )
     });
+    let eph = window.sub.doc_ephemeral(id);
     let code_wrap = fold_lookup
         .and_then(|f| f.presentation)
         .and_then(|p| p.code_wrap)
-        .unwrap_or_else(|| window.sub.ephemeral_code_wrap.contains(&local));
+        .unwrap_or_else(|| eph.is_some_and(|e| e.ephemeral_code_wrap.contains(&local.1)));
     let folded = fold_lookup
         .and_then(|f| f.presentation)
         .and_then(|p| p.folded)
-        .unwrap_or_else(|| window.sub.ephemeral_folded_code.contains(&local));
+        .unwrap_or_else(|| eph.is_some_and(|e| e.ephemeral_folded_code.contains(&local.1)));
     CodeBlockOverlayCtx {
         relative,
         range: range.clone(),
@@ -176,24 +177,26 @@ pub(super) fn language_button(
             if let Some(w) = s.windows.get_mut(&wkey_cb) {
                 let already_open = w
                     .sub
-                    .code_lang_popover
-                    .as_ref()
+                    .code_lang_popover()
                     .is_some_and(|p| p.anchor_key == anchor_cb);
                 if already_open {
-                    w.sub.code_lang_popover = None;
+                    w.sub.clear_popover();
                     crate::window::shortcuts::restore_surface_focus(w, tx);
                 } else {
-                    if w.sub.code_lang_popover.is_none() {
+                    if w.sub.code_lang_popover().is_none() {
                         crate::window::shortcuts::capture_overlay_origin(w, tx);
                     }
-                    w.sub.code_lang_popover = Some(crate::workbench_host::CodeLanguagePopover {
-                        doc_id,
-                        block_index,
-                        rel_offset: rel_off,
-                        anchor_key: anchor_cb.clone(),
-                        current_language: cur_lang_cb.clone(),
-                        filter: rune::TextEdit::default(),
-                    });
+                    w.sub
+                        .set_popover(crate::workbench_host::ActivePopover::CodeLang(Box::new(
+                            crate::workbench_host::CodeLanguagePopover {
+                                doc_id,
+                                block_index,
+                                rel_offset: rel_off,
+                                anchor_key: anchor_cb.clone(),
+                                current_language: cur_lang_cb.clone(),
+                                filter: rune::TextEdit::default(),
+                            },
+                        )));
                     tx.focus("code-lang-filter-input", false);
                 }
             }

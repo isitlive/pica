@@ -93,8 +93,9 @@ fn reading_search_temporarily_opens_hidden_bodies_without_changing_fold_preferen
                     .get_mut(MAIN_WINDOW_KEY)
                     .unwrap()
                     .sub
+                    .doc_ephemeral_mut(id)
                     .ephemeral_folded_code
-                    .insert((id, (0, 0)));
+                    .insert((0, 0));
             });
         }
         rt.focus_editor();

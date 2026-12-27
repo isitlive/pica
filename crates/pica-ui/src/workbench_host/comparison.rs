@@ -63,8 +63,7 @@ pub(super) struct Request {
 impl Request {
     // Discard obsolete worker results before they enter the document registry.
     pub(super) fn current(&self, w: &WindowState) -> bool {
-        (w.search_open
-            || (!w.sub.sidebar_collapsed && w.sub.sidebar_tab == super::SidebarTab::Search))
+        w.is_search_open()
             && w.search_host.search().search_generation() == self.search
             && w.active_document_id() == self.doc
             && w.sub.dock.active_pane == self.focused
@@ -128,8 +127,7 @@ impl Request {
             if let Some(w) = state.windows.get_mut(key)
                 && crate::workbench_chrome::compact_search(w)
             {
-                w.search_open = false;
-                w.sub.sidebar_collapsed = true;
+                w.set_search_open(false);
             }
             return Ok(());
         }

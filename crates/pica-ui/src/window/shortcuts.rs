@@ -34,7 +34,7 @@ pub(crate) fn capture_overlay_origin(w: &mut WindowState, tx: &Tx) {
     }
     let origin = if w.settings_panel.is_open() {
         Some("settings-search".to_owned())
-    } else if w.search_open && crate::workbench_chrome::sidebar_visible(w) {
+    } else if w.is_search_open() && crate::workbench_chrome::sidebar_visible(w) {
         Some(crate::workspace_search::SEARCH_FIELD_KEY.to_owned())
     } else if w.find.is_open() {
         Some(crate::find::QUERY_KEY.to_owned())
@@ -81,7 +81,7 @@ pub(crate) fn restore_surface_focus(w: &mut WindowState, tx: &mut Tx) {
         let valid = match target.as_str() {
             "settings-search" => w.settings_panel.is_open(),
             k if k == crate::workspace_search::SEARCH_FIELD_KEY => {
-                w.search_open && crate::workbench_chrome::sidebar_visible(w)
+                w.is_search_open() && crate::workbench_chrome::sidebar_visible(w)
             }
             k if k == crate::find::QUERY_KEY || k == crate::find::REPLACEMENT_KEY => {
                 w.find.is_open()
@@ -127,7 +127,7 @@ pub(crate) fn restore_surface_focus(w: &mut WindowState, tx: &mut Tx) {
         tx.focus_when_shown("settings-search", false);
     } else if w.syntax_studio.is_open() {
         // Keep focus inside Syntax Studio.
-    } else if w.search_open && crate::workbench_chrome::sidebar_visible(w) {
+    } else if w.is_search_open() && crate::workbench_chrome::sidebar_visible(w) {
         tx.focus_when_shown(crate::workspace_search::SEARCH_FIELD_KEY, false);
     } else {
         match surface {
@@ -339,20 +339,19 @@ fn classify_palette_shortcut(
 fn dismiss_overlay_kind(w: &mut WindowState, kind: crate::ui_layers::OverlayKind) {
     use crate::ui_layers::OverlayKind;
     match kind {
-        OverlayKind::TabOverflow => {
-            w.sub.tab_overflow_open = None;
+        OverlayKind::TabOverflow
+        | OverlayKind::TabContextMenu
+        | OverlayKind::CodeLangPopover
+        | OverlayKind::LocationSiblings
+        | OverlayKind::BookmarksPopover
+        | OverlayKind::DefinitionPopover
+        | OverlayKind::QuickFixPopover
+        | OverlayKind::ReviewChangesList
+        | OverlayKind::ProjectionMenu => {
+            w.sub.clear_popover();
         }
-        OverlayKind::TabContextMenu => {
-            w.sub.tab_context_menu = None;
-        }
-        OverlayKind::CodeLangPopover => {
-            w.sub.code_lang_popover = None;
-        }
-        OverlayKind::LocationSiblings => {
-            w.sub.location_siblings = None;
-        }
-        OverlayKind::BookmarksPopover => {
-            w.sub.bookmarks_popover = None;
+        OverlayKind::TableMenu => {
+            w.sub.table_menu.close();
         }
         OverlayKind::MoveToWorkspaceModal => {
             w.sub.move_to_workspace_modal = None;
@@ -363,14 +362,8 @@ fn dismiss_overlay_kind(w: &mut WindowState, kind: crate::ui_layers::OverlayKind
         OverlayKind::GlossaryBrowser => {
             w.sub.glossary_browser.close();
         }
-        OverlayKind::DefinitionPopover => {
-            w.sub.definition_popover = None;
-        }
         OverlayKind::SpellPopover => {
             let _ = w.sub.spell.close_popover();
-        }
-        OverlayKind::QuickFixPopover => {
-            w.sub.quickfix_popover = None;
         }
         OverlayKind::SlashMenu => {
             w.sub.slash_menu.close();

@@ -8,17 +8,6 @@ use super::{
     review_media::*, semantic::*, table_code::*,
 };
 
-pub(super) fn toggle_doc_block_flag(
-    set: &mut std::collections::BTreeSet<(DocumentId, usize)>,
-    doc_id: DocumentId,
-    block_index: usize,
-) {
-    let pair = (doc_id, block_index);
-    if !set.remove(&pair) {
-        set.insert(pair);
-    }
-}
-
 pub(super) fn focus_block_offset(
     state: &mut WorkbenchState,
     tx: &mut rune::Tx,
@@ -167,12 +156,10 @@ pub(super) fn try_render_custom_block(
             .effective_rule
             .default_collapsed
             .unwrap_or(false);
-    let toggled = ctx
-        .state
-        .window
-        .sub
-        .toggled_custom_blocks
-        .contains(&(doc_id, custom_match.start_block_index));
+    let toggled = ctx.state.window.sub.doc_ephemeral(doc_id).is_some_and(|e| {
+        e.toggled_custom_blocks
+            .contains(&custom_match.start_block_index)
+    });
     let fold_lookup = ctx
         .state
         .window
@@ -253,12 +240,10 @@ pub(super) fn try_render_html_details_block(
         ctx.key_prefix,
         stable_block_key(ctx.id, ctx.block_stable_id(block.index))
     );
-    let toggled = ctx
-        .state
-        .window
-        .sub
-        .toggled_details_blocks
-        .contains(&(ctx.id, details.start_block_index));
+    let toggled = ctx.state.window.sub.doc_ephemeral(ctx.id).is_some_and(|e| {
+        e.toggled_details_blocks
+            .contains(&details.start_block_index)
+    });
     let full_range =
         BufferOffset::new(details.byte_range.start)..BufferOffset::new(details.byte_range.end);
     let expanded = (details.default_open ^ toggled) || ctx.active_find_in(&full_range);
@@ -390,8 +375,8 @@ pub(super) fn detect_outermost_container(
             .state
             .window
             .sub
-            .toggled_callouts
-            .contains(&(ctx.id, block.index));
+            .doc_ephemeral(ctx.id)
+            .is_some_and(|e| e.toggled_callouts.contains(&block.index));
         persisted_callout_fold.unwrap_or(default_collapsed ^ toggled) && !callout_body_touched
     } else {
         persisted_callout_fold.unwrap_or(false) && !callout_body_touched

@@ -462,8 +462,9 @@ pub(crate) fn labeled_input<S: 'static>(
 }
 
 pub(crate) use crate::ui_kit_dialogs::{
-    SpotlightConfig, SpotlightDismiss, dialog_footer, dialog_footer_tx, frosted_dialog_kit,
-    mount_dialog, mount_dialog_tx, overlay_transition, spotlight_modal,
+    ConfirmAction, ConfirmDialogConfig, SpotlightConfig, SpotlightDismiss, confirm_dialog_view,
+    dialog_footer_tx, frosted_dialog_kit, mount_dialog, mount_dialog_tx, overlay_transition,
+    spotlight_modal,
 };
 
 /// Zero-rebuild draggable vertical resize separator (left sidebar & right outline).

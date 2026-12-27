@@ -284,12 +284,12 @@ pub(super) fn render_dock_pane(
                 22.0,
                 theme,
                 wk.on_win(move |w| {
-                    w.sub.tab_context_menu = None;
-                    w.sub.tab_overflow_open = if w.sub.tab_overflow_open == Some(slot) {
-                        None
+                    if w.sub.tab_overflow_open() == Some(slot) {
+                        w.sub.clear_popover();
                     } else {
-                        Some(slot)
-                    };
+                        w.sub
+                            .set_popover(crate::workbench_host::ActivePopover::TabOverflow(slot));
+                    }
                 }),
             )
         }))

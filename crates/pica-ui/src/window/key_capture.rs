@@ -111,12 +111,12 @@ pub(super) fn command_key_capture(
         if state
             .windows
             .get(&key)
-            .is_some_and(|w| w.sub.location_siblings.is_some())
+            .is_some_and(|w| w.sub.location_siblings().is_some())
         {
             match event.key {
                 Key::Down | Key::Up => {
                     if let Some(w) = state.windows.get_mut(&key)
-                        && let Some(pop) = w.sub.location_siblings.as_mut()
+                        && let Some(pop) = w.sub.location_siblings_mut()
                         && !pop.entries.is_empty()
                     {
                         let len = pop.entries.len();
@@ -131,7 +131,7 @@ pub(super) fn command_key_capture(
                 }
                 Key::Enter | Key::Right => {
                     let chosen = state.windows.get(&key).and_then(|w| {
-                        let pop = w.sub.location_siblings.as_ref()?;
+                        let pop = w.sub.location_siblings()?;
                         pop.entries
                             .get(pop.selected)
                             .map(|e| (e.rel_path.clone(), e.is_dir))
@@ -143,7 +143,7 @@ pub(super) fn command_key_capture(
                             );
                         } else if matches!(event.key, Key::Enter) {
                             if let Some(w) = state.windows.get_mut(&key) {
-                                w.sub.location_siblings = None;
+                                w.sub.clear_popover();
                             }
                             let _ = crate::workbench_host::open_workspace_path_interactive(
                                 state, &key, &rel, false, tx,
@@ -154,7 +154,7 @@ pub(super) fn command_key_capture(
                 }
                 Key::Backspace | Key::Left => {
                     let parent = state.windows.get(&key).and_then(|w| {
-                        let pop = w.sub.location_siblings.as_ref()?;
+                        let pop = w.sub.location_siblings()?;
                         (!pop.dir.is_empty()).then(|| {
                             pop.dir
                                 .rsplit_once('/')
@@ -360,7 +360,12 @@ pub(super) fn command_key_capture(
         && !event.mods.logo
         && matches!(event.key, Key::Right)
     {
-        dispatch_menu_command(state, &key, MenuCommand::FocusNextPane, tx);
+        dispatch_menu_command(
+            state,
+            &key,
+            MenuCommand::Command(crate::commands::CommandId::FocusNextPane),
+            tx,
+        );
         return true;
     }
 
@@ -394,13 +399,23 @@ pub(super) fn command_key_capture(
             }
             ('n', false) => {
                 if !tx.key_repeat() {
-                    dispatch_menu_command(state, &key, MenuCommand::NewFile, tx);
+                    dispatch_menu_command(
+                        state,
+                        &key,
+                        MenuCommand::Command(crate::commands::CommandId::NewNote),
+                        tx,
+                    );
                 }
                 return true;
             }
             ('o', false) => {
                 if !tx.key_repeat() {
-                    dispatch_menu_command(state, &key, MenuCommand::OpenFolder, tx);
+                    dispatch_menu_command(
+                        state,
+                        &key,
+                        MenuCommand::Command(crate::commands::CommandId::OpenFolder),
+                        tx,
+                    );
                 }
                 return true;
             }
@@ -459,7 +474,12 @@ pub(super) fn command_key_capture(
             }
             ('q', false) => {
                 if !tx.key_repeat() {
-                    dispatch_menu_command(state, &key, MenuCommand::Quit, tx);
+                    dispatch_menu_command(
+                        state,
+                        &key,
+                        MenuCommand::Command(crate::commands::CommandId::Quit),
+                        tx,
+                    );
                 }
                 return true;
             }

@@ -366,7 +366,7 @@ fn issue_542_command_palette_vs_actions_panel_and_exact_focus_restoration() {
     // 5. Files sidebar -> Command Palette -> Esc returns to Files sidebar.
     rt.with_tx(|s, tx| {
         s.with_window_mut(MAIN_WINDOW_KEY, |w| {
-            w.search_open = false;
+            w.set_search_open(false);
             w.outline_inspector_open = false;
             w.sub.sidebar_collapsed = false;
             w.sub.sidebar_tab = crate::workbench_host::SidebarTab::Files;

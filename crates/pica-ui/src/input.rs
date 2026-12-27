@@ -446,8 +446,8 @@ fn handle_editor_escape(state: &mut WindowViewMut<'_>, tx: &mut Tx) -> bool {
         state.window.sub.glossary_browser.close();
     } else if state.window.sub.slash_menu.is_open() {
         state.window.sub.slash_menu.close();
-    } else if state.window.sub.definition_popover.is_some() {
-        state.window.sub.definition_popover = None;
+    } else if state.window.sub.definition_popover().is_some() {
+        state.window.sub.clear_popover();
     } else if state.window.sub.spell.close_popover() {
     } else if state.window.find.is_open() {
         state.close_find();
