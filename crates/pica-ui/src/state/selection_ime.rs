@@ -550,14 +550,10 @@ impl WindowViewMut<'_> {
         {
             session_placeholders.remove(rel.as_str());
         }
-        self.window
-            .sub
-            .problems
+        let sub = &mut self.window.sub;
+        sub.problems
             .notify_document_changed(Some(id), self.workspace);
-        self.window
-            .sub
-            .files_panel
-            .sync_open_documents(self.workspace);
+        sub.files_panel.sync_open_documents(self.workspace);
         // Editing any preview document promotes it to a permanent tab.
         let doc_tab = crate::dock::PaneTab::Document(id);
         for dock_pane in self.window.sub.dock.panes.values_mut() {
@@ -568,6 +564,9 @@ impl WindowViewMut<'_> {
             review.note_user_edit_in_pane(id, self.workspace.document_mut(id), pid);
         }
         if let Some(doc) = self.workspace.document(id) {
+            if doc.is_dirty() {
+                self.window.sub.local_history.begin_editing();
+            }
             if let Some(highlight) = self.highlight {
                 highlight.advance_owner_revision(id, doc.revision());
             }

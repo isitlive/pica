@@ -447,6 +447,7 @@ fn headless_rune_runtime_mounts_virtualized_pdf_view_and_dialogs() {
         view(
             &state.tab,
             theme,
+            state.tab.viewport().0,
             |s: &Harness| &s.tab,
             |s: &mut Harness| &mut s.tab,
             |s: &mut Harness, action, _tx| s.actions.push(action),
@@ -541,6 +542,7 @@ fn positioned_text_layer_mounts_over_pdf_page_and_preserves_geometry() {
         view(
             &state.tab,
             WorkbenchTheme::new(false),
+            state.tab.viewport().0,
             |s: &Harness| &s.tab,
             |s: &mut Harness| &mut s.tab,
             |s: &mut Harness, action, _| s.actions.push(action),
@@ -655,4 +657,159 @@ fn hidden_pdf_in_flight_raster_completions_never_refill_cache_or_budget() {
     });
     assert!(tab.cache.total_bytes() > 0);
     assert_eq!(budget.snapshot().pdf_bytes, tab.cache.total_bytes());
+}
+
+fn open_pdf_test_app(bytes: &[u8], size: (f32, f32)) -> crate::test_support::TestRuntime {
+    let mut rt = crate::test_support::TestWorkbench::new()
+        .unwatched()
+        .with_file("test.pdf", bytes)
+        .boot(size, false);
+    rt.with_tx(|s, tx| {
+        crate::workbench_host::open_workspace_path(
+            s,
+            crate::state::MAIN_WINDOW_KEY,
+            "test.pdf",
+            false,
+            tx,
+        )
+        .unwrap();
+    });
+    rt
+}
+
+fn wait_for_key(rt: &mut crate::test_support::TestRuntime, key: &str) {
+    crate::test_support::wait_until(5, 5, key, || {
+        rt.update(|s, tx| {
+            let _ = crate::workbench_host::poll_all(s, crate::state::MAIN_WINDOW_KEY, 1., tx);
+        });
+        // Commit the pending runtime update before inspecting the mounted tree.
+        rt.frame(1. / 60.);
+        rt.has_key(key)
+    });
+    rt.settle();
+}
+
+#[test]
+fn invalid_pdf_never_reports_a_page_and_retry_replaces_the_error_with_real_page_count() {
+    let _locale = crate::i18n::with_test_locale("zh-CN");
+    for bytes in [b"".as_slice(), b"not a PDF".as_slice()] {
+        let mut rt = open_pdf_test_app(bytes, (560., 400.));
+        let pane = rt.main_win().sub.dock.active_pane.key();
+        let error_key = format!("{pane}-pdf-load-error");
+        assert!(!rt.has_key("status-pdf"));
+        wait_for_key(&mut rt, &error_key);
+        for key in [
+            "status-pdf",
+            "status-pdf-zoom",
+            &format!("{pane}-pdf-page-indicator"),
+        ] {
+            assert!(!rt.has_key(key), "{key}");
+        }
+        assert!(
+            rt.element(&error_key)
+                .text
+                .unwrap()
+                .contains("无法显示 PDF")
+        );
+        std::fs::write(
+            rt.root().join("test.pdf"),
+            build_fixture_pdf(&[("", ""), ("", ""), ("", "")]),
+        )
+        .unwrap();
+        let key = format!("{pane}-pdf-retry-load");
+        let target = rt.state.workspace.resolve("test.pdf").unwrap();
+        let slot = rt.main_win().sub.dock.active_pane;
+        let generation = rt
+            .main_win()
+            .sub
+            .pdf_tab(slot, &target)
+            .unwrap()
+            .doc_generation();
+        let [x, y, w, h] = rt.element_rect(&key);
+        rt.pointer_click(&key);
+        let tab = rt.main_win().sub.pdf_tab(slot, &target).unwrap();
+        assert!(
+            tab.doc_generation() > generation,
+            "Retry at {x},{y} {w}×{h} did not start loading"
+        );
+        wait_for_key(&mut rt, &format!("{pane}-pdf-page-indicator"));
+        assert_eq!(
+            rt.main_win()
+                .sub
+                .pdf_tab(slot, &target)
+                .unwrap()
+                .page_count(),
+            3
+        );
+        assert!(!rt.has_key(&error_key));
+        assert_eq!(
+            rt.element("status-pdf").label.as_deref(),
+            Some("第 1 / 3 页")
+        );
+        assert!(rt.has_key("status-pdf-zoom"));
+    }
+}
+
+#[test]
+fn compact_pdf_toolbars_keep_actions_and_dialog_inside_the_active_pane() {
+    for locale in ["en", "zh-CN"] {
+        let _locale = crate::i18n::with_test_locale(locale);
+        let data = build_fixture_pdf(&[("BT /F1 12 Tf 20 170 Td (Page One) Tj ET", ""), ("", "")]);
+        let mut rt = open_pdf_test_app(&data, (560., 400.));
+        wait_for_key(&mut rt, "status-pdf");
+        for split in [false, true] {
+            if split {
+                rt.press_cmd('\\');
+                rt.settle();
+                assert_eq!(rt.main_win().sub.dock.columns(), 2);
+            }
+            let pane = rt.main_win().sub.dock.active_pane.key();
+            let key = |suffix: &str| format!("{pane}-pdf-{suffix}");
+            let [left, top, width, height] = rt.element_rect(&key("column"));
+            let inside = |rt: &crate::test_support::TestRuntime, suffix: &str| {
+                let [x, y, w, h] = rt.element_rect(&key(suffix));
+                assert!(
+                    x >= left - 1.
+                        && x + w <= left + width + 1.
+                        && y >= top - 1.
+                        && y + h <= top + height + 1.
+                        && w >= 12.
+                        && h >= 12.,
+                    "{locale} {suffix} {x},{y} {w}×{h} in {left},{top} {width}×{height}"
+                );
+            };
+            rt.pointer_click(&key("find-toggle"));
+            rt.settle();
+            assert!(rt.element(&key("find-input")).focused);
+            for suffix in [
+                "page-indicator",
+                "prev-page",
+                "next-page",
+                "zoom-in",
+                "zoom-out",
+                "fit-width",
+                "fit-page",
+                "insert-page-link",
+                "find-toggle",
+                "find-input",
+                "find-case",
+                "find-prev",
+                "find-next",
+                "find-close",
+            ] {
+                inside(&rt, suffix);
+            }
+            rt.pointer_click(&key("find-close"));
+            rt.settle();
+            assert!(!rt.has_key(&key("find-bar")));
+            rt.pointer_click(&key("page-indicator"));
+            rt.settle();
+            for suffix in ["goto-card", "goto-cancel", "goto-confirm"] {
+                inside(&rt, suffix);
+            }
+            rt.pointer_click(&key("goto-cancel"));
+            rt.settle();
+            assert!(!rt.has_key(&key("goto-card")));
+        }
+    }
 }

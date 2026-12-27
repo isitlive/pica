@@ -145,7 +145,7 @@ pub(crate) fn media_island_view_scoped<S: 'static>(
                 .key(format!("{key}-image"))
                 .motion(rune::Spring::NONE)
                 .role("img")
-                .label(format!("Image: {display_name}"))
+                .label(crate::i18n::tr_fmt!("a11y.image",name => display_name))
                 .w(width)
                 .h(height)
                 .radius(7.0)
@@ -373,7 +373,7 @@ pub(crate) fn media_island_view_scoped<S: 'static>(
                             .w_full()
                             .min_w(0.0)
                             .font(theme.mono_xs)
-                            .color(theme.muted.alpha(0.68))
+                            .color(theme.muted)
                             .truncate()
                             .a11y_hidden(),
                     );

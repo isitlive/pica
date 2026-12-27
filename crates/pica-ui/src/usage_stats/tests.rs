@@ -225,3 +225,24 @@ fn donut_chart_slices_handle_single_multi_and_rollup() {
     assert!((share_sum - 1.0).abs() < 1e-4, "share_sum={share_sum}");
     assert!(!dir_chart::build_donut_shape(&rolled, 144.0).is_empty());
 }
+
+#[test]
+fn status_reading_time_has_a_single_qualifier_above_and_below_one_minute() {
+    for (locale, short, long) in [
+        ("zh-CN", "50 字 · 不足 1 分钟", "600 字 · 约 2 分钟"),
+        ("en", "50 words · < 1 min", "600 words · 2 min"),
+    ] {
+        let _locale = crate::i18n::with_test_locale(locale);
+        for (words, expected) in [(50, short), (600, long)] {
+            let wc = ActiveDocWordCount {
+                total: DocumentTextStats {
+                    words,
+                    reading_seconds: reading_seconds_for_words(words as u64),
+                    ..Default::default()
+                },
+                selected_words: None,
+            };
+            assert_eq!(format_status_word_count(wc, false), expected);
+        }
+    }
+}

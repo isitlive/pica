@@ -118,6 +118,10 @@ pub(crate) fn split_tab_right(
     if tab.is_singleton() {
         return;
     }
+    if w.sub.dock.can_split() && !w.room_for_split(slot) {
+        state.toast_info(key, crate::i18n::tr("shell.split_too_narrow"), tx);
+        return;
+    }
     let shown = source.active_tab() == Some(tab);
     let y = if shown {
         source.scroll_y.get()

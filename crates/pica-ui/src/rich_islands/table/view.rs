@@ -299,7 +299,7 @@ pub(crate) fn table_island_view_with_edit<S: 'static>(
         .key(table_key.clone())
         .motion(rune::Spring::NONE)
         .role("table")
-        .label(format!("Table: {rows} rows, {columns} columns"))
+        .label(crate::i18n::tr_fmt!("a11y.table",rows => rows, columns => columns))
         .row_count(rows)
         .column_count(columns)
         .w_full()

@@ -39,6 +39,36 @@ pub(crate) fn main_surface_view(
         let mut rendered: std::collections::BTreeMap<crate::dock::PaneSlotId, El> =
             std::collections::BTreeMap::new();
         let parents = crate::view::tab_parents(window_view);
+        let width = width::dock_width(window);
+        if width < crate::dock::minimum_width(window.sub.dock.columns()) {
+            // Keep the split tree intact, showing the selected pane at full
+            // stage width until there is room for all columns again.
+            let active = window.sub.dock.active_pane;
+            let pane = render_dock_pane(
+                state,
+                window_view,
+                cx,
+                &wk,
+                active,
+                &parents,
+                theme,
+                overlays,
+            );
+            return col()
+                .w_full()
+                .h_full()
+                .min_h(0.)
+                .min_w(0.)
+                .child(
+                    col()
+                        .key(active.key())
+                        .w_full()
+                        .grow(1.)
+                        .min_h(0.)
+                        .child(pane),
+                )
+                .child(pane::pane_switcher(window_view, &wk, theme));
+        }
         for slot in pane_slots {
             let pane_el =
                 render_dock_pane(state, window_view, cx, &wk, slot, &parents, theme, overlays);
@@ -46,7 +76,8 @@ pub(crate) fn main_surface_view(
         }
         let cells = std::cell::RefCell::new(rendered);
         let k_ratio = wk.clone();
-        return rune_kit::Dock::new(&window.sub.dock.layout, move |slot| {
+        let fitted = window.sub.dock.fitted_layout(width);
+        return rune_kit::Dock::new(&fitted, move |slot| {
             cells
                 .borrow_mut()
                 .remove(slot)
@@ -54,8 +85,9 @@ pub(crate) fn main_surface_view(
         })
         .key(format!("workbench-dock-{window_key}"))
         .pane_key(|slot| slot.key())
-        .min_pane_size(240.0)
-        .divider_width(1.0)
+        .min_pane_size(crate::dock::MIN_COLUMN)
+        .min_applies(rune_kit::MinApplies::Changes)
+        .divider_width(crate::dock::DIVIDER)
         .divider_color(theme.rule)
         .active_divider_color(theme.accent)
         .on_ratio_change(move |s: &mut WorkbenchState, path, ratio| {
@@ -215,6 +247,7 @@ pub(super) fn render_surface(
                 .child(crate::pdf_viewer::view::<WorkbenchState>(
                     pdf,
                     theme,
+                    estimated_pane_width(window, pane_slot),
                     move |s| {
                         s.windows
                             .get(k_get.as_str())
@@ -265,6 +298,7 @@ pub(super) fn render_surface(
         ActiveSurface::Problems => crate::problems::view::<WorkbenchState>(
             state,
             theme,
+            estimated_pane_width(window, pane_slot),
             wk.read(|w| &w.sub.problems),
             wk.on_action_tx(dispatch_problems_command),
         ),

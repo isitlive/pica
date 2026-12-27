@@ -142,7 +142,7 @@ fn gallery_card<S: 'static>(
             text(meta)
                 .shrink_by(0.0)
                 .font(theme.caption)
-                .color(theme.muted.alpha(0.82)),
+                .color(theme.muted),
         );
     }
 
@@ -194,7 +194,7 @@ fn gallery_card<S: 'static>(
                 text(&entry.modified_label)
                     .min_w(0.0)
                     .font(theme.caption)
-                    .color(theme.muted.alpha(0.78))
+                    .color(theme.muted)
                     .truncate(),
             ),
         );
@@ -479,7 +479,7 @@ fn excerpt_block_view(block: &ExcerptBlock, wrap_prose: bool, theme: WorkbenchTh
         .color(if is_heading {
             theme.ink.alpha(0.84)
         } else {
-            theme.muted.alpha(0.92)
+            theme.muted
         });
     content = if wrap_prose && !is_heading && block.marker.is_none() {
         content.wrap_anywhere().max_lines(2)
@@ -499,7 +499,7 @@ fn excerpt_block_view(block: &ExcerptBlock, wrap_prose: bool, theme: WorkbenchTh
             .border_sides([0.0, 0.0, 0.0, 1.5], theme.rule.alpha(0.85));
     }
     if let Some(marker) = marker_label {
-        line = line.child(text(marker).font(base_font).color(theme.muted.alpha(0.75)));
+        line = line.child(text(marker).font(base_font).color(theme.muted));
     }
     line.child(content)
 }

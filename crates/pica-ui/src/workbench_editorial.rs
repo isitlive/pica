@@ -75,7 +75,7 @@ pub(crate) fn editorial_page_header(
         .child(
             text(eyebrow)
                 .font(theme.micro)
-                .color(theme.muted.alpha(0.82))
+                .color(theme.muted)
                 .truncate()
                 .min_w(0.0),
         )
@@ -141,7 +141,7 @@ pub(crate) fn editorial_section_rule(
         header = header.child(
             text(n.to_string())
                 .font(theme.mono_xs.features(TNUM))
-                .color(theme.muted.alpha(0.75))
+                .color(theme.muted)
                 .single_line()
                 .shrink_by(0.0),
         );
@@ -221,7 +221,7 @@ pub(crate) fn editorial_popover_header(
                 .child(
                     text(eyebrow)
                         .font(theme.micro)
-                        .color(theme.muted.alpha(0.82))
+                        .color(theme.muted)
                         .truncate()
                         .min_w(0.0),
                 )

@@ -3137,3 +3137,33 @@ fn issue_525_following_link_with_heading_fragment_scrolls_to_target_heading() {
         );
     }
 }
+
+#[test]
+fn chinese_editor_tab_and_navigation_expose_localized_names() {
+    let _locale = crate::i18n::with_test_locale("zh-CN");
+    let mut rt = TestWorkbench::new()
+        .with_files(&[("first.md", "Hi"), ("笔记.md", "# 标题\n")])
+        .open_markdown("first.md")
+        .open_markdown("笔记.md")
+        .boot((1100., 720.), false);
+    let id = rt.active_doc();
+    assert_eq!(
+        rt.element(&close_key(id)).label.as_deref(),
+        Some("关闭 笔记.md")
+    );
+    assert_eq!(
+        rt.element("document-tabs").label.as_deref(),
+        Some("打开的文档")
+    );
+    assert!(
+        rt.element(EDITOR_KEY)
+            .label
+            .unwrap()
+            .starts_with("编辑 笔记.md")
+    );
+    rt.open_navigation();
+    assert_eq!(
+        rt.element("activity-bar").label.as_deref(),
+        Some("工作台导航")
+    );
+}

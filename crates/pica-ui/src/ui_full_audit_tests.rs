@@ -287,6 +287,7 @@ struct FullUiHarness {
     dark: bool,
     zh: bool,
     agent_edit_seq: usize,
+    clipboard: Option<rune::ClipboardContent>,
     seen_ops: BTreeSet<UiAuditOp>,
     seen_surfaces: BTreeSet<String>,
     seen_modals: BTreeSet<String>,
@@ -353,6 +354,7 @@ impl FullUiHarness {
             dark,
             zh,
             agent_edit_seq: 0,
+            clipboard: None,
             seen_ops: BTreeSet::new(),
             seen_surfaces: BTreeSet::new(),
             seen_modals: BTreeSet::new(),
@@ -531,6 +533,17 @@ impl FullUiHarness {
             };
             let _ = crate::rich_editor::open_rich_editor_at(s, MAIN_WINDOW_KEY, blk_idx, off, tx);
         });
+    }
+
+    // Headless Rune has no OS clipboard. Preserve the actual copied content
+    // and settle the callbacks just as a desktop host would.
+    fn accept_copy(&mut self) {
+        if let Some(write) = self.rt.take_copy_request() {
+            self.clipboard = Some(write.content().clone());
+            if let Some(id) = write.id() {
+                self.rt.complete_copy(id, Ok(()));
+            }
+        }
     }
 
     fn apply_op(&mut self, op: UiAuditOp) {
@@ -777,10 +790,15 @@ impl FullUiHarness {
             }
             UiAuditOp::CopySelection => {
                 self.rt.press(crate::test_support::cmd_key('c'));
+                self.accept_copy();
             }
             UiAuditOp::CutAndPasteInPlace => {
                 self.rt.press(crate::test_support::cmd_key('x'));
+                self.accept_copy();
                 self.rt.press(crate::test_support::cmd_key('v'));
+                for request in self.rt.take_paste_requests() {
+                    self.rt.complete_paste(request.id, self.clipboard.clone());
+                }
             }
             UiAuditOp::FormatDocument => {
                 self.rt.update(|s, tx| {

@@ -939,7 +939,7 @@ pub(crate) fn render_virtual_diff_row(
                     .w(36.0)
                     .shrink_by(0.0)
                     .font(theme.mono_xs)
-                    .color(theme.muted.alpha(0.7))
+                    .color(theme.muted)
             };
             row()
                 .w_full()
@@ -998,7 +998,7 @@ pub(crate) fn render_split_diff_row(
                                 .w(32.0)
                                 .shrink_by(0.0)
                                 .font(theme.mono_xs)
-                                .color(theme.muted.alpha(0.7)),
+                                .color(theme.muted),
                         )
                         .child(
                             text(marker)

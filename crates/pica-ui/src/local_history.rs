@@ -195,6 +195,7 @@ pub(crate) struct HistoryWorkerStats {
     pub(crate) write_delay_ms: std::sync::atomic::AtomicU64,
 }
 
+mod queue;
 mod worker;
 
 /// Workspace-scoped local history timeline store (persisted incrementally under
@@ -204,6 +205,8 @@ mod worker;
 pub(crate) struct LocalHistoryStore {
     cache_dir: Option<PathBuf>,
     legacy_dir: Option<PathBuf>,
+    defer_until_use: bool,
+    pending_open: Option<HistoryCommand>,
     next_id: u64,
     by_path: BTreeMap<String, Vec<Arc<HistorySnapshot>>>,
     viewing: Option<String>,
@@ -224,6 +227,8 @@ impl Default for LocalHistoryStore {
         Self {
             cache_dir: None,
             legacy_dir: None,
+            defer_until_use: false,
+            pending_open: None,
             next_id: 1,
             by_path: BTreeMap::new(),
             viewing: None,
@@ -260,19 +265,18 @@ impl LocalHistoryStore {
         Self {
             cache_dir,
             legacy_dir,
-            next_id: 1,
-            by_path: BTreeMap::new(),
-            viewing: None,
-            ticket: std::sync::Arc::default(),
-            loading: false,
-            index: Vec::new(),
-            pending_warning: None,
-            preferred: None,
-            waker: std::sync::Arc::new(std::sync::Mutex::new(None)),
-            worker_tx: None,
-            update_rx: None,
-            #[cfg(test)]
-            stats: std::sync::Arc::new(HistoryWorkerStats::default()),
+            ..Self::default()
+        }
+    }
+
+    /// Single files share the user-local timeline for the same canonical
+    /// path, but do not inspect the parent folder's legacy workspace cache.
+    /// Merely opening a file should not create a persistent copy of it.
+    pub(crate) fn single_file(parent: &Path) -> Self {
+        Self {
+            legacy_dir: None,
+            defer_until_use: true,
+            ..Self::new(parent, false)
         }
     }
 
@@ -305,68 +309,6 @@ impl LocalHistoryStore {
     #[must_use]
     pub(crate) fn stats(&self) -> &std::sync::Arc<HistoryWorkerStats> {
         &self.stats
-    }
-
-    fn ensure_worker(&mut self) -> Option<&std::sync::mpsc::Sender<HistoryCommand>> {
-        if self.worker_tx.is_none() {
-            let (cmd_tx, cmd_rx) = std::sync::mpsc::channel();
-            let (update_tx, update_rx) = std::sync::mpsc::channel();
-            let worker = worker::HistoryWorkerState::new(self, update_tx);
-            if std::thread::Builder::new()
-                .name("pica-local-history".to_owned())
-                .spawn(move || worker.run(cmd_rx))
-                .is_ok()
-            {
-                self.worker_tx = Some(cmd_tx);
-                self.update_rx = Some(update_rx);
-            }
-        }
-        self.worker_tx.as_ref()
-    }
-
-    /// Enqueues an O(1) background baseline check/capture for `rel_path` using a
-    /// CoW-cloned [`pica_buffer::Rope`] (never converts text or reads disk on UI thread).
-    pub(crate) fn ensure_baseline_rope_async(&mut self, rel_path: &str, rope: pica_buffer::Rope) {
-        if let Some(tx) = self.ensure_worker() {
-            let _ = tx.send(HistoryCommand::EnsureBaseline {
-                rel_path: rel_path.to_owned(),
-                rope,
-                created_at_secs: now_unix_secs(),
-            });
-        }
-    }
-
-    /// Enqueues an O(1) background snapshot capture for `rel_path` using a
-    /// CoW-cloned [`pica_buffer::Rope`]. All string conversion, `chars().count()`,
-    /// deduplication, and incremental disk persistence run strictly off the UI
-    /// thread in FIFO order.
-    pub(crate) fn record_rope_async(
-        &mut self,
-        rel_path: &str,
-        rope: pica_buffer::Rope,
-        reason: HistoryReason,
-        select_on_ui: bool,
-    ) -> bool {
-        if rope.len() > MAX_SNAPSHOT_BYTES {
-            return false;
-        }
-        let preview = (self.viewing.as_deref() == Some(rel_path)).then(|| Preview {
-            ticket: std::sync::Arc::downgrade(&self.ticket),
-            preferred: self.preferred,
-        });
-        if let Some(tx) = self.ensure_worker() {
-            tx.send(HistoryCommand::Record {
-                preview,
-                rel_path: rel_path.to_owned(),
-                rope,
-                reason,
-                created_at_secs: now_unix_secs(),
-                select_on_ui,
-            })
-            .is_ok()
-        } else {
-            false
-        }
     }
 
     /// Enqueues a non-blocking load of persisted snapshots for `rel_path`.
@@ -528,7 +470,7 @@ impl LocalHistoryStore {
         if content.len() > MAX_SNAPSHOT_BYTES {
             return None;
         }
-        if self.is_disk_backed() {
+        if self.uses_worker() {
             self.record_rope_async(rel_path, pica_buffer::Rope::from(content), reason, false);
             return None;
         }

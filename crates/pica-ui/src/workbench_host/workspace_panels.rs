@@ -82,7 +82,7 @@ impl WorkbenchState {
             ctx.window.sub.sidebar_tab = SidebarTab::Search;
             ctx.window.sub.sync_visibility(ctx.workspace);
         });
-        tx.focus(crate::workspace_search::SEARCH_FIELD_KEY, false);
+        tx.focus_when_shown(crate::workspace_search::SEARCH_FIELD_KEY, false);
     }
 }
 

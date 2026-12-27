@@ -4,3 +4,5 @@ mod dialogs;
 mod mutations;
 mod navigation;
 mod state;
+
+pub(super) use state::format_workspace_error;

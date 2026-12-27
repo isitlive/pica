@@ -112,7 +112,7 @@ where
         .px(10.0)
         .py(6.0)
         .fill(palette.paper)
-        .radius(6.0)
+        .clip_rounded(6.0)
         .focus_ring(1.5, 1.0, palette.accent)
         .on_edit({
             let lens = Rc::clone(&lens);

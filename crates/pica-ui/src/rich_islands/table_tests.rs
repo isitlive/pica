@@ -806,3 +806,93 @@ fn table_rich_cells_support_br_multiline_links_images_sup_sub_math_display_and_s
         "Mod+Click on link cell must open link without entering cell edit mode"
     );
 }
+
+#[test]
+fn editing_wide_tables_reveals_the_whole_cell_in_each_direction() {
+    use crate::test_support::{TestRuntime, TestWorkbench, shift_key};
+    use rune::Key;
+    let md = "| 名字 | 说明 | 状态 | 负责人 | 备注 |\n| :--- | --- | --- | --- | --- |\n| 测试 | EnglishWordsThatHaveNoSpacesAtAllInThisSentence | 进行中 | 李 | 第一阶段 |\n| 公式 | 测试 | 已完成 | 周 | 第二阶段 |";
+    let mut rt = TestWorkbench::new()
+        .with_file("table.md", md)
+        .enable_all_plugins()
+        .open_markdown("table.md")
+        .live()
+        .boot_strict((560., 400.), false);
+    rt.focus_editor();
+    rt.place_caret_at("EnglishWords");
+    rt.settle();
+    let grid = rt
+        .elements()
+        .into_iter()
+        .filter(|e| !e.exiting)
+        .filter_map(|e| e.key)
+        .find(|k| k.ends_with("-grid-frame"))
+        .unwrap();
+    let check = |rt: &TestRuntime, row: usize, col: usize| {
+        let key = format!("{}-r{row}-c{col}", grid.trim_end_matches("-grid-frame"));
+        let [left, _, width, _] = rt.element_rect(&grid);
+        let [x, _, w, _] = rt.element_rect(&key);
+        assert_eq!(rt.main_win().sub.table_menu.active_cell, Some((row, col)));
+        assert!(
+            w > 0. && x >= left - 1. && x + w <= left + width + 1.,
+            "{key}: {x}+{w} outside {left}+{width}"
+        );
+    };
+    for col in 2..5 {
+        rt.press_key(Key::Tab);
+        rt.settle();
+        check(&rt, 1, col);
+    }
+    rt.press_key(Key::Down);
+    rt.settle();
+    check(&rt, 2, 4);
+    rt.press_key(Key::Up);
+    rt.settle();
+    check(&rt, 1, 4);
+    for col in (2..4).rev() {
+        rt.press(shift_key(Key::Tab));
+        rt.settle();
+        check(&rt, 1, col);
+    }
+    rt.press_key(Key::Text("xyz".into()));
+    rt.settle();
+    assert!(rt.active_text().contains("xyz进行中"));
+    check(&rt, 1, 2);
+    rt.press_cmd('z');
+    rt.settle();
+    assert_eq!(rt.active_text(), md);
+    check(&rt, 1, 2);
+}
+
+#[test]
+fn scrolling_to_document_end_keeps_the_final_table_row_visible() {
+    use crate::test_support::TestWorkbench;
+    let md = format!(
+        "{}| Name | Value |\n| --- | --- |\n| Bottom | 123 |\n",
+        "Text\n\n".repeat(18)
+    );
+    let mut rt = TestWorkbench::new()
+        .with_file("table.md", &md)
+        .enable_all_plugins()
+        .open_markdown("table.md")
+        .live()
+        .boot_strict((560., 400.), false);
+    for height in [400., 420., 640., 800.] {
+        rt.resize_settled((560., height), 1.);
+        rt.scroll_wheel("document-scroll", 6, -500.);
+        rt.settle();
+        let cell = rt
+            .elements()
+            .into_iter()
+            .filter(|e| !e.exiting)
+            .filter_map(|e| e.key)
+            .find(|k| k.ends_with("-r1-c0"))
+            .unwrap();
+        let [_, top, _, span] = rt.element_rect("document-scroll");
+        let [_, y, _, h] = rt.element_rect(&cell);
+        assert!(
+            y >= top - 1. && y + h <= top + span + 1.,
+            "height {height}: row at {y}+{h}, viewport {top}+{span}"
+        );
+    }
+}

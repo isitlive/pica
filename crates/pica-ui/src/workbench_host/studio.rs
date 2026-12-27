@@ -12,8 +12,16 @@ use crate::syntax_studio::{
     save_workspace_rules_atomic,
 };
 
-fn preview_owner(window_key: &str) -> String {
-    format!("syntax-studio:{window_key}")
+impl crate::state::WindowState {
+    /// A draft belongs to this window. Its live preview only owns the shared
+    /// settings session while the studio is visible.
+    pub(super) fn set_studio_visible(&mut self, visible: bool) {
+        if self.syntax_studio.is_open() && !visible {
+            self.settings_panel.set_studio_preview(None);
+            self.syntax_studio.pending_guard = None;
+        }
+        self.syntax_studio.open = visible;
+    }
 }
 
 /// Opens the independent Syntax Studio surface synchronized with committed
@@ -38,6 +46,13 @@ pub(crate) fn open_syntax_studio(
         ctx.window.sub.open_tool(PaneTab::SyntaxStudio);
         ctx.window.sub.sync_visibility(ctx.workspace);
     });
+    if state
+        .windows
+        .get(window_key)
+        .is_some_and(|w| w.syntax_studio.is_dirty())
+    {
+        sync_studio_preview(state, window_key);
+    }
     if let Some(tx) = tx {
         crate::window::sync_launcher_window_size(state, window_key, tx);
         tx.focus_when_shown(crate::syntax_studio::STUDIO_SCOPE_KEY, false);
@@ -238,36 +253,29 @@ fn complete_guard(
 }
 
 fn sync_studio_preview(state: &mut WorkbenchState, window_key: &str) {
-    let Some((scope, draft_global)) = state.with_window(window_key, |w| {
-        (w.syntax_studio.scope, w.syntax_studio.draft_global.clone())
-    }) else {
-        return;
-    };
-    if scope == StudioScope::Global {
-        let committed = state.settings_session().borrow().settings().clone();
-        let next = draft_global.apply_onto(&committed);
-        let owner = preview_owner(window_key);
-        let _ = state.settings_session().borrow_mut().preview(owner, next);
+    if let Some(w) = state.windows.get(window_key)
+        && w.syntax_studio.scope == StudioScope::Global
+        && w.syntax_studio.is_open()
+    {
+        let next = w.syntax_studio.is_dirty().then(|| {
+            w.syntax_studio
+                .draft_global
+                .apply_onto(state.settings_session().borrow().settings())
+        });
+        w.settings_panel.set_studio_preview(next);
     }
     invalidate_all_window_caches(state);
 }
 
-fn discard_active_studio_scope(state: &mut WorkbenchState, window_key: &str) {
-    let scope = state
-        .with_window_mut(window_key, |w| {
-            let sc = w.syntax_studio.scope;
-            w.syntax_studio.discard_active_scope();
-            sc
-        })
-        .unwrap_or(StudioScope::Global);
-    if scope == StudioScope::Global {
-        let owner = preview_owner(window_key);
-        let _ = state.settings_session().borrow_mut().cancel_preview(&owner);
-    }
+pub(super) fn discard_active_studio_scope(state: &mut WorkbenchState, window_key: &str) {
+    state.with_window_mut(window_key, |w| {
+        w.syntax_studio.discard_active_scope();
+        w.settings_panel.set_studio_preview(None);
+    });
     invalidate_all_window_caches(state);
 }
 
-fn save_active_studio_scope(
+pub(super) fn save_active_studio_scope(
     state: &mut WorkbenchState,
     window_key: &str,
     tx: Option<&mut Tx>,
@@ -363,10 +371,8 @@ fn save_active_studio_scope(
 }
 
 fn finish_close_studio(state: &mut WorkbenchState, window_key: &str, tx: Option<&mut Tx>) {
-    let owner = preview_owner(window_key);
-    let _ = state.settings_session().borrow_mut().cancel_preview(&owner);
     state.with_window_ctx(window_key, |ctx| {
-        ctx.window.syntax_studio.open = false;
+        ctx.window.set_studio_visible(false);
         ctx.window.syntax_studio.pending_guard = None;
         ctx.window.sub.dock.close_singleton(&PaneTab::SyntaxStudio);
         if ctx.window.sub.dock.active_tab().is_none() {

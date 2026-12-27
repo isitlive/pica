@@ -100,34 +100,7 @@ pub(super) fn typography_wide_view<S: 'static>(
         .py(16.0)
         .gap(16.0)
         .scroll(ScrollSpec::default())
-        .child(field_group(
-            tr("settings.typography_group_text"),
-            &TEXT_FIELDS,
-            panel,
-            theme,
-            Rc::clone(&lens),
-            120.0,
-        ))
-        .child(divider(theme))
-        .child(field_group(
-            tr("settings.typography_group_page"),
-            &PAGE_FIELDS,
-            panel,
-            theme,
-            Rc::clone(&lens),
-            120.0,
-        ))
-        .child(divider(theme))
-        .child(crate::style_customizer::font_families_section(
-            panel,
-            theme,
-            Rc::clone(&lens),
-        ))
-        .child(divider(theme))
-        .child(margin_group(panel, theme, Rc::clone(&lens)))
-        .child(crate::style_customizer::syntax_studio_typography_link_card(
-            theme, lens,
-        ));
+        .children(typography_controls(panel, theme, lens, 120.0));
     if let Some(notice) = panel.notice() {
         controls_body = controls_body.child(
             text(notice.message)
@@ -169,7 +142,6 @@ pub(super) fn typography_compact_view<S: 'static>(
     lens: PanelLens<S>,
 ) -> El {
     let typo = &applied.typography;
-    let reset_lens = Rc::clone(&lens);
     let header = row()
         .w_full()
         .min_w(0.0)
@@ -192,7 +164,7 @@ pub(super) fn typography_compact_view<S: 'static>(
                         .wrap_anywhere(),
                 ),
         )
-        .child(reset_button(theme, reset_lens));
+        .child(reset_button(theme, Rc::clone(&lens)));
 
     col()
         .key("settings-card-typography")
@@ -217,34 +189,28 @@ pub(super) fn typography_compact_view<S: 'static>(
                     true,
                 )),
         )
-        .child(field_group(
-            tr("settings.typography_group_text"),
-            &TEXT_FIELDS,
-            panel,
-            theme,
-            Rc::clone(&lens),
-            132.0,
-        ))
-        .child(divider(theme))
-        .child(field_group(
-            tr("settings.typography_group_page"),
-            &PAGE_FIELDS,
-            panel,
-            theme,
-            Rc::clone(&lens),
-            132.0,
-        ))
-        .child(divider(theme))
-        .child(crate::style_customizer::font_families_section(
-            panel,
-            theme,
-            Rc::clone(&lens),
-        ))
-        .child(divider(theme))
-        .child(margin_group(panel, theme, Rc::clone(&lens)))
-        .child(crate::style_customizer::syntax_studio_typography_link_card(
-            theme, lens,
-        ))
+        .children(typography_controls(panel, theme, lens, 132.0))
+}
+
+fn typography_controls<S: 'static>(
+    panel: &SettingsPanel,
+    theme: WorkbenchTheme,
+    lens: PanelLens<S>,
+    width: f32,
+) -> [El; 8] {
+    let fields = |title, entries: &[TypographyField]| {
+        field_group(tr(title), entries, panel, theme, Rc::clone(&lens), width)
+    };
+    [
+        fields("settings.typography_group_text", &TEXT_FIELDS),
+        divider(theme),
+        fields("settings.typography_group_page", &PAGE_FIELDS),
+        divider(theme),
+        crate::style_customizer::font_families_section(panel, theme, Rc::clone(&lens)),
+        divider(theme),
+        margin_group(panel, theme, Rc::clone(&lens)),
+        crate::style_customizer::syntax_studio_typography_link_card(theme, lens),
+    ]
 }
 
 fn preview_header<S: 'static>(
@@ -371,6 +337,8 @@ fn paper_sheet(
     compact: bool,
 ) -> El {
     let mut column = col()
+        .role("region")
+        .label(tr("settings.typography_preview"))
         .w_full()
         .max_w(typo.max_line_width)
         .min_w(0.0)
@@ -601,16 +569,16 @@ fn preview_block_row(
     let gutter_child = if let Some(level) = merged_badge {
         heading_pill(if level == 1 { "H1" } else { "H2" }, theme)
     } else {
-        let alpha = match typo.live_line_numbers {
-            LiveLineNumbersMode::SubtleAlways => 0.45,
-            LiveLineNumbersMode::FocusHover => 0.24,
-            LiveLineNumbersMode::Off => 0.0,
-        };
-        text(line_no.to_string())
+        let number = text(line_no.to_string())
             .font(theme.mono_xs)
-            .color(theme.muted.alpha(alpha))
+            .color(theme.muted)
             .shrink_by(0.0)
-            .a11y_hidden()
+            .a11y_hidden();
+        if typo.live_line_numbers == LiveLineNumbersMode::FocusHover {
+            number.group_opacity(0., 1.)
+        } else {
+            number
+        }
     };
     row()
         .w_full()
@@ -641,11 +609,12 @@ fn field_group<S: 'static>(
         .min_w(0.0)
         .gap(10.0)
         .child(group_label(title, theme));
+    let target = super::typography_target(panel.search_query());
     for &field in fields {
         let edit_lens = Rc::clone(&lens);
         let change_lens = Rc::clone(&lens);
         let commit_lens = Rc::clone(&lens);
-        group = group.child(setting_item::number_item(
+        let mut item = setting_item::number_item(
             SettingItemMeta::new(field.key(), field.label()),
             panel.number_state(field),
             None,
@@ -662,7 +631,11 @@ fn field_group<S: 'static>(
                     commit_lens(host).preview_draft();
                 }
             },
-        ));
+        );
+        if target == Some(field.key()) {
+            item = item.radius(5.).fill(theme.accent.alpha(0.09));
+        }
+        group = group.child(item);
     }
     group
 }

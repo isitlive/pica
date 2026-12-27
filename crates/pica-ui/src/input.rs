@@ -554,6 +554,7 @@ fn reveal_after_edit(window: &WindowViewMut<'_>, tx: &mut Tx) {
     if let Some(row) = crate::editor_motion::offscreen_caret_vrow_key(window) {
         tx.scroll_into_view_in(window.window.active_scroll_key(), row);
     }
+    window.window.sub.table_menu.reveal_cell(window, tx);
     reveal_caret(tx);
 }
 

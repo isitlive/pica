@@ -255,6 +255,7 @@ fn headless_rune_view_renders_virtual_rows_and_handles_commands() {
         view(
             s,
             WorkbenchTheme::new(false),
+            960.,
             |s: &Host| &s.problems,
             |s: &mut Host, cmd, _tx| {
                 let actions = s.problems.handle_command(cmd, &mut s.workspace);
@@ -468,4 +469,68 @@ fn a_late_active_scan_is_rescheduled_if_its_revision_changed_before_poll() {
     });
     assert_eq!(state.active_revision, Some(rev));
     assert!(!state.active_rows.is_empty());
+}
+
+#[test]
+fn narrow_problems_pane_keeps_rows_visible_and_can_reveal_the_last_diagnostic() {
+    use crate::test_support::{TestWorkbench, has_live_key};
+    let mut bench = TestWorkbench::new()
+        .unwatched()
+        .with_file("clean.md", "# Clean\n");
+    for n in 0..28 {
+        bench = bench.with_file(&format!("broken{n:02}.md"), format!("Item {n}   \n"));
+    }
+    let mut rt = bench
+        .open_markdown("clean.md")
+        .live()
+        .boot_strict((560., 400.), false);
+    rt.press_cmd('\\');
+    rt.settle();
+    rt.with_tx(|state, tx| {
+        crate::workbench_host::dispatch_command_effect(
+            state,
+            crate::state::MAIN_WINDOW_KEY,
+            crate::commands::CommandEffect::OpenProblems,
+            tx,
+        )
+    });
+    assert!(rt.settle_until(4000, 10, |r| has_live_key(r, "problem-jump-0-0")));
+    rt.settle();
+    let slot = rt.main_win().sub.dock.active_pane.key();
+    let [x, _, w, _] = rt.element_rect(&format!("{slot}-tabs"));
+    let [tab_x, _, tab_w, _] = rt.element_rect(&format!("{slot}-tab-page:problems"));
+    assert!(
+        tab_x >= x - 1. && tab_x + tab_w <= x + w + 1.,
+        "{tab_x}+{tab_w} in {x}+{w}"
+    );
+    let [_, top, width, height] = rt.element_rect(PROBLEMS_SCROLL_KEY);
+    assert!(width < 300. && height > 90., "{width}×{height}");
+    assert!(rt.element(PROBLEMS_PAGE_KEY).focused);
+    for (key, index) in [
+        (rune::Key::End, 27),
+        (rune::Key::Home, 0),
+        (rune::Key::Down, 1),
+        (rune::Key::Up, 0),
+        (rune::Key::End, 27),
+    ] {
+        rt.press_key(key);
+        rt.settle_frames(60);
+        let id = format!("problem-jump-{index}-0");
+        let jump = rt.element(&id);
+        let label = jump.label.unwrap();
+        assert!(
+            label.contains("VML001")
+                && label.contains(&crate::i18n::tr("problems.severity_warning")),
+            "{label}"
+        );
+        assert!(jump.focused, "{id}");
+        let [_, y, _, h] = rt.element_rect(&id);
+        assert!(
+            y >= top - 1. && y + h <= top + height + 1.,
+            "{id} {y}+{h} in {top}+{height}"
+        );
+    }
+    rt.press_key(rune::Key::Enter);
+    rt.settle();
+    assert!(rt.doc_text(rt.active_doc()).starts_with("Item 27"));
 }

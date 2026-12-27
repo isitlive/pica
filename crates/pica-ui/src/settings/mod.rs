@@ -22,7 +22,10 @@ mod forms;
 mod panel;
 mod panel_actions;
 mod panel_plugins;
+mod search;
 mod session;
+
+pub(crate) use search::typography_target;
 mod typography_rail;
 mod typography_view;
 mod updates;

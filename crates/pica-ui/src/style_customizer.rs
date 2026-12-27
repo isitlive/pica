@@ -310,6 +310,14 @@ pub(crate) fn font_families_section<S: 'static>(
     theme: WorkbenchTheme,
     lens: PanelLens<S>,
 ) -> El {
+    let highlight = crate::settings::typography_target(panel.search_query());
+    let border = |key| {
+        if highlight == Some(key) {
+            theme.accent
+        } else {
+            theme.rule
+        }
+    };
     let cur_sans = panel.draft().typography.font_family.as_deref();
     let cur_mono = panel.draft().typography.mono_font_family.as_deref();
 
@@ -392,7 +400,7 @@ pub(crate) fn font_families_section<S: 'static>(
         .px(9.0)
         .py(5.0)
         .fill(theme.canvas)
-        .outline(1.0, 0.0, theme.rule)
+        .outline(1.0, 0.0, border("settings-font-family-input"))
         .radius(6.0)
         .focus_ring(1.5, 1.0, focus_color(theme))
         .on_edit(move |host| sans_edit_l(host).font_family_edit())
@@ -418,7 +426,7 @@ pub(crate) fn font_families_section<S: 'static>(
         .px(9.0)
         .py(5.0)
         .fill(theme.canvas)
-        .outline(1.0, 0.0, theme.rule)
+        .outline(1.0, 0.0, border("settings-mono-font-family-input"))
         .radius(6.0)
         .focus_ring(1.5, 1.0, focus_color(theme))
         .on_edit(move |host| mono_edit_l(host).mono_font_family_edit())

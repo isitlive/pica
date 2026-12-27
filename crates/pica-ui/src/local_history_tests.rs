@@ -658,3 +658,66 @@ fn unchanged_history_shows_the_version_without_redundant_diff_controls() {
     assert!(!rt.has_key("history-diff-mode-group"));
     assert!(!rt.has_key("history-restore-full-btn"));
 }
+
+#[test]
+fn interactive_open_captures_original_before_first_save_even_without_viewing_history() {
+    use crate::state::MAIN_WINDOW_KEY;
+    let mut rt = crate::test_support::TestWorkbench::new()
+        .with_file("before.md", "原始文档\n")
+        .boot((960., 640.), false);
+    rt.update(|s, tx| {
+        crate::workbench_host::open_workspace_path(s, MAIN_WINDOW_KEY, "before.md", false, tx)
+            .unwrap();
+    });
+    let store = &mut rt.main_win_mut().sub.local_history;
+    assert_eq!(store.snapshots("before.md")[0].content, "原始文档\n");
+    assert!(store.record_rope_async(
+        "before.md",
+        Rope::from("after"),
+        HistoryReason::Saved,
+        false
+    ));
+    store.flush_for_test();
+    let entries = store.snapshots("before.md");
+    assert_eq!(entries.len(), 2);
+    assert_eq!(entries[0].content, "after");
+    assert_eq!(entries[1].reason, HistoryReason::Opened);
+    assert_eq!(entries[1].content, "原始文档\n");
+}
+
+#[test]
+fn standalone_history_defers_copy_until_edit_and_survives_reopen() {
+    let dir = tempfile::TempDir::new().unwrap();
+    let cache = dir.path().join("data/history");
+    let mut store = LocalHistoryStore::new_with_cache_dir(cache.clone(), None);
+    store.defer_until_use = true;
+    store.capture_opened("sample.md", &pica_buffer::Rope::from("original 原文"));
+    store.capture_opened("sample.md", &pica_buffer::Rope::from("already edited"));
+    store.flush_for_test();
+    assert!(!cache.exists());
+    store.begin_editing();
+    assert!(store.record_rope_async(
+        "sample.md",
+        pica_buffer::Rope::from("new"),
+        HistoryReason::Saved,
+        false
+    ));
+    store.flush_for_test();
+    drop(store);
+    let mut reopened = LocalHistoryStore::new_with_cache_dir(cache, None);
+    reopened.request_load_async("sample.md");
+    reopened.flush_for_test();
+    let entries = reopened.rows("sample.md");
+    assert_eq!(entries.len(), 2);
+    assert_eq!(entries[1].reason, HistoryReason::Opened);
+    let original = entries[1].id;
+    drop(entries);
+    reopened.preview(original);
+    reopened.flush_for_test();
+    assert!(
+        reopened
+            .snapshots("sample.md")
+            .iter()
+            .any(|s| s.content == "original 原文")
+    );
+}

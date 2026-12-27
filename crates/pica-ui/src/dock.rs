@@ -154,6 +154,8 @@ pub(crate) struct ClosedTab {
     pub tab: pica_settings::TabSession,
 }
 
+mod geometry;
+pub(crate) use geometry::{DIVIDER, MIN_COLUMN, minimum_width};
 mod pane;
 pub(crate) use pane::DockPane;
 
@@ -171,8 +173,6 @@ pub(crate) struct WindowDock {
     pub history: History<NavPlace>,
     /// Recently closed tabs stack (`Mod+Shift+T`).
     pub closed: ClosedStack<ClosedTab>,
-    /// Last measured pixel width of each open pane slot (`{slot.key()}-content`).
-    pub measured_pane_widths: BTreeMap<PaneSlotId, f32>,
 }
 
 impl Default for WindowDock {
@@ -195,7 +195,6 @@ impl WindowDock {
             active_pane: root,
             history: History::new(HISTORY_CAP),
             closed: ClosedStack::new(CLOSED_CAP),
-            measured_pane_widths: BTreeMap::new(),
         }
     }
 
@@ -209,47 +208,6 @@ impl WindowDock {
     #[must_use]
     pub(crate) fn pane_count(&self) -> usize {
         self.panes.len()
-    }
-
-    /// Side-by-side editors share the available width. Stacked panes share
-    /// their column, so a vertical split need not hide document tools.
-    #[must_use]
-    pub(crate) fn columns(&self) -> usize {
-        fn count(node: &rune_kit::DockNode<PaneSlotId>) -> usize {
-            use rune_kit::{DockAxis, DockNode};
-            match node {
-                DockNode::Leaf(_) => 1,
-                DockNode::Split {
-                    axis,
-                    first,
-                    second,
-                    ..
-                } => match axis {
-                    DockAxis::Horizontal => count(first) + count(second),
-                    DockAxis::Vertical => count(first).max(count(second)),
-                },
-            }
-        }
-        self.layout.root().map_or(1, count)
-    }
-
-    /// Resolves the logical pixel width of `slot`, preferring Rune's live measured
-    /// slot width and falling back cleanly to `total_main_w / columns` on Frame 0.
-    #[must_use]
-    pub(crate) fn slot_width(&self, slot: Option<PaneSlotId>, total_main_w: f32) -> f32 {
-        if let Some(measured) = slot
-            .and_then(|s| self.measured_pane_widths.get(&s).copied())
-            .filter(|w| w.is_finite() && *w >= 120.0)
-        {
-            return measured;
-        }
-        let count = self.columns();
-        if count > 1 {
-            let split_gutters = (count.saturating_sub(1) as f32) * 6.0;
-            ((total_main_w - split_gutters) / count as f32).max(180.0)
-        } else {
-            total_main_w
-        }
     }
 
     /// Whether splitting into an additional pane is allowed (`< MAX_PANES`).
@@ -302,6 +260,7 @@ impl WindowDock {
         self.next_id = self.next_id.saturating_add(1);
         self.panes.insert(id, DockPane::new());
         let _ = self.layout.dock_at_leaf(id, &target, edge, 0.5);
+        self.balance_new_split(id);
         self.active_pane = id;
         Some(id)
     }
@@ -312,7 +271,6 @@ impl WindowDock {
             return None;
         }
         let removed = self.panes.remove(&target)?;
-        self.measured_pane_widths.remove(&target);
         let _ = self.layout.remove(&target);
         if self.active_pane == target
             && let Some(&next) = self.layout.panes().first()

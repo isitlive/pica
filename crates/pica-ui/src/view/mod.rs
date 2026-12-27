@@ -187,7 +187,7 @@ pub(crate) fn view(state: &WorkbenchState, cx: &mut Cx<WorkbenchState>) -> El {
                 let mut strip = row()
                     .key("document-tabs")
                     .role("tablist")
-                    .label("Open documents")
+                    .label(crate::i18n::tr("a11y.open_documents"))
                     .w(0.0)
                     .grow(1.0)
                     .shrink()
@@ -388,7 +388,7 @@ pub(crate) fn view(state: &WorkbenchState, cx: &mut Cx<WorkbenchState>) -> El {
     );
     let workbench = col()
         .key("workbench")
-        .label("Pica writing workspace")
+        .label(crate::i18n::tr("a11y.workspace"))
         .w_full()
         .h_full()
         .fill(theme.canvas)

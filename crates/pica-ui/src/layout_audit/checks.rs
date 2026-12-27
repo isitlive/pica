@@ -1307,6 +1307,25 @@ pub(super) fn audit_universal_text_box_containment(
         let box_w = if el.moving { el.target[2] } else { r.w };
         let inner_w = (box_w - el.inset[0] - el.inset[2]).max(0.0);
 
+        // A one-line search input pans its text like a textbox. Check the
+        // visible editing position, not the width of the full query string.
+        if el.role == "searchbox" && el.clips && !el.focused {
+            continue;
+        }
+        if el.role == "searchbox"
+            && el.focused
+            && let Some(caret) = el.caret
+        {
+            let caret = AuditRect::from_raw(caret);
+            if !r.contains(caret, TOL) {
+                report.push(
+                    "search_caret_out_of_bounds",
+                    format!("{k}: caret {} outside {}", rect_fmt(caret), rect_fmt(r)),
+                );
+            }
+            continue;
+        }
+
         // 12a. Actual painted Parley text width must fit inside its own element box
         // (unless Rune truncates/elides it cleanly to the box width).
         if let Some([tw, _th]) = el.text_size

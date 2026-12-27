@@ -397,7 +397,15 @@ pub(super) fn overwrite_banner<S: 'static>(
             .font(theme.ui)
             .color(theme.ink),
     )
-    .child(detail_wrap(message, theme.muted, theme))
+    .child(
+        col()
+            .w_full()
+            .min_w(0.)
+            .max_h(62.)
+            .key("export-overwrite-name")
+            .scroll(rune::ScrollSpec::default())
+            .child(detail_wrap(message, theme.muted, theme)),
+    )
     .child(
         row()
             .w_full()

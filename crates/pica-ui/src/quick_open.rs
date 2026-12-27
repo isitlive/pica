@@ -184,6 +184,20 @@ impl QuickOpen {
         &self.rows
     }
 
+    /// A notebook grants access to its tabs, not to the rest of their parent directory.
+    pub(crate) fn open_tabs(&mut self, workspace: &WorkspaceSession, paths: Vec<WorkspacePath>) {
+        self.close();
+        self.open = true;
+        self.tab = QuickOpenTab::All;
+        self.query = TextEdit::new("");
+        self.generation = self.generation.saturating_add(1);
+        self.recents.clear();
+        self.starred.clear();
+        self.all_files = Arc::new(paths);
+        self.index = Some(Arc::new(NoteIndex::new(workspace)));
+        self.schedule_rank();
+    }
+
     /// Opens Quick Open with workspace starred notes ranked first on empty query,
     /// plus off-thread H1 title, `##` heading, and opening-lines preview indexing.
     pub(crate) fn open_with_starred(
@@ -474,7 +488,7 @@ fn make_row(
 }
 
 mod view;
-pub(crate) use view::view_with_width;
+pub(crate) use view::view;
 
 #[cfg(test)]
 #[path = "quick_open_tests.rs"]

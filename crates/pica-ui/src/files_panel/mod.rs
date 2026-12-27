@@ -359,7 +359,7 @@ fn path_error(key: &str, path: &WorkspacePath, error: &dyn std::fmt::Display) ->
 
 fn create_error(kind: CreateKind, error: &WorkspaceError) -> String {
     let noun = kind.noun();
-    tr_fmt!("files.create_failed", kind => noun.clone(), error => error)
+    tr_fmt!("files.create_failed", kind => noun, error => panel_ops::format_workspace_error(error))
 }
 
 fn move_refusal_message(refusal: MoveRefusal) -> String {

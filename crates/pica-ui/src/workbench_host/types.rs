@@ -230,10 +230,19 @@ pub(crate) struct TabContextMenuState {
     pub pos: [f32; 2],
 }
 
+/// Editor drafts have independent persistence and must never be saved into Markdown.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum UnsavedContent {
+    Documents,
+    Comments,
+    SyntaxStudio { owner: String },
+}
+
 /// Active Unsaved Changes modal prompt waiting for Save / Don't Save / Cancel.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct UnsavedPrompt {
-    /// Dirty documents that still require a user decision.
+    pub content: UnsavedContent,
+    /// Affected documents, including the owners of unsent comments or replies.
     pub documents: Vec<DocumentId>,
     /// Deferred destructive action to resume if the user chooses Save or Don't Save.
     pub action: PendingDirtyAction,

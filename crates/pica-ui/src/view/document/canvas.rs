@@ -340,9 +340,7 @@ fn document_view_inner(
         .motion(rune::Spring::NONE)
         .instant_changes()
         .role("document")
-        .label(format!(
-            "Edit {path}. Keyboard editing; pointer clicks place the caret, dragging selects."
-        ))
+        .label(crate::i18n::tr_fmt!("a11y.editor",path=>path))
         .focusable(true)
         .w_full()
         .min_h(260.0)
@@ -467,9 +465,13 @@ fn document_view_inner(
         .pl(page_rail.left_outer_pad)
         .pr(page_rail.right_outer_pad)
         .pt(32.0)
-        // Generous typewriter bottom breathing room so writing at the end
-        // of a document glides naturally instead of pinning against the bezel.
-        .pb(240.0)
+        // Limit the writing margin to roughly a third of the editing area.
+        // A fixed 240pt can push even the last paragraph out of a short window.
+        .pb(if projection.is_read_only() {
+            32.
+        } else {
+            ((state.window.sub.viewport_height - 144.) / 3.).clamp(40., 240.)
+        })
         .child(body);
     let editor = editor.child(reading_col.self_center());
 
@@ -495,7 +497,7 @@ fn document_view_inner(
     let mut scroll_viewport = col()
         .key(scroll_key.clone())
         .role("region")
-        .label(format!("Document: {path}"))
+        .label(crate::i18n::tr_fmt!("a11y.document",path => path))
         .w_full()
         .grow(1.0)
         .min_h(0.0)

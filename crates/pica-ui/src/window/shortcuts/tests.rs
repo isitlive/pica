@@ -485,3 +485,279 @@ fn full_state_graph_closure_exposes_g1_to_g6_nodes_and_traces_in_status_json() {
     );
     assert!(rt.doc_text(doc_id).contains("你好"));
 }
+
+#[test]
+fn notebook_search_shortcuts_focus_inputs_without_searching_sibling_files() {
+    use crate::workbench_host::WindowSessionMode;
+    for mode in [
+        WindowSessionMode::SingleFile {
+            file_rel: "first.md".into(),
+        },
+        WindowSessionMode::QuickNote {
+            session_placeholders: Default::default(),
+        },
+    ] {
+        let mut rt = note();
+        let doc = rt.active_doc();
+        rt.main_win_mut().sub.session_mode = mode;
+        rt.focus_editor();
+        rt.press_cmd('a');
+        rt.press_cmd('p');
+        rt.settle();
+        assert!(rt.element(crate::quick_open::QUICK_OPEN_QUERY_KEY).focused);
+        assert!(rt.settle_until(3000, 2, |r| {
+            !r.state.windows[crate::state::MAIN_WINDOW_KEY]
+                .sub
+                .quick_open
+                .rows()
+                .is_empty()
+        }));
+        assert!(
+            rt.main_win()
+                .sub
+                .quick_open
+                .rows()
+                .iter()
+                .all(|r| r.path == "first.md")
+        );
+        rt.press_key(Key::Text("second".to_owned()));
+        rt.press_key(Key::Escape);
+        rt.settle();
+        rt.focus_editor();
+        rt.press(crate::test_support::shortcut_shift_key('f'));
+        rt.settle();
+        assert!(rt.element(crate::find::QUERY_KEY).focused);
+        rt.press_cmd('a');
+        rt.press_key(Key::Text("topic".to_owned()));
+        assert_eq!(rt.doc_text(doc), "# First");
+        assert!(!rt.state.workspace.document(doc).unwrap().is_dirty());
+    }
+}
+
+#[test]
+fn workspace_search_keeps_focus_across_the_docked_width_threshold() {
+    use crate::workspace_search::SEARCH_FIELD_KEY;
+    for (initial, next) in [(781., 900.), (782., 640.), (900., 640.)] {
+        let mut rt = note();
+        let doc = rt.active_doc();
+        rt.press_cmd('\\');
+        rt.resize_settled((initial, 550.), 1.);
+        assert_eq!(rt.main_win().sub.dock.pane_count(), 2);
+        rt.focus_editor();
+        rt.press_cmd('a');
+        rt.press(crate::test_support::shortcut_shift_key('f'));
+        rt.settle();
+        assert!(rt.element(SEARCH_FIELD_KEY).focused);
+        rt.resize_settled((next, 550.), 1.);
+        assert!(rt.element(SEARCH_FIELD_KEY).focused);
+        rt.press_cmd('a');
+        rt.press_key(Key::Text("topic".to_owned()));
+        assert_eq!(rt.doc_text(doc), "# First");
+        assert_eq!(rt.main_win().search_host.search().query(), "topic");
+        rt.press_key(Key::Text(
+            " long query that should scroll horizontally in the search box".into(),
+        ));
+        rt.settle();
+        let field = rt.element(SEARCH_FIELD_KEY);
+        let [x, _, w, _] = field.rect;
+        let [cx, _, _, _] = field.caret.unwrap();
+        assert!(field.single_line_scroll > 0. && cx >= x && cx <= x + w);
+        assert_eq!(rt.doc_text(doc), "# First");
+        rt.press_cmd('a');
+        rt.press_key(Key::Text("topic".into()));
+        assert_eq!(rt.main_win().search_host.search().query(), "topic");
+        rt.press_key(Key::Escape);
+        rt.settle();
+        assert!(!rt.has_key(SEARCH_FIELD_KEY));
+    }
+}
+
+#[test]
+fn quick_open_results_fit_and_reveal_the_selected_row_at_minimum_height() {
+    let mut wb = TestWorkbench::new()
+        .with_file("note.md", "sample")
+        .open_markdown("note.md");
+    for i in 0..25 {
+        wb = wb.with_file(&format!("meeting-{i:02}.md"), "topic");
+    }
+    let mut rt = wb.boot_strict((640., 420.), false);
+    rt.press_cmd('p');
+    rt.press_key(Key::Text("meeting".into()));
+    assert!(rt.settle_until(4000, 2, |r| {
+        r.state.windows[crate::state::MAIN_WINDOW_KEY]
+            .sub
+            .quick_open
+            .rows()
+            .len()
+            >= 25
+    }));
+    rt.press_key(Key::Up);
+    rt.settle();
+    let [_, top, _, height] = rt.element_rect("quick-open-card");
+    assert!(top >= 0. && top + height <= 420.);
+    let [_, last, _, h] = rt.element_rect("quick-open-row-24");
+    assert!(
+        last >= top && last + h <= top + height,
+        "{last} {h} {top} {height}"
+    );
+}
+
+#[test]
+fn unsaved_defaults_to_cancel_and_activates_only_the_focused_choice() {
+    for confirm in [Key::Enter, Key::Text(" ".into())] {
+        let mut rt = note();
+        rt.focus_editor();
+        rt.press_key(Key::Text("changed".into()));
+        rt.settle();
+        let edited = rt.active_text();
+        assert!(edited.contains("changed"));
+        let path = rt.root().join("first.md");
+        rt.press_cmd('w');
+        rt.settle();
+        assert!(rt.element("unsaved-prompt-cancel").focused);
+        rt.press_key(confirm.clone());
+        rt.settle();
+        assert!(rt.main_win().sub.unsaved_prompt.is_none());
+        assert_eq!(rt.active_text(), edited);
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "# First");
+        rt.press_cmd('w');
+        rt.settle();
+        rt.press_key(Key::Tab);
+        rt.settle();
+        assert!(rt.element("unsaved-prompt-save").focused);
+        rt.press_key(confirm);
+        rt.settle();
+        assert!(rt.main_win().sub.unsaved_prompt.is_none());
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), edited);
+    }
+}
+
+#[test]
+fn unsent_comment_requires_explicit_discard_even_when_note_is_clean() {
+    let mut rt = note();
+    rt.click_settle("desk-comment");
+    rt.press_key(Key::Text("Check source".into()));
+    rt.settle();
+    rt.press_cmd('w');
+    rt.settle();
+    assert!(rt.has_key("unsaved-prompt-cancel"));
+    assert_eq!(
+        rt.main_win().sub.unsaved_prompt.as_ref().unwrap().content,
+        crate::workbench_host::UnsavedContent::Comments
+    );
+    assert!(!rt.has_key("unsaved-prompt-save"));
+    rt.press_key(Key::Escape);
+    rt.settle();
+    assert_eq!(
+        rt.main_win().sub.comments_panel.composer_body.text,
+        "Check source"
+    );
+    assert!(
+        rt.element(crate::comments_panel::COMMENTS_COMPOSER_INPUT_KEY)
+            .focused
+    );
+    rt.press_cmd('w');
+    rt.settle();
+    rt.click_settle("unsaved-prompt-dont-save");
+    assert!(
+        rt.state
+            .active_doc_id(crate::state::MAIN_WINDOW_KEY)
+            .is_none()
+    );
+    assert_eq!(
+        std::fs::read_to_string(rt.root().join("first.md")).unwrap(),
+        "# First"
+    );
+    assert!(rt.main_win().sub.comments_panel.writing().is_none());
+}
+
+#[test]
+fn comment_survives_cancelling_a_subsequent_document_prompt() {
+    let mut rt = note();
+    rt.focus_editor();
+    rt.press_key(Key::Text("edited".into()));
+    rt.settle();
+    rt.click_settle("desk-comment");
+    rt.press_key(Key::Text("unsent".into()));
+    rt.settle();
+    rt.press_cmd('w');
+    rt.settle();
+    assert!(!rt.has_key("unsaved-prompt-save"));
+    rt.click_settle("unsaved-prompt-dont-save");
+    assert!(rt.has_key("unsaved-prompt-save"));
+    assert!(rt.element("unsaved-prompt-cancel").focused);
+    rt.click_settle("unsaved-prompt-cancel");
+    assert_eq!(
+        rt.main_win().sub.comments_panel.composer_body.text,
+        "unsent"
+    );
+    assert!(rt.active_text().contains("edited"));
+}
+
+#[test]
+fn closing_only_one_view_keeps_the_comment_without_prompting() {
+    let mut rt = note();
+    rt.press_cmd('\\');
+    rt.settle();
+    assert_eq!(rt.main_win().sub.dock.columns(), 2);
+    rt.click_settle("desk-comment");
+    rt.press_key(Key::Text("unsent".into()));
+    rt.settle();
+    rt.press_cmd('w');
+    rt.settle();
+    assert!(rt.main_win().sub.unsaved_prompt.is_none());
+    assert_eq!(
+        rt.main_win().sub.comments_panel.composer_body.text,
+        "unsent"
+    );
+    rt.press_cmd('w');
+    rt.settle();
+    assert!(rt.has_key("unsaved-prompt-cancel"));
+    assert_eq!(
+        rt.main_win().sub.unsaved_prompt.as_ref().unwrap().content,
+        crate::workbench_host::UnsavedContent::Comments
+    );
+}
+
+#[test]
+fn only_nonblank_replies_block_native_window_close() {
+    use crate::state::MAIN_WINDOW_KEY;
+    let mut rt = note();
+    rt.click_settle("desk-comment");
+    rt.with_tx(|s, _| {
+        let panel = &mut s
+            .windows
+            .get_mut(MAIN_WINDOW_KEY)
+            .unwrap()
+            .sub
+            .comments_panel;
+        panel.start_reply("missing-thread".into());
+        panel.reply_body.text = "Keep this reply".to_owned();
+    });
+    rt.with_tx(|s, tx| {
+        assert_eq!(
+            crate::window::lifecycle::close_request(s, tx),
+            rune::CloseResponse::Defer
+        );
+    });
+    rt.settle();
+    assert!(!rt.has_key("unsaved-prompt-save"));
+    rt.click_settle("unsaved-prompt-cancel");
+    assert_eq!(
+        rt.main_win().sub.comments_panel.reply_body.text,
+        "Keep this reply"
+    );
+    rt.with_tx(|s, tx| {
+        s.windows
+            .get_mut(MAIN_WINDOW_KEY)
+            .unwrap()
+            .sub
+            .comments_panel
+            .reply_body
+            .text = "   ".to_owned();
+        assert_eq!(
+            crate::window::lifecycle::close_request(s, tx),
+            rune::CloseResponse::Close
+        );
+    });
+}

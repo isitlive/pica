@@ -1,7 +1,7 @@
 use std::borrow::Cow;
 use std::rc::Rc;
 
-use rune::{El, GrowthSpec, ScrollSpec, Tx, col, el, row, text};
+use rune::{El, GrowthSpec, Key, ScrollSpec, Tx, col, el, row, text};
 use rune_kit::{Button, ButtonVariant, ControlSize, Kit, Loader, ScrollBar as _, SegmentedControl};
 
 use crate::i18n::{tr, tr_fmt};
@@ -17,11 +17,14 @@ use super::{PROBLEMS_LIST_KEY, PROBLEMS_PAGE_KEY, PROBLEMS_SCROLL_KEY};
 pub(crate) fn view<S: 'static>(
     state: &S,
     theme: WorkbenchTheme,
+    width: f32,
     get: impl Fn(&S) -> &ProblemsState + Clone + 'static,
     on_command: impl Fn(&mut S, ProblemsCommand, &mut Tx) + Clone + 'static,
 ) -> El {
     let kit = Rc::new(theme.kit());
     let panel = get(state);
+    let compact = width < 640.;
+    let narrow = width < 360.;
     let counts = panel.counts();
     let scanning = panel.is_scanning();
     let visible_count = panel
@@ -44,15 +47,19 @@ pub(crate) fn view<S: 'static>(
         on_command.clone(),
     );
 
-    let mut scan_btn = Button::new(tr("problems.scan"))
-        .variant(if scanning {
-            ButtonVariant::Loading
-        } else {
-            ButtonVariant::Neutral
-        })
-        .control_size(ControlSize::Small)
-        .disabled(scanning)
-        .on_press(move |s: &mut S, tx: &mut Tx| scan_cmd(s, ProblemsCommand::ScanWorkspace, tx));
+    let mut scan_btn = Button::new(tr(if narrow {
+        "problems.scan_short"
+    } else {
+        "problems.scan"
+    }))
+    .variant(if scanning {
+        ButtonVariant::Loading
+    } else {
+        ButtonVariant::Neutral
+    })
+    .control_size(ControlSize::Small)
+    .disabled(scanning)
+    .on_press(move |s: &mut S, tx: &mut Tx| scan_cmd(s, ProblemsCommand::ScanWorkspace, tx));
     if scanning {
         scan_btn = scan_btn.leading(Loader::new().size(12.0).color(theme.accent).build(&kit));
     }
@@ -61,18 +68,22 @@ pub(crate) fn view<S: 'static>(
         .key("problems-actions")
         .flex_wrap()
         .items_center()
-        .gap(8.0)
-        .child(scan_btn.build(&kit).key("workspace-scan"));
+        .gap(if compact { 4. } else { 8. });
+    if !scanning || !compact {
+        actions_bar = actions_bar.child(scan_btn.build(&kit).key("workspace-scan"));
+    }
     if scanning {
         actions_bar = actions_bar.child(
-            Button::new(tr("problems.cancel_scan"))
-                .variant(ButtonVariant::Ghost)
-                .control_size(ControlSize::Small)
-                .on_press(move |s: &mut S, tx: &mut Tx| {
-                    cancel_cmd(s, ProblemsCommand::CancelScan, tx)
-                })
-                .build(&kit)
-                .key("workspace-cancel-scan"),
+            Button::new(tr(if narrow {
+                "documents.cancel"
+            } else {
+                "problems.cancel_scan"
+            }))
+            .variant(ButtonVariant::Ghost)
+            .control_size(ControlSize::Small)
+            .on_press(move |s: &mut S, tx: &mut Tx| cancel_cmd(s, ProblemsCommand::CancelScan, tx))
+            .build(&kit)
+            .key("workspace-cancel-scan"),
         );
     }
     actions_bar = actions_bar.child(
@@ -92,37 +103,41 @@ pub(crate) fn view<S: 'static>(
         tr("problems.filter_errors"),
         tr("problems.filter_fixable"),
     ];
-    let filter_control = SegmentedControl::new(&filter_labels, Some(panel.filter().index()))
-        .label(tr("problems.workspace_title"))
-        .trailing(
-            0,
-            text(counts.total.to_string())
-                .font(theme.mono_xs.features(TNUM))
-                .color(theme.muted)
-                .a11y_hidden(),
-        )
-        .trailing(
-            1,
-            text(counts.errors.to_string())
-                .font(theme.mono_xs.features(TNUM))
-                .color(if counts.errors > 0 {
-                    theme.error
-                } else {
-                    theme.muted
-                })
-                .a11y_hidden(),
-        )
-        .trailing(
-            2,
-            text(counts.fixable.to_string())
-                .font(theme.mono_xs.features(TNUM))
-                .color(if counts.fixable > 0 {
-                    theme.accent
-                } else {
-                    theme.muted
-                })
-                .a11y_hidden(),
-        )
+    let mut filter_control = SegmentedControl::new(&filter_labels, Some(panel.filter().index()))
+        .label(tr("problems.workspace_title"));
+    if !narrow {
+        filter_control = filter_control
+            .trailing(
+                0,
+                text(counts.total.to_string())
+                    .font(theme.mono_xs.features(TNUM))
+                    .color(theme.muted)
+                    .a11y_hidden(),
+            )
+            .trailing(
+                1,
+                text(counts.errors.to_string())
+                    .font(theme.mono_xs.features(TNUM))
+                    .color(if counts.errors > 0 {
+                        theme.error
+                    } else {
+                        theme.muted
+                    })
+                    .a11y_hidden(),
+            )
+            .trailing(
+                2,
+                text(counts.fixable.to_string())
+                    .font(theme.mono_xs.features(TNUM))
+                    .color(if counts.fixable > 0 {
+                        theme.accent
+                    } else {
+                        theme.muted
+                    })
+                    .a11y_hidden(),
+            );
+    }
+    let filter_control = filter_control
         .fit()
         .on_pick(move |s: &mut S, idx, tx| {
             filter_cmd(
@@ -134,20 +149,53 @@ pub(crate) fn view<S: 'static>(
         .build(&kit)
         .key("problems-filter");
 
-    let header = editorial_page_header(
-        "problems-header",
-        tr("problems.eyebrow"),
-        tr("problems.workspace_title"),
-        Some((
-            visible_count.to_string(),
-            Some("problems-visible-count"),
-            count_color,
-        )),
-        Some(tr("problems.workspace_description")),
-        actions_bar,
-        None,
-        theme,
-    );
+    let header = if compact {
+        col()
+            .key("problems-header")
+            .w_full()
+            .min_w(0.)
+            .px(10.)
+            .py(8.)
+            .gap(6.)
+            .fill(theme.paper)
+            .child(
+                row()
+                    .w_full()
+                    .min_w(0.)
+                    .gap(8.)
+                    .items_center()
+                    .child(
+                        text(tr("problems.workspace_title"))
+                            .font(theme.ui_strong)
+                            .color(theme.ink)
+                            .min_w(0.)
+                            .shrink()
+                            .truncate(),
+                    )
+                    .child(
+                        text(visible_count.to_string())
+                            .key("problems-visible-count")
+                            .font(theme.mono_xs.features(TNUM))
+                            .color(count_color),
+                    ),
+            )
+            .child(actions_bar.w_full().min_w(0.))
+    } else {
+        editorial_page_header(
+            "problems-header",
+            tr("problems.eyebrow"),
+            tr("problems.workspace_title"),
+            Some((
+                visible_count.to_string(),
+                Some("problems-visible-count"),
+                count_color,
+            )),
+            Some(tr("problems.workspace_description")),
+            actions_bar,
+            None,
+            theme,
+        )
+    };
 
     let mut sub_bar = row()
         .key("problems-filter-bar")
@@ -156,9 +204,9 @@ pub(crate) fn view<S: 'static>(
         .flex_wrap()
         .items_center()
         .justify_between()
-        .gap(10.0)
-        .px(24.0)
-        .py(8.0)
+        .gap(if compact { 4. } else { 10. })
+        .px(if compact { 8. } else { 24. })
+        .py(if compact { 5. } else { 8. })
         .fill(theme.canvas)
         .border_sides([0.0, 0.0, 1.0, 0.0], theme.rule.alpha(0.55))
         .child(filter_control);
@@ -175,8 +223,18 @@ pub(crate) fn view<S: 'static>(
         );
     }
 
+    let keyboard = get.clone();
     let mut page = col()
         .key(PROBLEMS_PAGE_KEY)
+        .role("document")
+        .label(tr("problems.workspace_title"))
+        .focusable(true)
+        .on_key(move |s: &mut S, event, tx| {
+            if event.mods.ctrl || event.mods.cmd || event.mods.alt || event.mods.logo {
+                return false;
+            }
+            move_to_diagnostic(keyboard(s), &event.key, tx)
+        })
         .w_full()
         .h_full()
         .min_w(0.0)
@@ -247,6 +305,7 @@ pub(crate) fn view<S: 'static>(
                         render_display_row(
                             r,
                             st.is_scanning(),
+                            compact,
                             theme,
                             &build_kit,
                             build_cmd.clone(),
@@ -288,6 +347,9 @@ fn render_fix_notice<S: 'static>(
     let mut box_el = col()
         .key("problems-fix-notice")
         .w_full()
+        .min_w(0.)
+        .max_h(80.)
+        .scroll(ScrollSpec::default())
         .px(20.0)
         .py(10.0)
         .gap(4.0)
@@ -299,7 +361,14 @@ fn render_fix_notice<S: 'static>(
                 .items_center()
                 .justify_between()
                 .gap(8.0)
-                .child(text(notice.summary_text()).font(theme.ui).color(tone))
+                .child(
+                    text(notice.summary_text())
+                        .font(theme.ui)
+                        .color(tone)
+                        .min_w(0.)
+                        .shrink()
+                        .wrap_anywhere(),
+                )
                 .child(
                     Button::new(tr("components.close"))
                         .variant(ButtonVariant::GhostMuted)
@@ -320,7 +389,7 @@ fn render_fix_notice<S: 'static>(
                 .wrap_anywhere(),
         );
     }
-    box_el
+    box_el.scroll_bar(kit)
 }
 
 fn render_empty_state(
@@ -331,7 +400,14 @@ fn render_empty_state(
     theme: WorkbenchTheme,
     kit: &Kit,
 ) -> El {
-    let mut box_el = col().w_full().grow(1.0).min_h(0.0).px(24.0).items_start();
+    let mut box_el = col()
+        .key("problems-empty-scroll")
+        .w_full()
+        .grow(1.0)
+        .min_h(0.0)
+        .px(16.0)
+        .items_start()
+        .scroll(ScrollSpec::default());
     if loading {
         box_el = box_el.child(
             row()
@@ -341,5 +417,41 @@ fn render_empty_state(
                 .child(Loader::new().size(16.0).color(theme.accent).build(kit)),
         );
     }
-    box_el.child(editorial_empty_state(key, title, description, theme))
+    box_el
+        .child(editorial_empty_state(key, title, description, theme))
+        .scroll_bar(kit)
+}
+
+/// Focus the jump target, including a virtual row not mounted at the moment.
+fn move_to_diagnostic(panel: &ProblemsState, key: &Key, tx: &mut Tx) -> bool {
+    if !matches!(key, Key::Home | Key::End | Key::Down | Key::Up) {
+        return false;
+    }
+    let rows = &panel.display_rows;
+    let current = tx
+        .focused()
+        .and_then(|k| k.strip_prefix("problem-jump-"))
+        .and_then(|k| k.split_once('-'))
+        .and_then(|(f, i)| Some((f.parse::<usize>().ok()?, i.parse::<usize>().ok()?)));
+    let mut diagnostics = rows.iter().filter_map(|row| match row.kind {
+        DisplayRowKind::Diagnostic {
+            file_index,
+            diagnostic_index,
+            ..
+        } => Some(((file_index, diagnostic_index), row.key.as_str())),
+        _ => None,
+    });
+    let next = match key {
+        Key::Up => diagnostics.rfind(|&(id, _)| current.is_none_or(|active| id < active)),
+        Key::Down => diagnostics.find(|&(id, _)| current.is_none_or(|active| id > active)),
+        Key::Home => diagnostics.next(),
+        Key::End => diagnostics.next_back(),
+        _ => None,
+    };
+    let Some(((file, index), row)) = next else {
+        return false;
+    };
+    tx.scroll_center_in(PROBLEMS_SCROLL_KEY, row);
+    tx.focus_when_shown(format!("problem-jump-{file}-{index}"), true);
+    true
 }

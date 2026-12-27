@@ -1038,6 +1038,15 @@ mod tests {
         }
     }
 
+    const TEST_PALETTES: [AccentPalette; 6] = [
+        AccentPalette::Indigo,
+        AccentPalette::Amber,
+        AccentPalette::Coral,
+        AccentPalette::Violet,
+        AccentPalette::Cyan,
+        AccentPalette::Graphite,
+    ];
+
     fn wcag_contrast(fg: Color, bg: Color) -> f32 {
         let lum = |c: Color| 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;
         let l1 = lum(fg).max(lum(bg));
@@ -1047,16 +1056,8 @@ mod tests {
 
     #[test]
     fn heading_badges_and_outline_tiers_meet_wcag_aa_contrast_across_all_palettes() {
-        let palettes = [
-            AccentPalette::Indigo,
-            AccentPalette::Amber,
-            AccentPalette::Coral,
-            AccentPalette::Violet,
-            AccentPalette::Cyan,
-            AccentPalette::Graphite,
-        ];
         for dark in [false, true] {
-            for palette in palettes {
+            for palette in TEST_PALETTES {
                 let theme = WorkbenchTheme::with_accent(dark, palette);
                 for surface in [theme.canvas, theme.paper] {
                     for level in 1..=6 {
@@ -1071,12 +1072,14 @@ mod tests {
                             );
                         }
                     }
-                    // Outline secondary text (muted) must also remain comfortably legible over canvas/paper.
+                }
+                // Small labels appear on both document and window surfaces.
+                for surface in [theme.canvas, theme.paper, theme.raised, theme.sunken] {
                     let muted_fg = composite_over(theme.muted, surface);
                     let muted_ratio = wcag_contrast(muted_fg, surface);
                     assert!(
-                        muted_ratio >= 4.2,
-                        "muted ink (dark={dark}, palette={palette:?}) contrast {muted_ratio:.2} < 4.2"
+                        muted_ratio >= 4.5,
+                        "muted ink (dark={dark}, palette={palette:?}) contrast {muted_ratio:.2} < 4.5"
                     );
                 }
             }
@@ -1085,16 +1088,8 @@ mod tests {
 
     #[test]
     fn flat_matte_switch_colors_meet_contrast_across_all_palettes() {
-        let palettes = [
-            AccentPalette::Indigo,
-            AccentPalette::Amber,
-            AccentPalette::Coral,
-            AccentPalette::Violet,
-            AccentPalette::Cyan,
-            AccentPalette::Graphite,
-        ];
         for dark in [false, true] {
-            for palette in palettes {
+            for palette in TEST_PALETTES {
                 let theme = WorkbenchTheme::with_accent(dark, palette);
                 let (on_track, on_thumb) = theme.switch_colors(true, false);
                 let on_ratio = wcag_contrast(on_thumb, on_track);
@@ -1114,14 +1109,6 @@ mod tests {
 
     #[test]
     fn tab_chrome_meets_wcag_and_surface_separation_across_all_palettes() {
-        let palettes = [
-            AccentPalette::Indigo,
-            AccentPalette::Amber,
-            AccentPalette::Coral,
-            AccentPalette::Violet,
-            AccentPalette::Cyan,
-            AccentPalette::Graphite,
-        ];
         let to_srgb = |x: f32| {
             let c = x.clamp(0.0, 1.0);
             if c <= 0.003_130_8 {
@@ -1137,7 +1124,7 @@ mod tests {
             (dr * dr + dg * dg + db * db).sqrt()
         };
         for dark in [false, true] {
-            for palette in palettes {
+            for palette in TEST_PALETTES {
                 let theme = WorkbenchTheme::with_accent(dark, palette);
                 let tray = theme.titlebar_bg();
                 let active = theme.tab_chrome(true);

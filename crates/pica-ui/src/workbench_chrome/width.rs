@@ -19,7 +19,8 @@ pub(crate) fn sidebar_fits(w: &crate::state::WindowState) -> bool {
         pica_settings::SIDEBAR_WIDTH_MIN,
         pica_settings::SIDEBAR_WIDTH_MAX,
     );
-    w.sub.viewport_width >= sidebar_w + 42.0 + (columns as f32) * 240.0
+    w.sub.viewport_width
+        >= sidebar_w + 42.0 + SHELL_INSET + 2. + crate::dock::minimum_width(columns)
 }
 
 /// Whether the left workspace sidebar (`navigation-column`) is actually mounted.
@@ -36,7 +37,12 @@ pub(crate) fn sidebar_visible(window: &crate::state::WindowState) -> bool {
     if window.settings_panel.is_open() {
         return window.settings_panel.show_files;
     }
-    (!window.sub.sidebar_collapsed || window.search_open) && sidebar_fits(window)
+    window.search_open || (!window.sub.sidebar_collapsed && sidebar_fits(window))
+}
+
+/// Close the search panel after opening a result when it displaced a pane.
+pub(crate) fn compact_search(w: &crate::state::WindowState) -> bool {
+    w.search_open && sidebar_visible(w) && !sidebar_fits(w)
 }
 
 /// Returns `(left_inset, right_inset, bottom_inset, border_px)` around the
@@ -123,6 +129,22 @@ pub(crate) fn estimated_pane_width(
     window: &crate::state::WindowState,
     pane_slot: Option<crate::dock::PaneSlotId>,
 ) -> f32 {
+    let width = dock_width(window);
+    if width < crate::dock::minimum_width(window.sub.dock.columns()) {
+        width
+    } else {
+        window.sub.dock.slot_width(pane_slot, width)
+    }
+}
+
+pub(super) fn sidebar_limit(window: &crate::state::WindowState) -> f32 {
+    (window.sub.viewport_width - 42. - SHELL_INSET - 2. - crate::dock::MIN_COLUMN).clamp(
+        pica_settings::SIDEBAR_WIDTH_MIN,
+        pica_settings::SIDEBAR_WIDTH_MAX,
+    )
+}
+
+pub(super) fn dock_width(window: &crate::state::WindowState) -> f32 {
     let inspector_w = right_inspector_width(window);
     let activity_w = if actions::activity_visible(window) {
         42.0
@@ -136,17 +158,34 @@ pub(crate) fn estimated_pane_width(
             window.sub.inbox_sidebar_width
         }
     } else if sidebar_visible(window) {
-        window.sub.sidebar_width.clamp(
-            pica_settings::SIDEBAR_WIDTH_MIN,
-            pica_settings::SIDEBAR_WIDTH_MAX,
-        )
+        window
+            .sub
+            .sidebar_width
+            .clamp(pica_settings::SIDEBAR_WIDTH_MIN, sidebar_limit(window))
     } else {
         0.0
     };
     let (inset_l, inset_r, _, border) = document_stage_insets(window);
     let stage_chrome_x = inset_l + inset_r + border * 2.0;
-    let total_main_w =
-        (window.sub.viewport_width - activity_w - inspector_w - sidebar_w - stage_chrome_x)
-            .max(240.0);
-    window.sub.dock.slot_width(pane_slot, total_main_w)
+    (window.sub.viewport_width - activity_w - inspector_w - sidebar_w - stage_chrome_x)
+        .max(crate::dock::MIN_COLUMN)
+}
+
+impl crate::state::WindowState {
+    /// Use the available stage after the optional file rail yields to the
+    /// new column count. Do not hide the notebook inbox to make space.
+    pub(crate) fn room_for_split(&self, slot: crate::dock::PaneSlotId) -> bool {
+        let fixed = if self.sub.session_mode.is_quick_note() && !self.sub.inbox_sidebar_collapsed {
+            self.sub.inbox_sidebar_width
+        } else if actions::activity_visible(self) && !sidebar_visible(self) {
+            42.
+        } else {
+            SHELL_INSET
+        };
+        self.sub.viewport_width - fixed - SHELL_INSET - 2. >= self.sub.dock.width_after_split(slot)
+    }
+
+    pub(crate) fn can_split_active(&self) -> bool {
+        self.sub.dock.can_split_active() && self.room_for_split(self.sub.dock.active_pane)
+    }
 }

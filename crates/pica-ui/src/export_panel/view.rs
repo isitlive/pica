@@ -70,6 +70,10 @@ pub(crate) fn view<S: 'static>(
         .scroll_edge_fade(10.0)
         .gap(12.0);
 
+    if let Some(status_section) = run_status_section(panel, theme, &kit, lens.clone()) {
+        body = body.child(status_section);
+    }
+
     if panel.show_help() {
         body = body.child(
             card_box(
@@ -142,20 +146,7 @@ pub(crate) fn view<S: 'static>(
                         .key("export-pdf-emoji-warning"),
                 );
             }
-            if let Some(pending) = panel.pending_overwrite() {
-                body = body.child(overwrite_banner(
-                    pending,
-                    theme,
-                    &kit,
-                    lens.clone(),
-                    actions.clone(),
-                ));
-            }
         }
-    }
-
-    if let Some(status_section) = run_status_section(panel, theme, &kit, lens.clone()) {
-        body = body.child(status_section);
     }
 
     let close_key = Rc::clone(&actions.close);
@@ -221,6 +212,12 @@ pub(crate) fn view<S: 'static>(
         .combined(Transition::opacity())
         .springs(SpringPair::new(Spring::SNAPPY, Spring::SMOOTH));
 
+    let footer = if let Some(pending) = panel.pending_overwrite() {
+        overwrite_banner(pending, theme, &kit, lens, actions)
+    } else {
+        footer_section(panel, &kit, lens, actions)
+    };
+
     let scrolled_body = rune_kit::scroll_bar(&kit, "export-body", "export-scrollbar", body)
         .w_full()
         .shrink()
@@ -233,6 +230,8 @@ pub(crate) fn view<S: 'static>(
             .label(i18n::tr("export.title"))
             .w_full()
             .max_w(PANEL_WIDTH)
+            .min_h(0.)
+            .shrink()
             .max_h(640.0)
             .px(16.0)
             .py(14.0)
@@ -259,18 +258,23 @@ pub(crate) fn view<S: 'static>(
                     _ => false,
                 }
             })
-            .child(header)
+            .child(header.shrink_by(0.))
             .child(el().w_full().h(1.0).fill(theme.rule))
             .child(scrolled_body)
             .child(el().w_full().h(1.0).fill(theme.rule))
-            .child(footer_section(panel, &kit, lens, actions)),
+            .child(footer.shrink_by(0.)),
         theme,
         12.0,
     );
 
     Some(
-        el().key("export-panel-anchor")
-            .pin(None, Some(56.0), Some(16.0), None)
+        // Pin both edges so the form yields to the header and confirmation
+        // controls even at the notebook window's minimum height.
+        col()
+            .key("export-panel-anchor")
+            .w(PANEL_WIDTH)
+            .min_h(0.)
+            .pin(None, Some(56.0), Some(16.0), Some(16.0))
             .modal(true, |_: &mut S| {})
             .child(card),
     )

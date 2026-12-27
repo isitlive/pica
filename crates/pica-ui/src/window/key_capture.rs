@@ -229,6 +229,18 @@ pub(super) fn command_key_capture(
             .match_key_event_with_tx(event, tx, Instant::now());
     match chord_match {
         crate::keybindings::ChordMatch::Matched(action_id) => {
+            // A workspace shortcut may also be pressed in a standalone notebook.
+            // Keep the next keystrokes inside a real search field.
+            if action_id == pica_workbench::actions::WORKSPACE_SEARCH_ID
+                && state.has_workspace
+                && !state.is_workspace_session(&key)
+            {
+                if !tx.key_repeat() {
+                    crate::find::open(state, &key, false, tx);
+                    state.toast_info(&key, crate::i18n::tr("quick_open.current_only"), tx);
+                }
+                return true;
+            }
             if !shortcuts::action_chord_allowed(state, &key, &action_id, tx) {
                 return false;
             }

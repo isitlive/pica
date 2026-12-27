@@ -16,6 +16,18 @@ pub(crate) fn request_dirty_guarded_action(
     action: PendingDirtyAction,
     tx: &mut Tx,
 ) -> bool {
+    if guard_drafts(state, window_key, &action, tx) {
+        return false;
+    }
+    request_document_action(state, window_key, action, tx)
+}
+
+fn request_document_action(
+    state: &mut WorkbenchState,
+    window_key: &str,
+    action: PendingDirtyAction,
+    tx: &mut Tx,
+) -> bool {
     let candidates: Vec<DocumentId> = match &action {
         PendingDirtyAction::CloseDocument(id) => {
             let is_last = state
@@ -136,20 +148,21 @@ pub(crate) fn request_dirty_guarded_action(
         true
     } else {
         let first_path = state.workspace.document_path(remaining[0]).cloned();
-        state.with_window_ctx(window_key, |ctx| {
-            ctx.prepare_modal_mount(
-                crate::ui_layers::ActiveModalLayer::UnsavedPrompt,
-                false,
-                None,
-            );
-            if let Some(path) = first_path {
-                ctx.window.status = Some(format!("save changes before closing: {}", path.as_str()));
-            }
-            ctx.window.sub.unsaved_prompt = Some(UnsavedPrompt {
+        mount_unsaved(
+            state,
+            window_key,
+            UnsavedPrompt {
+                content: UnsavedContent::Documents,
                 documents: remaining,
                 action,
+            },
+            tx,
+        );
+        if let Some(path) = first_path {
+            state.with_window_mut(window_key, |w| {
+                w.status = Some(format!("save changes before closing: {}", path.as_str()));
             });
-        });
+        }
         false
     }
 }
@@ -167,6 +180,31 @@ pub(crate) fn resolve_unsaved_prompt(
     else {
         return;
     };
+    if choice != UnsavedPromptChoice::Cancel {
+        match &prompt.content {
+            UnsavedContent::SyntaxStudio { owner } => {
+                if choice == UnsavedPromptChoice::Save {
+                    if save_active_studio_scope(state, owner, Some(tx)).is_err() {
+                        tx.focus_window(owner.clone());
+                        return;
+                    }
+                } else {
+                    discard_active_studio_scope(state, owner);
+                }
+                request_dirty_guarded_action(state, window_key, prompt.action, tx);
+                return;
+            }
+            UnsavedContent::Comments => {
+                // Only release the composer on actual close. Cancelling a subsequent
+                // document prompt or a failed save must keep its text intact.
+                if choice == UnsavedPromptChoice::DontSave {
+                    request_document_action(state, window_key, prompt.action, tx);
+                }
+                return;
+            }
+            UnsavedContent::Documents => {}
+        }
+    }
     match choice {
         UnsavedPromptChoice::Cancel => {
             state.with_window_mut(window_key, |w| {
@@ -538,7 +576,10 @@ pub(in crate::workbench_host) fn release_document(
             }
         }
         state.with_window_ctx(window_key, |ctx| {
-            ctx.window.sub.autosave.clear_conflict(id);
+            let sub = &mut ctx.window.sub;
+            sub.comments_panel
+                .forget_document(id, sub.sidecar.active().map(|a| a.doc_id));
+            sub.autosave.clear_conflict(id);
             ctx.window.sub.hidden_conflict_docs.remove(&id);
             ctx.window.sub.missing_on_disk_docs.remove(&id);
             for pane in ctx.window.sub.dock.panes.values_mut() {

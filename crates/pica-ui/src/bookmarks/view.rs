@@ -163,7 +163,7 @@ pub(crate) fn mount_bookmarks_popover<S: 'static>(
                 .child(
                     text(format!("{}", bookmarks.len()))
                         .font(theme.mono_xs)
-                        .color(theme.muted.alpha(0.75)),
+                        .color(theme.muted),
                 ),
         )
         .child(header_actions);
@@ -185,7 +185,7 @@ pub(crate) fn mount_bookmarks_popover<S: 'static>(
                 .child(
                     text(tr("bookmarks.empty_hint"))
                         .font(theme.detail)
-                        .color(theme.muted.alpha(0.78))
+                        .color(theme.muted)
                         .wrap_anywhere(),
                 ),
         );
@@ -451,7 +451,7 @@ pub(crate) fn outline_bookmarks_strip<S: 'static>(
                     .child(
                         text(format!("{}", bookmarks.len()))
                             .font(theme.mono_xs)
-                            .color(theme.muted.alpha(0.62)),
+                            .color(theme.muted),
                     ),
             )
             .child(rows),

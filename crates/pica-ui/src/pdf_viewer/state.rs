@@ -5,8 +5,8 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use pica_pdf::{
-    ContinuousLayout, FileVersion, LinkTarget, PageText, PdfDocument, PdfLink, TextSelection,
-    load_unless_cancelled,
+    ContinuousLayout, FileVersion, LinkTarget, PageText, PdfDocument, PdfError, PdfLink,
+    TextSelection, load_unless_cancelled,
 };
 use pica_workbench::links::{LinkAction, pdf_uri_action};
 use pica_workspace::WorkspacePath;
@@ -34,8 +34,8 @@ pub(crate) enum PdfLoadState {
     Ready(Arc<PdfDocument>),
     /// Loading was cancelled by the user or tab shutdown.
     Cancelled,
-    /// Loading failed with a human-readable reason.
-    Failed(String),
+    /// Loading failed. Localize the reason in the current display language.
+    Failed(PdfError),
 }
 
 /// Host-level action emitted by PDF viewer UI or keyboard interactions.
@@ -128,7 +128,7 @@ pub(crate) struct PdfTabState {
     pub(super) load_state: PdfLoadState,
     pub(super) load_cancel: Option<Arc<AtomicBool>>,
     pub(super) waker: WakerSlot,
-    pub(super) load_task: TaskSlot<Result<Option<PdfDocument>, String>>,
+    pub(super) load_task: TaskSlot<Result<Option<PdfDocument>, PdfError>>,
     pub(super) failed_version: Option<FileVersion>,
     pub(super) layout: ContinuousLayout,
     pub(super) layout_version: u64,
@@ -481,12 +481,11 @@ impl PdfTabState {
         let abs = self.abs_path();
         let spawned = self.load_task.start("pica-pdf-load", move || {
             load_unless_cancelled(&root, &abs, || cancel.load(Ordering::Relaxed))
-                .map_err(|err| err.to_string())
         });
         self.cache.reset_document(self.load_task.generation());
         if let Err(err) = spawned {
             self.load_cancel = None;
-            self.load_state = PdfLoadState::Failed(err.to_string());
+            self.load_state = PdfLoadState::Failed(PdfError::Io(err.to_string()));
         }
     }
 

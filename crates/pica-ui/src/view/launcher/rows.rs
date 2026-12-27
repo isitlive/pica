@@ -40,11 +40,7 @@ fn enter_pill(theme: WorkbenchTheme) -> El {
 fn shortcut_hint(label: &str, selected: bool, theme: WorkbenchTheme) -> El {
     text(label)
         .font(theme.caption)
-        .color(if selected {
-            theme.ink
-        } else {
-            theme.muted.alpha(0.85)
-        })
+        .color(if selected { theme.ink } else { theme.muted })
         .shrink_by(0.0)
         .a11y_hidden()
 }

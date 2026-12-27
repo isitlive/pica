@@ -120,7 +120,11 @@ pub(crate) fn mount_overlays(
                 }
             }),
         );
-    if let Some(pill) = top_pill {
+    // Export reports progress and the terminal result inside the drawer.
+    // A second pill behind it would leave a clipped path on compact screens.
+    if let Some(pill) = top_pill
+        && active_modal != Some(ActiveModalLayer::ExportDrawer)
+    {
         let bottom = crate::status_chrome::STATUS_BAR_HEIGHT + 12.;
         // Insert at index 0 so passive toasts also stay below popovers mounted earlier
         // in the view pass (projection menu, table menu, menubar, notification center).
@@ -139,11 +143,11 @@ pub(crate) fn mount_overlays(
     }
     // 1. Quick Open (`Mod+P`)
     if active_modal == Some(ActiveModalLayer::QuickOpen)
-        && let Some(el) = crate::quick_open::view_with_width::<WorkbenchState>(
+        && let Some(el) = crate::quick_open::view::<WorkbenchState>(
             &window.sub.quick_open,
             theme,
-            true,
-            window.sub.viewport_width,
+            window.sub.session_mode.is_workspace(),
+            [window.sub.viewport_width, window.sub.viewport_height],
             wk.lens(|w| &mut w.sub.quick_open),
             wk.on_action_tx(dispatch_quick_open_action),
             wk.on_win_tx(|w, tx| {
@@ -163,14 +167,21 @@ pub(crate) fn mount_overlays(
     // 3. Single-Document Export Drawer (`document_export` plugin)
     if active_modal == Some(ActiveModalLayer::ExportDrawer) {
         let actions = ExportPanelActions::<WorkbenchState> {
-            start: wk.rc_on_tx(|s, k, _| {
+            start: wk.rc_on_tx(|s, k, tx| {
                 s.with_window_ctx(k, |ctx| {
-                    let _ = ctx.window.sub.export_panel.start_export(ctx.workspace);
+                    let panel = &mut ctx.window.sub.export_panel;
+                    let _ = panel.start_export(ctx.workspace);
+                    if panel.pending_overwrite().is_some() {
+                        tx.focus_when_shown("export-overwrite-cancel", true);
+                    } else {
+                        tx.scroll_to_instant("export-body", 0., 0.);
+                    }
                 });
             }),
-            confirm_overwrite: wk.rc_on_tx(|s, k, _| {
+            confirm_overwrite: wk.rc_on_tx(|s, k, tx| {
                 s.with_window_ctx(k, |ctx| {
                     ctx.window.sub.export_panel.confirm_overwrite(ctx.workspace);
+                    tx.scroll_to_instant("export-body", 0., 0.);
                 });
             }),
             open_settings: wk.rc_on_tx(|s, k, tx| {
@@ -655,18 +666,31 @@ pub(crate) fn mount_overlays(
         );
     }
 
-    // 11. Unified Bottom-Right ToastRegion: Live Progress Cards + Actionable Warnings/Errors
-    //     + residual synchronous window status/notice card.
-    overlays.push(crate::status_chrome::bottom_right_status_stack_view::<
-        WorkbenchState,
-    >(
-        &window.sub.toasts,
-        &window.sub.tasks,
-        residual_status_notice_overlay(window_view, &wk),
-        theme,
-        window.sub.toasts.last_clock(),
-        wk.lens(|w| &mut w.sub.toasts),
-        wk.on_action_tx(dispatch_result_action),
-        wk.on_action_tx(dispatch_status_action),
-    ));
+    // The notification stack must never paint over a blocking decision while
+    // the click goes to its underlying button. Retain notifications in the host.
+    if matches!(
+        active_modal,
+        Some(
+            ActiveModalLayer::Comparison
+                | ActiveModalLayer::UnsavedPrompt
+                | ActiveModalLayer::DiscardRecovery
+                | ActiveModalLayer::SyntaxStudioGuard
+                | ActiveModalLayer::PluginApproval
+        )
+    ) {
+        return;
+    }
+    overlays.insert(
+        0,
+        crate::status_chrome::bottom_right_status_stack_view::<WorkbenchState>(
+            &window.sub.toasts,
+            &window.sub.tasks,
+            residual_status_notice_overlay(window_view, &wk),
+            theme,
+            window.sub.toasts.last_clock(),
+            wk.lens(|w| &mut w.sub.toasts),
+            wk.on_action_tx(dispatch_result_action),
+            wk.on_action_tx(dispatch_status_action),
+        ),
+    );
 }

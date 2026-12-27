@@ -96,6 +96,41 @@ impl TableMenuState {
         self.hovered_op = None;
     }
 
+    /// Reveal the whole selected cell inside its own grid. Revealing just
+    /// the insertion bar can leave the cell's contents beyond the right edge.
+    pub(crate) fn reveal_cell(&self, view: &crate::state::WindowViewMut<'_>, tx: &mut rune::Tx) {
+        let Some((row, col)) = self.active_cell else {
+            return;
+        };
+        let Some(range) = self.table_range.as_ref() else {
+            return;
+        };
+        let Some(id) = view.active_document() else {
+            return;
+        };
+        let Some((doc, pane)) = view.document_and_pane(id) else {
+            return;
+        };
+        let primary = pane.selections().primary();
+        if !primary.is_empty() || !range.contains(&primary.head) {
+            return;
+        }
+        let Some(block) = doc.syntax().top_level_index_at(range.start) else {
+            return;
+        };
+        let stable = view
+            .window
+            .virtual_height_table
+            .borrow()
+            .stable_id(id, block);
+        let table = table_element_key_with_stable(doc.syntax(), range.start, Some(stable));
+        let prefix = view.window.active_pane_key_prefix();
+        tx.scroll_into_view_in(
+            format!("{prefix}{table}-grid-frame"),
+            format!("{prefix}{table}-r{row}-c{col}"),
+        );
+    }
+
     /// Synchronizes active table/cell tracking with `pane`'s primary caret.
     pub(crate) fn sync_from_pane(&mut self, document: &DocumentSession, pane: &PaneState) {
         if pane.projection().is_read_only() || !pane.projection().is_rendered() {

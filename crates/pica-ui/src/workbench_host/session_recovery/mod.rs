@@ -4,6 +4,8 @@ mod attach_capture;
 #[cfg(test)]
 mod conflict_tests;
 mod dirty_guard;
+mod draft_guard;
+pub(crate) use draft_guard::{guard_drafts, mount_unsaved};
 mod navigation;
 mod reconcile;
 mod reopen;

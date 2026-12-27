@@ -17,12 +17,23 @@ pub(super) fn render_dock_pane(
     let pane = window.sub.dock.panes.get(&slot);
     let active_tab = pane.and_then(crate::dock::DockPane::active_tab).cloned();
 
+    let strip_key = format!("{}-tabs", slot.key());
     let mut header_tabs = row()
+        .key(strip_key.clone())
+        .role("tablist")
+        .label(tr("a11y.open_documents"))
         .grow(1.0)
         .min_w(0.0)
         .gap(2.0)
         .items_center()
         .scroll_x();
+    if let Some(tab) = active_tab.as_ref() {
+        let active_key = format!("{}-tab-{}", slot.key(), tab.tab_key());
+        let strip = strip_key.clone();
+        header_tabs = header_tabs.on_layout_tx(move |_: &mut WorkbenchState, _, tx| {
+            tx.scroll_into_view_in(strip.clone(), active_key.clone());
+        });
+    }
     let mut several = false;
     if let Some(p) = pane {
         several = p.tab_count() > 1;
@@ -55,7 +66,7 @@ pub(super) fn render_dock_pane(
             let mut label_row = row()
                 .role("tab")
                 .label(help.clone())
-                .help(help)
+                .help(help.clone())
                 .focusable(true)
                 .checked(is_tab_active)
                 .grow(1.0)
@@ -225,7 +236,7 @@ pub(super) fn render_dock_pane(
                 .children(several.then(|| {
                     button_base(
                         format!("{}-close-{}", slot.key(), tab.tab_key()),
-                        tr("tabs.close"),
+                        crate::i18n::tr_fmt!("a11y.close_tab", name=>help),
                         theme,
                     )
                     .size(18.0, 18.0)
@@ -242,6 +253,14 @@ pub(super) fn render_dock_pane(
                     )
                 }))
                 .child(label_row);
+            // Reveal on insertion without fighting manual scrolling through other tabs.
+            if is_tab_active {
+                let strip = strip_key.clone();
+                let key = format!("{}-tab-{}", slot.key(), tab.tab_key());
+                split_pill = split_pill.on_mount(move |_: &mut WorkbenchState, tx| {
+                    tx.scroll_into_view_in(strip.clone(), key.clone());
+                });
+            }
             if let Some((oy, blur, color)) = tc.shadow {
                 split_pill = split_pill.shadow(oy, blur, color);
             }
@@ -343,7 +362,6 @@ pub(super) fn render_dock_pane(
         }
     };
 
-    let k_layout = wk.clone();
     let k_focus = wk.clone();
     let k_drop = wk.clone();
     col()
@@ -352,22 +370,6 @@ pub(super) fn render_dock_pane(
         .h_full()
         .min_w(0.0)
         .min_h(0.0)
-        .on_layout_tx(move |s: &mut WorkbenchState, rect, tx| {
-            let changed = s
-                .with_window_mut(&k_layout, |w| {
-                    let prev = w
-                        .sub
-                        .dock
-                        .measured_pane_widths
-                        .insert(slot, rect[2])
-                        .unwrap_or(0.0);
-                    (prev - rect[2]).abs() > 1.0
-                })
-                .unwrap_or(false);
-            if !changed {
-                tx.live_only();
-            }
-        })
         .on_any_press(move |s: &mut WorkbenchState, _btn, ev, tx| {
             let switched = ev.x >= 0.0
                 && ev.y >= 0.0
@@ -387,4 +389,70 @@ pub(super) fn render_dock_pane(
         })
         .child(pane_header)
         .child(body)
+}
+
+/// Native pane switcher for a split layout that no longer fits after resize.
+pub(super) fn pane_switcher(view: &WindowView<'_>, wk: &WinKey, theme: WorkbenchTheme) -> El {
+    let dock = &view.window.sub.dock;
+    let mut strip = row()
+        .key("dock-pane-switcher")
+        .w_full()
+        .min_w(0.)
+        .gap(3.)
+        .px(5.)
+        .py(3.)
+        .items_center()
+        .fill(theme.canvas);
+    for (i, slot) in dock.pane_order().into_iter().enumerate() {
+        let active = slot == dock.active_pane;
+        let title = dock
+            .panes
+            .get(&slot)
+            .and_then(crate::dock::DockPane::active_tab)
+            .map(|t| pane_tab_title(view, t))
+            .unwrap_or_default();
+        let label = crate::i18n::tr_fmt!("shell.switch_pane", index=>i+1, title=>title);
+        strip = strip.child(
+            button_base(format!("{}-select", slot.key()), label.clone(), theme)
+                .checked(active)
+                .help(label)
+                .grow(1.)
+                .w(0.)
+                .min_w(0.)
+                .h(25.)
+                .px(6.)
+                .gap(4.)
+                .items_center()
+                .radius(5.)
+                .hover(theme.hover)
+                .fill(if active {
+                    theme.paper
+                } else {
+                    rune::Color::TRANSPARENT
+                })
+                .on_press(wk.on_tx(move |s, k, tx| {
+                    s.with_window_ctx(k, |ctx| {
+                        ctx.window
+                            .focus_dock_slot(ctx.workspace, &mut ctx.app.save_flow, slot, tx);
+                        crate::window::shortcuts::restore_surface_focus(ctx.window, tx);
+                    });
+                }))
+                .child(
+                    text((i + 1).to_string())
+                        .font(theme.detail)
+                        .color(theme.muted)
+                        .a11y_hidden(),
+                )
+                .child(
+                    text(title)
+                        .font(theme.detail)
+                        .color(theme.ink)
+                        .min_w(0.)
+                        .truncate()
+                        .shrink()
+                        .a11y_hidden(),
+                ),
+        );
+    }
+    strip
 }

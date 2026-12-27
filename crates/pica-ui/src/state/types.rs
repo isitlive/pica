@@ -377,7 +377,7 @@ impl WindowState {
         }
         self.sub.viewport_width = width;
         self.sub.viewport_height = height;
-        width_changed || (height_changed && self.sub.move_to_workspace_modal.is_some())
+        width_changed || height_changed
     }
 
     pub(super) fn new(

@@ -416,6 +416,12 @@ editor:
   copied_code:
     en: "Copied"
     zh-CN: "已复制"
+  line_number:
+    en: "Line %{line}"
+    zh-CN: "第 %{line} 行"
+  line_range:
+    en: "Lines %{first}–%{last}"
+    zh-CN: "第 %{first} 至 %{last} 行"
   line_ref_copied:
     en: "Copied line reference %{ref}"
     zh-CN: "已复制行锚点 %{ref}"
@@ -919,6 +925,15 @@ files:
   delete_failed:
     en: "Cannot delete %{path}: %{error}"
     zh-CN: "无法删除 %{path}：%{error}"
+  err_name_taken:
+    en: "“%{name}” already exists. Choose a different name."
+    zh-CN: "“%{name}”已存在，请换个名称。"
+  err_missing:
+    en: "“%{name}” could not be found. Refresh the file list and try again."
+    zh-CN: "找不到“%{name}”，请刷新文件列表后重试。"
+  err_read_only:
+    en: "This item is read-only. Check write permissions and try again."
+    zh-CN: "此项为只读，请检查写入权限后重试。"
   err_document_open:
     en: "this document is open — close its tab first"
     zh-CN: "该文档正在打开，请先关闭对应标签页"
@@ -1177,6 +1192,9 @@ problems:
   workspace_description:
     en: "Scan every listed Markdown file. Open documents use their current in-memory text; safe fixes are validated again before each per-file transaction."
     zh-CN: "扫描所有列出的 Markdown 文件。打开的文档使用当前内存文本；安全修复会在每个文件事务前重新校验。"
+  scan_short:
+    en: "Scan"
+    zh-CN: "扫描"
   scan:
     en: "Scan workspace"
     zh-CN: "扫描工作区"
@@ -1398,12 +1416,6 @@ review:
   empty:
     en: "No Agent changes are waiting for review."
     zh-CN: "没有等待审阅的 Agent 更改。"
-  previous:
-    en: "Previous"
-    zh-CN: "上一页"
-  next:
-    en: "Next"
-    zh-CN: "下一页"
 
 status:
   position:
@@ -1414,13 +1426,16 @@ status:
     zh-CN: "%{count} 字"
   word_count_with_read:
     en: "%{count} words · %{read}"
-    zh-CN: "%{count} 字 · 约 %{read}"
+    zh-CN: "%{count} 字 · %{read}"
+  estimated_read:
+    en: "%{duration}"
+    zh-CN: "约 %{duration}"
   word_count_selected:
     en: "%{selected} / %{total} words"
     zh-CN: "已选 %{selected} / %{total} 字"
   word_count_tooltip:
-    en: "%{words} words · %{chars} chars · %{lines} lines · ~%{read} read (click for Statistics)"
-    zh-CN: "%{words} 字 · %{chars} 字符 · %{lines} 行 · 预计阅读 %{read}（点击查看详细统计）"
+    en: "%{words} words · %{chars} chars · %{lines} lines · %{read} read (click for Statistics)"
+    zh-CN: "%{words} 字 · %{chars} 字符 · %{lines} 行 · 阅读 %{read}（点击查看详细统计）"
   workspace_problems:
     en: "Workspace Problems"
     zh-CN: "工作区问题"
@@ -1501,6 +1516,39 @@ status:
     zh-CN: "文件监听"
 
 pdf:
+  outside_workspace:
+    en: "The file is outside this workspace."
+    zh-CN: "文件不在当前工作区内。"
+  unreadable:
+    en: "Check that the file still exists and can be read."
+    zh-CN: "请检查文件是否存在并允许读取。"
+  too_large:
+    en: "The file exceeds the size limit."
+    zh-CN: "文件超过大小限制。"
+  encrypted:
+    en: "Password-protected files are unsupported."
+    zh-CN: "暂不支持受密码保护的文件。"
+  empty:
+    en: "The file contains no pages."
+    zh-CN: "文件中没有页面。"
+  invalid:
+    en: "The file is damaged or uses an unsupported format."
+    zh-CN: "文件已损坏或格式不受支持。"
+  fit_width_short:
+    en: "Width"
+    zh-CN: "适宽"
+  fit_page_short:
+    en: "Page"
+    zh-CN: "整页"
+  link_short:
+    en: "Link"
+    zh-CN: "链接"
+  previous_page:
+    en: "Previous page"
+    zh-CN: "上一页"
+  next_page:
+    en: "Next page"
+    zh-CN: "下一页"
   loading:
     en: "Loading PDF…"
     zh-CN: "正在加载 PDF…"
@@ -1541,7 +1589,78 @@ pdf:
     en: "%{name} · page %{page}"
     zh-CN: "%{name} · 第 %{page} 页"
 
+a11y:
+  navigation:
+    en: "Workbench navigation"
+    zh-CN: "工作台导航"
+  open_documents:
+    en: "Open documents"
+    zh-CN: "打开的文档"
+  workspace:
+    en: "Pica writing workspace"
+    zh-CN: "Pica 写作工作区"
+  launcher:
+    en: "Pica launcher"
+    zh-CN: "Pica 启动台"
+  settings:
+    en: "Pica settings"
+    zh-CN: "Pica 设置"
+  syntax_studio:
+    en: "Pica Syntax Studio"
+    zh-CN: "Pica 语法工作台"
+  outline:
+    en: "Document outline"
+    zh-CN: "文档大纲"
+  headings:
+    en: "Document headings"
+    zh-CN: "文档标题列表"
+  glossary:
+    en: "Document glossary"
+    zh-CN: "文档术语表"
+  diff_mode:
+    en: "Diff view mode"
+    zh-CN: "差异视图模式"
+  agent_changes:
+    en: "Agent changes review"
+    zh-CN: "审阅智能体更改"
+  document:
+    en: "Document: %{path}"
+    zh-CN: "文档 %{path}"
+  heading:
+    en: "Heading level %{level}"
+    zh-CN: "%{level} 级标题"
+  image:
+    en: "Image: %{name}"
+    zh-CN: "图片 %{name}"
+  table:
+    en: "Table: %{rows} rows, %{columns} columns"
+    zh-CN: "表格，%{rows} 行，%{columns} 列"
+  editor:
+    en: "Edit %{path}. Type to edit, click to place the caret or drag to select."
+    zh-CN: "编辑 %{path}。用键盘输入，单击定位光标，拖动选择文本。"
+  close_tab:
+    en: "Close %{name}"
+    zh-CN: "关闭 %{name}"
+  unsaved_suffix:
+    en: ", unsaved changes"
+    zh-CN: "，有未保存的更改"
+  preview_suffix:
+    en: ", preview"
+    zh-CN: "，预览"
+  unsaved:
+    en: "Unsaved"
+    zh-CN: "未保存"
+  saved:
+    en: "Saved"
+    zh-CN: "已保存"
+  unknown_document:
+    en: "Unknown document"
+    zh-CN: "未知文档"
+
 shell:
+  switch_pane:
+    en: "Pane %{index} · %{title}"
+    zh-CN: "窗格 %{index} · %{title}"
   quick_note_badge:
     en: "Quick Note"
     zh-CN: "随手记"
@@ -1710,6 +1829,9 @@ shell:
   pdf_link_no_note:
     en: "Open a Markdown note beside this PDF to insert a page link."
     zh-CN: "请先在旁边打开一篇 Markdown 笔记，再插入页码链接。"
+  split_too_narrow:
+    en: "Widen the window or close a pane to split again."
+    zh-CN: "窗口宽度不足。请拉宽窗口或关闭一个窗格后再分屏。"
   pane_limit:
     en: Close a pane before opening another split
     zh-CN: 请先关闭一个窗格，再打开新的分屏
@@ -1871,6 +1993,15 @@ documents:
   save_changes:
     en: "Save changes to %{name}?"
     zh-CN: "要保存对 %{name} 的更改吗？"
+  discard_comments:
+    en: "Discard unsent comments and replies?"
+    zh-CN: "要放弃尚未发送的批注和回复吗？"
+  unsent_detail:
+    en: "Saving the note won't save these drafts. Cancel to keep editing."
+    zh-CN: "保存正文不会保存这些草稿。选择“取消”可继续编辑。"
+  discard_drafts:
+    en: "Discard drafts"
+    zh-CN: "放弃草稿"
   save_changes_detail:
     en: "Your changes will be lost if you do not save them."
     zh-CN: "如果不保存，你的更改将会丢失。"
@@ -2534,8 +2665,8 @@ settings:
     en: "Language of menus, dialogs and window controls. Applies to every window when you save."
     zh-CN: "菜单、对话框和窗口控件使用的语言。保存后对所有窗口生效。"
   theme_description:
-    en: "Changes appear in all windows. Choose Cancel to restore the previous theme."
-    zh-CN: "所有窗口都会实时预览。点「取消」可恢复原来的主题。"
+    en: "All windows preview the theme. Closing settings, including with Esc, saves changes. Choose “Discard changes” to restore the previous theme."
+    zh-CN: "所有窗口都会实时预览主题。关闭设置（包括按 Esc）会保存更改。点击「放弃更改」可恢复原主题。"
   accent_title:
     en: "Accent color"
     zh-CN: "强调色"
@@ -2939,8 +3070,8 @@ settings:
     en: "In Terminal, run pica --version to see your version or pica update --json to check GitHub."
     zh-CN: "也可以在终端运行 pica --version 查看本机版本，或用 pica update --json 检查更新。"
   kb_hint:
-    en: "Search by command or shortcut. Click a binding to change it. Esc cancels and Backspace clears."
-    zh-CN: "可以按操作名称或按键组合搜索。点按快捷键即可修改，Esc 取消，Backspace 清除。"
+    en: "Search by action or shortcut. Click an editable shortcut to record a new one. Esc cancels and Backspace clears."
+    zh-CN: "可按操作名称或按键组合搜索。点击可修改的快捷键开始录制，Esc 取消，Backspace 清除。"
   kb_clear:
     en: "Clear"
     zh-CN: "清除"
@@ -3270,6 +3401,15 @@ quick_open:
   recent:
     en: "Recent"
     zh-CN: "最近"
+  open_tabs:
+    en: "Go to Open File…"
+    zh-CN: "转到已打开的文件…"
+  search_open_tabs:
+    en: "Search open files, headings and text…"
+    zh-CN: "搜索已打开的文件、标题和正文…"
+  current_only:
+    en: "Searching this file. Open a folder to search across files."
+    zh-CN: "正在查找当前文件。打开文件夹后可跨文件搜索。"
   placeholder_enhanced:
     en: "Search files, headings, or full-text content…"
     zh-CN: "搜索文件名、标题或正文全文内容…"
@@ -3684,9 +3824,15 @@ keybindings:
   reset_all:
     en: "Reset all shortcuts"
     zh-CN: "恢复全部默认快捷键"
+  switch_tab:
+    en: "Switch to tab"
+    zh-CN: "切换到指定标签页"
+  fixed:
+    en: "Built-in shortcut · Read-only"
+    zh-CN: "内置快捷键 · 不可修改"
   reserved:
-    en: "This shortcut is reserved for %{name}."
-    zh-CN: "此快捷键已由「%{name}」保留。"
+    en: "This shortcut is reserved for %{name}. Choose another shortcut."
+    zh-CN: "此快捷键已由「%{name}」保留，请选择其他组合。"
   record:
     en: "Record shortcut"
     zh-CN: "录制快捷键"

@@ -1,11 +1,11 @@
 use super::*;
 
-/// Builds the frosted, spring-animated Quick Open overlay adapted to `viewport_width`.
-pub(crate) fn view_with_width<S: 'static>(
+/// Builds the frosted, spring-animated Quick Open overlay adapted to the current viewport.
+pub(crate) fn view<S: 'static>(
     panel: &QuickOpen,
     theme: WorkbenchTheme,
     allow_workspace_search: bool,
-    viewport_width: f32,
+    [viewport_width, viewport_height]: [f32; 2],
     lens: impl Fn(&mut S) -> &mut QuickOpen + Clone + 'static,
     on_action: impl Fn(&mut S, QuickOpenAction, &mut Tx) + Clone + 'static,
     on_close: impl Fn(&mut S, &mut Tx) + Clone + 'static,
@@ -14,6 +14,20 @@ pub(crate) fn view_with_width<S: 'static>(
         return None;
     }
 
+    let title = tr(if allow_workspace_search {
+        "menu.go_to_file"
+    } else {
+        "quick_open.open_tabs"
+    });
+    let placeholder = tr(if allow_workspace_search {
+        "quick_open.placeholder_enhanced"
+    } else {
+        "quick_open.search_open_tabs"
+    });
+    let top = (viewport_height * 0.09).clamp(12., 72.);
+    let max_height = (viewport_height - top - 16.).max(120.);
+    // Reserve both tab and query rows, even when the empty query hides the tabs.
+    let list_height = (max_height - 100.).clamp(48., 360.);
     let query_lens = lens.clone();
     let change_lens = lens.clone();
     let key_lens = lens.clone();
@@ -24,7 +38,7 @@ pub(crate) fn view_with_width<S: 'static>(
     let mut list = col()
         .key("quick-open-list")
         .w_full()
-        .max_h(340.0)
+        .max_h(list_height)
         .pr(12.0)
         .scroll(ScrollSpec {
             stick_bottom: false,
@@ -173,7 +187,7 @@ pub(crate) fn view_with_width<S: 'static>(
     }
 
     let show_preview = viewport_width >= 640.0;
-    let preview_pane = show_preview.then(|| build_preview_pane(panel, theme));
+    let preview_pane = show_preview.then(|| build_preview_pane(panel, theme, list_height));
 
     let mut content_row = row().w_full().min_w(0.0).gap(10.0).child(
         rune_kit::scroll_bar(
@@ -184,7 +198,7 @@ pub(crate) fn view_with_width<S: 'static>(
         )
         .grow(1.0)
         .min_w(0.0)
-        .max_h(360.0),
+        .max_h(list_height),
     );
     if let Some(preview_el) = preview_pane {
         content_row = content_row.child(preview_el);
@@ -192,10 +206,10 @@ pub(crate) fn view_with_width<S: 'static>(
 
     let search_input = text_input(&panel.query, theme.ui)
         .key(QUICK_OPEN_QUERY_KEY)
-        .label(tr("menu.go_to_file"))
+        .label(title.clone())
         .single_line()
         .input_mode(InputMode::Search)
-        .placeholder(tr("quick_open.placeholder_enhanced"), theme.muted)
+        .placeholder(placeholder, theme.muted)
         .color(theme.ink)
         .caret(theme.accent, theme.selection)
         .autofocus()
@@ -267,10 +281,10 @@ pub(crate) fn view_with_width<S: 'static>(
         SpotlightConfig {
             overlay_key: QUICK_OPEN_KEY,
             panel_key: "quick-open-card",
-            a11y_label: tr("menu.go_to_file"),
+            a11y_label: title,
             max_w: if show_preview { 760.0 } else { 520.0 },
-            max_h: None,
-            top_inset: Some(72.0),
+            max_h: Some(max_height),
+            top_inset: Some(top),
             pad: 12.0,
             gap: 10.0,
             radius: 12.0,
@@ -317,13 +331,13 @@ pub(crate) fn view_with_width<S: 'static>(
     ))
 }
 
-fn build_preview_pane(panel: &QuickOpen, theme: WorkbenchTheme) -> El {
+fn build_preview_pane(panel: &QuickOpen, theme: WorkbenchTheme, height: f32) -> El {
     let kit = theme.kit();
     let mut pane = col()
         .key("quick-open-preview")
         .w(280.0)
         .shrink_by(0.0)
-        .h(360.0)
+        .h(height)
         .px(14.0)
         .py(10.0)
         .gap(8.0)

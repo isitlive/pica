@@ -189,7 +189,11 @@ impl WindowSubsystems {
             quickfix_popover: None,
             spell: SpellHost::new(isolated),
             definition_popover: None,
-            local_history: LocalHistoryStore::new(&root, isolated || !is_workspace),
+            local_history: if session_mode.is_single_file() && !isolated {
+                LocalHistoryStore::single_file(&root)
+            } else {
+                LocalHistoryStore::new(&root, isolated || !is_workspace)
+            },
             history_ui: LocalHistoryUiState::default(),
             doc_word_stats: DocWordStatsCache::default(),
             last_media_sync_at: None,
