@@ -95,25 +95,13 @@ pub(crate) fn local_note_stem() -> String {
 /// Atomically creates a new empty Markdown file named in local time inside `inbox_dir`
 /// (`YYYY-MM-DD-HHMM.md`, `-2.md`, `-3.md`, ...) using `OpenOptions::create_new(true)`
 /// in a bounded retry loop.
-///
-/// Concurrent callers in the same minute never clobber or truncate each other's
-/// notes, and suffix exhaustion returns [`WorkspaceError::AlreadyExists`] rather
-/// than falling back to an unchecked filename.
+/// Deterministic variant that derives the UTC `YYYY-MM-DD-HHMM` filename stem
+/// from `unix_secs`.
 ///
 /// # Errors
 ///
 /// Returns [`WorkspaceError`] if `inbox_dir` cannot be created/canonicalized,
 /// file creation fails with an I/O error, or all bounded suffix attempts collide.
-pub fn create_quick_note_file(inbox_dir: &Path) -> Result<CreatedInboxNote, WorkspaceError> {
-    create_unique_markdown_file_atomic(inbox_dir, &local_note_stem(), DEFAULT_MAX_NAME_ATTEMPTS)
-}
-
-/// Deterministic variant of [`create_quick_note_file`] that derives the UTC
-/// `YYYY-MM-DD-HHMM` filename stem from `unix_secs`.
-///
-/// # Errors
-///
-/// As [`create_quick_note_file`].
 pub fn create_quick_note_file_at(
     inbox_dir: &Path,
     unix_secs: u64,
@@ -428,23 +416,6 @@ fn frontmatter_title(tree: &SyntaxTree, text: &str) -> Option<String> {
     None
 }
 
-/// Extracts up to `limit` top-level Markdown headings (`(level 1..=4, title)`)
-/// via a bounded-prefix `pica-markdown` CST parse for Quick Open heading search
-/// and preview.
-#[must_use]
-pub fn extract_markdown_headings(content: &str, limit: usize) -> Vec<(u8, String)> {
-    if limit == 0 {
-        return Vec::new();
-    }
-    let (text, tree) = parse_bounded_prefix(content, 32_768);
-    outline(&tree, text)
-        .into_iter()
-        .filter(|item| (1..=4).contains(&item.level) && !item.title.is_empty())
-        .take(limit)
-        .map(|item| (item.level, item.title))
-        .collect()
-}
-
 /// Extracts a concise plain-text preview snippet (up to `max_lines` non-empty
 /// body lines after optional frontmatter, skipping headings and code blocks so
 /// Quick Open's preview never triple-duplicates titles) via a bounded-prefix
@@ -551,16 +522,6 @@ mod tests {
         assert_eq!(
             extract_markdown_title(h1).as_deref(),
             Some("真正的一级标题")
-        );
-
-        let headings = extract_markdown_headings("# 一级\n\n## 二级\n\n### 三级\n", 10);
-        assert_eq!(
-            headings,
-            vec![
-                (1, "一级".to_owned()),
-                (2, "二级".to_owned()),
-                (3, "三级".to_owned()),
-            ]
         );
 
         let math_title = "# 02 — $x86-64$ 汇编 ($O(1)$) 与 $100 预算\n\n## 第一节\n\n```rust\nlet x = 1;\n```\n\n这里是真正的正文导语。\n";

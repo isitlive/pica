@@ -525,19 +525,6 @@ pub(crate) fn indexed_leaf_key(block_index: usize, leaf_index: usize) -> String 
     format!("leaf-b{block_index}-{leaf_index}")
 }
 
-/// Range-clipped element key of a leaf: `leaf-{start}-{end}-{index}` over UTF-8
-/// buffer offsets (still used by active 2D table cell editors and tests).
-#[allow(dead_code)]
-#[must_use]
-pub(crate) fn leaf_key(leaf: &LeafSnapshot) -> String {
-    format!(
-        "leaf-{}-{}-{}",
-        leaf.range.start.get(),
-        leaf.range.end.get(),
-        leaf.index
-    )
-}
-
 #[cfg(test)]
 fn visible_text<'a>(runs: impl IntoIterator<Item = &'a TextRun>) -> String {
     let mut text = String::new();

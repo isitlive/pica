@@ -411,6 +411,7 @@ pub(crate) fn notify_windows_doc_reloaded(
         .flatten();
     let reloaded_rel = state.workspace.document_path(doc_id).cloned();
     for window in state.windows.values_mut() {
+        #[cfg(test)]
         crate::perf_monitor::whitebox::inc_snapshot_cache_clear();
         window.snapshot_cache.borrow_mut().clear();
         window.sub.autosave.clear_conflict(doc_id);

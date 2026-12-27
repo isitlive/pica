@@ -83,7 +83,7 @@ pub use diagnostics_cache::{WorkspaceDiagnosticsCache, WorkspaceDiagnosticsCache
 pub use disk::DiskState;
 pub use error::WorkspaceError;
 pub use folder_view_rules::FolderViewRules;
-pub use fuzzy::{FuzzyMatch, RankedPath, fuzzy_match, rank_paths, rank_paths_cancellable};
+pub use fuzzy::{FuzzyMatch, RankedPath, fuzzy_match, rank_paths_cancellable};
 pub use glossary::{
     GLOSSARY_VAULT_DIR, GlossaryFilter, GlossaryRecord, GlossaryScope, GlossarySort,
     GlossaryUpsert, GlossaryVault, GlossaryWriteResult, LEGACY_GLOSSARY_FILE,
@@ -95,12 +95,12 @@ pub use inbox::{
     HandoffStage, HandoffStageHook, InboxNoteEntry, MarkdownSummary, NoteHandoffOptions,
     NoteHandoffPlan, NoteMigrationReport, PendingNoteSync, PlannedHandoffResource,
     TargetCollisionPolicy, commit_note_handoff, commit_note_handoff_with_hooks,
-    create_quick_note_file, create_quick_note_file_at, default_inbox_dir,
-    extract_markdown_headings, extract_markdown_preview, extract_markdown_summary,
-    extract_markdown_title, handoff_note_to_workspace, handoff_note_to_workspace_with_hooks,
-    list_inbox_notes, list_inbox_notes_cancellable, markdown_preview_prefix,
-    migrate_note_to_workspace_with_options, next_quick_note_filename, plan_note_handoff,
-    reserve_quick_note, resolve_inbox_dir, suggest_note_filename, unique_target_rel_path,
+    create_quick_note_file_at, default_inbox_dir, extract_markdown_preview,
+    extract_markdown_summary, extract_markdown_title, handoff_note_to_workspace,
+    handoff_note_to_workspace_with_hooks, list_inbox_notes, list_inbox_notes_cancellable,
+    markdown_preview_prefix, migrate_note_to_workspace_with_options, next_quick_note_filename,
+    plan_note_handoff, reserve_quick_note, resolve_inbox_dir, suggest_note_filename,
+    unique_target_rel_path,
 };
 pub use index::{IndexedDocument, LinkStatus, WorkspaceIndex, WorkspaceLink};
 pub use media::{MediaProbeError, MediaProber, ResolvedMedia, sniff_image_header};

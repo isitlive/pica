@@ -403,7 +403,7 @@ impl ExternalPluginRuntime {
 
     /// Returns static command palette entries across enabled external plugins
     /// without instantiating any VM.
-    #[allow(dead_code)]
+    #[cfg(test)]
     #[must_use]
     pub(crate) fn command_entries(&self) -> Vec<(String, ExternalPluginCommand)> {
         let mut out = Vec::new();
@@ -441,7 +441,7 @@ impl ExternalPluginRuntime {
     }
 
     /// Selects the active sidebar panel plugin.
-    #[allow(dead_code)]
+    #[cfg(test)]
     pub(crate) fn set_active_panel(&mut self, plugin_id: Option<String>) {
         self.active_panel_id = plugin_id;
     }

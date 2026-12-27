@@ -158,7 +158,7 @@ impl SearchHost {
     ///
     /// Read by this module's tests and, once the dirty-close guard accounts
     /// for in-flight tasks, by the close request path.
-    #[allow(dead_code)]
+    #[cfg(test)]
     #[must_use]
     pub fn running_workers(&self) -> usize {
         self.running

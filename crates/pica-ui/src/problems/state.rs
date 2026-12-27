@@ -224,6 +224,7 @@ impl ProblemsState {
             self.active_revision = None;
             return;
         };
+        #[cfg(test)]
         crate::perf_monitor::whitebox::inc_diagnostics_run();
         let revision = document.revision();
         let async_live = self.has_waker && !(cfg!(test) || rune::is_headless());

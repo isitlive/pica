@@ -818,15 +818,6 @@ impl StagedOpenHost {
         }
     }
 
-    /// Cancels the active interactive open AND all queued restore opens.
-    #[allow(dead_code)]
-    pub(crate) fn cancel_all(&mut self) {
-        let _ = self.cancel();
-        for (_, (_, cancel, _)) in std::mem::take(&mut self.queued) {
-            cancel.store(true, Ordering::Relaxed);
-        }
-    }
-
     /// Cancels if `task_id` matches the active or any queued staged open,
     /// returning the cancelled generation ID when matched.
     pub(crate) fn cancel_task(&mut self, target: pica_workbench::tasks::TaskId) -> Option<u64> {

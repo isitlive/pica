@@ -66,7 +66,9 @@ pub(super) fn get_or_compute(
         return plan;
     }
 
+    #[cfg(test)]
     crate::perf_monitor::whitebox::inc_visual_diff_compute();
+    #[cfg(test)]
     crate::perf_monitor::whitebox::inc_full_syntax_parse(2);
     let plan = Arc::new(compute());
     VISUAL_DIFF_CACHE.with(|cell| {

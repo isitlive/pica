@@ -26,6 +26,7 @@ pub(crate) fn session_at(path: impl Into<std::path::PathBuf>) -> SharedSettings 
 }
 
 /// An isolated session without a durable file, for UI tests and benchmarks.
+#[cfg(any(test, feature = "bench-support"))]
 pub(crate) fn in_memory_session() -> SharedSettings {
     Rc::new(RefCell::new(SettingsSession::in_memory()))
 }
@@ -60,6 +61,7 @@ impl SettingsSession {
         Self::from_store(SettingsStore::load(path))
     }
 
+    #[cfg(any(test, feature = "bench-support"))]
     pub(super) fn in_memory() -> Self {
         Self::from_store(SettingsStore::in_memory())
     }

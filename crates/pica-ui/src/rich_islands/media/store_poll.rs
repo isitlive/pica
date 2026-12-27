@@ -34,6 +34,7 @@ impl MediaIslandStore {
         self.poll_at(scale, Some(now), true)
     }
 
+    #[cfg(any(test, feature = "bench-support"))]
     pub(crate) fn poll(&self, scale: f32) -> bool {
         self.poll_at(scale, None, true)
     }

@@ -432,6 +432,7 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 ///
 /// Tracks UI-thread work via thread-local cells so production builds pay zero atomic
 /// contention and parallel `cargo test` threads never cross-contaminate one another.
+#[cfg(test)]
 pub(crate) mod whitebox {
     use std::cell::Cell;
 
@@ -461,7 +462,6 @@ pub(crate) mod whitebox {
         };
     }
 
-    #[cfg(test)]
     impl WhiteboxSnapshot {
         /// Computes the monotonic delta `self - earlier`.
         #[must_use]
@@ -492,7 +492,6 @@ pub(crate) mod whitebox {
         }
     }
 
-    #[cfg(test)]
     #[must_use]
     pub(crate) fn snapshot() -> WhiteboxSnapshot {
         COUNTERS.with(Cell::get)

@@ -680,7 +680,7 @@ impl ExternalPluginRuntime {
     }
 
     /// Starts filesystem watching (`Script::watch`, 40 ms debounce) on an awake plugin.
-    #[allow(dead_code)]
+    #[cfg(test)]
     pub(crate) fn enable_watch(&mut self, plugin_id: &str) -> Result<(), String> {
         let _ = self.ensure_booted(plugin_id).map_err(|e| e.to_string())?;
         let Some(slot) = self.slots.get_mut(plugin_id) else {

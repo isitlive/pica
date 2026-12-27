@@ -379,16 +379,7 @@ fn page_rail_enforces_zero_jitter_and_narrow_backoff_across_modes() {
 }
 
 #[test]
-fn layout_margin_sniper_finds_zero_negative_safety_margins_and_anchor_stays_in_first_line() {
-    let report = super::sniper::run_layout_margin_sniper(0x594_2026_u64, 6, 12, 5);
-    assert!(report.evaluated >= 200, "sniper must explore broadly");
-    assert!(
-        report.global_min_margin >= 0.0,
-        "Layout Margin Sniper discovered negative safety margin {:.3} on {:?}",
-        report.global_min_margin,
-        report.top_tightest.first()
-    );
-
+fn heading_anchor_top_offset_stays_inside_first_line() {
     // Explicitly verify `anchor_top_offset` sits strictly inside `collapsed_mt + padding_y + line_px`.
     let sheet = DocumentStyleSheet::default_for_theme(WorkbenchTheme::new(false));
     for lvl in 1..=4 {

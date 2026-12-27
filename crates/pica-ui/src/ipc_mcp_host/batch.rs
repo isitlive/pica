@@ -101,10 +101,12 @@ impl CoalescedIpcQueue {
             }
         }
         if processed_any {
+            #[cfg(test)]
             crate::perf_monitor::whitebox::inc_ipc_coalesced_batch();
         }
         if any_mutated {
             tx.instant();
+            #[cfg(test)]
             crate::perf_monitor::whitebox::inc_ipc_frame_commit();
         }
         any_mutated

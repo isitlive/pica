@@ -169,6 +169,7 @@ impl WorkbenchState {
 
     /// Opens a workspace over an isolated in-memory settings session, so tests
     /// and benchmarks never touch the platform user configuration.
+    #[cfg(any(test, feature = "bench-support"))]
     pub(crate) fn open_for_tests(root: impl AsRef<Path>) -> Result<Self, WorkbenchError> {
         Self::open_inner(OpenOptions::workspace(
             root,

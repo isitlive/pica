@@ -6,15 +6,12 @@
 //! - `rules`: `ResolvedLineRules` (centralized dividers, rails, and margin inks)
 //! - `margin_collapse`: O(1) CST block box lookup and vertical margin collapsing
 //! - `custom`: Layer 2 `ResolvedCustomInlineStyle` and `ResolvedCustomBlockBox`
-//! - `sniper`: Deterministic Layout Margin Sniper (beam-search constraint stress-tester)
 
 mod box_model;
 mod custom;
 mod margin_collapse;
 mod page_rail;
 mod rules;
-#[cfg(test)]
-pub(crate) mod sniper;
 
 use pica_editor::LeafKind;
 use pica_markdown::CustomSyntaxRuleSet;

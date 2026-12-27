@@ -166,6 +166,7 @@ impl RichIslandHub {
     /// math formulas, Mermaid diagrams, syntax highlights, and media decodes all
     /// advance together, then enforces the shared process memory budget.
     /// Returns `true` if any store changed visible state.
+    #[cfg(any(test, feature = "bench-support"))]
     pub(crate) fn poll(&self, scale: f32) -> bool {
         let math_changed = self.math.poll_deferred(true);
         let mermaid_changed = self.mermaid.poll_deferred(true);
@@ -285,6 +286,7 @@ impl RichIslandHub {
     }
 
     /// Returns `true` when no background math, Mermaid, highlight, or media work is pending.
+    #[cfg(any(test, feature = "bench-support"))]
     #[must_use]
     pub(crate) fn is_settled(&self) -> bool {
         self.math.is_settled()

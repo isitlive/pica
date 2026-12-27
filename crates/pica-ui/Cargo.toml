@@ -10,6 +10,7 @@ repository.workspace = true
 
 [features]
 default = ["syntax-highlighting"]
+bench-support = []
 test-support = ["pica-github/test-support", "pica-workbench/test-support"]
 syntax-highlighting = ["dep:rune-highlights"]
 script-plugins = ["dep:rune-psychoscript"]
@@ -75,6 +76,11 @@ tempfile.workspace = true
 [[bench]]
 name = "layout_and_render"
 harness = false
+required-features = ["bench-support"]
+
+[[example]]
+name = "perf_memory_bench"
+required-features = ["bench-support"]
 
 [lints]
 workspace = true

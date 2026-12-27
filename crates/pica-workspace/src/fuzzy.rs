@@ -250,7 +250,7 @@ fn placement(chars: &[char], at: usize, name_start: usize) -> i64 {
     score
 }
 
-/// One ranked candidate of [`rank_paths`].
+/// One ranked candidate of [`rank_paths_cancellable`].
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RankedPath {
     /// The candidate's index in the slice that was ranked.
@@ -261,13 +261,7 @@ pub struct RankedPath {
 
 /// The best `limit` of `paths` for `query`, best first; equal scores keep the
 /// slice's order. An empty query ranks nothing: the caller decides the order
-/// of an unfiltered list.
-#[must_use]
-pub fn rank_paths(query: &str, paths: &[WorkspacePath], limit: usize) -> Vec<RankedPath> {
-    rank_paths_cancellable(query, paths, limit, &crate::ScanCancel::new())
-}
-
-/// Ranks paths with cancellation between candidates.
+/// of an unfiltered list. Supports cooperative cancellation between candidates.
 #[must_use]
 pub fn rank_paths_cancellable(
     query: &str,
@@ -387,10 +381,11 @@ mod tests {
             .iter()
             .map(|p| WorkspacePath::from_normalized((*p).to_owned()))
             .collect();
-        let ranked = rank_paths("notes", &paths, 2);
+        let cancel = crate::ScanCancel::new();
+        let ranked = rank_paths_cancellable("notes", &paths, 2, &cancel);
         let order: Vec<usize> = ranked.iter().map(|r| r.index).collect();
         assert_eq!(order, [1, 0]);
-        assert!(rank_paths("", &paths, 5).is_empty());
+        assert!(rank_paths_cancellable("", &paths, 5, &cancel).is_empty());
     }
 
     #[test]
@@ -416,9 +411,10 @@ mod tests {
                 })
                 .collect();
             full.sort_by_key(|hit| (std::cmp::Reverse(hit.matched.score), hit.index));
+            let cancel = crate::ScanCancel::new();
             for limit in [0, 1, 5, 50, 550] {
                 assert_eq!(
-                    rank_paths(query, &paths, limit),
+                    rank_paths_cancellable(query, &paths, limit, &cancel),
                     full[..limit.min(full.len())]
                 );
             }
@@ -441,8 +437,9 @@ mod tests {
             })
             .collect();
         for query in ["m", "notes", "笔记 meeting 19", "zq"] {
+            let cancel = crate::ScanCancel::new();
             let started = Instant::now();
-            let ranked = rank_paths(query, &paths, 50);
+            let ranked = rank_paths_cancellable(query, &paths, 50, &cancel);
             let elapsed = started.elapsed();
             eprintln!("{query:?}: {} hits in {elapsed:?}", ranked.len());
             // Unoptimised builds run this about ten times slower, and the

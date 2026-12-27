@@ -75,10 +75,14 @@ pub(crate) use self::forms::{
 };
 #[allow(unused_imports)]
 pub(crate) use self::panel::SettingsPanel;
+#[cfg(test)]
+pub(crate) use self::session::SettingsSession;
+#[allow(unused_imports)]
+#[cfg(any(test, feature = "bench-support"))]
+pub(crate) use self::session::in_memory_session;
 #[allow(unused_imports)]
 pub(crate) use self::session::session_at;
-#[allow(unused_imports)]
-pub(crate) use self::session::{SettingsSession, SharedSettings, in_memory_session, user_settings};
+pub(crate) use self::session::{SharedSettings, user_settings};
 pub(crate) use self::updates::{DownloadState, UpdateCheckState, UpdateNotice};
 #[cfg(test)]
 #[allow(unused_imports)]
