@@ -2,7 +2,6 @@ use std::collections::{HashMap, VecDeque};
 use std::ops::Range;
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::sync::mpsc::{Receiver, Sender, channel};
 
 use pica_markdown::DialectFlags;
 use pica_settings::FileOpenGesture;
@@ -17,11 +16,9 @@ use super::types::{
     FolderEntry, FolderPlace, FolderSort, FolderViewMode, MarkdownExcerpt, workspace_name,
 };
 use super::{DEFAULT_GALLERY_COLUMNS, PREVIEW_BATCH_SIZE};
+use crate::async_slot::TaskSlot;
 
-pub(super) struct PreviewBatchResult {
-    pub(super) generation: u64,
-    pub(super) items: Vec<(String, MarkdownExcerpt)>,
-}
+pub(super) type PreviewItems = Vec<(String, MarkdownExcerpt)>;
 
 /// Complete state of one Folder Browser page: remembered per-folder places,
 /// `.picaignore` rules, selection, and bounded async previews.
@@ -53,11 +50,7 @@ pub(crate) struct FolderBrowserState {
     pub(super) list_version: u64,
     pub(super) scroll_live: Live<f32>,
     pub(super) pending_scroll_restore: Option<f32>,
-    pub(super) preview_tx: Sender<PreviewBatchResult>,
-    pub(super) preview_rx: Receiver<PreviewBatchResult>,
-    pub(super) waker: Option<Waker>,
-    pub(super) preview_generation: u64,
-    pub(super) preview_in_flight: bool,
+    pub(super) preview_slot: TaskSlot<PreviewItems>,
     pub(super) open_gesture: FileOpenGesture,
     pub(super) has_opened: bool,
 }
@@ -72,7 +65,6 @@ impl FolderBrowserState {
     /// Creates an empty, unattached Folder Browser state.
     #[must_use]
     pub(crate) fn empty() -> Self {
-        let (preview_tx, preview_rx) = channel();
         Self {
             folder: String::new(),
             mode: FolderViewMode::Gallery,
@@ -100,11 +92,7 @@ impl FolderBrowserState {
             list_version: 1,
             scroll_live: Live::new(0.0),
             pending_scroll_restore: None,
-            preview_tx,
-            preview_rx,
-            waker: None,
-            preview_generation: 0,
-            preview_in_flight: false,
+            preview_slot: TaskSlot::new(),
             open_gesture: FileOpenGesture::default(),
             has_opened: false,
         }
@@ -133,7 +121,7 @@ impl FolderBrowserState {
 
     /// Installs the Rune [`Waker`] so completed background previews wake the UI.
     pub(crate) fn install_waker(&mut self, waker: Waker) {
-        self.waker = Some(waker);
+        self.preview_slot.install_waker(waker);
     }
 
     /// Updates single/double-click file open behavior from user settings.
@@ -416,8 +404,7 @@ impl FolderBrowserState {
         self.mode = mode;
         self.scroll_live.snap(0.0);
         self.pending_scroll_restore = None;
-        self.preview_generation = self.preview_generation.wrapping_add(1);
-        self.preview_in_flight = false;
+        self.preview_slot.cancel();
         self.hovered_path = None;
         self.list_version = self.list_version.wrapping_add(1);
         if self.visible {

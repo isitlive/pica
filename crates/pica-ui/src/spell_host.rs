@@ -490,11 +490,11 @@ impl SpellHost {
             let entry = self
                 .per_block_sig
                 .entry(diag.block_index)
-                .or_insert(0xcbf2_9ce4_8422_2325);
+                .or_insert(crate::hash::FNV1A_OFFSET_BASIS);
             *entry ^= (diag.range.start as u64).wrapping_shl(16) ^ (diag.range.end as u64);
-            *entry = entry.wrapping_mul(0x0100_0000_01b3);
+            *entry = entry.wrapping_mul(crate::hash::FNV1A_PRIME);
             *entry ^= u64::from(matches!(diag.kind, SpellDiagKind::Grammar));
-            *entry = entry.wrapping_mul(0x0100_0000_01b3);
+            *entry = entry.wrapping_mul(crate::hash::FNV1A_PRIME);
         }
         self.diagnostics = merged;
         true

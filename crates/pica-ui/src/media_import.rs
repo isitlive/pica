@@ -7,8 +7,8 @@
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, mpsc};
 
 use pica_buffer::{SelectionSet, TextEdit, Timestamp, Transaction, TransactionOrigin};
 use pica_editor::{DocumentSession, PaneId, TrackId};
@@ -17,6 +17,8 @@ use pica_workspace::{
     WorkspacePath, WorkspaceSession, is_importable_media_path,
 };
 use rune::Waker;
+
+use crate::async_slot::EventChannel;
 
 /// Minimum file size (8 MiB) before reporting byte-level progress updates.
 pub(crate) const PROGRESS_MIN_BYTES: u64 = 8 * 1024 * 1024;
@@ -110,9 +112,7 @@ pub(crate) struct ImportBatchResult {
 /// Host managing background media import batches for a window.
 pub(crate) struct MediaImportHost {
     next_id: u64,
-    tx: mpsc::Sender<ImportEvent>,
-    rx: mpsc::Receiver<ImportEvent>,
-    waker: Option<Waker>,
+    events: EventChannel<ImportEvent>,
     active_cancel: Option<(u64, ImportCancel)>,
     /// All background media import jobs (both clipboard PNGs and dropped/picked files)
     /// currently running off the UI thread, mapped to their target [`DocumentId`].
@@ -130,12 +130,9 @@ impl MediaImportHost {
     /// Creates an idle media import host.
     #[must_use]
     pub(crate) fn new() -> Self {
-        let (tx, rx) = mpsc::channel();
         Self {
             next_id: 1,
-            tx,
-            rx,
-            waker: None,
+            events: EventChannel::new(),
             active_cancel: None,
             in_flight_jobs: BTreeMap::new(),
             pending_insertions: Vec::new(),
@@ -144,7 +141,7 @@ impl MediaImportHost {
 
     /// Installs the Rune waker so completed imports wake `poll`.
     pub(crate) fn install_waker(&mut self, waker: Waker) {
-        self.waker = Some(waker);
+        self.events.install_waker(waker);
     }
 
     /// Whether any background media import or deferred insertion is currently pending.
@@ -207,9 +204,7 @@ impl MediaImportHost {
         let store = AssetStore::new(workspace.root(), asset_dir)?;
         let job_id = self.allocate_job();
         self.in_flight_jobs.insert(job_id, document);
-        let tx = self.tx.clone();
-        let waker = self.waker.clone();
-        if let Err(source) = rune::task::spawn("pica-import-png", move || {
+        if let Err(source) = self.events.spawn_send("pica-import-png", move || {
             let mut stored = Vec::new();
             let mut errors = Vec::new();
             let meta = AssetImportMeta {
@@ -220,17 +215,14 @@ impl MediaImportHost {
                 Ok(asset) => stored.push(asset),
                 Err(error) => errors.push(error.to_string()),
             }
-            let _ = tx.send(ImportEvent::Finished(ImportBatchResult {
+            ImportEvent::Finished(ImportBatchResult {
                 job_id,
                 document,
                 pane,
                 track,
                 stored,
                 errors,
-            }));
-            if let Some(waker) = waker {
-                waker();
-            }
+            })
         }) {
             self.in_flight_jobs.remove(&job_id);
             return Err(AssetError::Workspace(pica_workspace::WorkspaceError::Io {
@@ -267,56 +259,50 @@ impl MediaImportHost {
         let cancel = ImportCancel::new();
         self.active_cancel = Some((job_id, cancel.clone()));
         self.in_flight_jobs.insert(job_id, document);
-        let tx = self.tx.clone();
-        let waker = self.waker.clone();
         let worker_cancel = cancel.clone();
-        if let Err(source) = rune::task::spawn("pica-import-files", move || {
-            let mut stored = Vec::new();
-            let mut errors = Vec::new();
-            for file in &files {
-                if worker_cancel.is_cancelled() {
-                    break;
-                }
-                let tx_progress = tx.clone();
-                let waker_progress = waker.clone();
-                let progress_cb = move |_done: u64, total: u64| {
-                    if total >= PROGRESS_MIN_BYTES {
-                        let _ = tx_progress.send(ImportEvent::Progress);
-                        if let Some(w) = &waker_progress {
-                            w();
-                        }
-                    }
-                };
-                let hooks = ImportHooks {
-                    cancel: Some(&worker_cancel.0),
-                    progress: Some(&progress_cb),
-                };
-                let meta = AssetImportMeta {
-                    origin,
-                    original_name: file.file_name().and_then(|n| n.to_str()).map(str::to_owned),
-                };
-                match store.import_file_with_meta(&doc_path, file, hooks, &meta) {
-                    Ok(asset) => stored.push(asset),
-                    Err(AssetError::Cancelled) => {
+        if let Err(source) = self
+            .events
+            .spawn_with_sender("pica-import-files", move |sender| {
+                let mut stored = Vec::new();
+                let mut errors = Vec::new();
+                for file in &files {
+                    if worker_cancel.is_cancelled() {
                         break;
                     }
-                    Err(error) => {
-                        errors.push(format!("{}: {error}", display_name(file)));
+                    let progress_sender = sender.clone();
+                    let progress_cb = move |_done: u64, total: u64| {
+                        if total >= PROGRESS_MIN_BYTES {
+                            let _ = progress_sender.send(ImportEvent::Progress);
+                        }
+                    };
+                    let hooks = ImportHooks {
+                        cancel: Some(&worker_cancel.0),
+                        progress: Some(&progress_cb),
+                    };
+                    let meta = AssetImportMeta {
+                        origin,
+                        original_name: file.file_name().and_then(|n| n.to_str()).map(str::to_owned),
+                    };
+                    match store.import_file_with_meta(&doc_path, file, hooks, &meta) {
+                        Ok(asset) => stored.push(asset),
+                        Err(AssetError::Cancelled) => {
+                            break;
+                        }
+                        Err(error) => {
+                            errors.push(format!("{}: {error}", display_name(file)));
+                        }
                     }
                 }
-            }
-            let _ = tx.send(ImportEvent::Finished(ImportBatchResult {
-                job_id,
-                document,
-                pane,
-                track,
-                stored,
-                errors,
-            }));
-            if let Some(waker) = waker {
-                waker();
-            }
-        }) {
+                let _ = sender.send(ImportEvent::Finished(ImportBatchResult {
+                    job_id,
+                    document,
+                    pane,
+                    track,
+                    stored,
+                    errors,
+                }));
+            })
+        {
             self.in_flight_jobs.remove(&job_id);
             if self
                 .active_cancel
@@ -342,7 +328,7 @@ impl MediaImportHost {
     /// Drains worker events without blocking.
     pub(crate) fn drain(&mut self) -> Vec<ImportEvent> {
         let mut out = Vec::new();
-        while let Ok(event) = self.rx.try_recv() {
+        while let Some(event) = self.events.try_recv() {
             if let ImportEvent::Finished(ref res) = event {
                 self.in_flight_jobs.remove(&res.job_id);
                 if self

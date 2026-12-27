@@ -218,7 +218,7 @@ impl AppSubsystems {
         }
         self.islands.install_waker(waker.clone());
         self.save_flow.install_waker(waker.clone());
-        self.github.set_waker(waker.clone());
+        self.github.install_waker(waker.clone());
         self.tray.install_waker(waker);
     }
 }

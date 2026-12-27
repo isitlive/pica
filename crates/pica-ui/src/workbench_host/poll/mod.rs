@@ -53,13 +53,6 @@ pub(super) fn push_simple_toast(
     });
 }
 
-pub(super) fn fnv1a_bytes(sig: &mut u64, bytes: &[u8]) {
-    for &b in bytes {
-        *sig ^= u64::from(b);
-        *sig = sig.wrapping_mul(0x0100_0000_01b3);
-    }
-}
-
 pub(super) fn media_document_snapshots(
     workspace: &LiveWorkspace,
     dirty_only: bool,

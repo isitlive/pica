@@ -157,7 +157,7 @@ impl PublishWizardState {
         }
     }
 
-    pub(crate) fn set_waker(&mut self, waker: Waker) {
+    pub(crate) fn install_waker(&mut self, waker: Waker) {
         self.waker.install(waker);
     }
 

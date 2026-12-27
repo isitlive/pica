@@ -150,6 +150,7 @@ impl WindowSubsystems {
             };
             external_plugins.sync_panel_snapshot(snap);
         }
+        let waker_slot = WakerSlot::new();
         Box::new(Self {
             sidebar_tab: SidebarTab::Files,
             sidebar_collapsed: if is_workspace {
@@ -224,9 +225,8 @@ impl WindowSubsystems {
             },
             return_origin: None,
             waker: None,
-            waker_slot: WakerSlot::new(),
             pending_startup_session,
-            session_restore_slot: TaskSlot::new(),
+            session_restore_slot: TaskSlot::with_waker(waker_slot.clone()),
             cached_feishu_status: None,
             last_media_sync: None,
             media_viewports: Default::default(),
@@ -262,15 +262,16 @@ impl WindowSubsystems {
             } else {
                 Vec::new()
             },
-            empty_stage_slot: TaskSlot::new(),
-            location_siblings_titles_slot: TaskSlot::new(),
+            empty_stage_slot: TaskSlot::with_waker(waker_slot.clone()),
+            location_siblings_titles_slot: TaskSlot::with_waker(waker_slot.clone()),
             path_exists_cache: BTreeMap::new(),
-            path_probe_slot: TaskSlot::new(),
+            path_probe_slot: TaskSlot::with_waker(waker_slot.clone()),
             last_path_probe_sig: 0,
             last_tray_sig: 0,
             glossary_root: root,
             glossary_global_dir: initial_glossary_global,
-            glossary_slot: TaskSlot::new(),
+            glossary_slot: TaskSlot::with_waker(waker_slot.clone()),
+            waker_slot,
             sidecar,
             comments_panel: CommentsPanelState::default(),
             table_resize_preview: None,
@@ -336,13 +337,6 @@ impl WindowSubsystems {
         }
         self.waker = Some(waker.clone());
         self.waker_slot.install(waker.clone());
-        fan_out_waker!(waker;
-            self.session_restore_slot => install_waker,
-            self.empty_stage_slot => install_waker,
-            self.location_siblings_titles_slot => install_waker,
-            self.path_probe_slot => install_waker,
-            self.glossary_slot => install_waker,
-        );
         self.files_panel.install_waker(waker.clone());
         self.inbox_panel.install_waker(waker.clone());
         if self.session_mode.is_quick_note() && !(cfg!(test) || rune::is_headless()) {
@@ -361,8 +355,8 @@ impl WindowSubsystems {
             self.problems => install_waker,
             self.artifacts => install_waker,
             self.sync_panel => install_waker,
-            self.publish_sidebar => set_waker,
-            self.publish_wizard => set_waker,
+            self.publish_sidebar => install_waker,
+            self.publish_wizard => install_waker,
             self.export_panel => install_waker,
             self.site_export => install_waker,
             self.site_visibility => install_waker,

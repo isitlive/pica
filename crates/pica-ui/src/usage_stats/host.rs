@@ -659,10 +659,5 @@ fn trim_daily_buckets(daily: &mut BTreeMap<String, DailyUsage>) {
 }
 
 fn hash_workspace_path(path: &Path) -> String {
-    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
-    for b in path.to_string_lossy().as_bytes() {
-        hash ^= u64::from(*b);
-        hash = hash.wrapping_mul(0x0100_0000_01b3);
-    }
-    format!("{hash:016x}")
+    crate::hash::fnv1a_hex(path.to_string_lossy().as_bytes())
 }

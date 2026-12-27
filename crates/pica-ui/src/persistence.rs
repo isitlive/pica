@@ -3,8 +3,8 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, mpsc};
 use std::time::{Duration, Instant};
 
 use pica_settings::{
@@ -18,6 +18,7 @@ use pica_workspace::{
 };
 use rune::Waker;
 
+use crate::async_slot::EventChannel;
 use crate::pending_writes::PendingWrites;
 
 mod recovery;
@@ -698,9 +699,7 @@ pub(crate) struct StagedOpenHost {
     next_generation: u64,
     active: Option<(u64, StagedEntry)>,
     queued: BTreeMap<u64, StagedEntry>,
-    tx: mpsc::Sender<StagedOpenOutcome>,
-    rx: mpsc::Receiver<StagedOpenOutcome>,
-    waker: Option<Waker>,
+    events: EventChannel<StagedOpenOutcome>,
 }
 
 impl Default for StagedOpenHost {
@@ -713,20 +712,17 @@ impl StagedOpenHost {
     /// Creates an idle staged-open host.
     #[must_use]
     pub(crate) fn new() -> Self {
-        let (tx, rx) = mpsc::channel();
         Self {
             next_generation: 1,
             active: None,
             queued: BTreeMap::new(),
-            tx,
-            rx,
-            waker: None,
+            events: EventChannel::new(),
         }
     }
 
     /// Attaches the Rune waker so completed loads wake `poll`.
     pub(crate) fn install_waker(&mut self, waker: Waker) {
-        self.waker = Some(waker);
+        self.events.install_waker(waker);
     }
 
     /// Starts loading `staged` off the UI thread, cancelling any previous in-flight
@@ -770,30 +766,21 @@ impl StagedOpenHost {
         } else {
             self.active = Some((generation, entry));
         }
-        let (tx, err_tx, err_path, waker, cancel_worker) = (
-            self.tx.clone(),
-            self.tx.clone(),
-            path.clone(),
-            self.waker.clone(),
-            Arc::clone(&cancel),
-        );
-        if let Err(err) = rune::task::spawn("pica-staged-open", move || {
+        let (err_path, cancel_worker) = (path.clone(), Arc::clone(&cancel));
+        if let Err(err) = self.events.spawn_send("pica-staged-open", move || {
             let result = staged.load_unless_cancelled(&cancel_worker);
-            let _ = tx.send(StagedOpenOutcome {
+            StagedOpenOutcome {
                 generation,
                 path,
                 preview,
                 result,
-            });
-            if let Some(waker) = waker {
-                waker();
             }
         }) {
             let result = Err(WorkspaceError::Io {
                 path: err_path.as_str().into(),
                 source: err,
             });
-            let _ = err_tx.send(StagedOpenOutcome {
+            self.events.push_local(StagedOpenOutcome {
                 generation,
                 path: err_path,
                 preview,
@@ -856,7 +843,7 @@ impl StagedOpenHost {
     /// Injects a completed [`StagedOpenOutcome`] into the drain queue for tests.
     #[cfg(test)]
     pub(crate) fn push_outcome_for_tests(&self, outcome: StagedOpenOutcome) {
-        let _ = self.tx.send(outcome);
+        self.events.push_local(outcome);
     }
 
     /// Returns whether any interactive or queued staged open is still pending.
@@ -869,7 +856,7 @@ impl StagedOpenHost {
     /// Drains finished staged-open outcomes, ignoring superseded generations.
     pub(crate) fn drain(&mut self) -> Vec<StagedOpenOutcome> {
         let mut ready = Vec::new();
-        while let Ok(outcome) = self.rx.try_recv() {
+        while let Some(outcome) = self.events.try_recv() {
             if self
                 .active
                 .as_ref()

@@ -6,11 +6,12 @@
 //! from their in-memory `Rope` with zero disk I/O and zero async frame gap.
 
 use std::collections::{HashMap, HashSet};
-use std::path::{Path, PathBuf};
-use std::sync::mpsc::{self, Receiver, Sender};
+use std::path::PathBuf;
 
-use pica_buffer::{Bias, BufferOffset, TextSource as _};
-use pica_workspace::{EntryKind, FileChanges, TreeEntry, WorkspacePath, WorkspaceSession};
+use pica_workspace::{EntryKind, FileChanges, TreeEntry, WorkspaceCatalog, WorkspaceSession};
+
+use crate::async_slot::EventChannel;
+use crate::note_meta::{extract_open_doc_title, read_note_title};
 
 /// Maximum number of cached note titles kept in memory (#539).
 const MAX_CACHED_NOTE_TITLES: usize = 2048;
@@ -21,20 +22,17 @@ pub(super) struct NoteTitleCache {
     titles: HashMap<String, Option<String>>,
     stale: HashSet<String>,
     pending: HashSet<String>,
-    tx: Sender<NoteTitleBatch>,
-    rx: Receiver<NoteTitleBatch>,
+    events: EventChannel<NoteTitleBatch>,
 }
 
 impl NoteTitleCache {
     #[must_use]
     pub(super) fn new() -> Self {
-        let (tx, rx) = mpsc::channel();
         Self {
             titles: HashMap::new(),
             stale: HashSet::new(),
             pending: HashSet::new(),
-            tx,
-            rx,
+            events: EventChannel::new(),
         }
     }
 
@@ -120,23 +118,26 @@ impl NoteTitleCache {
             return;
         }
 
+        let catalog = WorkspaceCatalog::open(session.root());
         if let Some(waker) = waker.filter(|_| !(cfg!(test) || rune::is_headless())) {
             let keys: Vec<String> = to_probe.iter().map(|(k, _)| k.clone()).collect();
             for key in &keys {
                 self.pending.insert(key.clone());
                 self.stale.remove(key);
             }
-            let tx = self.tx.clone();
-            let waker = waker.clone();
-            if rune::task::spawn("pica-files-note-titles", move || {
-                let results: NoteTitleBatch = to_probe
-                    .into_iter()
-                    .map(|(k, abs)| (k, read_markdown_head_title(&abs)))
-                    .collect();
-                let _ = tx.send(results);
-                waker();
-            })
-            .is_err()
+            self.events.install_waker(waker.clone());
+            if self
+                .events
+                .spawn_send("pica-files-note-titles", move || {
+                    to_probe
+                        .into_iter()
+                        .map(|(k, abs)| {
+                            let title = read_note_title(Some(&catalog), &k, &abs);
+                            (k, title)
+                        })
+                        .collect()
+                })
+                .is_err()
             {
                 for key in keys {
                     self.pending.remove(&key);
@@ -145,7 +146,7 @@ impl NoteTitleCache {
             }
         } else {
             for (key, abs) in to_probe {
-                let title = read_markdown_head_title(&abs);
+                let title = read_note_title(Some(&catalog), &key, &abs);
                 self.stale.remove(&key);
                 self.pending.remove(&key);
                 self.titles.insert(key, title);
@@ -157,7 +158,7 @@ impl NoteTitleCache {
     /// when at least one cached title actually changed.
     pub(super) fn poll(&mut self) -> bool {
         let mut changed = false;
-        while let Ok(batch) = self.rx.try_recv() {
+        while let Some(batch) = self.events.try_recv() {
             for (rel, title) in batch {
                 self.pending.remove(&rel);
                 if self.titles.get(&rel) != Some(&title) {
@@ -175,27 +176,4 @@ impl NoteTitleCache {
     pub(super) fn is_settled(&self) -> bool {
         self.pending.is_empty()
     }
-}
-
-/// Extracts the H1/frontmatter title directly from an open document's live `Rope`,
-/// returning `None` if `path` is not currently open in `session`.
-fn extract_open_doc_title(
-    session: &WorkspaceSession,
-    path: &WorkspacePath,
-) -> Option<Option<String>> {
-    let doc_id = session.find_open(path)?;
-    let doc = session.document(doc_id)?;
-    let text = doc.text();
-    let end = text.clip_offset(BufferOffset::new(2048), Bias::Left);
-    let head = text.slice(BufferOffset::ZERO..end);
-    Some(pica_workspace::extract_markdown_title(&head))
-}
-
-pub(super) fn read_markdown_head_title(path: &Path) -> Option<String> {
-    use std::io::Read as _;
-    let mut file = std::fs::File::open(path).ok()?;
-    let mut buf = [0u8; 2048];
-    let n = file.read(&mut buf).ok()?;
-    let head = String::from_utf8_lossy(&buf[..n]);
-    pica_workspace::extract_markdown_title(&head)
 }

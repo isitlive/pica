@@ -268,9 +268,9 @@ impl GitHubHostState {
     }
 
     /// Registers a Rune window waker so background completions repaint promptly.
-    pub(crate) fn set_waker(&mut self, waker: Waker) {
+    pub(crate) fn install_waker(&mut self, waker: Waker) {
         self.events.install_waker(waker.clone());
-        self.manager.set_waker(waker);
+        self.manager.install_waker(waker);
     }
 
     /// Records the window key that initiated the active GitHub menu or modal dialog (#556).

@@ -98,7 +98,7 @@ impl ComparisonDialog {
     /// Attaches the UI runtime waker for background diff jobs.
     pub(crate) fn install_waker(&mut self, waker: Waker) {
         self.reader.install_waker(waker.clone());
-        self.diff_state.set_waker(waker);
+        self.diff_state.install_waker(waker);
     }
 
     /// Polls for any completed background diff update.

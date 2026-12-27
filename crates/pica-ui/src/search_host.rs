@@ -47,13 +47,12 @@
 //! a current-generation result rejected for a moved revision is scheduled
 //! again from the drain, which converges once editing pauses.
 
-use std::sync::mpsc::{Receiver, Sender, channel};
-
 use pica_buffer::Revision;
 use pica_editor::DocumentSession;
 use pica_workspace::{WorkspaceError, WorkspacePath, WorkspaceSession};
 use rune::Waker;
 
+use crate::async_slot::EventChannel;
 use crate::workspace_search::{
     Outline, OutlinePhase, OutlinePublish, OutlineRun, SearchPublish, SearchRun, WorkspaceSearch,
 };
@@ -78,10 +77,7 @@ enum Message {
 pub struct SearchHost {
     search: WorkspaceSearch,
     outline: Outline,
-    sender: Sender<Message>,
-    receiver: Receiver<Message>,
-    /// The waker installed from `AppSpec::setup`, if any.
-    waker: Option<Waker>,
+    events: EventChannel<Message>,
     /// Generation of the most recently spawned search, used to distinguish a
     /// superseded result (drop silently) from a current one that the live
     /// revisions rejected (schedule again).
@@ -101,13 +97,10 @@ impl SearchHost {
     /// An empty search and outline with no workers.
     #[must_use]
     pub fn new() -> Self {
-        let (sender, receiver) = channel();
         Self {
             search: WorkspaceSearch::new(),
             outline: Outline::new(),
-            sender,
-            receiver,
-            waker: None,
+            events: EventChannel::new(),
             latest_search: None,
             latest_outline: None,
             running: 0,
@@ -119,7 +112,7 @@ impl SearchHost {
     /// The host calls this from the `AppSpec::setup` waker. Calling it again
     /// replaces the waker; workers spawned later use the new one.
     pub fn install_waker(&mut self, waker: Waker) {
-        self.waker = Some(waker);
+        self.events.install_waker(waker);
     }
 
     /// Whether a background workspace search scan is currently running.
@@ -177,19 +170,13 @@ impl SearchHost {
         };
         let generation = task.generation();
         self.latest_search = Some(generation);
-        let sender = self.sender.clone();
-        let waker = self.waker.clone();
         self.running += 1;
-        if rune::task::spawn("pica-workspace-search".to_owned(), move || {
-            let run = task.run();
-            // A failed send means the window closed; nothing wakes a dropped host.
-            if sender.send(Message::Search(run)).is_ok()
-                && let Some(waker) = &waker
-            {
-                waker();
-            }
-        })
-        .is_err()
+        if self
+            .events
+            .spawn_send("pica-workspace-search".to_owned(), move || {
+                Message::Search(task.run())
+            })
+            .is_err()
         {
             self.running = self.running.saturating_sub(1);
             let failed = SearchRun {
@@ -255,38 +242,34 @@ impl SearchHost {
         }
     }
 
-    /// Starts one outline build for `path` on a worker thread.
-    ///
-    /// Open documents clone only their O(1) `Rope` and `SyntaxTree` instead of
-    /// indexing the whole workspace.
+    /// Builds the outline synchronously for already-open documents (O(1) CST walk)
+    /// and off-thread only for closed on-disk documents.
     fn begin_outline(&mut self, workspace: &WorkspaceSession, path: WorkspacePath) {
-        let task = if let Some(id) = workspace.find_open(&path)
+        if let Some(id) = workspace.find_open(&path)
             && let Some(document) = workspace.document(id)
         {
-            self.outline.begin_open(
+            let task = self.outline.begin_open(
                 path,
                 document.text().clone(),
                 document.syntax().clone(),
                 document.revision(),
-            )
-        } else {
-            self.outline.begin(workspace.snapshot(), path)
-        };
+            );
+            self.latest_outline = Some(task.generation());
+            let run = task.run();
+            self.publish_outline(workspace, run);
+            return;
+        }
+        let task = self.outline.begin(workspace.snapshot(), path);
         let generation = task.generation();
         let path = task.path().clone();
         self.latest_outline = Some(generation);
-        let sender = self.sender.clone();
-        let waker = self.waker.clone();
         self.running += 1;
-        if rune::task::spawn("pica-workspace-outline".to_owned(), move || {
-            let run = task.run();
-            if sender.send(Message::Outline(run)).is_ok()
-                && let Some(waker) = &waker
-            {
-                waker();
-            }
-        })
-        .is_err()
+        if self
+            .events
+            .spawn_send("pica-workspace-outline".to_owned(), move || {
+                Message::Outline(task.run())
+            })
+            .is_err()
         {
             self.running = self.running.saturating_sub(1);
             let failed = OutlineRun {
@@ -315,7 +298,7 @@ impl SearchHost {
         let mut changed = false;
         // Both `Empty` and `Disconnected` stop the loop: no more results can
         // arrive this frame, and the sender lives beside the receiver.
-        while let Ok(message) = self.receiver.try_recv() {
+        while let Some(message) = self.events.try_recv() {
             self.running = self.running.saturating_sub(1);
             changed = true;
             match message {

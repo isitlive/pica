@@ -11,7 +11,7 @@ use crate::dock::{PaneTab, ReturnOrigin};
 use crate::document_location::LocationAction;
 use crate::menus::MenuCommand;
 use crate::state::{WindowHost as _, WorkbenchState};
-use crate::workbench_host::mode_dock::{read_head_utf8, write_copy_file};
+use crate::workbench_host::mode_dock::write_copy_file;
 use crate::workbench_host::session_recovery::load_compared_disk_version;
 use crate::workbench_host::{
     LocationSiblingEntry, LocationSiblingPopover, dispatch_menu_command, open_folder_browser_mode,
@@ -151,6 +151,7 @@ pub(crate) fn open_location_siblings_popover(
             .unwrap_or_default();
         let mut entries = Vec::new();
         let mut async_probes: Vec<(String, PathBuf)> = Vec::new();
+        let catalog = pica_workspace::WorkspaceCatalog::open(ctx.workspace.root());
         for entry in raw_entries.into_iter().take(120) {
             let is_dir = entry.kind == pica_workspace::EntryKind::Directory;
             let is_navigable = is_dir
@@ -172,8 +173,7 @@ pub(crate) fn open_location_siblings_popover(
                     cached_title
                 } else if ctx.isolated || cfg!(test) || rune::is_headless() {
                     let abs = ctx.workspace.absolute(&entry.path);
-                    let head = read_head_utf8(&abs, 2048);
-                    pica_workspace::extract_markdown_title(&head)
+                    crate::note_meta::read_note_title(Some(&catalog), entry.path.as_str(), &abs)
                 } else {
                     async_probes.push((
                         entry.path.as_str().to_owned(),
@@ -239,8 +239,9 @@ pub(crate) fn open_location_siblings_popover(
                     let results: Vec<(String, Option<String>)> = async_probes
                         .into_iter()
                         .map(|(rel, abs)| {
-                            let head = read_head_utf8(&abs, 2048);
-                            (rel, pica_workspace::extract_markdown_title(&head))
+                            let title =
+                                crate::note_meta::read_note_title(Some(&catalog), &rel, &abs);
+                            (rel, title)
                         })
                         .collect();
                     (dir_owned, results)

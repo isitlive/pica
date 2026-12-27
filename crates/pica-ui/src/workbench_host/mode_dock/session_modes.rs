@@ -370,31 +370,21 @@ pub(crate) fn scan_workspace_recent_markdown_notes(
         }
     }
     found.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
+    let catalog = pica_workspace::WorkspaceCatalog::open(root);
     found
         .into_iter()
         .take(limit)
         .map(|(_, rel_path, abs)| {
-            let prefix = read_head_utf8(&abs, 2048);
-            let title = pica_workspace::extract_markdown_title(&prefix).unwrap_or_else(|| {
-                abs.file_stem()
-                    .and_then(|s| s.to_str())
-                    .unwrap_or(&rel_path)
-                    .to_owned()
-            });
+            let title = crate::note_meta::read_note_title(Some(&catalog), &rel_path, &abs)
+                .unwrap_or_else(|| {
+                    abs.file_stem()
+                        .and_then(|s| s.to_str())
+                        .unwrap_or(&rel_path)
+                        .to_owned()
+                });
             EmptyStageNote { rel_path, title }
         })
         .collect()
-}
-
-pub(in crate::workbench_host) fn read_head_utf8(path: &Path, max_bytes: usize) -> String {
-    use std::io::Read as _;
-    let Ok(mut file) = std::fs::File::open(path) else {
-        return String::new();
-    };
-    let mut buf = vec![0u8; max_bytes];
-    let n = file.read(&mut buf).unwrap_or(0);
-    buf.truncate(n);
-    String::from_utf8_lossy(&buf).into_owned()
 }
 
 /// Opens a native `Save As…` file dialog for `doc_override` (or the active document).

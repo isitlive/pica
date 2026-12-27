@@ -463,6 +463,12 @@ impl<M> EventChannel<M> {
         }
     }
 
+    /// Enqueues a synthetic local message without invoking the waker
+    /// (preserves C-9 when surfacing synchronous spawn errors on the next poll).
+    pub(crate) fn push_local(&self, message: M) {
+        let _ = self.tx.send(message);
+    }
+
     /// Attempts to receive the next queued message without blocking or waking.
     ///
     /// Strictly obeys Invariant C-9: never invokes the installed [`Waker`].

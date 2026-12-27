@@ -5,7 +5,7 @@ use pica_workspace::WorkspacePath;
 use rune::{Key, KeyEvent};
 
 use super::excerpt::{build_excerpt, parent_folder};
-use super::state::{FolderBrowserState, PreviewBatchResult};
+use super::state::FolderBrowserState;
 use super::types::{FolderAction, FolderEntryKind, FolderViewMode, MarkdownExcerpt};
 use super::{PREVIEW_BATCH_SIZE, PREVIEW_CAPACITY};
 
@@ -33,8 +33,7 @@ impl FolderBrowserState {
     pub(super) fn clear_previews(&mut self) {
         self.previews.clear();
         self.preview_lru.clear();
-        self.preview_generation = self.preview_generation.wrapping_add(1);
-        self.preview_in_flight = false;
+        self.preview_slot.cancel();
     }
 
     fn touch_preview(&mut self, path: &str) {
@@ -91,7 +90,7 @@ impl FolderBrowserState {
             self.touch_preview(&path);
         }
 
-        if self.preview_in_flight {
+        if self.preview_slot.is_running() {
             return;
         }
         let (Some(lister), Some(rules)) = (self.file_lister.clone(), self.rules.clone()) else {
@@ -116,56 +115,42 @@ impl FolderBrowserState {
             return;
         }
 
-        let (dialect, generation) = (self.dialect, self.preview_generation);
-        let (sender, waker) = (self.preview_tx.clone(), self.waker.clone());
-        self.preview_in_flight = true;
-        if rune::task::spawn("pica-folder-previews", move || {
-            let items = batch
-                .into_iter()
-                .map(|(path, ws_path, kind)| {
-                    (
-                        path,
-                        build_excerpt(&lister, &rules, dialect, &ws_path, kind),
-                    )
-                })
-                .collect();
-            if sender
-                .send(PreviewBatchResult { generation, items })
-                .is_ok()
-                && let Some(waker) = &waker
-            {
-                waker();
-            }
-        })
-        .is_err()
-        {
-            self.preview_in_flight = false;
-        }
+        let dialect = self.dialect;
+        let _ = self
+            .preview_slot
+            .start_if_idle("pica-folder-previews", move || {
+                batch
+                    .into_iter()
+                    .map(|(path, ws_path, kind)| {
+                        (
+                            path,
+                            build_excerpt(&lister, &rules, dialect, &ws_path, kind),
+                        )
+                    })
+                    .collect()
+            });
     }
 
     /// Drains finished background preview batches into the LRU cache and queues
     /// the next batch of 4 for any remaining visible cards.
     pub(crate) fn poll(&mut self) -> bool {
-        let mut changed = false;
-        while let Ok(batch) = self.preview_rx.try_recv() {
-            if batch.generation != self.preview_generation || !self.visible {
-                if batch.generation == self.preview_generation {
-                    self.preview_in_flight = false;
-                }
-                continue;
-            }
-            self.preview_in_flight = false;
-            for (path, excerpt) in batch.items {
-                if let Some(count) = excerpt.child_count
-                    && let Some(entry) = self.entries.iter_mut().find(|e| e.path == path)
-                {
-                    entry.child_count = Some(count);
-                }
-                self.insert_preview(path, excerpt);
-                changed = true;
-            }
+        let Some(items) = self.preview_slot.poll() else {
+            return false;
+        };
+        if !self.visible {
+            return false;
         }
-        if changed && self.visible && !self.preview_in_flight {
+        let mut changed = false;
+        for (path, excerpt) in items {
+            if let Some(count) = excerpt.child_count
+                && let Some(entry) = self.entries.iter_mut().find(|e| e.path == path)
+            {
+                entry.child_count = Some(count);
+            }
+            self.insert_preview(path, excerpt);
+            changed = true;
+        }
+        if changed && self.visible && !self.preview_slot.is_running() {
             self.schedule_initial_previews();
         }
         changed

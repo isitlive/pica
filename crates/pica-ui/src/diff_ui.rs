@@ -735,8 +735,8 @@ impl VirtualDiffState {
     }
 
     /// Installs the UI waker for off-thread background diff jobs.
-    pub(crate) fn set_waker(&mut self, waker: Waker) {
-        self.worker.set_waker(waker);
+    pub(crate) fn install_waker(&mut self, waker: Waker) {
+        self.worker.install_waker(waker);
     }
 
     /// Requests an asynchronous off-thread diff computation (superseding older jobs).

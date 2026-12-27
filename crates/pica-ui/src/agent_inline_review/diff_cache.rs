@@ -6,6 +6,7 @@ use std::collections::{HashMap, VecDeque};
 use std::sync::Arc;
 
 use super::block_diff::VisualBlockDiffPlan;
+use crate::hash::fnv1a_u64;
 
 const VISUAL_DIFF_CACHE_CAP: usize = 64;
 
@@ -29,15 +30,6 @@ struct VisualDiffPlanCache {
     order: VecDeque<VisualDiffCacheKey>,
 }
 
-fn fnv1a_str(s: &str) -> u64 {
-    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
-    for &b in s.as_bytes() {
-        h ^= u64::from(b);
-        h = h.wrapping_mul(0x0100_0000_01b3);
-    }
-    h
-}
-
 thread_local! {
     static VISUAL_DIFF_CACHE: RefCell<VisualDiffPlanCache> =
         RefCell::new(VisualDiffPlanCache::default());
@@ -49,9 +41,9 @@ pub(super) fn get_or_compute(
     compute: impl FnOnce() -> VisualBlockDiffPlan,
 ) -> Arc<VisualBlockDiffPlan> {
     let key = VisualDiffCacheKey {
-        before_hash: fnv1a_str(before_md),
+        before_hash: fnv1a_u64(before_md.as_bytes()),
         before_len: before_md.len(),
-        after_hash: fnv1a_str(after_md),
+        after_hash: fnv1a_u64(after_md.as_bytes()),
         after_len: after_md.len(),
     };
     let hit = VISUAL_DIFF_CACHE.with(|cell| {

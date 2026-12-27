@@ -177,7 +177,7 @@ pub(crate) struct TrayHost {
     queue: Arc<Mutex<VecDeque<TrayAction>>>,
     workspace_map: Arc<Mutex<Vec<(String, PathBuf)>>>,
     event_router: Arc<Mutex<TrayEventRouter>>,
-    waker: Arc<Mutex<Option<Waker>>>,
+    waker: crate::async_slot::WakerSlot,
     last_signature: Option<u64>,
     creation_failed: bool,
 }
@@ -195,7 +195,7 @@ impl TrayHost {
             queue: Arc::new(Mutex::new(VecDeque::new())),
             workspace_map: Arc::new(Mutex::new(Vec::new())),
             event_router: Arc::new(Mutex::new(TrayEventRouter::default())),
-            waker: Arc::new(Mutex::new(None)),
+            waker: crate::async_slot::WakerSlot::new(),
             last_signature: None,
             creation_failed: false,
         }
@@ -203,9 +203,7 @@ impl TrayHost {
 
     /// Installs the Rune [`Waker`] used to notify the main event loop on tray clicks.
     pub(crate) fn install_waker(&mut self, waker: Waker) {
-        if let Ok(mut slot) = self.waker.lock() {
-            *slot = Some(waker);
-        }
+        self.waker.install(waker);
     }
 
     /// Synchronizes tray visibility, localized tooltip/labels, and menu items with
@@ -289,7 +287,7 @@ impl TrayHost {
         let queue = Arc::clone(&self.queue);
         let ws_map = Arc::clone(&self.workspace_map);
         let router = Arc::clone(&self.event_router);
-        let waker_slot = Arc::clone(&self.waker);
+        let waker_slot = self.waker.clone();
 
         let on_event: TrayEventHandler = Box::new(move |event| {
             let should_wake = {
@@ -300,11 +298,8 @@ impl TrayHost {
                     _ => false,
                 }
             };
-            if should_wake
-                && let Ok(slot) = waker_slot.lock()
-                && let Some(wake) = slot.as_ref()
-            {
-                wake();
+            if should_wake {
+                waker_slot.wake();
             }
         });
 

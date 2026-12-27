@@ -181,13 +181,9 @@ fn scheduled_outline_tracks_the_active_document_and_its_revision() {
     let (path, id) = fixture.open("大纲/旅行 🙂.md");
     let mut host = SearchHost::new();
     let revision = fixture.revision(id);
+    // Open documents compute their outline synchronously with zero worker spawns.
     assert!(host.schedule_outline(&fixture.session, Some(&path), revision));
-    assert_eq!(host.outline().phase(), &OutlinePhase::Loading);
-    // A second predicate while the worker runs reports no change.
-    assert!(!host.schedule_outline(&fixture.session, Some(&path), revision));
-    assert_eq!(host.running_workers(), 1);
-
-    drain_until(&mut host, &fixture.session, outline_ready);
+    assert_eq!(host.outline().phase(), &OutlinePhase::Ready);
     assert_eq!(host.running_workers(), 0);
     assert_eq!(host.outline().revision(), revision);
     let titles: Vec<&str> = host
@@ -198,12 +194,12 @@ fn scheduled_outline_tracks_the_active_document_and_its_revision() {
         .collect();
     assert_eq!(titles, ["旅行 🙂", "计划"]);
 
-    // An edit moves the revision; the predicate schedules a rebuild and
-    // the worker result lands on the new revision.
+    // An edit moves the revision; the predicate rebuilds immediately on the new revision.
     fixture.append(id, "## 新增🙂\n");
     let moved = fixture.revision(id);
     assert!(host.schedule_outline(&fixture.session, Some(&path), moved));
-    drain_until(&mut host, &fixture.session, outline_ready);
+    assert_eq!(host.outline().phase(), &OutlinePhase::Ready);
+    assert_eq!(host.running_workers(), 0);
     let titles: Vec<&str> = host
         .outline()
         .entries()
@@ -229,10 +225,9 @@ fn stale_outline_builds_reschedule_and_refresh_forces_a_rebuild() {
     let mut host = SearchHost::new();
     let revision = fixture.revision(id);
     assert!(host.schedule_outline(&fixture.session, Some(&path), revision));
-    drain_until(&mut host, &fixture.session, outline_ready);
     assert_eq!(host.outline().entries().len(), 2);
 
-    // A build captured before an edit is rejected and scheduled again.
+    // A stale build captured before an edit is rejected and rebuilt on the live revision.
     let stale_task = host.outline.begin(fixture.session.snapshot(), path.clone());
     let stale_generation = stale_task.generation();
     host.latest_outline = Some(stale_generation);
@@ -242,8 +237,8 @@ fn stale_outline_builds_reschedule_and_refresh_forces_a_rebuild() {
         OutlinePublish::Stale
     );
     assert!(host.latest_outline != Some(stale_generation));
-    assert_eq!(host.running_workers(), 1);
-    drain_until(&mut host, &fixture.session, outline_ready);
+    assert_eq!(host.outline().phase(), &OutlinePhase::Ready);
+    assert_eq!(host.running_workers(), 0);
     let titles: Vec<&str> = host
         .outline()
         .entries()
@@ -256,7 +251,25 @@ fn stale_outline_builds_reschedule_and_refresh_forces_a_rebuild() {
     let settled = fixture.revision(id);
     assert!(!host.schedule_outline(&fixture.session, Some(&path), settled));
     host.refresh_outline(&fixture.session, Some(&path));
-    assert_eq!(host.outline().phase(), &OutlinePhase::Loading);
-    drain_until(&mut host, &fixture.session, outline_ready);
+    assert_eq!(host.outline().phase(), &OutlinePhase::Ready);
     assert_eq!(host.outline().entries().len(), 3);
+}
+
+#[test]
+fn closed_document_outline_runs_on_worker_thread() {
+    let fixture = Fixture::new(&[("closed.md", "# 离线标题\n\n## 章节\n")]);
+    let path = fixture.session.resolve("closed.md").unwrap();
+    let mut host = SearchHost::new();
+    assert!(host.schedule_outline(&fixture.session, Some(&path), None));
+    assert_eq!(host.outline().phase(), &OutlinePhase::Loading);
+    assert_eq!(host.running_workers(), 1);
+    drain_until(&mut host, &fixture.session, outline_ready);
+    assert_eq!(host.running_workers(), 0);
+    let titles: Vec<&str> = host
+        .outline()
+        .entries()
+        .iter()
+        .map(|entry| entry.title.as_str())
+        .collect();
+    assert_eq!(titles, ["离线标题", "章节"]);
 }

@@ -134,7 +134,7 @@ impl ArtifactPanelState {
     /// Installs the Rune runtime waker for C-9-safe off-thread artifact loading.
     pub(crate) fn install_waker(&mut self, waker: Waker) {
         self.waker.install(waker.clone());
-        self.diff.set_waker(waker);
+        self.diff.install_waker(waker);
     }
 
     /// Updates panel visibility and kicks off an initial refresh when shown.

@@ -25,8 +25,8 @@ pub(crate) use self::panes::{move_tab, split_tab_right};
 #[cfg(test)]
 pub(crate) use self::session_modes::save_document_as_path;
 pub(in crate::workbench_host) use self::session_modes::{
-    cleanup_untouched_quick_note, cleanup_untouched_quick_note_for_doc, read_head_utf8,
-    resolve_active_inbox_dir, write_copy_file,
+    cleanup_untouched_quick_note, cleanup_untouched_quick_note_for_doc, resolve_active_inbox_dir,
+    write_copy_file,
 };
 pub(crate) use self::session_modes::{
     create_quick_blank_note_in_workspace, dispatch_inbox_action, open_recent_path,

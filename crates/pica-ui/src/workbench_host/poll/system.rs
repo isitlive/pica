@@ -143,15 +143,15 @@ pub(super) fn poll_desktop_chrome_and_probes(ctx: &mut WindowCtx<'_>, applied: &
         }
     }
     if ctx.window.sub.startup_ready_done {
-        let mut probe_sig: u64 = 0xcbf2_9ce4_8422_2325;
+        let mut probe_hasher = crate::hash::Fnv1a64::new();
         let mut probe_targets: Vec<(PathBuf, bool)> = Vec::new();
-        fnv1a_bytes(&mut probe_sig, b"\x01");
+        probe_hasher.update(b"\x01");
         for p in ctx.window.sub.session_persistence.pinned_workspaces() {
-            fnv1a_bytes(&mut probe_sig, p.to_string_lossy().as_bytes());
-            fnv1a_bytes(&mut probe_sig, b"\0");
+            probe_hasher.update(p.to_string_lossy().as_bytes());
+            probe_hasher.update(b"\0");
             probe_targets.push((p.clone(), true));
         }
-        fnv1a_bytes(&mut probe_sig, b"\x02");
+        probe_hasher.update(b"\x02");
         for entry in ctx
             .window
             .sub
@@ -159,16 +159,17 @@ pub(super) fn poll_desktop_chrome_and_probes(ctx: &mut WindowCtx<'_>, applied: &
             .app_state
             .recent_workspaces()
         {
-            fnv1a_bytes(&mut probe_sig, entry.path.to_string_lossy().as_bytes());
-            fnv1a_bytes(&mut probe_sig, b"\0");
+            probe_hasher.update(entry.path.to_string_lossy().as_bytes());
+            probe_hasher.update(b"\0");
             probe_targets.push((entry.path.clone(), true));
         }
-        fnv1a_bytes(&mut probe_sig, b"\x03");
+        probe_hasher.update(b"\x03");
         for entry in ctx.window.sub.session_persistence.app_state.recent_files() {
-            fnv1a_bytes(&mut probe_sig, entry.path.to_string_lossy().as_bytes());
-            fnv1a_bytes(&mut probe_sig, b"\0");
+            probe_hasher.update(entry.path.to_string_lossy().as_bytes());
+            probe_hasher.update(b"\0");
             probe_targets.push((entry.path.clone(), false));
         }
+        let probe_sig = probe_hasher.finish();
         if ctx.window.sub.last_path_probe_sig != probe_sig {
             ctx.window.sub.last_path_probe_sig = probe_sig;
             let probe_all = |targets: Vec<(PathBuf, bool)>| -> BTreeMap<PathBuf, bool> {
@@ -246,15 +247,16 @@ pub(crate) fn compute_tray_sync_signature(
     locale_tag: &str,
     path_exists_cache: &BTreeMap<PathBuf, bool>,
 ) -> u64 {
-    let mut sig: u64 = 0xcbf2_9ce4_8422_2325;
-    fnv1a_bytes(&mut sig, &path_probe_sig.to_le_bytes());
-    fnv1a_bytes(&mut sig, &[u8::from(show_tray_icon)]);
-    fnv1a_bytes(&mut sig, locale_tag.as_bytes());
-    fnv1a_bytes(&mut sig, b"\0");
+    let mut hasher = crate::hash::Fnv1a64::new();
+    hasher.update(&path_probe_sig.to_le_bytes());
+    hasher.update(&[u8::from(show_tray_icon)]);
+    hasher.update(locale_tag.as_bytes());
+    hasher.update(b"\0");
     for (path, exists) in path_exists_cache {
-        fnv1a_bytes(&mut sig, path.to_string_lossy().as_bytes());
-        fnv1a_bytes(&mut sig, &[u8::from(*exists), 0]);
+        hasher.update(path.to_string_lossy().as_bytes());
+        hasher.update(&[u8::from(*exists), 0]);
     }
+    let sig = hasher.finish();
     if sig == 0 { 1 } else { sig }
 }
 
