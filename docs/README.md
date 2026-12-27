@@ -23,6 +23,6 @@
 4. [CLI-First 控制面与 Agent 审阅协议](mcp-server.zh-CN.md) — `pica-workspace`、`pica-cli`、`pica-ipc`、嵌入式 `pica-mcp`、四级写权限与审阅协议、多模态读取及命令总览。
 5. [随包导出运行时](export-runtime.zh-CN.md) — 随包 Pandoc / Typst / Noto Sans SC 的固定清单、离线获取、签名封印与验收。
 6. [桌面发布、打包与更新检查](desktop-release.zh-CN.md) — 三平台安装包布局、校验和与安全更新检查（随 Linux/Windows 安装包附带）。
-7. [用户意图与界面交互规范](user-intent-ux.zh-CN.md) — 三项交互铁律、五大核心用户意图流与分阶段 UI 收敛路线图。
+7. [用户意图与第一性原理决策规范](user-intent-ux.zh-CN.md) — 双向第一性原理决策框架（自上而下用户意图与认知瓶颈 × 自下而上底层四连拷问）、三项交互铁律、五大意图流与收敛路线图。
 
 相关入口：[最新发布说明 v1.2.3](releases/v1.2.3.md) · [协作与开发指南](../CONTRIBUTING.md) · [Agent CLI Skill](../skills/pica/SKILL.md)。
