@@ -2,8 +2,8 @@
 //! editor, atomic Live WYSIWYG lock across Math/Mermaid/Code/Image blocks,
 //! 350 ms debounced preview, draft-only Apply writeback, and vector SVG export.
 
+use crate::ui_layers::OverlayKind;
 use pica_editor::ProjectionPolicy;
-use pica_workbench::state_graph::g2_runtime::OverlayKind;
 use rune::{Ime, Key};
 
 use crate::layout_audit::audit_runtime;

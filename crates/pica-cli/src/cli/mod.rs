@@ -21,8 +21,6 @@ pub use config::{
     GlossaryListArgs, GlossaryLookupArgs, GlossarySearchArgs, PluginsAction, PluginsArgs,
     PromptAction, PromptArgs, SettingsCommandArgs, StyleAction, StyleArgs, WorkspaceJsonArgs,
 };
-#[cfg(feature = "dev-tools")]
-pub use config::{StateGraphAction, StateGraphArgs, StateGraphTarget};
 pub use control::{
     CallArgs, DaemonAction, DaemonArgs, IpcOutputArgs, OpenArgs, ProjectionArg, ProposalAction,
     ProposalArgs, StatusArgs, UiAction, UiArgs, WatchArgs,
@@ -140,9 +138,6 @@ pub enum Command {
     Media(MediaArgs),
     /// Remove empty folders and stale orphaned `.pica-meta/` / `.pica-comments/` sidecar records inside a workspace.
     Clean(CleanArgs),
-    /// Verify `G1`–`G6` / plugin strongly-connected state graphs, export Mermaid diagrams, and inspect live traces.
-    #[cfg(feature = "dev-tools")]
-    StateGraph(StateGraphArgs),
 }
 
 /// Arguments for an explicit GitHub release check.

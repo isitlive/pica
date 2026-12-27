@@ -7,10 +7,8 @@
 mod block_layout;
 mod documents;
 mod editing;
-mod graph_bridge;
 mod host;
 mod open;
-mod overlay_graph;
 mod selection_ime;
 mod types;
 mod workspace;
@@ -21,8 +19,6 @@ pub(crate) const MAIN_WINDOW_KEY: &str = "main";
 
 #[allow(unused_imports)]
 pub(crate) use self::block_layout::{HeightEnvStamp, VirtualHeightTable};
-#[allow(unused_imports)]
-pub(crate) use self::graph_bridge::build_state_graph_status_json;
 #[allow(unused_imports)]
 pub use self::host::WorkbenchState;
 #[allow(unused_imports)]

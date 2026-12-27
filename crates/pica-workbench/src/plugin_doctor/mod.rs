@@ -275,7 +275,7 @@ pub struct LiveRuntimeSnapshot {
 /// One diagnostic check finding attached to a plugin entry.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DoctorCheckFinding {
-    /// Check category (`manifest`, `runtime`, `permission`, `circuit_breaker`, `state_graph`).
+    /// Check category (`manifest`, `runtime`, `permission`, `circuit_breaker`).
     pub check: &'static str,
     /// Severity (`healthy`, `warning`, `error`).
     pub severity: DoctorHealth,

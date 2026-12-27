@@ -16,8 +16,6 @@ pub(crate) use self::bookmarks_fold::{
     step_bookmark, toggle_current_section_fold, toggle_line_bookmark,
 };
 pub(crate) use self::command_effect::dispatch_command_effect;
-#[cfg(test)]
-pub(crate) use self::command_effect::toggle_agent_read_only;
 pub(crate) use self::menu_dispatch::{dispatch_action_id, dispatch_menu_command};
 pub(crate) use self::menu_snapshot::{
     build_menu_snapshot, menu_snapshot_signature, sync_native_menu,

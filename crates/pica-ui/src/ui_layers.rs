@@ -8,6 +8,13 @@
 //! 2. **At most one anchored popover/menu** renders at a time (`ActivePopoverLayer`),
 //!    and **zero** popovers render whenever any blocking modal is active.
 
+#[path = "ui_layers_keys.rs"]
+mod ui_layers_keys;
+
+pub(crate) use self::ui_layers_keys::{
+    OverlayKeyInput, OverlayKeyResolution, OverlayKind, OverlayPaletteShortcut, resolve_overlay_key,
+};
+
 use pica_workbench::plugins::ids as plugin_ids;
 
 use crate::state::{WindowState, WorkbenchState};

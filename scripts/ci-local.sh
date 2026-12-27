@@ -314,7 +314,7 @@ run_linux_full_check() {
     run_step "tests (pica-ui --no-default-features)" cargo nextest run --locked --package pica-ui --no-default-features \
       --no-fail-fast --failure-output immediate-final --status-level fail --final-status-level fail
     run_step "doctests (workspace)" cargo test --locked --workspace --doc
-    run_step "static architecture & state-graph guards" bash -euo pipefail -c '
+    run_step "static architecture guards" bash -euo pipefail -c '
       scripts/check-boundaries.sh
       python3 -I scripts/check-architecture-purity.py
       python3 -I scripts/check-plugin-contract.py --check
@@ -323,7 +323,6 @@ run_linux_full_check() {
       python3 -I scripts/check-ui-invariants.py
       python3 -I scripts/check_skill_version.py --cargo-check-cli
       python3 -I scripts/check_docs_parity.py
-      cargo run --locked --quiet -p pica-cli --features dev-tools -- state-graph verify
     '
   else
     run_step "Full Linux verification (scripts/check.sh)" bash scripts/check.sh
@@ -341,9 +340,8 @@ run_nightly_checks() {
     echo "==> Skipping coverage ratchet (cargo-llvm-cov not installed)"
   fi
   if command -v cargo-mutants >/dev/null 2>&1; then
-    run_step "State-graph mutation spot-check" bash -euo pipefail -c '
-      cargo mutants --cargo-arg=--locked -p pica-sync --file crates/pica-sync/src/state_graph.rs --timeout 60
-      cargo mutants --cargo-arg=--locked -p pica-workbench --file crates/pica-workbench/src/state_graph/write_gate.rs --timeout 60
+    run_step "Write-gate mutation spot-check" bash -euo pipefail -c '
+      cargo mutants --cargo-arg=--locked -p pica-workbench --file crates/pica-workbench/src/write_gate.rs --timeout 60
     '
   else
     echo "==> Skipping mutation spot-check (cargo-mutants not installed)"

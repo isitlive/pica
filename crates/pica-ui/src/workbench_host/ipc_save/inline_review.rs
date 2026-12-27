@@ -1,7 +1,6 @@
 //! Inline Agent review keep/revert actions, hunk navigation, and cross-window state sync.
 
 use pica_workbench::notices::{NoticeDraft, NoticeKind, NoticeSeverity};
-use pica_workbench::state_graph::g5_runtime::G5Event;
 use pica_workspace::{DocumentId, WorkspaceError};
 use rune::Tx;
 
@@ -138,14 +137,6 @@ fn apply_inline_review(
         }
     };
     if count > 0 {
-        if state.app.inline_review.is_empty() {
-            let g5_ev = if keep {
-                G5Event::KeepAll
-            } else {
-                G5Event::RevertAll
-            };
-            let _ = state.app.step_g5(g5_ev, "user");
-        }
         sync_windows_after_inline_review(state, &touched);
     }
     Ok(count)
@@ -281,14 +272,6 @@ pub(crate) fn inline_review_decide_proposal(
             super::save_effects::drain_live_workspace_effects_with_review(
                 state, window_key, tx, !accept,
             );
-            if state.workspace.mcp().proposals().next().is_none() {
-                let ev = if accept {
-                    G5Event::ApproveProposal
-                } else {
-                    G5Event::RejectProposal
-                };
-                let _ = state.app.step_g5(ev, "user");
-            }
             true
         }
         Err(err) => {
@@ -350,14 +333,6 @@ pub(crate) fn inline_review_decide_proposal_edit(
             super::save_effects::drain_live_workspace_effects_with_review(
                 state, window_key, tx, !accept,
             );
-            if state.workspace.mcp().proposals().next().is_none() {
-                let ev = if accept {
-                    G5Event::ApproveProposal
-                } else {
-                    G5Event::RejectProposal
-                };
-                let _ = state.app.step_g5(ev, "user");
-            }
             true
         }
         Err(err) => {
@@ -447,14 +422,6 @@ pub(crate) fn inline_review_decide_all_proposals(
             "review.reject_all"
         });
         state.toast_warning(window_key, format!("{label}: {err}"), tx);
-    }
-    if state.workspace.mcp().proposals().next().is_none() {
-        let ev = if accept {
-            G5Event::ApproveProposal
-        } else {
-            G5Event::RejectProposal
-        };
-        let _ = state.app.step_g5(ev, "user");
     }
     handled
 }

@@ -9,8 +9,7 @@ publish.workspace = true
 repository.workspace = true
 
 [features]
-dev-tools = []
-test-support = ["dev-tools"]
+test-support = []
 
 [dependencies]
 pica-buffer.workspace = true

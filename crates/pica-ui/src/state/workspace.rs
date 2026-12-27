@@ -352,10 +352,6 @@ impl WorkbenchState {
             next_timestamp,
             inline_review: Some(&mut app.inline_review),
             highlight: Some(&app.islands.highlight),
-            g4: super::graph_bridge::G4TrackerMut {
-                nodes: &mut app.doc_persistence_nodes,
-                trace: &mut app.graph_trace,
-            },
         }
     }
 
@@ -365,6 +361,48 @@ impl WorkbenchState {
     /// Returns sandbox, document identity, I/O or Markdown-type errors.
     pub fn open_markdown(&mut self, relative: &str) -> Result<DocumentId, WorkbenchError> {
         self.main().open_markdown(relative)
+    }
+}
+
+impl WindowState {
+    /// Cancels any active IME composition on `self`, clearing its `marked_range`
+    /// in `workspace` and arming zombie-commit suppression.
+    pub(crate) fn cancel_composition_in(&mut self, workspace: &mut WorkspaceSession) {
+        if let Some(composition) = self.composition.take() {
+            if let Some(pane) = workspace
+                .document_mut(composition.document)
+                .and_then(|doc| doc.pane_mut(composition.pane))
+            {
+                pane.set_marked_range(None);
+            }
+            self.ime_cancelled_waiting_reset = true;
+        }
+    }
+
+    /// Cancels active IME composition and clears in-flight pointer gestures and
+    /// table editing state before leaving the editing surface or opening a modal.
+    pub(crate) fn abort_editor_gestures(&mut self, workspace: &mut WorkspaceSession) {
+        self.cancel_composition_in(workspace);
+        self.clear_pointer_gesture();
+        if self.sub.table_menu.active_cell.is_some() {
+            self.sub.table_menu.close();
+            self.sub.table_menu.table_range = None;
+            self.sub.table_menu.active_cell = None;
+        }
+    }
+
+    /// Updates `self.sub.active_surface`, clearing pointer gestures when leaving
+    /// the document editing surface.
+    pub(crate) fn set_active_surface(&mut self, next: crate::workbench_host::ActiveSurface) {
+        if self.sub.active_surface == next {
+            return;
+        }
+        if next != crate::workbench_host::ActiveSurface::Document
+            && (self.pointer_pressing || self.pointer_drag_scroll.is_some())
+        {
+            self.clear_pointer_gesture();
+        }
+        self.sub.active_surface = next;
     }
 }
 

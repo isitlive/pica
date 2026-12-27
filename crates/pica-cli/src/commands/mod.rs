@@ -50,8 +50,6 @@ pub mod plugins;
 pub mod prompt;
 pub mod publish_site;
 pub mod search;
-#[cfg(feature = "dev-tools")]
-pub mod state_graph;
 pub mod style;
 pub mod update;
 pub mod verify;

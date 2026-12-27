@@ -24,5 +24,3 @@ mod issue_506;
 mod issue_595_agent_gate;
 mod plugins;
 mod search;
-#[cfg(feature = "dev-tools")]
-mod state_graph;

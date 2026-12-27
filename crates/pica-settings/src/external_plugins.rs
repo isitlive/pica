@@ -13,7 +13,6 @@ use std::path::{Component, Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-use crate::external_plugins_graph::PluginStateGraphDecl;
 use crate::user_config_path;
 
 /// Canonical manifest filename inside an external plugin directory.
@@ -63,7 +62,7 @@ pub struct ExternalPluginCommand {
 /// Mirrors `crates/pica-workbench/plugin-contract.json` (`manifest_fields`).
 /// Declaring permissions or scopes here **only requests** them; effective
 /// high-risk grants live strictly in `PluginApprovalStore`.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ExternalPluginManifest {
     /// Stable reverse-DNS plugin identifier (lowercase ASCII, digits, `.`, `_`, `-`).
@@ -119,10 +118,9 @@ pub struct ExternalPluginManifest {
     /// Optional statically registered command palette entries.
     #[serde(default)]
     pub commands: Vec<ExternalPluginCommand>,
-    /// Optional strongly-connected state-graph contract (`[state_graph]`)
-    /// verified before booting any VM (`docs/state-graph-design.zh-CN.md`).
+    /// Ignored legacy `[state_graph]` section accepted for manifest compatibility.
     #[serde(default)]
-    pub state_graph: Option<PluginStateGraphDecl>,
+    pub state_graph: Option<toml::Value>,
 }
 
 fn default_backend() -> String {
@@ -270,7 +268,7 @@ impl ExternalPluginManifest {
 }
 
 /// One validated external plugin discovered on disk (dormant — zero VM loaded).
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct DiscoveredExternalPlugin {
     /// Parsed static manifest from `plugin.toml`.
     pub manifest: ExternalPluginManifest,
@@ -298,7 +296,7 @@ pub struct ExternalPluginLoadIssue {
 }
 
 /// Result of static external plugin discovery across user and workspace roots.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct ExternalPluginDiscoveryResult {
     /// Valid discovered plugins sorted deterministically by plugin `id`.
     pub plugins: Vec<DiscoveredExternalPlugin>,

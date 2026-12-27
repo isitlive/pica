@@ -41,20 +41,11 @@ pub(crate) struct CollisionUiState {
 }
 
 impl CollisionUiState {
-    /// Synchronizes `has_conflicts` with `G5` transition events.
-    pub(crate) fn sync_conflicts(
-        &mut self,
-        has_conflicts: bool,
-    ) -> Option<pica_workbench::state_graph::g5_runtime::G5Event> {
-        let prev = self.had_active_conflicts;
+    /// Updates cached conflict visibility and returns `true` when it changed.
+    pub(crate) fn sync_conflicts(&mut self, has_conflicts: bool) -> bool {
+        let changed = self.had_active_conflicts != has_conflicts;
         self.had_active_conflicts = has_conflicts;
-        if !prev && has_conflicts {
-            Some(pica_workbench::state_graph::g5_runtime::G5Event::MultiAgentCollision)
-        } else if prev && !has_conflicts {
-            Some(pica_workbench::state_graph::g5_runtime::G5Event::DismissOrExpire5m)
-        } else {
-            None
-        }
+        changed
     }
 }
 

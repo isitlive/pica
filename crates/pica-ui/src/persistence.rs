@@ -842,13 +842,13 @@ impl StagedOpenHost {
     }
 
     /// Path currently loading off-thread, if any.
+    #[cfg(test)]
     #[must_use]
     pub(crate) fn active_path(&self) -> Option<&WorkspacePath> {
         self.active.as_ref().map(|(_, (path, _, _))| path)
     }
 
-    /// Registers a queued staged open without spawning a worker thread, allowing
-    /// integration tests to deliver completions in any deterministic order.
+    /// Registers a queued staged open without spawning a worker thread.
     #[cfg(test)]
     pub(crate) fn register_queued_for_tests(&mut self, path: WorkspacePath) -> u64 {
         let generation = self.next_generation;
@@ -858,8 +858,7 @@ impl StagedOpenHost {
         generation
     }
 
-    /// Injects a completed [`StagedOpenOutcome`] into the drain queue for
-    /// deterministic completion-order testing.
+    /// Injects a completed [`StagedOpenOutcome`] into the drain queue for tests.
     #[cfg(test)]
     pub(crate) fn push_outcome_for_tests(&self, outcome: StagedOpenOutcome) {
         let _ = self.tx.send(outcome);

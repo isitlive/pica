@@ -489,9 +489,6 @@ pub(super) fn mount_plugin_approval_modal(
                     let plugin_id = active.plugin_id.clone();
                     let pending = active.pending_command.clone();
                     w.sub.plugin_approval_modal = None;
-                    w.sub
-                        .external_plugins
-                        .record_approval_decision(&plugin_id, true);
                     crate::window::shortcuts::restore_surface_focus(w, tx);
                     Some(Ok((plugin_id, pending)))
                 }
@@ -516,11 +513,7 @@ pub(super) fn mount_plugin_approval_modal(
         move |s, tx| run_approval(s, &k_ok, true, tx),
         move |s, tx| {
             s.with_window_mut(&k_deny, |w| {
-                if let Some(modal) = w.sub.plugin_approval_modal.take() {
-                    w.sub
-                        .external_plugins
-                        .record_approval_decision(&modal.plugin_id, false);
-                }
+                w.sub.plugin_approval_modal = None;
                 crate::window::shortcuts::restore_surface_focus(w, tx);
             });
         },

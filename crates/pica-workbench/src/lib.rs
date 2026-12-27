@@ -53,16 +53,12 @@ pub mod spell_dict;
 pub mod spell_grammar;
 /// Debounced off-thread spell & grammar worker with `(doc_id, revision)` fencing.
 pub mod spell_worker;
-/// Strongly-connected state-node graph kernel (`G1`–`G6`), `G2` overlay runtime,
-/// Tarjan SCC verifier, and plugin graph compliance validator.
-pub mod state_graph;
 mod tabs;
 /// Task lifecycle state shared by UI hosts.
 pub mod tasks;
-/// Pure-Rust Backend Canonical UI Mirror (`State × 8 SurfaceRegion -> ControlSpec`, #598).
-#[cfg(any(test, feature = "dev-tools"))]
-pub mod ui_mirror;
 mod workspace;
+/// Unified host document write gate shared by editor inputs and plugins.
+pub mod write_gate;
 
 pub use history::{CLOSED_CAP, ClosedStack, HISTORY_CAP, History, Place};
 pub use notices::{NoticeCollection, NoticeDraft, NoticeEntry, NoticeKind, NoticeSeverity};

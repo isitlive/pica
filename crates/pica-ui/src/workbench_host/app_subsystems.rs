@@ -1,7 +1,7 @@
 //! Application-wide subsystems shared across all native desktop windows.
 
 use std::cell::RefCell;
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::VecDeque;
 use std::path::Path;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -12,10 +12,6 @@ use pica_github::{Client as GitHubClient, Endpoints as GitHubEndpoints};
 use pica_settings::{McpWriteMode, Settings, ThemeSetting};
 use pica_workbench::plugins::ids as plugin_ids;
 use pica_workbench::quit::QuitConfirmation;
-use pica_workbench::state_graph::TransitionTrace;
-use pica_workbench::state_graph::g4_runtime::G4Node;
-use pica_workbench::state_graph::g5_runtime::G5Node;
-use pica_workspace::DocumentId;
 use rune::{AppHandle, Waker};
 
 use super::DesktopHostMode;
@@ -94,12 +90,6 @@ pub(crate) struct AppSubsystems {
     pub(crate) theme_epoch: u64,
     /// Last resolved `(dark, settings_rev)` hash pushed into `islands.sync_theme_epoch`.
     pub(crate) last_theme_key: Option<u64>,
-    /// Workspace-scoped `G4` persistence state per open document (`#565`).
-    pub(crate) doc_persistence_nodes: BTreeMap<DocumentId, G4Node>,
-    /// Workspace-scoped `G5` Agent review & collision state (`#565`).
-    pub(crate) agent_review_node: G5Node,
-    /// Workspace-scoped `G4`/`G5` transition trace ring for bug triage & `pica status` (`#565`).
-    pub(crate) graph_trace: TransitionTrace,
 }
 
 impl AppSubsystems {
@@ -172,13 +162,6 @@ impl AppSubsystems {
             desktop_events: VecDeque::new(),
             theme_epoch: 1,
             last_theme_key: None,
-            doc_persistence_nodes: BTreeMap::new(),
-            agent_review_node: if settings.mcp.write_mode == McpWriteMode::ReadOnly {
-                G5Node::ReadOnlyLocked
-            } else {
-                G5Node::IdleWritable
-            },
-            graph_trace: TransitionTrace::default(),
         }
     }
 

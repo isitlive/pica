@@ -60,6 +60,39 @@ pub fn is_operation_permitted(op: &str, granted_permissions: &[String]) -> bool 
         .any(|perm| perm == spec.required_permission)
 }
 
+/// Validates that all permissions and UI slots declared in an external plugin
+/// manifest exist in `plugin-contract.json`.
+///
+/// # Errors
+///
+/// Returns every unknown permission or UI slot violation.
+pub fn validate_plugin_manifest_permissions(
+    manifest: &pica_settings::ExternalPluginManifest,
+) -> Result<(), Vec<String>> {
+    let mut violations = Vec::new();
+    for perm in &manifest.permissions {
+        if permission_spec(perm).is_none() {
+            violations.push(format!(
+                "plugin '{}' declares unknown permission '{perm}'",
+                manifest.id
+            ));
+        }
+    }
+    for slot in &manifest.slots {
+        if ui_slot_spec(slot).is_none() {
+            violations.push(format!(
+                "plugin '{}' declares unknown UI slot '{slot}'",
+                manifest.id
+            ));
+        }
+    }
+    if violations.is_empty() {
+        Ok(())
+    } else {
+        Err(violations)
+    }
+}
+
 /// Renders a compact JSON payload returned by the sandbox `__guide()` primitive
 /// directly from the compiled single-source contract tables.
 #[must_use]

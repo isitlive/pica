@@ -305,11 +305,7 @@ impl WindowViewMut<'_> {
             return true;
         }
         match self.save_flow.start(self.workspace, id) {
-            Ok(_) => {
-                let doc_label = self.path_text(id);
-                let _ = self.g4.start_save(id, &doc_label);
-                true
-            }
+            Ok(_) => true,
             Err(error) => {
                 let err_text = error.to_string();
                 let path_str = self

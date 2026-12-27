@@ -25,7 +25,7 @@
     "crates/pica-ui/src/files_panel/mod.rs": 911,
     "crates/pica-ui/src/local_history.rs": 751,
     "crates/pica-ui/src/menus.rs": 912,
-    "crates/pica-ui/src/persistence.rs": 896,
+    "crates/pica-ui/src/persistence.rs": 895,
     "crates/pica-ui/src/site_export.rs": 1087,
     "crates/pica-ui/src/site_visibility.rs": 742,
     "crates/pica-ui/src/theme.rs": 1202,

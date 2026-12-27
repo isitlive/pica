@@ -1,8 +1,8 @@
 {
-  "edge_count": 519,
-  "max_scc_size": 49,
-  "prod_module_count": 85,
-  "propagation_cost": 0.601938,
+  "edge_count": 532,
+  "max_scc_size": 48,
+  "prod_module_count": 86,
+  "propagation_cost": 0.591536,
   "scc_count": 2,
   "upward_edges": [
     [
@@ -95,10 +95,6 @@
     ],
     [
       "problems",
-      "workbench_editorial"
-    ],
-    [
-      "review",
       "workbench_editorial"
     ],
     [

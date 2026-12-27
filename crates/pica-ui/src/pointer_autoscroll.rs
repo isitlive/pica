@@ -143,12 +143,6 @@ pub(crate) fn drag_lifecycle_for_pane(
                 return;
             }
             state.route(&key, |w| {
-                if !w.window.pointer_pressing {
-                    let _ = w.window.step_g3(
-                        pica_workbench::state_graph::g3_runtime::G3Event::PointerDown,
-                        false,
-                    );
-                }
                 let cur_reveal = w
                     .active_document()
                     .and_then(|id| w.document_and_pane(id))
@@ -196,19 +190,6 @@ pub(crate) fn drag_lifecycle_for_pane(
                     let rect = pane_scroll_rect(w.window, slot);
                     let cur_y = pane_scroll_y(w.window, slot);
                     let edge_active = rect.is_some_and(|r| drag_edge_velocity(wp[1], r) != 0.0);
-                    let prev_edge = w
-                        .window
-                        .pointer_drag_scroll
-                        .as_ref()
-                        .is_some_and(|ds| ds.in_edge_zone);
-                    if edge_active != prev_edge {
-                        let ev = if edge_active {
-                            pica_workbench::state_graph::g3_runtime::G3Event::EnterViewportEdge
-                        } else {
-                            pica_workbench::state_graph::g3_runtime::G3Event::ReturnInsideViewport
-                        };
-                        let _ = w.window.step_g3(ev, false);
-                    }
                     if let Some(ds) = w.window.pointer_drag_scroll.as_mut() {
                         ds.last_window_point = wp;
                         ds.stalled_ticks = 0;

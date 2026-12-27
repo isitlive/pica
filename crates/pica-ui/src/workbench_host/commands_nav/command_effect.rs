@@ -1,7 +1,6 @@
 //! Command Palette / shortcut [`CommandEffect`] dispatcher and Agent read-only safety lock.
 
 use pica_settings::McpWriteMode;
-use pica_workbench::state_graph::g5_runtime::G5Event;
 use rune::Tx;
 
 use super::bookmarks_fold::{
@@ -457,12 +456,6 @@ pub(crate) fn toggle_agent_read_only(state: &mut WorkbenchState, window_key: &st
     }
     state.workspace.mcp_mut().set_mode(map_write_mode(next));
     let locked = next == McpWriteMode::ReadOnly;
-    let g5_ev = if locked {
-        G5Event::EngageReadOnlyLock
-    } else {
-        G5Event::ReleaseReadOnlyLock
-    };
-    let _ = state.app.step_g5(g5_ev, "user");
     let toast = if locked {
         crate::i18n::tr("status.agent_ro_enabled_toast")
     } else {

@@ -1,7 +1,6 @@
 //! Proposal review CLI handlers (`ui_proposal_*`) and MCP command dispatch with `G5` safety gates.
 
 use pica_mcp::{ProposalId, WriteMode};
-use pica_workbench::state_graph::g5_runtime::G5Event;
 use rune::Tx;
 
 use super::save_effects::{
@@ -77,9 +76,6 @@ pub(super) fn cli_ui_proposal_accept(
         .map_err(|err| cli_err("proposal_error", err.to_string()))?;
     drain_live_workspace_effects(state, window_key, tx);
     let pending = state.workspace.mcp().proposals().count();
-    if pending == 0 {
-        let _ = state.app.step_g5(G5Event::ApproveProposal, "user");
-    }
     state.publish_host_event(
         "proposal_accepted",
         serde_json::json!({
@@ -107,9 +103,6 @@ pub(super) fn cli_ui_proposal_reject(
         .map_err(|err| cli_err("proposal_error", err.to_string()))?;
     drain_live_workspace_effects(state, window_key, tx);
     let pending = state.workspace.mcp().proposals().count();
-    if pending == 0 {
-        let _ = state.app.step_g5(G5Event::RejectProposal, "user");
-    }
     state.publish_host_event(
         "proposal_rejected",
         serde_json::json!({
@@ -203,15 +196,8 @@ pub(super) fn cli_mcp_command_tracked(
         None => None,
     };
     let write_mode = state.applied_settings(window_key).mcp.write_mode;
-    let has_inline = state.app.inline_review.total_count() > 0;
-    let has_proposals = state.workspace.mcp().proposals().count() > 0;
-    state
-        .app
-        .sync_g5_write_mode(write_mode, has_inline, has_proposals);
     let agent_read_only = write_mode == pica_settings::McpWriteMode::ReadOnly;
     if agent_read_only && is_mutating_mcp_command(command) && !opt_bool(&args, "dry_run") {
-        let actor = format!("agent:{}", client.unwrap_or("pica-cli"));
-        let _ = state.app.step_g5(G5Event::AgentInlineEdit, &actor);
         return (
             Err(cli_err(
                 "write_forbidden",
@@ -258,8 +244,6 @@ pub(super) fn cli_mcp_command_tracked(
                 .iter()
                 .any(|op| is_mutating_mcp_command(&op.command))
         {
-            let actor = format!("agent:{caller}");
-            let _ = state.app.step_g5(G5Event::AgentInlineEdit, &actor);
             return (
                 Err(cli_err(
                     "write_forbidden",
@@ -291,11 +275,6 @@ pub(super) fn cli_mcp_command_tracked(
             .app
             .inline_review
             .sync_proposal_tracks(&mut state.workspace);
-    }
-    if after_proposals > before_proposals {
-        let _ = state
-            .app
-            .step_g5(G5Event::AgentQueueProposal, &format!("agent:{caller}"));
     }
     if proposals_changed || cow_changed {
         state.publish_host_event(

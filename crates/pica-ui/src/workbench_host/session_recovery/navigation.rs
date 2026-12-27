@@ -223,7 +223,7 @@ pub(crate) fn sync_active_surface_from_dock(window: &mut crate::state::WindowSta
         window.set_studio_visible(false);
         window.sub.dock.close_singleton(&PaneTab::Settings);
         window.sub.dock.close_singleton(&PaneTab::SyntaxStudio);
-        window.set_active_surface_traced(ActiveSurface::Document);
+        window.set_active_surface(ActiveSurface::Document);
         return;
     };
     window
@@ -256,7 +256,7 @@ pub(crate) fn sync_active_surface_from_dock(window: &mut crate::state::WindowSta
         PaneTab::Settings => ActiveSurface::Settings,
         PaneTab::SyntaxStudio => ActiveSurface::SyntaxStudio,
     };
-    window.set_active_surface_traced(next_surface);
+    window.set_active_surface(next_surface);
 }
 
 impl WindowSubsystems {

@@ -190,9 +190,9 @@ pub(super) fn overlay_key(
     event: &KeyEvent,
     tx: &mut Tx,
 ) -> Option<bool> {
-    use pica_workbench::state_graph::g2_runtime::{
+    use crate::ui_layers::{
         OverlayKeyInput, OverlayKeyResolution, OverlayKind, OverlayPaletteShortcut,
-        resolve_overlay_key, trace_overlay_resolution,
+        resolve_overlay_key,
     };
 
     let is_escape = event.key == Key::Escape;
@@ -232,9 +232,6 @@ pub(super) fn overlay_key(
     };
 
     let resolution = resolve_overlay_key(overlays, input);
-    if let Some(w) = state.windows.get_mut(key) {
-        trace_overlay_resolution(&mut w.graph_trace, overlays, resolution);
-    }
 
     if overlays.is_active(OverlayKind::UnsavedPrompt)
         && !has_global_mod
@@ -258,8 +255,8 @@ pub(super) fn overlay_key(
 
     match resolution {
         OverlayKeyResolution::PassThrough => None,
-        OverlayKeyResolution::DelegateToMountedOverlay { .. } => Some(false),
-        OverlayKeyResolution::ConsumeNoop { .. } => Some(true),
+        OverlayKeyResolution::DelegateToMountedOverlay => Some(false),
+        OverlayKeyResolution::ConsumeNoop => Some(true),
         OverlayKeyResolution::CloseMoveWorkspaceTargetPicker => {
             if let Some(w) = state.windows.get_mut(key)
                 && let Some(modal) = &mut w.sub.move_to_workspace_modal
@@ -314,8 +311,8 @@ pub(super) fn overlay_key(
 fn classify_palette_shortcut(
     event: &KeyEvent,
     quick: bool,
-) -> pica_workbench::state_graph::g2_runtime::OverlayPaletteShortcut {
-    use pica_workbench::state_graph::g2_runtime::OverlayPaletteShortcut;
+) -> crate::ui_layers::OverlayPaletteShortcut {
+    use crate::ui_layers::OverlayPaletteShortcut;
     let primary = if cfg!(any(target_os = "macos", target_os = "ios")) {
         event.mods.cmd
     } else {
@@ -348,11 +345,8 @@ fn classify_palette_shortcut(
     }
 }
 
-fn dismiss_overlay_kind(
-    w: &mut WindowState,
-    kind: pica_workbench::state_graph::g2_runtime::OverlayKind,
-) {
-    use pica_workbench::state_graph::g2_runtime::OverlayKind;
+fn dismiss_overlay_kind(w: &mut WindowState, kind: crate::ui_layers::OverlayKind) {
+    use crate::ui_layers::OverlayKind;
     match kind {
         OverlayKind::TabOverflow => {
             w.sub.tab_overflow_open = None;

@@ -357,8 +357,6 @@ pub(crate) struct WindowState {
     /// Full-parity workbench subsystems (Files, Folders, PDF, Resource, Problems,
     /// Review, Git, Publish, Export, Site, Feishu, Tasks, Toasts, Persistence, Dock).
     pub(crate) sub: Box<crate::workbench_host::WindowSubsystems>,
-    /// Bounded state-graph transition trace ring for `G1`/`G2` routing & bug triage (`#563`).
-    pub(crate) graph_trace: pica_workbench::state_graph::TransitionTrace,
 }
 
 impl WindowState {
@@ -504,25 +502,12 @@ impl WindowState {
                 VirtualHeightTable::default(),
             )),
             sub,
-            graph_trace: pica_workbench::state_graph::TransitionTrace::default(),
         })
     }
 
     /// Clears any active pointer press/drag selection gesture and releases
     /// frozen syntax reveal ranges.
     pub(crate) fn clear_pointer_gesture(&mut self) {
-        if self.pointer_pressing
-            || self
-                .pointer_drag_scroll
-                .as_ref()
-                .is_some_and(|ds| ds.active)
-        {
-            let _ = self.step_and_apply_g3(
-                pica_workbench::state_graph::g3_runtime::G3Event::PointerUpOrCancel,
-                false,
-                None,
-            );
-        }
         self.pointer_pressing = false;
         self.pointer_anchor = None;
         self.pointer_reveal_frozen = None;
@@ -622,18 +607,6 @@ impl WindowState {
     #[must_use]
     pub(crate) fn has_blocking_overlay(&self) -> bool {
         self.overlay_set(false).blocks_editor_input()
-    }
-
-    /// Cancels any active IME composition on `self`, clearing its `marked_range` in `workspace`
-    /// and arming zombie-commit suppression.
-    pub(crate) fn cancel_composition_in(&mut self, workspace: &mut WorkspaceSession) {
-        if self.composition.is_some() {
-            let _ = self.step_and_apply_g3(
-                pica_workbench::state_graph::g3_runtime::G3Event::ImeCancelOrBlur,
-                false,
-                Some(workspace),
-            );
-        }
     }
 
     /// Resolves the active [`DocumentId`] in the focused split pane, falling back

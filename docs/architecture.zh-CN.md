@@ -56,8 +56,8 @@ pica-ui + apps/pica-desktop（唯一 Rune GPU 桌面宿主）
 | | `pica-media` | 魔数探测图片/SVG/音视频类型与尺寸、大小上限校验（冲突报 `VMD203`） |
 | | `pica-input-source` | 唯一允许隔离 FFI `unsafe`（`unsafe_code = "deny"`）的零依赖平台输入源叶子 Crate（macOS TIS / Windows IMM32） |
 | **控制面与无 UI 核心** | `pica-mcp` | 嵌入式语义文档/工作区操作内核（多模态按原序读取、章节/表格/Frontmatter 原子编辑、审阅提案队列与乐观锁） |
-| | `pica-cli` | 统一 `pica` CLI（Live-first IPC、离线无头 CST 回退、`pica daemon` / `pica verify` / `state-graph` 等） |
-| | `pica-workbench` | 零 UI 依赖工作台状态（标签、历史、**6 个官方插件**门控、任务注册表与 `TaskActor`、封闭 `ActionRegistry`、`ui_mirror`、`state_graph`、`locales/ui.yml`） |
+| | `pica-cli` | 统一 `pica` CLI（Live-first IPC、离线无头 CST 回退、`pica daemon` / `pica verify` 等） |
+| | `pica-workbench` | 零 UI 依赖工作台状态（标签、历史、**6 个官方插件**门控、任务注册表与 `TaskActor`、封闭 `ActionRegistry`、`write_gate`、`locales/ui.yml`） |
 | **桌面宿主** | `pica-ui` | 唯一 Rune GPU 桌面界面（启动器、三层壳层、排版引擎与样式工坊、直接块渲染、`El::virtual_rows`、异步 Islands、三层通知） |
 | | `apps/pica-desktop` | 轻量桌面可执行入口（支持按需 `--features tooling` 开启 Rune 无头调试工具） |
 

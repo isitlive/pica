@@ -1,10 +1,9 @@
-# Anti-collusion review boundary (per graph-harness):
-# Modifying canonical state-graph topology, observe() projections, mechanical
+# Anti-collusion review boundary:
+# Modifying the document write gate, overlay arbitration, mechanical
 # invariant guards, or monotonic ratchets requires explicit human review.
-/crates/pica-workbench/src/state_graph/ @shihuaidexianyu
-/crates/pica-sync/src/state_graph.rs @shihuaidexianyu
-/crates/pica-ui/src/state/graph_bridge.rs @shihuaidexianyu
-/crates/pica-ui/src/state/overlay_graph.rs @shihuaidexianyu
+/crates/pica-workbench/src/write_gate.rs @shihuaidexianyu
+/crates/pica-ui/src/ui_layers.rs @shihuaidexianyu
+/crates/pica-ui/src/ui_layers_keys.rs @shihuaidexianyu
 /scripts/check.sh @shihuaidexianyu
 /scripts/check-boundaries.sh @shihuaidexianyu
 /scripts/check-*.py @shihuaidexianyu

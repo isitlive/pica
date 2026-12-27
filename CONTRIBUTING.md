@@ -51,4 +51,4 @@ python3 -I -m unittest discover -s scripts -p 'test_*.py' -v
 
 1. 说明解决的 Issue 编号、改动范围与实际运行的验证命令及结果；
 2. 若改变用户可见能力，同步更新 [能力状态清单](docs/feature-status.zh-CN.md)、`README.md`、双语 `website/` 与 [`skills/pica/SKILL.md`](skills/pica/SKILL.md)（纯内部改动加 `no-docs-needed` 标签；由 `scripts/check_docs_parity.py` 守护）；
-3. **人工复核红线**：若修改了状态图拓扑（`state_graph/catalog/`、`pica-sync/src/state_graph.rs`）、`observe()` 投影（`graph_bridge.rs`、`overlay_graph.rs`）、覆盖率/文件/不变量棘轮基线，或删除/放宽了既有安全不变量，必须在 PR 中显式说明原因并经人工确认。
+3. **人工复核红线**：若修改了写入门禁（`pica-workbench/src/write_gate.rs`）、浮层按键仲裁（`pica-ui/src/ui_layers_keys.rs`）、覆盖率/文件/不变量棘轮基线，或删除/放宽了既有安全不变量，必须在 PR 中显式说明原因并经人工确认。

@@ -22,8 +22,7 @@ import sys
 PURE_SANS_IO_TARGETS: tuple[str, ...] = (
     "crates/pica-buffer/src/",
     "crates/pica-editor/src/",
-    "crates/pica-workbench/src/state_graph/",
-    "crates/pica-sync/src/state_graph.rs",
+    "crates/pica-workbench/src/write_gate.rs",
 )
 
 FORBIDDEN_IO_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (

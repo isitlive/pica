@@ -67,7 +67,7 @@ impl WindowCtx<'_> {
         if surface != ActiveSurface::SyntaxStudio {
             self.window.sub.dock.close_singleton(&PaneTab::SyntaxStudio);
         }
-        self.window.set_active_surface_traced(surface);
+        self.window.set_active_surface(surface);
     }
 
     /// Transitions to a singleton tool surface (Settings, Tasks, Problems, FolderBrowser, etc.),

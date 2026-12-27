@@ -24,19 +24,19 @@ pub(super) fn handle_save_outcome(
         .workspace
         .document(doc_id)
         .is_some_and(pica_editor::DocumentSession::is_dirty);
-    let g4_res =
-        ctx.app
-            .record_g4_save_outcome(doc_id, &path_label, &completed.outcome, newer_edits);
-    use pica_workbench::state_graph::g4_runtime::G4Effect;
-    if g4_res.effects.contains(&G4Effect::ClearConflictAndError) {
-        ctx.window.sub.autosave.clear_conflict(doc_id);
-        ctx.window.sub.autosave.clear_failure(doc_id);
-        ctx.window.sub.save_errors.remove(&doc_id);
-        ctx.window.sub.hidden_conflict_docs.remove(&doc_id);
-        ctx.window.sub.missing_on_disk_docs.remove(&doc_id);
-    }
-    if g4_res.effects.contains(&G4Effect::MarkDiskConflict) {
-        ctx.window.sub.autosave.mark_conflict(doc_id);
+    match &completed.outcome {
+        Ok(pica_workspace::SaveOutcome::Saved) => {
+            ctx.window.sub.autosave.clear_conflict(doc_id);
+            ctx.window.sub.autosave.clear_failure(doc_id);
+            ctx.window.sub.save_errors.remove(&doc_id);
+            ctx.window.sub.hidden_conflict_docs.remove(&doc_id);
+            ctx.window.sub.missing_on_disk_docs.remove(&doc_id);
+        }
+        Ok(pica_workspace::SaveOutcome::Superseded)
+        | Err(pica_workspace::WorkspaceError::DiskChanged { .. }) => {
+            ctx.window.sub.autosave.mark_conflict(doc_id);
+        }
+        Err(_) => {}
     }
     match completed.outcome {
         Ok(pica_workspace::SaveOutcome::Saved) => {
@@ -98,11 +98,11 @@ pub(super) fn handle_save_outcome(
                 .files_panel
                 .sync_open_documents(ctx.workspace);
             if let Some(rel) = ctx.workspace.document_path(doc_id).cloned() {
-                if g4_res.effects.contains(&G4Effect::ImmediateRecoveryRebase) {
+                if newer_edits {
                     // A previous recovery flush may already be based on the
                     // disk version we just replaced. Rebase it in this poll.
                     ctx.window.sub.recovery.request_immediate(doc_id, now_inst);
-                } else if g4_res.effects.contains(&G4Effect::DiscardRecoveryDraft) {
+                } else {
                     ctx.window.sub.recovery.discard(ctx.workspace.root(), &rel);
                 }
                 if let WindowSessionMode::QuickNote {
@@ -239,12 +239,7 @@ pub(super) fn poll_saves_recovery_and_media_import(
         if sibling_composing.contains(&doc_id) {
             continue;
         }
-        if matches!(
-            ctx.app.save_flow.start_autosave(ctx.workspace, doc_id),
-            Ok(true)
-        ) {
-            ctx.app.begin_g4_save(ctx.workspace, doc_id);
-        }
+        let _ = ctx.app.save_flow.start_autosave(ctx.workspace, doc_id);
     }
     if let Some(deadline) = ctx
         .window

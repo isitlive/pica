@@ -249,24 +249,15 @@ impl WindowViewMut<'_> {
         let changed = prev_policy != policy;
         pane.set_projection(policy);
         if changed {
-            self.window.record_g1_projection_change(prev_policy, policy);
             self.clear_vertical_goal();
         }
         if !policy.is_rendered() {
             self.window.media_player_focus_index = None;
         }
         if policy.is_read_only() || !policy.is_rendered() {
-            if self.window.sub.table_menu.active_cell.is_some() {
-                let _ = self.window.step_and_apply_g3(
-                    pica_workbench::state_graph::g3_runtime::G3Event::ExitTableOrToRaw,
-                    false,
-                    None,
-                );
-            } else {
-                self.window.sub.table_menu.close();
-                self.window.sub.table_menu.table_range = None;
-                self.window.sub.table_menu.active_cell = None;
-            }
+            self.window.sub.table_menu.close();
+            self.window.sub.table_menu.table_range = None;
+            self.window.sub.table_menu.active_cell = None;
         } else {
             self.sync_table_menu(id);
         }
@@ -312,8 +303,7 @@ impl WindowViewMut<'_> {
         let ctx = self
             .window
             .host_write_context(surface_is_doc, self.is_read_only(), false);
-        pica_workbench::state_graph::g2_runtime::check_doc_write_allowed(ctx, "user", "ime", None)
-            .is_err()
+        pica_workbench::write_gate::check_doc_write_allowed(ctx).is_err()
     }
 
     /// Updates ephemeral IME preedit without modifying the document's Rope.
@@ -335,28 +325,16 @@ impl WindowViewMut<'_> {
         clauses: Vec<rune::Clause>,
     ) {
         if self.ime_write_blocked() {
-            let _ = self.window.step_g3(
-                pica_workbench::state_graph::g3_runtime::G3Event::ImePreedit,
-                true,
-            );
             return;
         }
         if self.window.pointer_pressing || self.window.pointer_drag_scroll.is_some() {
             self.window.clear_pointer_gesture();
-        }
-        if self.window.ime_cancelled_waiting_reset {
-            let _ = self.window.step_and_apply_g3(
-                pica_workbench::state_graph::g3_runtime::G3Event::NextCleanInput,
-                false,
-                None,
-            );
         }
         self.window.ime_cancelled_waiting_reset = false;
         if text.is_empty() {
             self.clear_composition_state(false);
             return;
         }
-        let was_composing = self.window.composition.is_some();
         let Some(id) = self.active_document() else {
             return;
         };
@@ -382,12 +360,6 @@ impl WindowViewMut<'_> {
         let Some(range) = range else {
             return;
         };
-        if !was_composing {
-            let _ = self.window.step_g3(
-                pica_workbench::state_graph::g3_runtime::G3Event::ImePreedit,
-                false,
-            );
-        }
         if let Some(pane) = self.active_pane_mut(id) {
             pane.set_marked_range(Some(range));
         }
@@ -424,34 +396,18 @@ impl WindowViewMut<'_> {
     /// specifies; an empty caret-only commit is a no-op.
     pub fn ime_commit(&mut self, text: String) -> bool {
         if self.window.ime_cancelled_waiting_reset && self.window.composition.is_none() {
-            let _ = self.window.step_and_apply_g3(
-                pica_workbench::state_graph::g3_runtime::G3Event::ConsumeStaleCommit,
-                false,
-                None,
-            );
+            self.window.ime_cancelled_waiting_reset = false;
             return false;
         }
         if self.ime_write_blocked() {
-            let _ = self.window.step_and_apply_g3(
-                pica_workbench::state_graph::g3_runtime::G3Event::ImeCommit,
-                true,
-                Some(self.workspace),
-            );
+            self.cancel_composition();
             return false;
         }
         if self.window.pointer_pressing || self.window.pointer_drag_scroll.is_some() {
             self.window.clear_pointer_gesture();
         }
         let was_composing = self.window.composition.is_some();
-        if was_composing {
-            let _ = self.window.step_and_apply_g3(
-                pica_workbench::state_graph::g3_runtime::G3Event::ImeCommit,
-                false,
-                Some(self.workspace),
-            );
-        } else {
-            self.clear_composition_state(false);
-        }
+        self.clear_composition_state(false);
         self.window
             .input_modality
             .on_ime_commit(&text, was_composing);
@@ -480,13 +436,6 @@ impl WindowViewMut<'_> {
         command: impl FnOnce(&DocumentSession, &PaneState) -> Option<Transaction>,
     ) -> bool {
         if self.is_read_only() {
-            let ctx = self.window.host_write_context(true, true, false);
-            let _ = pica_workbench::state_graph::g2_runtime::check_doc_write_allowed(
-                ctx,
-                "user",
-                "edit_doc",
-                Some(&mut self.window.graph_trace),
-            );
             return false;
         }
         self.window.caret_affinity = None;
@@ -529,16 +478,6 @@ impl WindowViewMut<'_> {
     /// Notifies autosave, crash recovery, inline diagnostics, Files dirty badges,
     /// and table menu tracking after any mutation to `id`.
     pub(crate) fn note_document_mutated(&mut self, id: DocumentId) {
-        let doc_label = self
-            .workspace
-            .document_path(id)
-            .map_or_else(|| format!("{id:?}"), |p| p.as_str().to_owned());
-        let _ = self.g4.step(
-            id,
-            &doc_label,
-            self.save_flow.is_saving(id),
-            pica_workbench::state_graph::g4_runtime::G4Event::MutateDoc,
-        );
         let now = std::time::Instant::now();
         let files = &self.window.settings_panel.applied_settings().files;
         self.window.sub.autosave.note_edit(id, files, now);
@@ -592,27 +531,10 @@ impl WindowViewMut<'_> {
             && let Some(doc) = self.workspace.document(id)
             && let Some(pane) = doc.pane(pane_id)
         {
-            let was_in_cell = self.window.sub.table_menu.active_cell.is_some();
             let read_only = pane.projection().is_read_only();
             self.window.sub.table_menu.sync_from_pane(doc, pane);
-            let now_in_cell = self.window.sub.table_menu.active_cell.is_some();
-            if !was_in_cell && now_in_cell {
-                let res = pica_workbench::state_graph::g3_runtime::step_g3(
-                    pica_workbench::state_graph::g3_runtime::G3Node::Idle,
-                    pica_workbench::state_graph::g3_runtime::G3Event::EnterTableCell,
-                    read_only,
-                    Some(&mut self.window.graph_trace),
-                );
-                if !res.allowed {
-                    self.window.sub.table_menu.active_cell = None;
-                }
-            } else if was_in_cell && !now_in_cell {
-                let _ = pica_workbench::state_graph::g3_runtime::step_g3(
-                    pica_workbench::state_graph::g3_runtime::G3Node::TableCellEditing,
-                    pica_workbench::state_graph::g3_runtime::G3Event::ExitTableOrToRaw,
-                    false,
-                    Some(&mut self.window.graph_trace),
-                );
+            if read_only {
+                self.window.sub.table_menu.active_cell = None;
             }
         }
     }

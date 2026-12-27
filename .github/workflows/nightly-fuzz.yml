@@ -95,14 +95,13 @@ jobs:
               --json --output-path /tmp/pica-core-cov.json
             python3 -I scripts/check-coverage-ratchet.py --report /tmp/pica-core-cov.json
           } 2>&1 | tee "$RUNNER_TEMP/ci-logs/core-coverage-and-mutation.log"
-      - name: Run targeted mutation spot-check on state-graph cores
+      - name: Run targeted mutation spot-check on write gate
         shell: bash
         run: |
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/ci-logs"
           {
-            cargo mutants --cargo-arg=--locked -p pica-sync --file crates/pica-sync/src/state_graph.rs --timeout 60
-            cargo mutants --cargo-arg=--locked -p pica-workbench --file crates/pica-workbench/src/state_graph/write_gate.rs --timeout 60
+            cargo mutants --cargo-arg=--locked -p pica-workbench --file crates/pica-workbench/src/write_gate.rs --timeout 60
           } 2>&1 | tee -a "$RUNNER_TEMP/ci-logs/core-coverage-and-mutation.log"
       - name: Upload failure log
         if: failure()

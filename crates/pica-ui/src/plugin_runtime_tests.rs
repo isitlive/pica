@@ -654,43 +654,20 @@ fn bilingual_light_dark_layout_audit_for_decision_card_and_external_rune_ui_pane
 }
 
 #[test]
-fn state_graph_rejects_non_scc_plugin_and_enforces_host_write_gate_with_trace() {
-    use pica_workbench::state_graph::g2_runtime::{ActiveOverlaySet, HostWriteContext};
+fn plugin_contract_rejects_unknown_permission_and_enforces_host_write_gate() {
+    use pica_workbench::write_gate::HostWriteContext;
 
     let tmp = tempfile::tempdir().unwrap();
     write_plugin_bundle(
         tmp.path(),
-        "dead-end-plugin",
+        "bad-perm-plugin",
         r#"
-id = "test.bad.deadend"
-name = "Dead End Plugin"
+id = "test.bad.perm"
+name = "Bad Perm Plugin"
 version = "1.0.0"
 layer = 1
-permissions = ["doc.read"]
+permissions = ["nonexistent.permission"]
 slots = ["command.palette"]
-
-[state_graph]
-initial = "dormant"
-
-[[state_graph.nodes]]
-id = "dormant"
-label = "Dormant"
-host_slot = "command.palette"
-allowed_actions = ["go"]
-stores = []
-
-[[state_graph.nodes]]
-id = "stuck"
-label = "Stuck"
-host_slot = "command.palette"
-allowed_actions = []
-stores = ["read:S1"]
-
-[[state_graph.edges]]
-from = "dormant"
-action = "go"
-to = "stuck"
-effects = []
 "#,
         "export function runCommand() { return {}; }",
     );
@@ -700,25 +677,18 @@ effects = []
     assert_eq!(
         runtime.plugin_count(),
         0,
-        "non-SCC dead-end plugin must be rejected before registration"
+        "plugin with unknown permission must be rejected before registration"
     );
     assert_eq!(runtime.active_vm_count(), 0);
     assert!(
         runtime
             .discovery_issues()
             .iter()
-            .any(|i| i.reason.contains("not strongly connected")),
-        "expected SCC diagnostic in discovery_issues: {:?}",
+            .any(|i| i.reason.contains("unknown permission")),
+        "expected permission diagnostic in discovery_issues: {:?}",
         runtime.discovery_issues()
     );
-    assert!(
-        runtime
-            .graph_trace()
-            .format_diagnostics(8)
-            .contains("DENIED(")
-    );
 
-    // Now load real example plugins (both pass SCC) and verify ReadOnly host gate blocks S1 writes.
     let mut rt2 = ExternalPluginRuntime::new_in_memory();
     rt2.discover_from_dir(
         &examples_plugins_dir(),
@@ -735,7 +705,7 @@ effects = []
     let readonly_ctx = HostWriteContext {
         surface_is_document: true,
         projection_read_only: true,
-        overlays: ActiveOverlaySet::empty(),
+        blocking_overlay_active: false,
     };
     let err = rt2
         .invoke_command_checked(
@@ -752,27 +722,22 @@ effects = []
             err,
             ExternalPluginRuntimeError::ExecutionFailed {
                 rolled_back: true,
+                ref message,
                 ..
-            }
+            } if message.contains("read-only")
         ),
         "expected read-only host write gate rollback, got {err:?}"
     );
     assert_eq!(
         workspace.document(doc_id).unwrap().text().to_string(),
         before,
-        "document must remain untouched after host state-graph write denial"
-    );
-    let diag = rt2.graph_trace().format_diagnostics(16);
-    assert!(
-        diag.contains("DENIED(document is in read-only mode)"),
-        "expected G1 read-only denial in plugin graph trace, got:\n{diag}"
+        "document must remain untouched after host write gate denial"
     );
 
-    // Writable host state allows commit and logs write:S1 in G6 trace.
     let writable_ctx = HostWriteContext {
         surface_is_document: true,
         projection_read_only: false,
-        overlays: ActiveOverlaySet::empty(),
+        blocking_overlay_active: false,
     };
     let ok = rt2
         .invoke_command_checked(
@@ -788,10 +753,5 @@ effects = []
     assert_eq!(
         workspace.document(doc_id).unwrap().text().to_string(),
         "# Messy  Heading\n"
-    );
-    let ok_diag = rt2.graph_trace().format_diagnostics(16);
-    assert!(
-        ok_diag.contains("Executing --(commit_tx)--> AwakeIdle | OK | stores: write:S1"),
-        "expected G6 commit_tx write:S1 trace, got:\n{ok_diag}"
     );
 }

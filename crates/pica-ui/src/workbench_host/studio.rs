@@ -376,8 +376,7 @@ fn finish_close_studio(state: &mut WorkbenchState, window_key: &str, tx: Option<
         ctx.window.syntax_studio.pending_guard = None;
         ctx.window.sub.dock.close_singleton(&PaneTab::SyntaxStudio);
         if ctx.window.sub.dock.active_tab().is_none() {
-            ctx.window
-                .set_active_surface_traced(ActiveSurface::Document);
+            ctx.window.set_active_surface(ActiveSurface::Document);
         } else {
             sync_active_surface_from_dock(ctx.window);
         }

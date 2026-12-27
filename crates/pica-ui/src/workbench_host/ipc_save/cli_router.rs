@@ -451,7 +451,6 @@ fn cli_ui_status_value(state: &WorkbenchState, window_key: &str) -> serde_json::
         "pending_proposals": state.workspace.mcp().proposals().count(),
         "write_mode": write_mode,
         "agent_read_only": write_mode == "read-only",
-        "state_graph": crate::state::build_state_graph_status_json(state, window_key),
         "commands": commands,
     })
 }

@@ -10,9 +10,7 @@ use pica_buffer::Timestamp;
 use pica_workbench::plugin_contract::{MAX_HEAP_BYTES, SLICE_MS};
 use pica_workbench::plugin_host::{DormantLifecycleState, PluginRuntimeStatus};
 use pica_workbench::plugin_security::hash_plugin_dir;
-use pica_workbench::state_graph::g2_runtime::{HostWriteContext, check_doc_write_allowed};
-use pica_workbench::state_graph::plugin_graph::PluginLifecycleNode;
-use pica_workbench::state_graph::{StoreAccess, StoreId, StoreOp};
+use pica_workbench::write_gate::{HostWriteContext, check_doc_write_allowed};
 use pica_workspace::{DocumentId, WorkspaceSession};
 use rune::{El, Tx, col};
 use rune_psychoscript::{Data, Script, ScriptOptions};
@@ -71,14 +69,6 @@ impl ExternalPluginRuntime {
             }
         })?;
         if let Some(modal) = self.evaluate_trust_for_modal(plugin_id, None, None)? {
-            self.record_g6(
-                plugin_id,
-                PluginLifecycleNode::Dormant,
-                "request_high_risk",
-                PluginLifecycleNode::AwaitingApproval,
-                Vec::new(),
-                None,
-            );
             return Err(ExternalPluginRuntimeError::ApprovalRequired(Box::new(
                 modal,
             )));
@@ -130,14 +120,6 @@ impl ExternalPluginRuntime {
                 slot.last_used = Some(Instant::now());
                 slot.script = Some(script);
             }
-            self.record_g6(
-                plugin_id,
-                PluginLifecycleNode::Dormant,
-                "wake_low_risk",
-                PluginLifecycleNode::AwakeIdle,
-                Vec::new(),
-                None,
-            );
             self.drain_dormant_events_into_vm(plugin_id);
         } else if let Some(slot) = self.slots.get_mut(plugin_id) {
             slot.content_hash = Some(live_hash.clone());
@@ -202,14 +184,6 @@ impl ExternalPluginRuntime {
         host_write_ctx: Option<HostWriteContext>,
     ) -> Result<ExternalCommandOutcome, ExternalPluginRuntimeError> {
         let live_hash = self.ensure_booted(plugin_id)?;
-        self.record_g6(
-            plugin_id,
-            PluginLifecycleNode::AwakeIdle,
-            "invoke_command",
-            PluginLifecycleNode::Executing,
-            Vec::new(),
-            None,
-        );
         let start = Instant::now();
 
         let tx_bridge = TransactionBridge::capture(
@@ -264,25 +238,6 @@ impl ExternalPluginRuntime {
                     .slots
                     .get_mut(plugin_id)
                     .is_some_and(|s| s.record_failure(err.message.clone(), is_timeout));
-                if tripped {
-                    self.record_g6(
-                        plugin_id,
-                        PluginLifecycleNode::Executing,
-                        "trip_3_strike_breaker",
-                        PluginLifecycleNode::PausedCircuitBreaker,
-                        Vec::new(),
-                        None,
-                    );
-                } else {
-                    self.record_g6(
-                        plugin_id,
-                        PluginLifecycleNode::Executing,
-                        "fail_and_rollback",
-                        PluginLifecycleNode::AwakeIdle,
-                        Vec::new(),
-                        None,
-                    );
-                }
                 Err(ExternalPluginRuntimeError::ExecutionFailed {
                     plugin_id: plugin_id.to_owned(),
                     message: err.message,
@@ -297,24 +252,11 @@ impl ExternalPluginRuntime {
                     let commits = tx_state.into_commit_batches(plugin_id);
                     if !commits.is_empty()
                         && let Some(ctx) = host_write_ctx
-                        && let Err(reason) = check_doc_write_allowed(
-                            ctx,
-                            &format!("plugin:{plugin_id}"),
-                            "commit_tx",
-                            Some(&mut self.graph_trace),
-                        )
+                        && let Err(reason) = check_doc_write_allowed(ctx)
                     {
-                        self.record_g6(
-                            plugin_id,
-                            PluginLifecycleNode::Executing,
-                            "fail_and_rollback",
-                            PluginLifecycleNode::AwakeIdle,
-                            Vec::new(),
-                            None,
-                        );
                         return Err(ExternalPluginRuntimeError::ExecutionFailed {
                             plugin_id: plugin_id.to_owned(),
-                            message: format!("host state graph blocked document write: {reason}"),
+                            message: format!("host write gate blocked document write: {reason}"),
                             rolled_back: true,
                             tripped_breaker: false,
                         });
@@ -369,19 +311,6 @@ impl ExternalPluginRuntime {
                 if let Some(slot) = self.slots.get_mut(plugin_id) {
                     slot.record_success(elapsed_ms);
                 }
-                let effects = if committed_edit_count > 0 {
-                    vec![StoreOp::new(StoreAccess::Write, StoreId::S1Rope)]
-                } else {
-                    Vec::new()
-                };
-                self.record_g6(
-                    plugin_id,
-                    PluginLifecycleNode::Executing,
-                    "commit_tx",
-                    PluginLifecycleNode::AwakeIdle,
-                    effects,
-                    None,
-                );
                 Ok(ExternalCommandOutcome {
                     result: result_data,
                     committed_docs,

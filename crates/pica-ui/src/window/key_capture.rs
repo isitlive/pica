@@ -60,9 +60,6 @@ pub(super) fn command_key_capture(
                             let plugin_id = active.plugin_id.clone();
                             let pending = active.pending_command.clone();
                             w.sub.plugin_approval_modal = None;
-                            w.sub
-                                .external_plugins
-                                .record_approval_decision(&plugin_id, true);
                             shortcuts::restore_surface_focus(w, tx);
                             Some(Ok((plugin_id, pending)))
                         }

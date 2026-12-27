@@ -26,4 +26,4 @@ Closes #<!-- issue number -->
 
 ## Governance / Anti-Collusion Review
 
-- [ ] No changes to canonical state-graph topology, `observe()` projections, ratchet baselines, or safety invariants (if changed, explicitly explain why and request human confirmation)
+- [ ] No changes to `write_gate.rs`, `ui_layers*.rs`, ratchet baselines, or safety invariants (if changed, explicitly explain why and request human confirmation)

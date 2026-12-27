@@ -7,11 +7,11 @@
 use std::fs;
 use std::path::Path;
 
+use crate::ui_layers::OverlayKind;
 use pica_buffer::BufferOffset;
 use pica_editor::ProjectionPolicy;
 use pica_settings::ThemeSetting;
 use pica_sync::sha256_hex;
-use pica_workbench::state_graph::g2_runtime::OverlayKind;
 use pica_workspace::{
     BookmarkRecord, SIDECAR_META_DIR, SidecarStore, build_line_bookmark_record, resolve_bookmarks,
 };

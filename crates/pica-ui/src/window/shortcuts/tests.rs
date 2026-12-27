@@ -378,7 +378,7 @@ fn switching_notes_never_shares_the_agent_instruction_or_an_old_excerpt() {
 }
 
 #[test]
-fn g2_state_graph_traces_overlay_transitions_and_cross_switches() {
+fn overlay_routing_handles_quick_open_palette_cross_switches_and_escape() {
     let mut rt = note();
     rt.press(cmd_key('p'));
     rt.settle();
@@ -395,95 +395,6 @@ fn g2_state_graph_traces_overlay_transitions_and_cross_switches() {
     rt.settle();
     assert!(!rt.main_win().palette.is_open());
     assert!(!rt.main_win().has_blocking_overlay());
-
-    let diag = rt.main_win().graph_trace.format_diagnostics(16);
-    assert!(
-        diag.contains("QuickOpen --(switch_palette)--> CommandPalette"),
-        "expected G2 QuickOpen->CommandPalette trace, got:\n{diag}"
-    );
-    assert!(
-        diag.contains("CommandPalette --(dismiss(command_palette))--> BaseSurface"),
-        "expected G2 CommandPalette->BaseSurface trace, got:\n{diag}"
-    );
-}
-
-#[test]
-fn full_state_graph_closure_exposes_g1_to_g6_nodes_and_traces_in_status_json() {
-    let mut rt = note();
-    let doc_id = rt.active_doc();
-
-    // 1. G4: document mutation moves persistence state Clean -> Dirty.
-    rt.state.insert_text("hello ");
-    rt.settle();
-
-    // 2. G3: IME preedit -> commit in editable mode records G3 transitions.
-    rt.state.route(crate::state::MAIN_WINDOW_KEY, |w| {
-        w.ime_preedit("你好".to_owned());
-        w.ime_commit("你好".to_owned());
-    });
-    rt.settle();
-
-    // 3. G1: switching Live -> Reading records G1 projection transition and denies IME.
-    rt.state.route(crate::state::MAIN_WINDOW_KEY, |w| {
-        assert!(w.set_projection(pica_editor::ProjectionPolicy::Reading));
-        w.ime_preedit("blocked".to_owned());
-    });
-    rt.settle();
-
-    // 4. G5: toggling Agent Read-Only Safety Lock updates workspace G5 node & trace.
-    rt.with_tx(|state, tx| {
-        crate::workbench_host::toggle_agent_read_only(state, crate::state::MAIN_WINDOW_KEY, tx);
-    });
-    rt.settle();
-
-    let status =
-        crate::state::build_state_graph_status_json(&rt.state, crate::state::MAIN_WINDOW_KEY);
-    assert_eq!(status["nodes"]["g1"], "WorkspaceDocReadOnly");
-    assert_eq!(status["nodes"]["g2"], "BaseSurface");
-    assert_eq!(status["nodes"]["g3"], "Idle");
-    assert_eq!(status["nodes"]["g4"], "Dirty");
-    assert_eq!(status["nodes"]["g5"], "ReadOnlyLocked");
-    assert_eq!(status["nodes"]["g6_awake_vms"], 0);
-    assert_eq!(status["doc_write_allowed"], false);
-
-    let win_traces: Vec<&str> = status["traces"]["window_g1_g2_g3"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .filter_map(|v| v.as_str())
-        .collect();
-    assert!(
-        win_traces
-            .iter()
-            .any(|l| l.contains("[G1]") && l.contains("to_readonly")),
-        "missing G1 projection trace: {win_traces:?}"
-    );
-    assert!(
-        win_traces
-            .iter()
-            .any(|l| l.contains("[G3]") && l.contains("DENIED(read-only forbids IME preedit)")),
-        "missing G3 read-only IME denial trace: {win_traces:?}"
-    );
-
-    let app_traces: Vec<&str> = status["traces"]["workspace_g4_g5"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .filter_map(|v| v.as_str())
-        .collect();
-    assert!(
-        app_traces
-            .iter()
-            .any(|l| l.contains("[G4]") && l.contains("mutate_doc")),
-        "missing G4 mutate_doc trace: {app_traces:?}"
-    );
-    assert!(
-        app_traces
-            .iter()
-            .any(|l| l.contains("[G5]") && l.contains("engage_readonly_lock")),
-        "missing G5 read-only lock trace: {app_traces:?}"
-    );
-    assert!(rt.doc_text(doc_id).contains("你好"));
 }
 
 #[test]

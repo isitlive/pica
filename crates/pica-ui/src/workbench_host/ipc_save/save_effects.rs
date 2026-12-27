@@ -7,7 +7,6 @@ use pica_mcp::{PreviewStatus, ProposalId, ProposalManifest, ProposalOutcome};
 use pica_workbench::notices::{NoticeDraft, NoticeKind, NoticeSeverity};
 use pica_workbench::plugins::ids as plugin_ids;
 use pica_workbench::review_engine::AgentAttribution;
-use pica_workbench::state_graph::g5_runtime::G5Event;
 use pica_workbench::tasks::{Completion, Scope as TaskScope, TaskKind};
 use rune::Tx;
 
@@ -164,12 +163,6 @@ pub(in crate::workbench_host::ipc_save) fn drain_live_workspace_effects_with_rev
                     window.sub.toasts.push_error(msg, now_clock, Some(tx));
                 });
             } else if let TransactionOrigin::Agent { client } = &change.origin {
-                let g5_ev = if change.in_memory_only {
-                    G5Event::AgentInlineEdit
-                } else {
-                    G5Event::AgentAutoApply
-                };
-                let _ = state.app.step_g5(g5_ev, &format!("agent:{client}"));
                 state.with_window_mut(window_key, |window| {
                     let attribution = AgentAttribution::from_client(client);
                     let actor = attribution.to_task_actor();

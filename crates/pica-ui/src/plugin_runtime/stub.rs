@@ -6,8 +6,7 @@ use pica_settings::{
     ExternalPluginLoadIssue, ExternalPluginSource, PluginSettings, discover_external_plugins,
 };
 use pica_workbench::plugin_security::PluginApprovalStore;
-use pica_workbench::state_graph::TransitionTrace;
-use pica_workbench::state_graph::g2_runtime::HostWriteContext;
+use pica_workbench::write_gate::HostWriteContext;
 use pica_workspace::{DocumentId, WorkspaceSession};
 use rune::{El, Tx, col};
 
@@ -64,7 +63,6 @@ impl std::fmt::Display for ExternalPluginRuntimeError {
 /// approval persistence intact without linking `rune-psychoscript`.
 pub(crate) struct ExternalPluginRuntime {
     approvals: PluginApprovalStore,
-    graph_trace: TransitionTrace,
     discovery_issues: Vec<ExternalPluginLoadIssue>,
 }
 
@@ -72,7 +70,6 @@ impl ExternalPluginRuntime {
     fn with_approvals(approvals: PluginApprovalStore) -> Self {
         Self {
             approvals,
-            graph_trace: TransitionTrace::default(),
             discovery_issues: Vec::new(),
         }
     }
@@ -103,13 +100,6 @@ impl ExternalPluginRuntime {
         &mut self.approvals
     }
 
-    pub(crate) fn record_approval_decision(&mut self, _plugin_id: &str, _approved: bool) {}
-
-    #[must_use]
-    pub(crate) fn graph_trace(&self) -> &TransitionTrace {
-        &self.graph_trace
-    }
-
     pub(crate) fn discover(
         &mut self,
         config_dir: Option<&Path>,
@@ -117,11 +107,6 @@ impl ExternalPluginRuntime {
         _settings: &PluginSettings,
     ) {
         self.discovery_issues = discover_external_plugins(config_dir, workspace_root).issues;
-    }
-
-    #[must_use]
-    pub(crate) fn active_vm_count(&self) -> usize {
-        0
     }
 
     #[must_use]

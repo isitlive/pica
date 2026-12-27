@@ -1579,29 +1579,12 @@ fn secondary_window_mod_hover_and_mod_click_follow_link_only_in_emitting_window(
 }
 
 #[test]
-fn orphaned_marked_range_and_g3_cleanup_without_workspace_do_not_strand_composition() {
-    use pica_workbench::state_graph::g3_runtime::G3Cleanup;
+fn orphaned_marked_range_is_swept_by_ime_cancel() {
     let (mut rt, id) = boot_single("hello");
 
     rt.state.route(MAIN_WINDOW_KEY, |w| {
         w.ime_preedit("拼".to_owned());
     });
-    assert!(rt.main_win().composition_doc().is_some());
-    assert!(
-        rt.state
-            .document_and_pane(id)
-            .unwrap()
-            .1
-            .marked_range()
-            .is_some()
-    );
-
-    // Without a workspace reference, ClearMarkedRange must NOT drop `composition`.
-    rt.state
-        .windows
-        .get_mut(MAIN_WINDOW_KEY)
-        .unwrap()
-        .apply_g3_cleanups(&[G3Cleanup::ClearMarkedRange], None);
     assert!(rt.main_win().composition_doc().is_some());
     assert!(
         rt.state

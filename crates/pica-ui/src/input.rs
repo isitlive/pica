@@ -453,11 +453,9 @@ fn handle_editor_escape(state: &mut WindowViewMut<'_>, tx: &mut Tx) -> bool {
         state.close_find();
         crate::window::shortcuts::restore_surface_focus(state.window, tx);
     } else if state.window.sub.table_menu.active_cell.is_some() {
-        let _ = state.window.step_and_apply_g3(
-            pica_workbench::state_graph::g3_runtime::G3Event::ExitTableOrToRaw,
-            false,
-            None,
-        );
+        state.window.sub.table_menu.close();
+        state.window.sub.table_menu.table_range = None;
+        state.window.sub.table_menu.active_cell = None;
     } else {
         return false;
     }
@@ -502,11 +500,7 @@ fn ime_window(state: &mut WindowViewMut<'_>, event: &Ime, tx: &mut Tx) -> bool {
         }
         Ime::Commit(text) => {
             if state.window.ime_cancelled_waiting_reset && !composing {
-                let _ = state.window.step_and_apply_g3(
-                    pica_workbench::state_graph::g3_runtime::G3Event::ConsumeStaleCommit,
-                    false,
-                    None,
-                );
+                state.window.ime_cancelled_waiting_reset = false;
                 return true;
             }
             state.window.ime_cancelled_waiting_reset = false;

@@ -11,7 +11,6 @@ use crate::plugin_host::{PluginHealthSeverity, PluginRuntimeStatus};
 use crate::plugin_security::{
     ApprovalReason, ManifestPermissionRequest, PluginApprovalStore, TrustDecision, hash_plugin_dir,
 };
-use crate::state_graph::plugin_graph::validate_plugin_manifest_graph;
 
 use super::{
     CapabilityRisk, CapabilitySummary, ContributionKind, DoctorCheckFinding, DoctorDiscoveryIssue,
@@ -240,29 +239,6 @@ fn inspect_external_plugin(
             severity: DoctorHealth::Warning,
             message: format!("backend '{}' is not active in this build", manifest.backend),
         });
-    }
-
-    if manifest.state_graph.is_some() {
-        match validate_plugin_manifest_graph(manifest) {
-            Ok(_) => checks.push(DoctorCheckFinding {
-                check: "state_graph",
-                severity: DoctorHealth::Healthy,
-                message: "state_graph Tarjan SCC == 1 verified".to_owned(),
-            }),
-            Err(errs) => {
-                let joined = errs
-                    .iter()
-                    .map(ToString::to_string)
-                    .collect::<Vec<_>>()
-                    .join("; ");
-                escalate(DoctorHealth::Error);
-                checks.push(DoctorCheckFinding {
-                    check: "state_graph",
-                    severity: DoctorHealth::Error,
-                    message: format!("state_graph invalid: {joined}"),
-                });
-            }
-        }
     }
 
     let req = ManifestPermissionRequest::from_external_manifest(manifest);
