@@ -16,6 +16,9 @@ impl LocalHistoryStore {
                 .spawn(move || worker.run(cmd_rx))
                 .is_ok()
             {
+                if let Some(original) = self.pending_open.take() {
+                    let _ = cmd_tx.send(original);
+                }
                 self.worker_tx = Some(cmd_tx);
                 self.update_rx = Some(update_rx);
             }
@@ -29,10 +32,25 @@ impl LocalHistoryStore {
         if text.len() > MAX_SNAPSHOT_BYTES {
             return;
         }
-        if self.uses_worker() {
+        if self.defer_until_use && self.worker_tx.is_none() {
+            self.pending_open
+                .get_or_insert_with(|| HistoryCommand::EnsureBaseline {
+                    rel_path: path.to_owned(),
+                    rope: text.clone(),
+                    created_at_secs: now_unix_secs(),
+                });
+        } else if self.uses_worker() {
             self.ensure_baseline_rope_async(path, text.clone());
         } else if self.snapshots(path).is_empty() {
             self.ensure_baseline(path, &text.to_string());
+        }
+    }
+
+    /// The in-memory copy predates the first mutation. Flush it ahead of
+    /// every save path, including synchronous autosave during window close.
+    pub(crate) fn begin_editing(&mut self) {
+        if self.pending_open.is_some() {
+            let _ = self.ensure_worker();
         }
     }
 

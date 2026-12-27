@@ -205,6 +205,8 @@ mod worker;
 pub(crate) struct LocalHistoryStore {
     cache_dir: Option<PathBuf>,
     legacy_dir: Option<PathBuf>,
+    defer_until_use: bool,
+    pending_open: Option<HistoryCommand>,
     next_id: u64,
     by_path: BTreeMap<String, Vec<Arc<HistorySnapshot>>>,
     viewing: Option<String>,
@@ -225,6 +227,8 @@ impl Default for LocalHistoryStore {
         Self {
             cache_dir: None,
             legacy_dir: None,
+            defer_until_use: false,
+            pending_open: None,
             next_id: 1,
             by_path: BTreeMap::new(),
             viewing: None,
@@ -262,6 +266,17 @@ impl LocalHistoryStore {
             cache_dir,
             legacy_dir,
             ..Self::default()
+        }
+    }
+
+    /// Single files share the user-local timeline for the same canonical
+    /// path, but do not inspect the parent folder's legacy workspace cache.
+    /// Merely opening a file should not create a persistent copy of it.
+    pub(crate) fn single_file(parent: &Path) -> Self {
+        Self {
+            legacy_dir: None,
+            defer_until_use: true,
+            ..Self::new(parent, false)
         }
     }
 

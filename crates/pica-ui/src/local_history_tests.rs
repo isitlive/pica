@@ -684,3 +684,40 @@ fn interactive_open_captures_original_before_first_save_even_without_viewing_his
     assert_eq!(entries[1].reason, HistoryReason::Opened);
     assert_eq!(entries[1].content, "原始文档\n");
 }
+
+#[test]
+fn standalone_history_defers_copy_until_edit_and_survives_reopen() {
+    let dir = tempfile::TempDir::new().unwrap();
+    let cache = dir.path().join("data/history");
+    let mut store = LocalHistoryStore::new_with_cache_dir(cache.clone(), None);
+    store.defer_until_use = true;
+    store.capture_opened("sample.md", &pica_buffer::Rope::from("original 原文"));
+    store.capture_opened("sample.md", &pica_buffer::Rope::from("already edited"));
+    store.flush_for_test();
+    assert!(!cache.exists());
+    store.begin_editing();
+    assert!(store.record_rope_async(
+        "sample.md",
+        pica_buffer::Rope::from("new"),
+        HistoryReason::Saved,
+        false
+    ));
+    store.flush_for_test();
+    drop(store);
+    let mut reopened = LocalHistoryStore::new_with_cache_dir(cache, None);
+    reopened.request_load_async("sample.md");
+    reopened.flush_for_test();
+    let entries = reopened.rows("sample.md");
+    assert_eq!(entries.len(), 2);
+    assert_eq!(entries[1].reason, HistoryReason::Opened);
+    let original = entries[1].id;
+    drop(entries);
+    reopened.preview(original);
+    reopened.flush_for_test();
+    assert!(
+        reopened
+            .snapshots("sample.md")
+            .iter()
+            .any(|s| s.content == "original 原文")
+    );
+}
