@@ -13,6 +13,14 @@ impl CommentsPanelState {
                 && self.composer_anchor.as_ref().map(|a| a.doc_id).or(active) == Some(id))
     }
 
+    pub(crate) fn forget_document(&mut self, id: DocumentId, active: Option<DocumentId>) {
+        self.drafts.remove(&id);
+        if self.composer_anchor.as_ref().map(|a| a.doc_id).or(active) == Some(id) {
+            self.close_composer();
+            self.close_reply();
+        }
+    }
+
     pub(crate) fn writing(&self) -> Option<&'static str> {
         if self.composer_open && !self.composer_body.text.trim().is_empty() {
             Some(COMMENTS_COMPOSER_INPUT_KEY)

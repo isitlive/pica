@@ -589,3 +589,163 @@ fn quick_open_results_fit_and_reveal_the_selected_row_at_minimum_height() {
         "{last} {h} {top} {height}"
     );
 }
+
+#[test]
+fn unsaved_defaults_to_cancel_and_activates_only_the_focused_choice() {
+    for confirm in [Key::Enter, Key::Text(" ".into())] {
+        let mut rt = note();
+        rt.focus_editor();
+        rt.press_key(Key::Text("changed".into()));
+        rt.settle();
+        let edited = rt.active_text();
+        assert!(edited.contains("changed"));
+        let path = rt.root().join("first.md");
+        rt.press_cmd('w');
+        rt.settle();
+        assert!(rt.element("unsaved-prompt-cancel").focused);
+        rt.press_key(confirm.clone());
+        rt.settle();
+        assert!(rt.main_win().sub.unsaved_prompt.is_none());
+        assert_eq!(rt.active_text(), edited);
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "# First");
+        rt.press_cmd('w');
+        rt.settle();
+        rt.press_key(Key::Tab);
+        rt.settle();
+        assert!(rt.element("unsaved-prompt-save").focused);
+        rt.press_key(confirm);
+        rt.settle();
+        assert!(rt.main_win().sub.unsaved_prompt.is_none());
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), edited);
+    }
+}
+
+#[test]
+fn unsent_comment_requires_explicit_discard_even_when_note_is_clean() {
+    let mut rt = note();
+    rt.click_settle("desk-comment");
+    rt.press_key(Key::Text("Check source".into()));
+    rt.settle();
+    rt.press_cmd('w');
+    rt.settle();
+    assert!(rt.has_key("unsaved-prompt-cancel"));
+    assert_eq!(
+        rt.main_win().sub.unsaved_prompt.as_ref().unwrap().content,
+        crate::workbench_host::UnsavedContent::Comments
+    );
+    assert!(!rt.has_key("unsaved-prompt-save"));
+    rt.press_key(Key::Escape);
+    rt.settle();
+    assert_eq!(
+        rt.main_win().sub.comments_panel.composer_body.text,
+        "Check source"
+    );
+    assert!(
+        rt.element(crate::comments_panel::COMMENTS_COMPOSER_INPUT_KEY)
+            .focused
+    );
+    rt.press_cmd('w');
+    rt.settle();
+    rt.click_settle("unsaved-prompt-dont-save");
+    assert!(
+        rt.state
+            .active_doc_id(crate::state::MAIN_WINDOW_KEY)
+            .is_none()
+    );
+    assert_eq!(
+        std::fs::read_to_string(rt.root().join("first.md")).unwrap(),
+        "# First"
+    );
+    assert!(rt.main_win().sub.comments_panel.writing().is_none());
+}
+
+#[test]
+fn comment_survives_cancelling_a_subsequent_document_prompt() {
+    let mut rt = note();
+    rt.focus_editor();
+    rt.press_key(Key::Text("edited".into()));
+    rt.settle();
+    rt.click_settle("desk-comment");
+    rt.press_key(Key::Text("unsent".into()));
+    rt.settle();
+    rt.press_cmd('w');
+    rt.settle();
+    assert!(!rt.has_key("unsaved-prompt-save"));
+    rt.click_settle("unsaved-prompt-dont-save");
+    assert!(rt.has_key("unsaved-prompt-save"));
+    assert!(rt.element("unsaved-prompt-cancel").focused);
+    rt.click_settle("unsaved-prompt-cancel");
+    assert_eq!(
+        rt.main_win().sub.comments_panel.composer_body.text,
+        "unsent"
+    );
+    assert!(rt.active_text().contains("edited"));
+}
+
+#[test]
+fn closing_only_one_view_keeps_the_comment_without_prompting() {
+    let mut rt = note();
+    rt.press_cmd('\\');
+    rt.settle();
+    assert_eq!(rt.main_win().sub.dock.columns(), 2);
+    rt.click_settle("desk-comment");
+    rt.press_key(Key::Text("unsent".into()));
+    rt.settle();
+    rt.press_cmd('w');
+    rt.settle();
+    assert!(rt.main_win().sub.unsaved_prompt.is_none());
+    assert_eq!(
+        rt.main_win().sub.comments_panel.composer_body.text,
+        "unsent"
+    );
+    rt.press_cmd('w');
+    rt.settle();
+    assert!(rt.has_key("unsaved-prompt-cancel"));
+    assert_eq!(
+        rt.main_win().sub.unsaved_prompt.as_ref().unwrap().content,
+        crate::workbench_host::UnsavedContent::Comments
+    );
+}
+
+#[test]
+fn only_nonblank_replies_block_native_window_close() {
+    use crate::state::MAIN_WINDOW_KEY;
+    let mut rt = note();
+    rt.click_settle("desk-comment");
+    rt.with_tx(|s, _| {
+        let panel = &mut s
+            .windows
+            .get_mut(MAIN_WINDOW_KEY)
+            .unwrap()
+            .sub
+            .comments_panel;
+        panel.start_reply("missing-thread".into());
+        panel.reply_body.text = "Keep this reply".to_owned();
+    });
+    rt.with_tx(|s, tx| {
+        assert_eq!(
+            crate::window::lifecycle::close_request(s, tx),
+            rune::CloseResponse::Defer
+        );
+    });
+    rt.settle();
+    assert!(!rt.has_key("unsaved-prompt-save"));
+    rt.click_settle("unsaved-prompt-cancel");
+    assert_eq!(
+        rt.main_win().sub.comments_panel.reply_body.text,
+        "Keep this reply"
+    );
+    rt.with_tx(|s, tx| {
+        s.windows
+            .get_mut(MAIN_WINDOW_KEY)
+            .unwrap()
+            .sub
+            .comments_panel
+            .reply_body
+            .text = "   ".to_owned();
+        assert_eq!(
+            crate::window::lifecycle::close_request(s, tx),
+            rune::CloseResponse::Close
+        );
+    });
+}

@@ -219,7 +219,7 @@ pub(crate) fn sync_active_surface_from_dock(window: &mut crate::state::WindowSta
         // The last resource tab can disappear without a document to activate.
         // Return to the empty editor and release the old title and actions.
         window.settings_panel.set_open(false);
-        window.syntax_studio.open = false;
+        window.set_studio_visible(false);
         window.sub.dock.close_singleton(&PaneTab::Settings);
         window.sub.dock.close_singleton(&PaneTab::SyntaxStudio);
         window.set_active_surface_traced(ActiveSurface::Document);
@@ -228,7 +228,7 @@ pub(crate) fn sync_active_surface_from_dock(window: &mut crate::state::WindowSta
     window
         .settings_panel
         .set_open(matches!(tab, PaneTab::Settings));
-    window.syntax_studio.open = matches!(tab, PaneTab::SyntaxStudio);
+    window.set_studio_visible(matches!(tab, PaneTab::SyntaxStudio));
     if !matches!(tab, PaneTab::Settings) {
         window.sub.dock.close_singleton(&PaneTab::Settings);
     }

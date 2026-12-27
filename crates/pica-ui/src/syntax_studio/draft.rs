@@ -103,12 +103,15 @@ impl SyntaxStudioState {
         has_workspace: bool,
         target: StudioLaunchTarget,
     ) {
-        if !self.open || !self.is_dirty() {
-            self.sync_baselines(committed, workspace_rules);
-        }
         self.open = true;
-        self.preview_dark = None;
         self.pending_guard = None;
+        // Navigation temporarily unmounts the studio. Preserve the actual form,
+        // including text with validation errors, until Save or Discard.
+        if self.is_dirty() {
+            return;
+        }
+        self.sync_baselines(committed, workspace_rules);
+        self.preview_dark = None;
         if !has_workspace && self.scope == StudioScope::Workspace {
             self.scope = StudioScope::Global;
         }

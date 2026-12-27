@@ -994,3 +994,106 @@ fn audit_fixes_builtin_override_scope_disabled_weight_and_synthetic_utf8_preview
     assert!(has_live_key(&rt, "syntax-studio-builtin-readonly-note"));
     audit_runtime(&rt).assert_clean("syntax-studio-workspace-readonly-builtin");
 }
+
+#[test]
+fn studio_keeps_drafts_but_suspends_preview_when_navigating_away() {
+    let _locale = crate::i18n::lock_global_locale_for_test();
+    for route in [',', 'n', 'p'] {
+        let dir = TempDir::new().unwrap();
+        let path = dir.path().join("settings.toml");
+        let mut rt = boot_studio_workbench(Some(path.clone()), (1360., 840.), false);
+        let open = |rt: &mut TestRuntime| {
+            rt.with_tx(|s, tx| {
+                open_syntax_studio(s, MAIN_WINDOW_KEY, StudioLaunchTarget::Default, Some(tx))
+            });
+            rt.settle();
+        };
+        open(&mut rt);
+        rt.click_settle("studio-bg-select");
+        rt.click_settle("studio-bg-coral");
+        rt.press_cmd(route);
+        if route == 'p' {
+            assert!(rt.settle_until(1500, 10, |r| has_live_key(r, "quick-open-row-0")));
+            rt.press_key(Key::Enter);
+        }
+        assert!(
+            rt.settle_until(1500, 10, |r| !r.state.windows[MAIN_WINDOW_KEY]
+                .syntax_studio
+                .is_open()),
+            "{route}"
+        );
+        let w = rt.main_win();
+        assert!(w.syntax_studio.is_dirty());
+        assert_ne!(
+            w.settings_panel
+                .applied_settings()
+                .styles
+                .h1
+                .background
+                .as_deref(),
+            Some("coral")
+        );
+        open(&mut rt);
+        let w = rt.main_win();
+        assert!(w.syntax_studio.is_dirty());
+        assert_eq!(
+            w.syntax_studio.draft_global.styles.h1.background.as_deref(),
+            Some("coral")
+        );
+        assert_eq!(
+            w.settings_panel
+                .applied_settings()
+                .styles
+                .h1
+                .background
+                .as_deref(),
+            Some("coral")
+        );
+        assert_ne!(
+            SettingsStore::load(&path)
+                .settings()
+                .styles
+                .h1
+                .background
+                .as_deref(),
+            Some("coral")
+        );
+        rt.press_key(Key::Escape);
+        rt.settle();
+        assert!(rt.has_key(STUDIO_GUARD_KEY));
+    }
+}
+
+#[test]
+fn quitting_after_leaving_studio_still_protects_its_draft() {
+    let _locale = crate::i18n::lock_global_locale_for_test();
+    let dir = TempDir::new().unwrap();
+    let path = dir.path().join("settings.toml");
+    let mut rt = boot_studio_workbench(Some(path.clone()), (1360., 840.), false);
+    rt.with_tx(|s, tx| {
+        open_syntax_studio(s, MAIN_WINDOW_KEY, StudioLaunchTarget::Default, Some(tx))
+    });
+    rt.settle();
+    rt.click_settle("studio-bg-select");
+    rt.click_settle("studio-bg-coral");
+    rt.press_cmd(',');
+    rt.settle();
+    assert!(!rt.main_win().syntax_studio.is_open());
+    rt.with_tx(crate::window::request_workspace_quit);
+    rt.settle();
+    assert!(rt.has_key("unsaved-prompt-save"));
+    rt.click_settle("unsaved-prompt-cancel");
+    assert!(rt.main_win().syntax_studio.is_dirty());
+    rt.with_tx(crate::window::request_workspace_quit);
+    rt.settle();
+    rt.click_settle("unsaved-prompt-save");
+    assert_eq!(
+        SettingsStore::load(&path)
+            .settings()
+            .styles
+            .h1
+            .background
+            .as_deref(),
+        Some("coral")
+    );
+}

@@ -95,6 +95,11 @@ pub(crate) fn restore_surface_focus(w: &mut WindowState, tx: &mut Tx) {
                 w.outline_inspector_open
                     && w.right_inspector_tab == crate::state::RightInspectorTab::Actions
             }
+            "comments-reply-input" => {
+                w.outline_inspector_open
+                    && w.right_inspector_tab == crate::state::RightInspectorTab::Comments
+                    && w.sub.comments_panel.replying_thread.is_some()
+            }
             k if k == crate::comments_panel::COMMENTS_COMPOSER_INPUT_KEY => {
                 w.outline_inspector_open
                     && w.right_inspector_tab == crate::state::RightInspectorTab::Comments
@@ -229,6 +234,26 @@ pub(super) fn overlay_key(
     let resolution = resolve_overlay_key(overlays, input);
     if let Some(w) = state.windows.get_mut(key) {
         trace_overlay_resolution(&mut w.graph_trace, overlays, resolution);
+    }
+
+    if overlays.is_active(OverlayKind::UnsavedPrompt)
+        && !has_global_mod
+        && (event.key == Key::Enter || matches!(&event.key, Key::Text(s) if s == " "))
+        && crate::ui_layers::resolve_active_modal(state, &state.windows[key], key)
+            == Some(crate::ui_layers::ActiveModalLayer::UnsavedPrompt)
+    {
+        use crate::workbench_host::{UnsavedPromptChoice, resolve_unsaved_prompt};
+        // Never infer a destructive default while the dialog is still mounting.
+        if !tx.key_repeat() {
+            let choice = match tx.focused() {
+                Some("unsaved-prompt-save") => UnsavedPromptChoice::Save,
+                Some("unsaved-prompt-dont-save") => UnsavedPromptChoice::DontSave,
+                Some("unsaved-prompt-cancel") => UnsavedPromptChoice::Cancel,
+                _ => return Some(true),
+            };
+            resolve_unsaved_prompt(state, key, choice, tx);
+        }
+        return Some(true);
     }
 
     match resolution {

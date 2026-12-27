@@ -62,25 +62,53 @@ pub(super) fn mount_unsaved_prompt_dialog(
     theme: WorkbenchTheme,
     overlays: &mut Vec<El>,
 ) {
-    use crate::workbench_host::{UnsavedPromptChoice, resolve_unsaved_prompt};
+    use crate::workbench_host::{UnsavedContent, UnsavedPromptChoice, resolve_unsaved_prompt};
 
     let kit = theme.kit();
-    let (title, save_label, discard_label) = if prompt.documents.len() == 1 {
-        let name = state
-            .workspace
-            .document_path(prompt.documents[0])
-            .map_or("Untitled", |p| p.file_name());
-        (
-            crate::i18n::tr_fmt!("documents.save_changes", name => name),
-            tr("documents.save"),
-            tr("documents.dont_save"),
-        )
-    } else {
-        (
+    let (title, detail, save_label, discard_label) = match &prompt.content {
+        UnsavedContent::Comments => (
+            tr("documents.discard_comments"),
+            tr("documents.unsent_detail"),
+            None,
+            tr("documents.discard_drafts"),
+        ),
+        UnsavedContent::SyntaxStudio { owner } => {
+            let workspace = state.windows.get(owner).is_some_and(|w| {
+                w.syntax_studio.scope == crate::syntax_studio::StudioScope::Workspace
+            });
+            (
+                tr("syntax_studio.title"),
+                if workspace {
+                    tr("syntax_studio.guard_close_workspace")
+                } else {
+                    tr("syntax_studio.guard_close_global")
+                },
+                Some(tr("documents.save")),
+                tr("documents.discard"),
+            )
+        }
+        UnsavedContent::Documents if prompt.documents.len() == 1 => {
+            let name = state
+                .workspace
+                .document_path(prompt.documents[0])
+                .map_or("Untitled", |p| p.file_name());
+            let mut short: String = name.chars().take(56).collect();
+            if short.len() < name.len() {
+                short.push('…');
+            }
+            (
+                crate::i18n::tr_fmt!("documents.save_changes", name => short),
+                tr("documents.save_changes_detail"),
+                Some(tr("documents.save")),
+                tr("documents.dont_save"),
+            )
+        }
+        UnsavedContent::Documents => (
             tr("documents.unsaved"),
-            tr("documents.save_all"),
+            tr("documents.save_changes_detail"),
+            Some(tr("documents.save_all")),
             tr("documents.discard"),
-        )
+        ),
     };
     let names: Vec<String> = prompt
         .documents
@@ -93,14 +121,17 @@ pub(super) fn mount_unsaved_prompt_dialog(
         })
         .collect();
     let mut body = col().w_full().min_w(0.0).gap(8.0).child(
-        text(tr("documents.save_changes_detail"))
+        text(detail)
             .font(theme.ui)
             .color(theme.muted)
             .w_full()
             .min_w(0.0)
             .wrap_anywhere(),
     );
-    if names.len() > 1 {
+    if names.len() > 1
+        || prompt.content == UnsavedContent::Comments
+        || names.first().is_some_and(|name| name.chars().count() > 56)
+    {
         let mut list = col().w_full().min_w(0.0).gap(4.0).pl(8.0);
         for path in names {
             list = list.child(
@@ -122,6 +153,20 @@ pub(super) fn mount_unsaved_prompt_dialog(
             .build(&kit)
             .key(key)
     };
+    let mut choices = row().items_center().gap(8.0).child(choice_btn(
+        tr("documents.cancel"),
+        ButtonVariant::Ghost,
+        "unsaved-prompt-cancel",
+        UnsavedPromptChoice::Cancel,
+    ));
+    if let Some(save) = save_label {
+        choices = choices.child(choice_btn(
+            save,
+            ButtonVariant::Submit,
+            "unsaved-prompt-save",
+            UnsavedPromptChoice::Save,
+        ));
+    }
     let footer = row()
         .w_full()
         .items_center()
@@ -133,29 +178,16 @@ pub(super) fn mount_unsaved_prompt_dialog(
             "unsaved-prompt-dont-save",
             UnsavedPromptChoice::DontSave,
         ))
-        .child(
-            row()
-                .items_center()
-                .gap(8.0)
-                .child(choice_btn(
-                    tr("documents.cancel"),
-                    ButtonVariant::Ghost,
-                    "unsaved-prompt-cancel",
-                    UnsavedPromptChoice::Cancel,
-                ))
-                .child(choice_btn(
-                    save_label,
-                    ButtonVariant::Submit,
-                    "unsaved-prompt-save",
-                    UnsavedPromptChoice::Save,
-                )),
-        );
+        .child(choices);
     Dialog::new(
         "unsaved-prompt-dialog",
         crate::text_bounds::soft_break_unbreakable(&title),
     )
     .open(true)
     .width(460.0)
+    .fit()
+    .body_padded(true)
+    .body_scrollable(true)
     .close_button(false)
     .child(body)
     .footer(footer)

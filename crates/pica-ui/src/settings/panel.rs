@@ -267,6 +267,16 @@ impl SettingsPanel {
         }
     }
 
+    pub(crate) fn set_studio_preview(&self, next: Option<Settings>) {
+        let owner = format!("syntax-studio:{}", self.owner);
+        let mut session = self.session.borrow_mut();
+        if let Some(settings) = next {
+            let _ = session.preview(owner, settings);
+        } else {
+            session.cancel_preview(&owner);
+        }
+    }
+
     /// Whether this window shows the settings page instead of its document.
     pub(crate) fn is_open(&self) -> bool {
         self.open

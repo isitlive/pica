@@ -655,18 +655,31 @@ pub(crate) fn mount_overlays(
         );
     }
 
-    // 11. Unified Bottom-Right ToastRegion: Live Progress Cards + Actionable Warnings/Errors
-    //     + residual synchronous window status/notice card.
-    overlays.push(crate::status_chrome::bottom_right_status_stack_view::<
-        WorkbenchState,
-    >(
-        &window.sub.toasts,
-        &window.sub.tasks,
-        residual_status_notice_overlay(window_view, &wk),
-        theme,
-        window.sub.toasts.last_clock(),
-        wk.lens(|w| &mut w.sub.toasts),
-        wk.on_action_tx(dispatch_result_action),
-        wk.on_action_tx(dispatch_status_action),
-    ));
+    // The notification stack must never paint over a blocking decision while
+    // the click goes to its underlying button. Retain notifications in the host.
+    if matches!(
+        active_modal,
+        Some(
+            ActiveModalLayer::Comparison
+                | ActiveModalLayer::UnsavedPrompt
+                | ActiveModalLayer::DiscardRecovery
+                | ActiveModalLayer::SyntaxStudioGuard
+                | ActiveModalLayer::PluginApproval
+        )
+    ) {
+        return;
+    }
+    overlays.insert(
+        0,
+        crate::status_chrome::bottom_right_status_stack_view::<WorkbenchState>(
+            &window.sub.toasts,
+            &window.sub.tasks,
+            residual_status_notice_overlay(window_view, &wk),
+            theme,
+            window.sub.toasts.last_clock(),
+            wk.lens(|w| &mut w.sub.toasts),
+            wk.on_action_tx(dispatch_result_action),
+            wk.on_action_tx(dispatch_status_action),
+        ),
+    );
 }

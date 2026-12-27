@@ -62,8 +62,9 @@ impl WindowCtx<'_> {
             self.window.settings_panel.set_open(false);
             self.window.sub.dock.close_singleton(&PaneTab::Settings);
         }
+        self.window
+            .set_studio_visible(surface == ActiveSurface::SyntaxStudio);
         if surface != ActiveSurface::SyntaxStudio {
-            self.window.syntax_studio.open = false;
             self.window.sub.dock.close_singleton(&PaneTab::SyntaxStudio);
         }
         self.window.set_active_surface_traced(surface);
@@ -80,7 +81,6 @@ impl WindowCtx<'_> {
     ) {
         self.window.dismiss_competing_transient_modals(None);
         self.window.settings_panel.set_open(settings_open);
-        self.window.syntax_studio.open = matches!(surface, ActiveSurface::SyntaxStudio);
         self.transition_surface(surface);
         self.window.sub.open_tool(tab);
         self.window.sub.sync_visibility(self.workspace);

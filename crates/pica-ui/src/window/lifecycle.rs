@@ -357,6 +357,7 @@ fn open_unsaved_modal_for_dirty(
     window_key: &str,
     action: crate::workbench_host::PendingDirtyAction,
     all_workspace: bool,
+    tx: &mut Tx,
 ) {
     let dirty_docs: Vec<pica_workspace::DocumentId> = if all_workspace {
         state
@@ -392,23 +393,30 @@ fn open_unsaved_modal_for_dirty(
             .unwrap_or_default()
     };
     if !dirty_docs.is_empty() {
-        state.with_window_ctx(window_key, |ctx| {
-            ctx.prepare_modal_mount(
-                crate::ui_layers::ActiveModalLayer::UnsavedPrompt,
-                ctx.window.sub.unsaved_prompt.is_some(),
-                None,
-            );
-            ctx.window.sub.unsaved_prompt = Some(crate::workbench_host::UnsavedPrompt {
+        crate::workbench_host::mount_unsaved(
+            state,
+            window_key,
+            crate::workbench_host::UnsavedPrompt {
+                content: crate::workbench_host::UnsavedContent::Documents,
                 documents: dirty_docs,
                 action,
-            });
-        });
+            },
+            tx,
+        );
     }
 }
 
 pub(super) fn close_request(state: &mut WorkbenchState, tx: &mut Tx) -> CloseResponse {
     let key = WorkbenchState::event_key(tx).to_owned();
     let is_main = key == MAIN_WINDOW_KEY;
+    if crate::workbench_host::guard_drafts(
+        state,
+        &key,
+        &crate::workbench_host::PendingDirtyAction::CloseWindow,
+        tx,
+    ) {
+        return CloseResponse::Defer;
+    }
     autosave_window_before_prompt(state, &key, is_main);
     // On Linux and Windows, closing the last primary host terminates every
     // shared host without asking their individual close guards again.
@@ -419,6 +427,7 @@ pub(super) fn close_request(state: &mut WorkbenchState, tx: &mut Tx) -> CloseRes
                 &dirty,
                 crate::workbench_host::PendingDirtyAction::CloseWindow,
                 true,
+                tx,
             );
             tx.focus_window(dirty);
             true
@@ -431,6 +440,7 @@ pub(super) fn close_request(state: &mut WorkbenchState, tx: &mut Tx) -> CloseRes
                 &key,
                 crate::workbench_host::PendingDirtyAction::CloseWindow,
                 false,
+                tx,
             );
         }
         blocked
@@ -509,6 +519,15 @@ pub(super) fn quit_request(
             return QuitResponse::Defer;
         }
     }
+    if crate::workbench_host::guard_drafts(
+        state,
+        MAIN_WINDOW_KEY,
+        &crate::workbench_host::PendingDirtyAction::QuitApp,
+        tx,
+    ) {
+        tx.focus_window(MAIN_WINDOW_KEY);
+        return QuitResponse::Defer;
+    }
     autosave_window_before_prompt(state, MAIN_WINDOW_KEY, true);
     let Some(key) = state.refuse_unsaved_workspace_close() else {
         let _ = state
@@ -524,6 +543,7 @@ pub(super) fn quit_request(
         &key,
         crate::workbench_host::PendingDirtyAction::QuitApp,
         true,
+        tx,
     );
     tx.focus_window(key);
     QuitResponse::Defer
@@ -532,6 +552,15 @@ pub(super) fn quit_request(
 pub(crate) fn request_workspace_quit(state: &mut WorkbenchState, tx: &mut Tx) {
     // Tx::quit deliberately bypasses Rune's quit hooks; first apply the same
     // all-window autosave-before-prompt + dirty guard as native quit.
+    if crate::workbench_host::guard_drafts(
+        state,
+        MAIN_WINDOW_KEY,
+        &crate::workbench_host::PendingDirtyAction::QuitApp,
+        tx,
+    ) {
+        tx.focus_window(MAIN_WINDOW_KEY);
+        return;
+    }
     autosave_window_before_prompt(state, MAIN_WINDOW_KEY, true);
     if let Some(dirty) = state.refuse_unsaved_workspace_close() {
         open_unsaved_modal_for_dirty(
@@ -539,6 +568,7 @@ pub(crate) fn request_workspace_quit(state: &mut WorkbenchState, tx: &mut Tx) {
             &dirty,
             crate::workbench_host::PendingDirtyAction::QuitApp,
             true,
+            tx,
         );
         tx.focus_window(dirty);
     } else {

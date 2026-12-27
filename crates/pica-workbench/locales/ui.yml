@@ -1871,6 +1871,15 @@ documents:
   save_changes:
     en: "Save changes to %{name}?"
     zh-CN: "要保存对 %{name} 的更改吗？"
+  discard_comments:
+    en: "Discard unsent comments and replies?"
+    zh-CN: "要放弃尚未发送的批注和回复吗？"
+  unsent_detail:
+    en: "Saving the note won't save these drafts. Cancel to keep editing."
+    zh-CN: "保存正文不会保存这些草稿。选择“取消”可继续编辑。"
+  discard_drafts:
+    en: "Discard drafts"
+    zh-CN: "放弃草稿"
   save_changes_detail:
     en: "Your changes will be lost if you do not save them."
     zh-CN: "如果不保存，你的更改将会丢失。"
