@@ -469,13 +469,26 @@ def main() -> int:
 
     if args.build:
         subprocess.run(
-            ["cargo", "build", "--locked", "--bin", "pica-desktop"],
+            [
+                "cargo",
+                "build",
+                "--locked",
+                "-p",
+                "pica-desktop",
+                "--bin",
+                "pica-desktop",
+                "--features",
+                "tooling",
+            ],
             cwd=repo_root,
             check=True,
         )
 
     if not args.bin.exists():
-        print(f"error: binary not found at {args.bin} (pass --build)", file=sys.stderr)
+        print(
+            f"error: binary not found at {args.bin} (pass --build to build with --features tooling)",
+            file=sys.stderr,
+        )
         return 2
 
     with tempfile.TemporaryDirectory(prefix="pica-visual-") as tmp:

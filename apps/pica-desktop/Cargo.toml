@@ -8,6 +8,9 @@ license.workspace = true
 publish.workspace = true
 repository.workspace = true
 
+[features]
+tooling = ["pica-ui/tooling"]
+
 [[bin]]
 name = "pica-desktop"
 path = "src/main.rs"

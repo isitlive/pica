@@ -13,6 +13,7 @@ default = ["syntax-highlighting"]
 test-support = ["pica-github/test-support", "pica-workbench/test-support"]
 syntax-highlighting = ["dep:rune-highlights"]
 script-plugins = ["dep:rune-psychoscript"]
+tooling = ["rune/tooling"]
 
 [dependencies]
 ab_glyph.workspace = true

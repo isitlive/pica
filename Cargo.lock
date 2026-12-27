@@ -3711,6 +3711,7 @@ dependencies = [
  "rune-json",
  "rune-media-av",
  "rune-motion",
+ "rune-preview",
  "rune-runtime",
  "rune-runtime-a11y",
  "rune-runtime-paint",
@@ -3985,6 +3986,15 @@ source = "git+https://github.com/anomalyco/rune.git?rev=3a8cc5304902bf9de362b654
 dependencies = [
  "rune-core",
  "rune-motion",
+]
+
+[[package]]
+name = "rune-preview"
+version = "0.0.1"
+source = "git+https://github.com/anomalyco/rune.git?rev=3a8cc5304902bf9de362b6541613c2f90ad2e428#3a8cc5304902bf9de362b6541613c2f90ad2e428"
+dependencies = [
+ "libc",
+ "rune-json",
 ]
 
 [[package]]
