@@ -55,16 +55,9 @@ mod tests {
             }
         }
         for key in [
-            "settings.plugins_layer0_title",
-            "settings.plugins_layer0_description",
-            "settings.plugins_layer0_empty",
-            "settings.plugins_layer0_reload",
             "settings.plugins_status_paused",
             "settings.plugins_status_healthy",
             "settings.plugins_status_disabled",
-            "settings.plugins_pack_metrics_line",
-            "settings.plugins_pack_source_user",
-            "settings.plugins_pack_source_workspace",
         ] {
             assert!(
                 crate::i18n::try_translate(crate::i18n::ENGLISH, key).is_some(),

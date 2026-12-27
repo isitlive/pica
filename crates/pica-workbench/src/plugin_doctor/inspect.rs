@@ -4,7 +4,7 @@ use std::path::Path;
 
 use pica_settings::{
     ExternalPluginManifest, ExternalPluginSource, OFFICIAL_PLUGINS, PluginSettings,
-    discover_external_plugins, discover_pack_manifests,
+    discover_external_plugins,
 };
 
 use crate::plugin_host::{PluginHealthSeverity, PluginRuntimeStatus};
@@ -13,8 +13,8 @@ use crate::plugin_security::{
 };
 
 use super::{
-    CapabilityRisk, CapabilitySummary, ContributionKind, DoctorCheckFinding, DoctorDiscoveryIssue,
-    DoctorHealth, DoctorSummaryCounts, DoctorTrustStatus, LiveRuntimeSnapshot, PluginDoctorEntry,
+    CapabilityRisk, CapabilitySummary, DoctorCheckFinding, DoctorDiscoveryIssue, DoctorHealth,
+    DoctorSummaryCounts, DoctorTrustStatus, LiveRuntimeSnapshot, PluginDoctorEntry,
     PluginDoctorReport, describe_permission, map_external_contributions,
     map_official_contributions, request_risk_level, translate,
 };
@@ -69,67 +69,7 @@ pub fn run_plugin_doctor(
         });
     }
 
-    // 2. Layer 0 declarative TOML packs.
-    let packs = discover_pack_manifests(config_dir, workspace_root);
-    for issue in packs.issues {
-        discovery_issues.push(DoctorDiscoveryIssue {
-            layer: "layer0-pack",
-            source: "pack",
-            path: issue.path.display().to_string(),
-            reason: issue.reason,
-        });
-    }
-    for pack in packs.packs {
-        let m = &pack.manifest;
-        let enabled = settings.explicit_enabled(&m.id).unwrap_or(false);
-        let mut contributions = vec![ContributionKind::PackAsset];
-        if !m.export_presets.is_empty() {
-            contributions.push(ContributionKind::Export);
-        }
-        if !m.actions.is_empty() {
-            contributions.push(ContributionKind::Command);
-        }
-        let memory_bytes = if enabled {
-            m.estimated_memory_bytes()
-        } else {
-            0
-        };
-        entries.push(PluginDoctorEntry {
-            id: m.id.clone(),
-            name: m.name.clone(),
-            layer: "layer0-pack".to_owned(),
-            category: "pack".to_owned(),
-            version: Some(m.version.clone()),
-            source: Some(pack.source.slug().to_owned()),
-            enabled,
-            contributions,
-            capabilities: Vec::new(),
-            risk: CapabilityRisk::Low,
-            trust_status: DoctorTrustStatus::NotRequired,
-            content_hash: None,
-            health: if enabled {
-                DoctorHealth::Healthy
-            } else {
-                DoctorHealth::Disabled
-            },
-            circuit_breaker_tripped: false,
-            last_error: None,
-            avg_call_ms: None,
-            memory_bytes,
-            checks: vec![DoctorCheckFinding {
-                check: "manifest",
-                severity: DoctorHealth::Healthy,
-                message: format!(
-                    "valid TOML pack ({} snippets, {} templates, {} presets)",
-                    m.snippets.len(),
-                    m.templates.len(),
-                    m.export_presets.len()
-                ),
-            }],
-        });
-    }
-
-    // 3. External Layer 1/2 plugins (`plugin.toml`).
+    // 2. External Layer 1/2 plugins (`plugin.toml`).
     let external = discover_external_plugins(config_dir, workspace_root);
     for issue in external.issues {
         discovery_issues.push(DoctorDiscoveryIssue {

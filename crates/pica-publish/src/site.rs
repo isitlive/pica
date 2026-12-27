@@ -132,18 +132,4 @@ impl SiteRequest {
             progress,
         )
     }
-
-    /// Builds the site into `output` for a publish, reusing cached pages and
-    /// reporting progress.
-    ///
-    /// # Errors
-    ///
-    /// A missing export runtime and the errors of [`SiteJob::run_with_workspace_cache`].
-    pub fn run_for_publish(
-        &self,
-        cancel: &CancelToken,
-        progress: &mut dyn FnMut(SiteBuildProgress),
-    ) -> Result<SiteReport, ExportError> {
-        self.run_with_progress(cancel, progress)
-    }
 }

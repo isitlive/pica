@@ -277,6 +277,7 @@ impl WindowSubsystems {
             table_resize_preview: None,
             external_plugins,
             plugin_approval_modal: None,
+            #[cfg(feature = "script-plugins")]
             last_plugin_panel_doc_sig: None,
             pending_plain_paste: false,
         })

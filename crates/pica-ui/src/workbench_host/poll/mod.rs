@@ -249,6 +249,7 @@ pub(crate) fn poll_all(
         if let Some(modal) = ctx.window.sub.plugin_approval_modal.as_mut() {
             changed |= modal.poll(now, tx);
         }
+        #[cfg(feature = "script-plugins")]
         if ctx.window.right_inspector_tab == crate::state::RightInspectorTab::PluginPanel
             && let (Some(doc_id), Some(rel_path), Some(rev)) =
                 (active_id, active_path.as_ref(), active_rev)

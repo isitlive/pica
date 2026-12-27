@@ -14,29 +14,6 @@ use crate::theme::WorkbenchTheme;
 
 const DISABLED_MSG: &str = "script plugin runtime is disabled in this build (rebuild with --features pica-ui/script-plugins)";
 
-pub(crate) mod bridge {
-    use std::path::PathBuf;
-
-    use pica_editor::DocumentSession;
-
-    /// Minimal snapshot placeholder matching the `script-plugins` API surface.
-    #[derive(Clone, Debug, Default)]
-    pub(crate) struct PanelSnapshotContext;
-
-    impl PanelSnapshotContext {
-        #[must_use]
-        pub(crate) fn from_document(
-            _path: &str,
-            _doc: &DocumentSession,
-            _has_selection: bool,
-            _read_only: bool,
-            _workspace_root: Option<PathBuf>,
-        ) -> Self {
-            Self
-        }
-    }
-}
-
 /// Minimal outcome type returned when `script-plugins` is disabled.
 #[derive(Clone, Debug)]
 pub(crate) struct ExternalCommandOutcome {
@@ -136,12 +113,6 @@ impl ExternalPluginRuntime {
     pub(crate) fn set_enabled(&mut self, _plugin_id: &str, _enabled: bool) -> bool {
         false
     }
-
-    pub(crate) fn push_event(&self, _event_id: &str, _payload_json: &str) -> usize {
-        0
-    }
-
-    pub(crate) fn sync_panel_snapshot(&mut self, _snapshot: bridge::PanelSnapshotContext) {}
 
     pub(crate) fn poll(&mut self, _now: f64, _tx: &mut Tx) -> bool {
         false

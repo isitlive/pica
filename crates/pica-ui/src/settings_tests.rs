@@ -1054,59 +1054,6 @@ fn ai_prompt_templates_crud_saves_immediately_to_settings_toml() {
 }
 
 #[test]
-fn plugins_section_displays_layer0_packs_layer1_metrics_and_frees_memory_on_disable() {
-    let session = session();
-    let mut p = panel("main", &session);
-    p.set_active_section(SettingsSection::Plugins);
-
-    // Load a Layer 0 declarative pack in memory and invoke both Layer 1 sample plugins.
-    let raw_pack = r#"
-id = "pack.test-observability"
-name = "Test Pack"
-version = "1.0.0"
-description = "Declarative test pack."
-layer = 0
-permissions = ["snippets"]
-
-[[snippets]]
-trigger = "hi"
-title = "Greeting"
-body = "Hello Pica"
-"#;
-    let dir = tempdir().unwrap();
-    let path = dir.path().join("pica-pack.toml");
-    std::fs::write(&path, raw_pack).unwrap();
-    let pack = pica_settings::PackManifest::parse_toml(raw_pack).unwrap();
-    p.pack_registry_mut().register_in_memory(
-        pack,
-        pica_workbench::plugin_packs::PackSource::Workspace,
-        path,
-        true,
-    );
-
-    let mut rt = runtime(p);
-    let pack_metrics = element(&rt, "settings-pack-metrics-pack.test-observability");
-    assert!(
-        pack_metrics
-            .text
-            .as_deref()
-            .is_some_and(|t| t.contains("1.0.0") && t.contains("ms")),
-        "expected pack metrics text, got {:?}",
-        pack_metrics.text
-    );
-
-    // One-click disable immediately releases memory for the Layer 0 pack.
-    assert!(
-        rt.state
-            .panel
-            .set_pack_enabled("pack.test-observability", false)
-    );
-    assert_eq!(rt.state.panel.pack_registry().total_memory_bytes(), 0);
-    rt.state.panel.reload();
-    assert!(rt.state.panel.pack_registry().total_memory_bytes() > 0);
-}
-
-#[test]
 fn about_section_hosts_export_runtime_and_removes_standalone_export_tab() {
     let _locale = crate::i18n::with_test_locale(crate::i18n::SIMPLIFIED_CHINESE);
     let session = session();

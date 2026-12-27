@@ -290,7 +290,7 @@ pub struct PluginDoctorEntry {
     pub id: String,
     /// Human-readable display name.
     pub name: String,
-    /// Architecture tier (`official`, `layer0-pack`, `layer1-external`, `layer2-external`).
+    /// Architecture tier (`official`, `layer1-external`, `layer2-external`).
     pub layer: String,
     /// Category or backend slug.
     pub category: String,
@@ -327,7 +327,7 @@ pub struct PluginDoctorEntry {
 /// Non-fatal discovery error for a malformed manifest/pack directory on disk.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DoctorDiscoveryIssue {
-    /// Layer (`layer0-pack` or `external-plugin`).
+    /// Layer (`external-plugin`).
     pub layer: &'static str,
     /// Discovery origin (`user`, `workspace`, or `pack`).
     pub source: &'static str,

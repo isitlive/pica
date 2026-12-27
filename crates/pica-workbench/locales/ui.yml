@@ -2565,18 +2565,6 @@ settings:
   plugin_ai_prompts_use:
     en: "Settings → AI Publish Templates"
     zh-CN: "设置 → AI 发布模板与提示词"
-  plugins_layer0_title:
-    en: "Layer 0 Declarative Packs"
-    zh-CN: "第 0 层：声明式配置包（TOML）"
-  plugins_layer0_description:
-    en: "Zero-code TOML packs from packs/ or .pica-packs/ (themes, snippets, templates, export presets; < 1 MB memory)."
-    zh-CN: "从 packs/ 或 .pica-packs/ 加载的零代码 TOML 包（主题、快捷片段、模板、导出预设；内存 < 1 MB）。"
-  plugins_layer0_empty:
-    en: "No Layer 0 packs installed. Drop a pica-pack.toml into packs/ or .pica-packs/ to activate immediately."
-    zh-CN: "暂未安装第 0 层配置包。将 pica-pack.toml 放入 packs/ 或工作区 .pica-packs/ 即可立即生效。"
-  plugins_layer0_reload:
-    en: "Reload packs"
-    zh-CN: "重新加载"
   plugins_status_paused:
     en: "Auto-paused"
     zh-CN: "已自动暂停"
@@ -2586,15 +2574,6 @@ settings:
   plugins_status_disabled:
     en: "Disabled · 0 B"
     zh-CN: "已停用 · 0 B"
-  plugins_pack_metrics_line:
-    en: "v%{version} · %{source} · Load %{load_ms} ms · Mem %{memory} · %{snippets} snippets · %{templates} templates · %{presets} presets"
-    zh-CN: "v%{version} · %{source} · 加载 %{load_ms} ms · 内存 %{memory} · %{snippets} 片段 · %{templates} 模板 · %{presets} 预设"
-  plugins_pack_source_user:
-    en: "User"
-    zh-CN: "用户目录"
-  plugins_pack_source_workspace:
-    en: "Workspace"
-    zh-CN: "工作区"
   discard_changes:
     en: "Discard changes"
     zh-CN: "放弃更改"

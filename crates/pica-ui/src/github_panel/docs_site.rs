@@ -210,7 +210,7 @@ impl DocsSiteBuilder for WorkspaceSiteBuilder {
             assets,
             issues,
             ..
-        } = req.run_for_publish(cancel, progress)?;
+        } = req.run_with_progress(cancel, progress)?;
         Ok(BuiltSiteSummary {
             pages,
             hidden,

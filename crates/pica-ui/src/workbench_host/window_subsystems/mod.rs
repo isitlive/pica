@@ -279,6 +279,7 @@ pub(crate) struct WindowSubsystems {
     /// Most recent Rune frame clock observed during `poll_all` (seconds).
     pub(crate) last_clock_secs: f64,
     /// Last `(doc_id, revision)` synced into external panel plugins (zero disk I/O in `view()`).
+    #[cfg(feature = "script-plugins")]
     pub(crate) last_plugin_panel_doc_sig: Option<(DocumentId, u64)>,
     /// One-shot flag requesting verbatim plain-text paste (`Mod+Shift+V`) on the next clipboard callback.
     pub(crate) pending_plain_paste: bool,

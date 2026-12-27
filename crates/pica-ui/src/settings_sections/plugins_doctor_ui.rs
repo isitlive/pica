@@ -47,12 +47,10 @@ pub(super) fn doctor_summary_banner<S: 'static>(
     let refresh_lens = Rc::clone(&lens);
     let refresh_btn = small_button(
         "settings-plugins-doctor-refresh".to_owned(),
-        tr("settings.plugins_layer0_reload"),
+        tr("stats.refresh"),
         theme,
         move |host, _tx| {
-            let p = refresh_lens(host);
-            p.reload_plugin_packs(None, None);
-            p.refresh_plugin_doctor(None, None);
+            refresh_lens(host).refresh_plugin_doctor(None, None);
         },
     );
 

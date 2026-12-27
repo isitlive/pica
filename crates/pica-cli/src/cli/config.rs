@@ -50,7 +50,7 @@ pub struct PluginsArgs {
 pub enum PluginsAction {
     /// List official built-in plugins, Layer 0 TOML packs, and Layer 1 sandbox plugins.
     List {
-        /// Optional workspace directory to also scan `.pica-packs/`.
+        /// Optional workspace directory to also scan `.pica-plugins/`.
         #[arg(long, value_name = "DIR")]
         workspace: Option<PathBuf>,
     },
@@ -68,7 +68,7 @@ pub enum PluginsAction {
     },
     /// Inspect manifest integrity, runtime availability, permissions, contributions, and circuit-breaker health.
     Doctor {
-        /// Optional workspace directory to also scan `.pica-packs/` and `.pica-plugins/`.
+        /// Optional workspace directory to also scan `.pica-plugins/`.
         #[arg(long, value_name = "DIR")]
         workspace: Option<PathBuf>,
     },

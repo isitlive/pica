@@ -499,6 +499,7 @@ impl WorkbenchState {
         self.route(window_key, |w| {
             w.note_document_mutated(id);
         });
+        #[cfg(feature = "script-plugins")]
         if let Some(path) = self
             .workspace
             .document_path(id)

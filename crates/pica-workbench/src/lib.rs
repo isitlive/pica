@@ -28,8 +28,6 @@ pub mod plugin_doctor;
 /// Layer 1 isolated background sandbox plugin host, backend trait, native UI protocol, and examples.
 pub mod plugin_host;
 mod plugin_json;
-/// Layer 0 declarative TOML extension pack loader, action execution engine, and registry.
-pub mod plugin_packs;
 /// Manifest vs user approval store, SHA-256 content-hash trust gate, and `{{secret:name}}` proxy.
 pub mod plugin_security;
 /// Official bundled plugin catalog and activation gating.

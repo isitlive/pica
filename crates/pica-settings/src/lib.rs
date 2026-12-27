@@ -15,8 +15,6 @@ mod keybindings;
 mod model;
 /// Single-source catalog of the 6 official bundled plugins.
 pub mod official_plugins;
-/// Layer 0 declarative TOML extension pack schema, actions, and discovery.
-pub mod packs;
 mod palette;
 mod prompts;
 mod session;
@@ -71,16 +69,6 @@ pub use official_plugins::{
     ContributionPoint, OFFICIAL_PLUGINS, PluginCategory, PluginDescriptor, WorkbenchPanel,
     action_available, all_plugins_enabled, default_enabled_for_plugin, ids as official_plugin_ids,
     panel_available, plugin_by_id,
-};
-pub use packs::{
-    ACTION_MANIFEST_FILE, ActionContext, ActionManifest, DiscoveredPack,
-    LAYER0_ALLOWED_PERMISSIONS, PACK_ACTION_DEFAULT_TIMEOUT_MS, PACK_ACTION_MAX_ARGV,
-    PACK_ACTION_MAX_ENV, PACK_ACTION_MAX_TIMEOUT_MS, PACK_ACTION_MIN_TIMEOUT_MS,
-    PACK_ALLOWED_EXPORT_FORMATS, PACK_MANIFEST_FILE, PACK_MAX_ACTIONS, PACK_MAX_FILE_BYTES,
-    PACK_MAX_PER_DIR, PackAction, PackDiscoveryResult, PackError, PackExportPreset, PackLoadIssue,
-    PackManifest, PackSnippet, PackSource, PackTemplate, PackThemeOverride, WhenPredicate,
-    WorkspaceMode, discover_pack_manifests, ensure_contained_pack_path, user_packs_dir,
-    validate_action_argv, workspace_packs_dir,
 };
 pub use palette::rose_oklch;
 pub use prompts::{

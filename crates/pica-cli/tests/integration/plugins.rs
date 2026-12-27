@@ -1,5 +1,5 @@
-//! CLI plugin listing, toggling, Layer 0 pack discovery, and `[plugins]`
-//! gating consistency with desktop `settings.toml`.
+//! CLI plugin listing, toggling, and `[plugins]` gating consistency with
+//! desktop `settings.toml`.
 
 #![allow(clippy::unwrap_used)]
 
@@ -10,25 +10,9 @@ use pica_cli::Outcome;
 use serde_json::Value;
 
 #[test]
-fn plugins_list_reports_official_layer0_packs_and_external_plugins() {
+fn plugins_list_reports_official_and_external_plugins() {
     let cfg = tempfile::tempdir().unwrap();
     let ws = workspace(&[
-        (
-            ".pica-packs/warm/pica-pack.toml",
-            br#"
-id = "pack.cli-warm"
-name = "CLI Warm"
-version = "1.0.0"
-description = "Sample Layer 0 pack for CLI inspection."
-layer = 0
-permissions = ["snippets"]
-
-[[snippets]]
-trigger = "note"
-title = "Note"
-body = "> Note\n"
-"#,
-        ),
         (
             ".pica-plugins/normalizer/plugin.toml",
             br#"
@@ -79,45 +63,6 @@ slots = ["command.palette"]
         assert_eq!(entry["enabled"], canonical.default_enabled);
         assert_eq!(entry["description"], canonical.cli_description);
     }
-
-    // External workspace packs MUST default to disabled until opted in.
-    let pack = plugins
-        .iter()
-        .find(|p| p["id"] == "pack.cli-warm")
-        .expect("discovered Layer 0 pack");
-    assert_eq!(pack["layer"], "layer0-pack");
-    assert_eq!(pack["enabled"], false);
-    assert_eq!(pack["source"], "workspace");
-    assert_eq!(pack["memory_bytes"].as_u64().unwrap(), 0);
-
-    // Explicitly enabling the discovered pack activates it and reports non-zero memory.
-    let enable_pack = run(&[
-        "plugins",
-        "--config-dir",
-        s(cfg.path()),
-        "enable",
-        "pack.cli-warm",
-    ]);
-    assert_eq!(enable_pack.result.unwrap(), Outcome::Success);
-    let list_after = run(&[
-        "plugins",
-        "--config-dir",
-        s(cfg.path()),
-        "--json",
-        "list",
-        "--workspace",
-        s(ws.path()),
-    ]);
-    assert_eq!(list_after.result.unwrap(), Outcome::Success);
-    let parsed_after: Value = serde_json::from_str(&list_after.stdout).unwrap();
-    let enabled_pack = parsed_after["plugins"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|p| p["id"] == "pack.cli-warm")
-        .expect("enabled Layer 0 pack");
-    assert_eq!(enabled_pack["enabled"], true);
-    assert!(enabled_pack["memory_bytes"].as_u64().unwrap() > 0);
 
     // External Layer 1 plugins are discovered statically (dormant 0 B, default disabled).
     let ext = plugins

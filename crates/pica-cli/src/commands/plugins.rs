@@ -1,14 +1,13 @@
-//! `pica plugins`: inspect and toggle official built-in plugins, Layer 0
-//! declarative TOML packs/actions, and external Layer 1/2 plugins (`plugin.toml`)
-//! from the CLI, consuming the single canonical catalog and discovery engines in
-//! `pica-settings`.
+//! `pica plugins`: inspect and toggle official built-in plugins and external
+//! Layer 1/2 plugins (`plugin.toml`) from the CLI, consuming the single
+//! canonical catalog and discovery engines in `pica-settings`.
 
 use std::io::Write;
 use std::path::Path;
 
 use pica_settings::{
     OFFICIAL_PLUGINS, SettingsStore, default_enabled_for_plugin, discover_external_plugins,
-    discover_pack_manifests, user_data_dir,
+    user_data_dir,
 };
 use pica_workbench::plugin_doctor::{
     DoctorHealth, LiveRuntimeSnapshot, PluginDoctorEntry, run_plugin_doctor,
@@ -82,32 +81,6 @@ pub fn run(args: &PluginsArgs, output: &mut dyn Write) -> Result<Outcome, CliErr
                     version: None,
                     source: None,
                     memory_bytes: None,
-                });
-            }
-
-            let discovery =
-                discover_pack_manifests(args.settings.config_dir.as_deref(), workspace.as_deref());
-            for discovered in discovery.packs {
-                let pack = discovered.manifest;
-                let explicit = plugins_cfg.explicit_enabled(&pack.id);
-                // Security invariant: externally discovered/imported Layer 0
-                // packs and actions default to disabled until opted in.
-                let enabled = explicit.unwrap_or(false);
-                let mem = if enabled {
-                    pack.estimated_memory_bytes()
-                } else {
-                    0
-                };
-                entries.push(PluginEntryOut {
-                    id: pack.id,
-                    layer: "layer0-pack".to_owned(),
-                    category: "pack".to_owned(),
-                    enabled,
-                    explicit,
-                    description: pack.description,
-                    version: Some(pack.version),
-                    source: Some(discovered.source.slug().to_owned()),
-                    memory_bytes: Some(mem),
                 });
             }
 

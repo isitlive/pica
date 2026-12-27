@@ -8,7 +8,6 @@ use pica_settings::{
     SpellCheckLevel, ThemeSetting,
 };
 use pica_workbench::actions::rebindable_actions;
-use pica_workbench::plugin_packs::PackRegistry;
 use rune::TextEdit;
 use rune_kit::{NumberFieldState, ShortcutRecorderState};
 
@@ -429,51 +428,6 @@ impl SettingsPanel {
             .set_enabled(id, enabled);
         self.ensure_visible_section();
         self.preview_draft()
-    }
-
-    /// Read-only view of discovered Layer 0 declarative TOML extension packs.
-    pub(crate) fn pack_registry(&self) -> &PackRegistry {
-        &self.pack_registry
-    }
-
-    /// Mutable access to the Layer 0 declarative pack registry.
-    #[cfg(test)]
-    pub(crate) fn pack_registry_mut(&mut self) -> &mut PackRegistry {
-        &mut self.pack_registry
-    }
-
-    /// Reloads Layer 0 declarative packs from `<config_dir>/packs/` and
-    /// optional `<workspace>/.pica-packs/`.
-    pub(crate) fn reload_plugin_packs(
-        &mut self,
-        config_dir: Option<&std::path::Path>,
-        workspace_root: Option<&std::path::Path>,
-    ) {
-        let _ = self
-            .pack_registry
-            .reload(config_dir, workspace_root, &self.draft.plugins);
-    }
-
-    /// Toggles a Layer 0 declarative pack immediately (freeing memory on
-    /// disable or hot-reloading on enable) and records the toggle in `[plugins]`.
-    pub(crate) fn set_pack_enabled(&mut self, id: &str, enabled: bool) -> bool {
-        let Some(previous) = self
-            .pack_registry
-            .packs()
-            .iter()
-            .find(|p| p.id == id)
-            .map(|p| p.enabled)
-        else {
-            return false;
-        };
-        if let Err(err) = self.pack_registry.set_enabled(id, enabled) {
-            self.reject(err.to_string());
-            return false;
-        }
-        self.preview_plugins
-            .entry(id.to_owned())
-            .or_insert(previous);
-        self.set_plugin_enabled(id, enabled)
     }
 
     /// Parses the short-text fields, sets them on the draft and validates and

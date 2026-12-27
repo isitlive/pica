@@ -109,7 +109,7 @@ fn stage(run: &Run<'_>, destination: Destination) -> Result<Staged, PublishError
     let site = source.site(&destination, site_dir.clone());
     run.progress.report(Step::CollectPages);
     let visibility = site.visibility_digest()?;
-    site.run_for_publish(run.cancel.export(), &mut |event| {
+    site.run_with_progress(run.cancel.export(), &mut |event| {
         run.progress.report(Step::Build(event));
     })?;
     run.progress.report(Step::CheckVisibility);
