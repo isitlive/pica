@@ -278,22 +278,6 @@ impl G4TrackerMut<'_> {
 }
 
 impl AppSubsystems {
-    /// Returns the workspace-scoped `G4` persistence node for `doc_id`.
-    #[cfg(test)]
-    #[must_use]
-    pub(crate) fn g4_node_for(&self, doc_id: DocumentId, is_dirty: bool) -> G4Node {
-        if let Some(&node) = self.doc_persistence_nodes.get(&doc_id) {
-            return node;
-        }
-        if self.save_flow.is_saving(doc_id) {
-            G4Node::Saving
-        } else if is_dirty {
-            G4Node::Dirty
-        } else {
-            G4Node::Clean
-        }
-    }
-
     /// Advances `doc_id`'s workspace-scoped `G4` persistence machine and logs to `graph_trace`.
     pub(crate) fn step_g4(
         &mut self,

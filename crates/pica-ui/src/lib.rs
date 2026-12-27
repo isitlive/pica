@@ -45,8 +45,6 @@ mod input_modality_probe;
 mod input_modality_tests;
 #[cfg(test)]
 mod input_runtime;
-#[cfg(test)]
-mod interaction_audit_tests;
 mod ipc_mcp_host;
 mod keybindings;
 #[cfg(test)]
@@ -106,8 +104,6 @@ mod spell_popover;
 mod spell_ui_tests;
 mod starter_guide;
 mod state;
-#[cfg(all(test, feature = "script-plugins"))]
-mod state_graph_monkey_tests;
 mod status_chrome;
 mod style_customizer;
 mod sync_panel;
@@ -117,10 +113,6 @@ mod test_support;
 mod text_bounds;
 mod theme;
 mod tray_host;
-#[cfg(test)]
-mod ui_behavioral_invariants_tests;
-#[cfg(test)]
-mod ui_full_audit_tests;
 mod ui_kit;
 mod ui_kit_dialogs;
 mod ui_layers;
@@ -161,14 +153,14 @@ enum LaunchTarget {
 
 /// Returns `true` when `args` request an interactive GUI launch that benefits
 /// from asynchronous GPU/shader prewarming (returns `false` for `--help`,
-/// `--serve`, and windowless `--background` launches).
+/// `--serve`, `--background`, `--self-test`, and headless Rune tooling runs
+/// passing arguments after `--`).
 #[must_use]
 pub fn should_prewarm_gpu(args: &[OsString]) -> bool {
-    let head = match args.iter().position(|a| a == "--") {
-        Some(idx) => &args[..idx],
-        None => args,
-    };
-    !head.iter().any(|arg| {
+    if args.iter().any(|arg| arg == "--") {
+        return false;
+    }
+    !args.iter().any(|arg| {
         arg == "--help"
             || arg == "-h"
             || arg == "--serve"

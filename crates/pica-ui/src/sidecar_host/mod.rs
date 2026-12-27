@@ -218,13 +218,6 @@ impl SidecarHost {
     }
 
     #[cfg(test)]
-    pub(crate) fn disable_for_test(&mut self) {
-        self.store = None;
-        self.active = None;
-        self.disk_dirty = false;
-    }
-
-    #[cfg(test)]
     #[must_use]
     pub(crate) const fn is_settled(&self) -> bool {
         !self.reload_slot.is_running()

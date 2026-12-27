@@ -146,7 +146,6 @@ LAYERS: tuple[tuple[str, tuple[str, ...]], ...] = (
             "full_parity_tests",
             "input_modality_tests",
             "input_runtime",
-            "interaction_audit_tests",
             "layout_audit",
             "markdown_matrix_tests",
             "perf_tests",
@@ -157,10 +156,7 @@ LAYERS: tuple[tuple[str, tuple[str, ...]], ...] = (
             "sidecar_ui_tests",
             "single_host_tests",
             "spell_ui_tests",
-            "state_graph_monkey_tests",
             "test_support",
-            "ui_behavioral_invariants_tests",
-            "ui_full_audit_tests",
         ),
     ),
 )

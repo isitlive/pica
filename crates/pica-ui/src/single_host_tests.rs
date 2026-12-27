@@ -103,6 +103,12 @@ fn parse_args_supports_serve_background_keep_running_and_ipc_dir() {
         "--background"
     )]));
     assert!(!crate::should_prewarm_gpu(&[OsString::from("--help")]));
+    assert!(!crate::should_prewarm_gpu(&[
+        OsString::from("/tmp/notes"),
+        OsString::from("--"),
+        OsString::from("--tree"),
+        OsString::from("/tmp/tree.json"),
+    ]));
     assert!(crate::should_prewarm_gpu(&[OsString::from("/tmp/notes")]));
 
     let serve = crate::parse_args([

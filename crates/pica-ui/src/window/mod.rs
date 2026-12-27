@@ -12,8 +12,8 @@ mod titlebar;
 
 #[cfg(test)]
 pub(crate) use self::geometry::{
-    LAUNCHER_MIN_SIZE, LAUNCHER_WINDOW_SIZE, TITLEBAR_HEIGHT, WORKBENCH_DEFAULT_SIZE,
-    WindowPolicyTransition, clamp_size_to_work_area,
+    LAUNCHER_WINDOW_SIZE, TITLEBAR_HEIGHT, WORKBENCH_DEFAULT_SIZE, WindowPolicyTransition,
+    clamp_size_to_work_area,
 };
 pub(crate) use self::geometry::{
     NOTEBOOK_DEFAULT_SIZE, NOTEBOOK_MIN_SIZE, WindowSizeProfile, restore_normal_notebook_window,

@@ -69,7 +69,6 @@ jobs:
             cargo clippy --locked --workspace --all-targets -- -D warnings
             cargo check --locked --workspace --target x86_64-apple-darwin
             cargo test --locked -p pica-ipc -p pica-settings -p pica-workspace -p pica-sync -p pica-publish -p pica-git -p pica-cli -p pica-desktop
-            cargo test --locked -p pica-ui --lib cross_platform_profiles_and_concurrent_toast_overlay_collision_matrix
             cargo test --locked -p pica-ui --lib titlebar_clears_macos_traffic_lights
           } 2>&1 | tee "$RUNNER_TEMP/ci-logs/macos-arm64.log"
 

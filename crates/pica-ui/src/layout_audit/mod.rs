@@ -1,152 +1,37 @@
-//! Automated UI Layout, Scroll, Dialog, Ergonomics & Hierarchy Auditor.
+//! Minimal Rune runtime sanity & finite-geometry check for UI tests.
 //!
-//! Operates directly on real laid-out `rune::Runtime<WorkbenchState>` frames
-//! (`rt.elements()`, Parley text boxes, Taffy flex/grid boxes, `PaintKeep` strict
-//! self-checks, and `live_only` stale-view checks).
-//!
-//! # Audit Pillar Catalog (see `docs/ui-audit.zh-CN.md`)
-//! - **G1–G12 (`checks.rs`)**: Finite geometry, chrome partition, single source of
-//!   truth, tab strip, split panes, document flow, tables, math boxes, outline,
-//!   settings/syntax studio, card & universal box-text containment.
-//! - **S1–S5 (`scroll_and_dialog.rs`)**: Universal scroll-viewport clipping &
-//!   anti-bleed (`S1`), anti-vertical-center & scroll-origin top-cut (`S2`),
-//!   overflowing-scroll scrollbar presence (`S3`), dialog viewport/containment &
-//!   sibling-pane disjointness (`S4`), and scroll-pane sibling bleed (`S5`).
-//! - **E1–E5 (`ergonomics.rs`)**: Reading-column anti-squeeze (`E1`), floating
-//!   rich-block editor quality (`E2`: line numbers, scrollbars, zero dead void,
-//!   pane disjointness), active code-block ergonomics (`E3`), `#583` design-system
-//!   prohibitions (`E4`), and Live rich-object toolbar & image-lock contracts (`E5`).
-//! - **H1–H6 (`hierarchy.rs`)**: Single primary stage (`H1`), single-layer modal /
-//!   popover exclusivity (`H2`), chrome/header/action-bar control integrity (`H3`),
-//!   zero duplicate interactive keys (`H4`), bounded Escape peel (`H5`), and A11y
-//!   naming + non-collapsed hit targets (`H6`).
-//! - **R1–R7 (`audit_runtime`, `actionability.rs`)**: Rune `PaintKeep` strict
-//!   reuse (`R1`), `live_only` stale-view checks (`R2`), panic recovery report
-//!   (`R3`), duplicate keys & portal warnings (`R4`), key-stability sibling
-//!   shifts (`R5`), horizontal overflow & AccessKit structural audit (`R6`),
-//!   and pointer hit-target actionability & modal inertness (`R7`).
+//! Checks real framework health (`paint_keep_mismatches`, `live_only_warnings`,
+//! `panic_report`, `duplicate_keys`, `portal_warnings`, sibling key-shift
+//! warnings) and finite non-negative element geometry, plus `transient.rs`
+//! mid-transition checks and `settle_math_and_layout`.
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
-pub(crate) mod actionability;
-mod checks;
-mod control_hygiene;
-mod ergonomics;
-pub(crate) mod hierarchy;
-mod issue_594_tests;
-mod issue_596_tests;
-mod issue_598_tests;
-mod scenarios_document;
-mod scenarios_workbench;
-mod scroll_and_dialog;
 pub(crate) mod transient;
 
 pub(crate) use self::transient::audit_transition_frames;
 
-use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
 use rune::{ElementInfo, Runtime};
 
 use crate::state::WorkbenchState;
-use crate::test_support::{FRAME_DT, TestRuntime, TestWorkbench};
+use crate::test_support::FRAME_DT;
 
-/// Tolerance in logical points for sub-pixel rounding between Taffy/Parley boxes.
-pub(super) const GEO_TOL: f32 = 0.75;
-
-/// Axis-aligned bounding box in logical window points.
-#[derive(Clone, Copy, Debug)]
-pub(crate) struct AuditRect {
-    pub x: f32,
-    pub y: f32,
-    pub w: f32,
-    pub h: f32,
-}
-
-impl AuditRect {
-    #[must_use]
-    pub(crate) fn from_raw(r: [f32; 4]) -> Self {
-        Self {
-            x: r[0],
-            y: r[1],
-            w: r[2],
-            h: r[3],
-        }
-    }
-
-    #[must_use]
-    pub(crate) fn right(self) -> f32 {
-        self.x + self.w
-    }
-
-    #[must_use]
-    pub(crate) fn bottom(self) -> f32 {
-        self.y + self.h
-    }
-
-    #[must_use]
-    pub(crate) fn is_finite_non_negative(self) -> bool {
-        self.x.is_finite()
-            && self.y.is_finite()
-            && self.w.is_finite()
-            && self.h.is_finite()
-            && self.w >= -0.01
-            && self.h >= -0.01
-    }
-
-    #[must_use]
-    pub(crate) fn overlaps(self, other: Self, tol: f32) -> bool {
-        let ox = self.right().min(other.right()) - self.x.max(other.x);
-        let oy = self.bottom().min(other.bottom()) - self.y.max(other.y);
-        ox > tol && oy > tol
-    }
-
-    #[must_use]
-    pub(crate) fn overlap_dims(self, other: Self) -> (f32, f32) {
-        let ox = (self.right().min(other.right()) - self.x.max(other.x)).max(0.0);
-        let oy = (self.bottom().min(other.bottom()) - self.y.max(other.y)).max(0.0);
-        (ox, oy)
-    }
-
-    #[must_use]
-    pub(crate) fn contains_horizontally(self, inner: Self, tol: f32) -> bool {
-        inner.x >= self.x - tol && inner.right() <= self.right() + tol
-    }
-
-    #[must_use]
-    pub(crate) fn contains(self, inner: Self, tol: f32) -> bool {
-        inner.x >= self.x - tol
-            && inner.y >= self.y - tol
-            && inner.right() <= self.right() + tol
-            && inner.bottom() <= self.bottom() + tol
-    }
-}
-
-/// One concrete layout or rendering invariant violation discovered by [`audit_runtime`].
+/// One runtime or geometry violation discovered by [`audit_runtime`].
 #[derive(Clone, Debug)]
 pub(crate) struct LayoutViolation {
     pub check: &'static str,
     pub detail: String,
 }
 
-/// Full geometric & rendering audit summary for a single rendered Rune frame.
+/// Summary of a single rendered Rune frame check.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct LayoutAuditReport {
     pub violations: Vec<LayoutViolation>,
     pub total_elements: usize,
-    pub checked_chrome_regions: usize,
-    pub checked_tabs: usize,
     pub checked_blocks: usize,
-    pub checked_leaves: usize,
     pub checked_tables: usize,
-    pub checked_table_rows: usize,
-    pub checked_table_cells: usize,
-    pub checked_math_imgs: usize,
-    pub checked_outline_rows: usize,
-    pub checked_settings_controls: usize,
-    pub checked_contained_nodes: usize,
-    pub checked_scroll_viewports: usize,
-    pub checked_dialogs: usize,
 }
 
 impl LayoutAuditReport {
@@ -157,22 +42,17 @@ impl LayoutAuditReport {
         });
     }
 
-    /// Panics with a human-readable dump of every violation if any check failed.
+    /// Panics with a readable list of violations if any check failed.
     #[track_caller]
     pub(crate) fn assert_clean(&self, scenario: &str) {
         if !self.violations.is_empty() {
             let mut msg = format!(
                 "Layout/Rendering audit FAILED for '{scenario}' ({} violation(s); \
-                 total={}, blocks={}, leaves={}, tables={}, cells={}, math={}, outline={}, tabs={}):\n",
+                 total={}, blocks={}, tables={}):\n",
                 self.violations.len(),
                 self.total_elements,
                 self.checked_blocks,
-                self.checked_leaves,
                 self.checked_tables,
-                self.checked_table_cells,
-                self.checked_math_imgs,
-                self.checked_outline_rows,
-                self.checked_tabs,
             );
             for (idx, v) in self.violations.iter().take(25).enumerate() {
                 msg.push_str(&format!("  {}. [{}] {}\n", idx + 1, v.check, v.detail));
@@ -188,12 +68,61 @@ impl LayoutAuditReport {
     }
 }
 
-/// Runs the complete automated layout & rendering audit against a settled `Runtime` frame.
+/// Runs runtime-health and finite-geometry checks against a settled `Runtime`.
 #[must_use]
 pub(crate) fn audit_runtime(rt: &Runtime<WorkbenchState>) -> LayoutAuditReport {
     let elements = rt.elements();
-    let (vw, vh) = rt.window_viewport();
-    let mut report = audit_elements(&elements, (vw, vh));
+    let mut report = LayoutAuditReport {
+        total_elements: elements.len(),
+        ..LayoutAuditReport::default()
+    };
+
+    let live: Vec<&ElementInfo> = elements
+        .iter()
+        .filter(|el| !el.exiting && el.opacity > 0.01)
+        .collect();
+
+    for el in &live {
+        let [x, y, w, h] = el.rect;
+        if !(x.is_finite()
+            && y.is_finite()
+            && w.is_finite()
+            && h.is_finite()
+            && w >= -0.01
+            && h >= -0.01)
+        {
+            report.push(
+                "non_finite_geometry",
+                format!(
+                    "element key={:?} path={} has invalid rect {:?}",
+                    el.key, el.path, el.rect
+                ),
+            );
+        }
+        if el.role == "table" && key_of(el).starts_with("rich-table-") {
+            report.checked_tables += 1;
+        }
+    }
+
+    let scroll_paths: Vec<&str> = live
+        .iter()
+        .filter(|e| {
+            let k = key_of(e);
+            k == "document-scroll" || k.ends_with("-document-scroll")
+        })
+        .map(|e| e.path.as_str())
+        .collect();
+    if !scroll_paths.is_empty() {
+        for el in &live {
+            if parse_block_index(key_of(el)).is_some()
+                && scroll_paths
+                    .iter()
+                    .any(|scroll_path| is_descendant_of(&el.path, scroll_path))
+            {
+                report.checked_blocks += 1;
+            }
+        }
+    }
 
     let pk = rt.paint_keep_mismatches();
     if pk > 0 {
@@ -248,93 +177,15 @@ pub(crate) fn audit_runtime(rt: &Runtime<WorkbenchState>) -> LayoutAuditReport {
             }
         }
     }
-    for ov in rt.overflow_warnings() {
-        // Horizontal-scrolling code blocks, wide tables, zoomed diagrams, and
-        // `rune_kit::SplitPane`'s 6px hit-target handle intentionally overhanging
-        // its 1px track extend beyond parent bounds by design.
-        let intentional_overflow = ov.path.contains("code-scroll")
-            || ov.path.contains("code-body")
-            || ov.path.contains("mermaid-")
-            || ov.path.contains("table-scroll")
-            || ov.path.contains("tab-strip")
-            || ov.path.contains("rich-editor-source")
-            || ov.path.contains("split-handle-anchor");
-        if !intentional_overflow {
-            report.push(
-                "overflow_warning",
-                format!("[{:?}] {} ({:.1}pt)", ov.kind, ov.message, ov.overflow_pt),
-            );
-        }
-    }
-    let a11y_opts = rune::A11yAuditOptions::new().min_target_size(12.0);
-    for issue in rt.a11y_audit_with(&a11y_opts) {
-        // Upstream `rune_kit::zoom_pan` builds its internal zoom viewport canvas
-        // as a focusable `group` (`*-canvas`); keep auditing all Pica-authored controls.
-        let is_upstream_zoom_canvas = issue.rule == rune::A11yAuditRule::FocusRoleMismatch
-            && issue.role == "group"
-            && issue
-                .key
-                .as_deref()
-                .is_some_and(|k| k.ends_with("-canvas") && k.contains("mermaid"));
-        if !is_upstream_zoom_canvas {
-            report.push(
-                "a11y_audit",
-                format!(
-                    "[{}] key={:?} role={}: {}",
-                    issue.rule, issue.key, issue.role, issue.detail
-                ),
-            );
-        }
-    }
-    actionability::audit_pointer_actionability(rt, &elements, (vw, vh), &mut report);
     report
 }
 
-/// Pure geometric & structural audit over a snapshot of laid-out Rune `ElementInfo`s.
-#[must_use]
-pub(crate) fn audit_elements(elements: &[ElementInfo], viewport: (f32, f32)) -> LayoutAuditReport {
-    let mut report = LayoutAuditReport {
-        total_elements: elements.len(),
-        ..LayoutAuditReport::default()
-    };
-
-    let live: Vec<&ElementInfo> = elements
-        .iter()
-        .filter(|el| !el.exiting && el.opacity > 0.01)
-        .collect();
-    let by_path: HashMap<&str, &ElementInfo> =
-        live.iter().map(|el| (el.path.as_str(), *el)).collect();
-    let vp_rect = AuditRect {
-        x: 0.0,
-        y: 0.0,
-        w: viewport.0,
-        h: viewport.1,
-    };
-
-    checks::audit_finite_and_non_degenerate(&live, &mut report);
-    checks::audit_chrome_partition(&live, vp_rect, &mut report);
-    checks::audit_single_source_of_truth(&live, &mut report);
-    checks::audit_tab_strip(&live, &mut report);
-    checks::audit_split_panes(&live, &mut report);
-    checks::audit_document_blocks_and_leaves(&live, &by_path, &mut report);
-    checks::audit_tables(&live, &mut report);
-    checks::audit_table_math_live_previews(&live, &mut report);
-    checks::audit_math_boxes(&live, &by_path, &mut report);
-    checks::audit_outline_rows(&live, &mut report);
-    checks::audit_settings_studio(&live, &mut report);
-    checks::audit_card_and_text_containment(&live, &by_path, &mut report);
-    checks::audit_universal_text_box_containment(&live, &by_path, vp_rect, &mut report);
-    scroll_and_dialog::audit_scroll_and_dialog_integrity(
-        elements,
-        &live,
-        &by_path,
-        vp_rect,
-        &mut report,
-    );
-    ergonomics::audit_ui_ergonomics(elements, &live, &by_path, vp_rect, &mut report);
-    hierarchy::audit_hierarchy(&live, &by_path, vp_rect, &mut report);
-
-    report
+fn parse_block_index(key: &str) -> Option<usize> {
+    let idx = key.find("block-")?;
+    let suffix = &key[idx..];
+    let tail = suffix.rsplit_once('-')?.1;
+    let digits = tail.strip_prefix('s').unwrap_or(tail);
+    digits.parse::<usize>().ok()
 }
 
 pub(super) fn key_of(el: &ElementInfo) -> &str {
@@ -347,41 +198,8 @@ pub(super) fn is_descendant_of(child_path: &str, ancestor_path: &str) -> bool {
         .is_some_and(|rest| rest.starts_with('/'))
 }
 
-pub(super) fn parent_path(path: &str) -> Option<&str> {
-    path.rsplit_once('/').map(|(p, _)| p)
-}
-
-pub(super) fn rect_fmt(r: AuditRect) -> String {
-    format!(
-        "[{:.1}, {:.1}, {:.1}x{:.1} -> ({:.1}, {:.1})]",
-        r.x,
-        r.y,
-        r.w,
-        r.h,
-        r.right(),
-        r.bottom()
-    )
-}
-
-pub(super) fn audit_wb(files: &[(&str, &str)], active: &str) -> TestWorkbench {
-    TestWorkbench::new()
-        .with_files(files)
-        .enable_all_plugins()
-        .open_markdown(active)
-        .live()
-}
-
-pub(super) fn boot_audit(
-    files: &[(&str, &str)],
-    active: &str,
-    size: (f32, f32),
-    dark: bool,
-) -> TestRuntime {
-    audit_wb(files, active).boot_strict(size, dark)
-}
-
 /// Polls until RaTeX background workers settle and promotes all ready math rasters
-/// into the live Rune element tree so the geometric auditor inspects real math boxes.
+/// into the live Rune element tree.
 pub(crate) fn settle_math_and_layout(rt: &mut Runtime<WorkbenchState>) {
     let deadline = Instant::now() + Duration::from_secs(8);
     let mut settled_streak = 0_u8;

@@ -536,6 +536,4 @@ pub(crate) fn action_available(state: &WorkbenchState, key: &str, action: &str) 
 }
 
 #[cfg(test)]
-mod graph_model_tests;
-#[cfg(test)]
 mod tests;

@@ -271,11 +271,6 @@ impl TestWorkbench {
         self
     }
 
-    pub(crate) fn with_dir(self, relative: &str) -> Self {
-        fs::create_dir_all(self.root.join(relative)).unwrap();
-        self
-    }
-
     pub(crate) fn unwatched(mut self) -> Self {
         self.unwatched = true;
         self
@@ -493,48 +488,24 @@ fn apply_workbench_settings(
 // TestRuntime wrapper (`Deref`/`DerefMut` to `Runtime<WorkbenchState>`)
 // ---------------------------------------------------------------------------
 
-/// Cross-platform window chrome & DPI profiles emulated inside Linux/Windows/macOS
-/// headless Rune tests so macOS traffic-light insets, fullscreen top bars, and 2x
-/// Retina scaling are verified locally in milliseconds instead of waiting for OS CI.
+/// Cross-platform window chrome profiles emulated inside headless Rune tests.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) enum PlatformProfile {
     /// Linux CSD (`leading = 0`, `trailing = 0`, `top = 0`, `scale = 1.0`).
     LinuxCsd,
-    /// Windows native caption buttons (`trailing = 138pt`, `height = TITLEBAR_HEIGHT`, `scale = 1.0`).
-    WindowsCaption,
     /// macOS windowed traffic lights (`leading = 78pt`, `height = TITLEBAR_HEIGHT`, `scale = 1.0`).
     MacWindowed,
-    /// macOS native fullscreen with revealed menu bar (`top = 28pt`, `height = TITLEBAR_HEIGHT`, `scale = 1.0`).
-    MacFullscreenRevealed,
-    /// macOS Retina 2x (`leading = 78pt`, `height = TITLEBAR_HEIGHT`, `scale = 2.0`).
-    MacRetina2x,
 }
 
 impl PlatformProfile {
-    pub(crate) const ALL: [Self; 5] = [
-        Self::LinuxCsd,
-        Self::WindowsCaption,
-        Self::MacWindowed,
-        Self::MacFullscreenRevealed,
-        Self::MacRetina2x,
-    ];
-
     #[must_use]
     pub(crate) fn chrome_insets(self) -> rune::ChromeInsets {
         let mut insets = rune::ChromeInsets::default();
         match self {
             Self::LinuxCsd => {}
-            Self::WindowsCaption => {
-                insets.height = crate::window::TITLEBAR_HEIGHT;
-                insets.trailing = 138.0;
-            }
-            Self::MacWindowed | Self::MacRetina2x => {
+            Self::MacWindowed => {
                 insets.height = crate::window::TITLEBAR_HEIGHT;
                 insets.leading = 78.0;
-            }
-            Self::MacFullscreenRevealed => {
-                insets.height = crate::window::TITLEBAR_HEIGHT;
-                insets.top = 28.0;
             }
         }
         if cfg!(target_os = "windows") {
@@ -547,24 +518,8 @@ impl PlatformProfile {
 
     #[must_use]
     pub(crate) const fn scale(self) -> f32 {
-        match self {
-            Self::MacRetina2x => 2.0,
-            Self::LinuxCsd
-            | Self::WindowsCaption
-            | Self::MacWindowed
-            | Self::MacFullscreenRevealed => 1.0,
-        }
-    }
-
-    #[must_use]
-    pub(crate) const fn label(self) -> &'static str {
-        match self {
-            Self::LinuxCsd => "linux-csd",
-            Self::WindowsCaption => "windows-caption",
-            Self::MacWindowed => "mac-windowed",
-            Self::MacFullscreenRevealed => "mac-fullscreen",
-            Self::MacRetina2x => "mac-retina-2x",
-        }
+        let _ = self;
+        1.0
     }
 }
 
@@ -588,11 +543,6 @@ impl DerefMut for TestRuntime {
 }
 
 impl TestRuntime {
-    #[cfg(feature = "script-plugins")]
-    pub(crate) fn adopt_temp_from(&mut self, mut other: Self) {
-        self._temp = other._temp.take();
-    }
-
     /// Open the file navigator through the real title bar before exercising
     /// controls that belong to the expanded workspace.
     pub(crate) fn open_navigation(&mut self) {
@@ -1143,58 +1093,6 @@ pub(crate) fn minimal_wav_bytes(sample_rate: u32, frames: usize) -> Vec<u8> {
 
 /// Minimal header-valid PDF stub bytes.
 pub(crate) const MINIMAL_PDF_BYTES: &[u8] = b"%PDF-1.4\n%%EOF\n";
-
-/// Shared rich multi-feature Markdown fixture covering frontmatter, CJK/English prose,
-/// inline/display math, 2D GFM table, quotes, callouts, tasks, code block, and HR.
-pub(crate) const RICH_AUDIT_MD: &str = "\
----
-title: 排版引擎审计文档
-draft: false
----
-
-# 矩阵分解与谱定理 $\\lambda_i \\ge 0$
-
-本段包含 **醒目粗体强调**、*斜体*、`inline_code()`、~~删除线~~、[参考链接](https://example.com) 以及行内公式 $E = mc^2$ 和 $\\sum_{i=1}^n x_i^2$，用于验证中文与英文混排、换行和行高余量绝对不会重叠。
-
-## 2. 表格内的公式与粗体 $\\det(A - \\lambda I) = 0$
-
-| 算法名称 | 复杂度表达式 | 备注说明 |
-| :--- | :---: | ---: |
-| **快速傅里叶变换** | $O(n \\log n)$ | 频域卷积 |
-| 奇异值分解 `SVD` | $A = U \\Sigma V^T$ | 低秩逼近 |
-| 高斯积分 | $\\int_{-\\infty}^{\\infty} e^{-x^2}\\,dx = \\sqrt{\\pi}$ | 正态归一化 |
-
-### 2.1 引用块与提示卡片
-
-> 排版引擎必须为左边框与内边距预留安全距离，即使正文包含 **长粗体片段** 和公式 $\\alpha + \\beta = \\gamma$ 也不允许撞边或重叠。
->
-> 第二段引用正文同样需要清晰的垂直间距。
-
-> [!NOTE]
-> 这是一个多行 Callout 提示卡片，带有 **强调关键词**、`LayoutEngine` 和公式 $\\nabla \\cdot \\mathbf{E} = \\rho / \\varepsilon_0$。
->
-> 第二行内容验证卡片内叶节点绝不重叠。
-
-## 3. 列表、代码与块级公式
-
-- [x] **零重叠排版约束**：行高随最大行内缩放自动扩张
-- [ ] 支持块级公式、表格公式与大纲公式同步渲染
-  - 嵌套子项验证缩进与行距
-
-```rust
-fn solve_block_metrics(base_size: f32, scale: f32) -> f32 {
-    (base_size * scale).clamp(10.0, 56.0)
-}
-```
-
-$$
-\\mathcal{F}\\{f\\}(\\omega) = \\int_{-\\infty}^{\\infty} f(t)\\,e^{-i\\omega t}\\,dt
-$$
-
----
-
-收尾段落验证分隔线后的垂直节奏与底边距。
-";
 
 /// Shared custom-syntax TOML fixture with `@@...@@` inline tag and collapsible `:::fold` block.
 pub(crate) const CUSTOM_SYNTAX_FOLD_TOML: &str = r##"

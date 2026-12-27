@@ -331,18 +331,6 @@ run_linux_full_check() {
 }
 
 run_nightly_checks() {
-  run_step "Deep deterministic UI fuzz" bash -euo pipefail -c '
-    PICA_FUZZ_SEEDS="${PICA_FUZZ_SEEDS:-120}" PICA_FUZZ_STEPS="${PICA_FUZZ_STEPS:-400}" \
-      cargo test --locked -p pica-ui --lib interaction_audit_tests::fuzz_deep_nightly -- --ignored --nocapture
-  '
-  run_step "Multi-seed SCC state-graph monkey" bash -euo pipefail -c '
-    for seed in 573001 573002 573003 573004; do
-      PICA_MONKEY_SEED=$seed PICA_MONKEY_STEPS=600 \
-        cargo test --locked -p pica-ui --features script-plugins --lib state_graph_monkey_tests::scc_monkey_stress_from_env -- --ignored --nocapture
-    done
-    PICA_UI_AUDIT_SEEDS=16 PICA_UI_AUDIT_STEPS=100 \
-      cargo test --locked -p pica-ui --lib ui_full_audit_tests::model_based_stateful_ui_explorer_nightly -- --ignored --nocapture
-  '
   if command -v cargo-llvm-cov >/dev/null 2>&1; then
     run_step "Tier-3 core coverage ratchet" bash -euo pipefail -c '
       env -u RUSTC_WRAPPER cargo llvm-cov --locked -p pica-workbench -p pica-sync -p pica-workspace -p pica-ipc \

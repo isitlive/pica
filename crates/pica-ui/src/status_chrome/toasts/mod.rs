@@ -317,16 +317,6 @@ impl ToastHost {
         }
     }
 
-    #[cfg(test)]
-    pub(crate) fn dismiss_all(&mut self, now: f64, mut tx: Option<&mut Tx>) {
-        self.step_top(
-            ToastEvent::Dismissed { id: None, now },
-            now,
-            tx.as_deref_mut(),
-        );
-        self.step_bottom(ToastEvent::Dismissed { id: None, now }, now, tx);
-    }
-
     pub(crate) fn set_top_hovered(&mut self, hovered: bool, now: f64, tx: Option<&mut Tx>) {
         let ev = if hovered {
             ToastEvent::PointerOver { now }
