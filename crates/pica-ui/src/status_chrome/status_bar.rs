@@ -366,14 +366,12 @@ pub(crate) fn status_bar_view<S: 'static>(
         ));
     }
 
-    if !props.actions_visible {
-        bar = bar.child(agent_read_only_button(
-            props.agent_read_only,
-            compact,
-            &kit,
-            on_action.clone(),
-        ));
-    }
+    bar = bar.child(agent_read_only_button(
+        props.agent_read_only,
+        compact,
+        &kit,
+        on_action.clone(),
+    ));
     if !props.tasks_reachable && !tasks.is_open() {
         bar = bar.child(task_center_trigger(tasks, theme, &kit, on_action.clone()));
     }

@@ -58,11 +58,8 @@ pub(crate) struct ToastHost {
     next_key: u64,
     last_now: f64,
     window_focused: bool,
-    #[cfg(test)]
     push_seq: u64,
-    #[cfg(test)]
     top_push_seq: u64,
-    #[cfg(test)]
     bottom_push_seq: u64,
 }
 
@@ -82,11 +79,8 @@ impl ToastHost {
             next_key: 1,
             last_now: 0.0,
             window_focused: true,
-            #[cfg(test)]
             push_seq: 0,
-            #[cfg(test)]
             top_push_seq: 0,
-            #[cfg(test)]
             bottom_push_seq: 0,
         }
     }
@@ -105,8 +99,7 @@ impl ToastHost {
         self.top_stack.entries().is_empty() && self.bottom_stack.entries().is_empty()
     }
 
-    /// Most recently pushed toast item, for headless verification.
-    #[cfg(test)]
+    /// Most recently pushed active toast item.
     #[must_use]
     pub(crate) fn latest(&self) -> Option<&ToastItem> {
         let top = self.top_stack.entries().last();
@@ -229,11 +222,6 @@ impl ToastHost {
         )
     }
 
-    #[must_use]
-    pub(crate) fn has_top_center(&self) -> bool {
-        !self.top_stack.entries().is_empty()
-    }
-
     pub(crate) fn dismiss_top_center(&mut self, now: f64, tx: Option<&mut Tx>) {
         self.step_top(ToastEvent::Dismissed { id: None, now }, now, tx);
     }
@@ -276,14 +264,11 @@ impl ToastHost {
             secs,
             now,
         };
-        #[cfg(test)]
-        {
-            self.push_seq = self.push_seq.saturating_add(1);
-            if is_top {
-                self.top_push_seq = self.push_seq;
-            } else {
-                self.bottom_push_seq = self.push_seq;
-            }
+        self.push_seq = self.push_seq.saturating_add(1);
+        if is_top {
+            self.top_push_seq = self.push_seq;
+        } else {
+            self.bottom_push_seq = self.push_seq;
         }
         if is_top {
             self.step_top(ev, now, tx);

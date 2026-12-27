@@ -274,7 +274,10 @@ fn agent_read_only_safety_lock_blocks_writes_and_allows_reads() {
         rt.state.applied_settings(MAIN_WINDOW_KEY).mcp.write_mode,
         McpWriteMode::ReadOnly
     );
-    assert!(all_texts(&rt).iter().any(|t| t == "Read only"));
+    assert_eq!(
+        rt.element(STATUS_AGENT_LOCK_KEY).label.as_deref(),
+        Some(crate::i18n::tr("status.agent_ro_locked_short").as_str())
+    );
     let status = cli_cmd(&mut rt, "ui_status", json!({}), Some("claude-code"), None).unwrap();
     assert_eq!(status["write_mode"], json!("read-only"));
     assert_eq!(status["agent_read_only"], json!(true));

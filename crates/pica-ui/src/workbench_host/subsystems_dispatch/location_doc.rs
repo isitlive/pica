@@ -84,18 +84,6 @@ pub(crate) fn dispatch_location_action(
             state.with_window_mut(window_key, |w| w.sub.location_siblings = None);
             open_folder_browser_mode(state, window_key, Some(&folder), None, None, true, tx);
         }
-        LocationAction::OpenFolderGallery { folder, select } => {
-            state.with_window_mut(window_key, |w| w.sub.location_siblings = None);
-            open_folder_browser_mode(
-                state,
-                window_key,
-                Some(&folder),
-                Some(crate::folders::FolderViewMode::Gallery),
-                select.as_deref(),
-                true,
-                tx,
-            );
-        }
         LocationAction::ToggleSiblings { dir, anchor_key } => {
             toggle_location_siblings_popover(state, window_key, &dir, &anchor_key);
         }

@@ -463,13 +463,12 @@ impl WindowViewMut<'_> {
         };
         match document.commit(Some(pane_id), &transaction, Some(expected), timestamp) {
             Ok(_) => {
-                self.window.status = None;
                 self.note_document_mutated(id);
                 true
             }
             Err(error) => {
-                self.window.status =
-                    Some(format!("could not edit {}: {error}", self.path_text(id)));
+                self.window
+                    .push_toast_error(format!("could not edit {}: {error}", self.path_text(id)));
                 false
             }
         }
@@ -565,13 +564,12 @@ impl WindowViewMut<'_> {
         };
         match operation(document, Some(pane)) {
             Ok(Some(_)) => {
-                self.window.status = None;
                 self.note_document_mutated(id);
                 true
             }
             Ok(None) => false,
             Err(error) => {
-                self.window.status = Some(error.to_string());
+                self.window.push_toast_error(error.to_string());
                 false
             }
         }
@@ -608,7 +606,7 @@ impl WindowViewMut<'_> {
     }
 
     pub(super) fn record_session_error(&mut self, error: SessionError) {
-        self.window.status = Some(error.to_string());
+        self.window.push_toast_error(error.to_string());
     }
 
     pub(super) fn path_text(&self, id: DocumentId) -> String {

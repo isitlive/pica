@@ -9,7 +9,7 @@ use super::types::*;
 
 impl WindowViewMut<'_> {
     pub(crate) fn report(&mut self, error: WorkbenchError) {
-        self.window.status = Some(error.to_string());
+        self.window.push_toast_error(error.to_string());
     }
 
     /// Place a new live editor at the first writable body line. A caret at
@@ -60,7 +60,6 @@ impl WindowViewMut<'_> {
                 WorkspacePaneError::Workspace(error) => error.into(),
                 WorkspacePaneError::NotMarkdown { path } => WorkbenchError::NotMarkdown { path },
             })?;
-        self.window.status = None;
         let primary_pane_id = self.window.pane.pane(id);
         if let Some(pane) = self.window.sub.dock.active_mut() {
             if let Some(pid) = primary_pane_id {
@@ -90,7 +89,6 @@ impl WindowViewMut<'_> {
         self.clear_vertical_goal();
         let id = self.window.pane.attach_open_document(self.workspace, id)?;
         self.capture_opened_version(id);
-        self.window.status = None;
         self.window
             .sub
             .problems
@@ -200,7 +198,6 @@ impl WindowViewMut<'_> {
         }
         let active = self.window.pane.tabs().active();
         debug_assert!(self.document_and_pane(id).is_none());
-        self.window.status = None;
         self.window
             .sub
             .problems
@@ -269,7 +266,7 @@ impl WindowViewMut<'_> {
             && let Some(path) = self.document_path(id).cloned()
         {
             let error = WorkbenchError::UnsavedChanges { path };
-            self.window.status = Some(error.to_string());
+            self.window.push_toast_warning(error.to_string());
             return Err(error);
         }
 
@@ -294,7 +291,6 @@ impl WindowViewMut<'_> {
             || self.window.sub.autosave.is_conflicted(id)
             || self.window.sub.save_errors.contains_key(&id);
         if !is_dirty_or_err {
-            self.window.status = Some(format!("Saved {}", self.path_text(id)));
             self.window.sub.last_saved_at.insert(id, tx.clock());
             self.window.sub.toasts.push_success(
                 crate::i18n::tr("save_state.saved"),
@@ -312,8 +308,6 @@ impl WindowViewMut<'_> {
                     .workspace
                     .document_path(id)
                     .map(|p| p.as_str().to_owned());
-                self.window.status =
-                    Some(format!("could not save {}: {error}", self.path_text(id)));
                 self.window.sub.save_errors.insert(id, err_text.clone());
                 self.window
                     .sub
@@ -348,10 +342,10 @@ impl WindowViewMut<'_> {
             return Ok(());
         };
         if let Err(error) = self.workspace.save_document(id) {
-            self.window.status = Some(format!("could not save {}: {error}", self.path_text(id)));
+            self.window
+                .push_toast_error(format!("could not save {}: {error}", self.path_text(id)));
             return Err(error.into());
         }
-        self.window.status = Some(format!("Saved {}", self.path_text(id)));
         let now = self.window.sub.toasts.last_clock();
         self.window.sub.last_saved_at.insert(id, now);
         self.window
@@ -388,7 +382,14 @@ impl WindowViewMut<'_> {
 
     /// Refreshes a refused close's warning in sync with this window's remaining dirty tabs.
     pub(crate) fn refresh_close_notice(&mut self) {
-        if self.window.notice.is_none() {
+        let has_close_notice = self
+            .window
+            .sub
+            .notifications
+            .entries()
+            .iter()
+            .any(|n| n.document().is_none() && n.kind() == pica_workbench::NoticeKind::Save);
+        if !has_close_notice {
             return;
         }
         let paths = self
@@ -399,17 +400,22 @@ impl WindowViewMut<'_> {
             .filter(|&id| self.document_is_dirty(id).unwrap_or(false))
             .map(|id| self.path_text(id))
             .collect::<Vec<_>>();
-        self.window.notice = (!paths.is_empty()).then(|| {
-            format!(
+        if paths.is_empty() {
+            self.window
+                .sub
+                .notifications
+                .clear_global_kind(pica_workbench::NoticeKind::Save);
+        } else {
+            let msg = format!(
                 "Save unsaved changes in {} before closing this window.",
                 paths.join(", ")
-            )
-        });
-    }
-
-    /// Clears the current status or error message.
-    #[cfg(test)]
-    pub fn clear_status(&mut self) {
-        self.window.status = None;
+            );
+            self.window.sub.notifications.show_global(
+                pica_workbench::NoticeKind::Save,
+                pica_workbench::NoticeSeverity::Warning,
+                msg.clone(),
+                msg,
+            );
+        }
     }
 }

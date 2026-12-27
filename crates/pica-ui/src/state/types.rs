@@ -241,10 +241,6 @@ pub(crate) struct WindowState {
     /// Set when Pica cancels an active IME composition internally (blur, tab/split switch, Esc)
     /// so a stale `Ime::Commit` flushed later by Rune's `AppComposition` is ignored once.
     pub(crate) ime_cancelled_waiting_reset: bool,
-    pub(crate) status: Option<String>,
-    pub(crate) notice: Option<String>,
-    /// Explicit error severity flag for `status` / `notice` (replacing fragile prefix heuristics).
-    pub(crate) status_is_error: bool,
     pub(crate) next_window: u64,
     /// Whether the workspace search section is visible in this window's sidebar.
     pub(crate) search_open: bool,
@@ -396,6 +392,16 @@ impl WindowState {
         )
     }
 
+    pub(crate) fn push_toast_error(&mut self, msg: String) {
+        let now = self.sub.toasts.last_clock();
+        self.sub.toasts.push_error(msg, now, None);
+    }
+
+    pub(crate) fn push_toast_warning(&mut self, msg: String) {
+        let now = self.sub.toasts.last_clock();
+        self.sub.toasts.push_warning(msg, now, None);
+    }
+
     pub(super) fn new_with_mode(
         workspace: &WorkspaceSession,
         key: &str,
@@ -425,9 +431,6 @@ impl WindowState {
             last_observed_modality: None,
             ime_indicator_visible_until: None,
             ime_cancelled_waiting_reset: false,
-            status: None,
-            notice: None,
-            status_is_error: false,
             next_window: 1,
             search_open: false,
             search_host: SearchHost::new(),

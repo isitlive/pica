@@ -16,10 +16,6 @@ pub(super) fn handle_save_outcome(
     toasts: &mut Vec<ToastItem>,
 ) {
     let doc_id = completed.document;
-    let path_label = ctx
-        .workspace
-        .document_path(doc_id)
-        .map_or_else(|| format!("document {doc_id:?}"), |p| p.as_str().to_owned());
     let newer_edits = ctx
         .workspace
         .document(doc_id)
@@ -40,12 +36,14 @@ pub(super) fn handle_save_outcome(
     }
     match completed.outcome {
         Ok(pica_workspace::SaveOutcome::Saved) => {
-            if completed.trigger == crate::persistence::SaveTrigger::Manual
-                && ctx.window.active_document_id() == Some(doc_id)
+            if ctx
+                .window
+                .sub
+                .notifications
+                .entries()
+                .iter()
+                .any(|n| n.document().is_none() && n.kind() == pica_workbench::NoticeKind::Save)
             {
-                ctx.window.status = (!newer_edits).then(|| format!("Saved {path_label}"));
-            }
-            if ctx.window.notice.is_some() {
                 let dirty_paths: Vec<String> = ctx
                     .window
                     .pane
@@ -64,12 +62,23 @@ pub(super) fn handle_save_outcome(
                             .map_or_else(|| format!("{id:?}"), |p| p.as_str().to_owned())
                     })
                     .collect();
-                ctx.window.notice = (!dirty_paths.is_empty()).then(|| {
-                    format!(
+                if dirty_paths.is_empty() {
+                    ctx.window
+                        .sub
+                        .notifications
+                        .clear_global_kind(pica_workbench::NoticeKind::Save);
+                } else {
+                    let msg = format!(
                         "Save unsaved changes in {} before closing this window.",
                         dirty_paths.join(", ")
-                    )
-                });
+                    );
+                    ctx.window.sub.notifications.show_global(
+                        pica_workbench::NoticeKind::Save,
+                        pica_workbench::NoticeSeverity::Warning,
+                        msg.clone(),
+                        msg,
+                    );
+                }
             }
             ctx.window.sub.last_saved_at.insert(doc_id, now);
             if newer_edits {
@@ -369,15 +378,6 @@ pub(super) fn poll_saves_recovery_and_media_import(
 
     let toast_closed = ctx.window.sub.toasts.poll(now, tx);
     if toast_closed {
-        if !ctx.window.sub.toasts.has_top_center()
-            && ctx
-                .window
-                .status
-                .as_deref()
-                .is_some_and(|s| s.starts_with("Saved "))
-        {
-            ctx.window.status = None;
-        }
         changed = true;
     }
     for toast in std::mem::take(&mut deferred.toasts) {

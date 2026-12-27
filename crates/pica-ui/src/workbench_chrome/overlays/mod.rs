@@ -114,11 +114,7 @@ pub(crate) fn mount_overlays(
             toast_top_offset,
             wk.lens(|w| &mut w.sub.toasts),
             wk.on_action_tx(dispatch_result_action),
-            wk.on_win(|w| {
-                if w.status.as_deref().is_some_and(|s| s.starts_with("Saved ")) {
-                    w.status = None;
-                }
-            }),
+            wk.on_win(|_| {}),
         );
     // Export reports progress and the terminal result inside the drawer.
     // A second pill behind it would leave a clipped path on compact screens.
@@ -685,7 +681,6 @@ pub(crate) fn mount_overlays(
         crate::status_chrome::bottom_right_status_stack_view::<WorkbenchState>(
             &window.sub.toasts,
             &window.sub.tasks,
-            residual_status_notice_overlay(window_view, &wk),
             theme,
             window.sub.toasts.last_clock(),
             wk.lens(|w| &mut w.sub.toasts),

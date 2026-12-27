@@ -70,9 +70,6 @@ desk:
   all:
     en: "All actions"
     zh-CN: "全部操作"
-  permission:
-    en: "Agent access"
-    zh-CN: "Agent 权限"
 inspector:
   global_style:
     en: "Global style"
@@ -1317,15 +1314,6 @@ review:
   keyboard_hint:
     en: "Alt+↑/↓ Navigate · Alt+↵ Accept · Alt+⌫ Discard"
     zh-CN: "Alt+↑/↓ 切换 · Alt+↵ 采纳 · Alt+⌫ 放弃"
-  mode_read_only_label:
-    en: "Read only"
-    zh-CN: "只读锁定"
-  mode_review_label:
-    en: "Review before saving"
-    zh-CN: "审阅后落盘"
-  mode_auto_apply_label:
-    en: "Auto-Apply"
-    zh-CN: "自动直写"
   inline_before_label:
     en: "Before"
     zh-CN: "修改前"

@@ -261,8 +261,10 @@ fn primary_close_checks_dirty_secondary_windows() {
             .view(Some(&key))
             .unwrap()
             .window
-            .notice
-            .as_deref(),
+            .sub
+            .notifications
+            .prominent()
+            .map(pica_workbench::NoticeEntry::summary),
         Some("Save unsaved changes in second.md before closing this window.")
     );
     assert_eq!(runtime.request_quit(QuitReason::User), QuitResponse::Defer);
@@ -287,7 +289,14 @@ fn failed_window_open_releases_its_local_window_state() {
     });
     assert!(!state.windows.contains_key(&key));
     assert_eq!(state.workspace.document(id).unwrap().pane_ids().count(), 1);
-    assert_eq!(state.status(), Some("open failed"));
+    assert_eq!(
+        state.windows[MAIN_WINDOW_KEY]
+            .sub
+            .toasts
+            .latest()
+            .map(|t| t.title.as_str()),
+        Some("open failed")
+    );
 }
 
 #[test]
@@ -311,7 +320,9 @@ fn close_checks_inactive_dirty_tabs_and_detaches_only_the_closed_window() {
             .view(Some(&key))
             .unwrap()
             .window
-            .notice
+            .sub
+            .notifications
+            .prominent()
             .is_some()
     );
     assert_eq!(runtime.request_quit(QuitReason::User), QuitResponse::Defer);
@@ -323,8 +334,11 @@ fn close_checks_inactive_dirty_tabs_and_detaches_only_the_closed_window() {
         .unwrap()
         .unwrap();
     let view = runtime.state.view(Some(&key)).unwrap();
-    assert_eq!(view.window.notice, None);
-    assert_eq!(view.window.status.as_deref(), Some("Saved first.md"));
+    assert!(view.window.sub.notifications.is_empty());
+    assert_eq!(
+        view.window.sub.toasts.latest().map(|t| t.title.as_str()),
+        Some(crate::i18n::tr("save_state.saved").as_str())
+    );
     assert!(runtime.request_close_window(&key));
     assert!(!runtime.state.windows.contains_key(&key));
     assert!(runtime.state.workspace.document(first).is_some());

@@ -628,10 +628,14 @@ pub(crate) fn status_bar_section(
     };
 
     // Keep the semantic `document-status` / `status-message` ARIA surface at
-    // zero height (no giant full-width bottom bar). Save feedback renders as a
-    // compact top-right corner checkmark badge (`✓ Saved`), and non-save notices
-    // render as a compact dismissible floating pill in `mount_overlays`.
-    let status_text = window.notice.as_deref().or_else(|| window_view.status());
+    // zero height (no giant full-width bottom bar). Feedback renders via the
+    // unified ToastHost and Notification Center.
+    let status_text = window
+        .sub
+        .notifications
+        .prominent()
+        .map(pica_workbench::NoticeEntry::summary)
+        .or_else(|| window.sub.toasts.latest().map(|t| t.title.as_str()));
     let save_a11y = match save_kind {
         Some(crate::status_chrome::SaveIndicatorKind::Conflict) => tr("save_state.conflict"),
         Some(crate::status_chrome::SaveIndicatorKind::Failed) => tr("save_state.failed"),

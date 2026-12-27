@@ -302,7 +302,6 @@ pub(crate) fn view<S: 'static>(
     let kit = theme.kit();
     let hooks = PanelHooks::new(edit, on_action);
     let toolbar = build_toolbar(panel, &config, &kit, overlays, &hooks);
-    let scope_bar = build_scope_bar(panel, &config, &hooks);
     let tree_region = build_tree_region(panel, &config, &kit, overlays, read_panel, &hooks);
     build_active_dialog(panel, &config, &kit, overlays, &hooks);
 
@@ -311,8 +310,7 @@ pub(crate) fn view<S: 'static>(
         .w_full()
         .h_full()
         .min_h(0.0)
-        .child(toolbar)
-        .child(scope_bar);
+        .child(toolbar);
     if let Some(site_err) = panel.site_config_error() {
         root = root.child(error_banner(FILES_SITE_CONFIG_ERROR_KEY, site_err, theme));
     }

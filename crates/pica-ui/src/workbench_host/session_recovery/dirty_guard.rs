@@ -159,8 +159,13 @@ fn request_document_action(
             tx,
         );
         if let Some(path) = first_path {
+            let clock = tx.clock();
             state.with_window_mut(window_key, |w| {
-                w.status = Some(format!("save changes before closing: {}", path.as_str()));
+                w.sub.toasts.push_warning(
+                    format!("save changes before closing: {}", path.as_str()),
+                    clock,
+                    Some(tx),
+                );
             });
         }
         false

@@ -78,8 +78,6 @@ pub(crate) fn export_subtree_as_png(
             let display = path.display().to_string();
             let msg = tr_fmt!("editor.export_png_saved", path => display.clone());
             if let Some(w) = host.windows.get_mut(&wkey) {
-                w.status = Some(msg.clone());
-                w.status_is_error = false;
                 w.sub.toasts.push_success(msg, tx.clock(), Some(tx));
             }
         });
@@ -89,8 +87,6 @@ pub(crate) fn export_subtree_as_png(
 fn report_png_error(host: &mut WorkbenchState, window_key: &str, reason: &str, tx: &mut Tx) {
     let msg = tr_fmt!("editor.export_png_failed", reason => reason);
     if let Some(w) = host.windows.get_mut(window_key) {
-        w.status = Some(msg.clone());
-        w.status_is_error = true;
         w.sub.toasts.push_error(msg, tx.clock(), Some(tx));
     }
 }
@@ -132,8 +128,6 @@ pub(crate) fn export_bytes_with_dialog(
         let display = path.display().to_string();
         let msg = tr_fmt!("editor.export_png_saved", path => display);
         if let Some(w) = host.windows.get_mut(&window_key) {
-            w.status = Some(msg.clone());
-            w.status_is_error = false;
             w.sub.toasts.push_success(msg, tx.clock(), Some(tx));
         }
     });
@@ -500,8 +494,6 @@ pub(crate) fn print_active_surface(state: &mut WorkbenchState, window_key: &str,
         Ok(PrintOutcome::Submitted) => {
             let msg = tr("editor.print_submitted");
             if let Some(w) = state.windows.get_mut(window_key) {
-                w.status = Some(msg.clone());
-                w.status_is_error = false;
                 w.sub.toasts.push_info(msg, tx.clock(), Some(tx));
             }
         }
@@ -509,8 +501,6 @@ pub(crate) fn print_active_surface(state: &mut WorkbenchState, window_key: &str,
         Ok(PrintOutcome::Unsupported) => {
             let msg = tr("editor.print_unsupported");
             if let Some(w) = state.windows.get_mut(window_key) {
-                w.status = Some(msg.clone());
-                w.status_is_error = false;
                 w.sub.toasts.push_info(msg, tx.clock(), Some(tx));
             }
         }
@@ -523,8 +513,6 @@ pub(crate) fn print_active_surface(state: &mut WorkbenchState, window_key: &str,
 fn report_print_error(state: &mut WorkbenchState, window_key: &str, reason: &str, tx: &mut Tx) {
     let msg = tr_fmt!("editor.print_failed", reason => reason);
     if let Some(w) = state.windows.get_mut(window_key) {
-        w.status = Some(msg.clone());
-        w.status_is_error = true;
         w.sub.toasts.push_error(msg, tx.clock(), Some(tx));
     }
 }

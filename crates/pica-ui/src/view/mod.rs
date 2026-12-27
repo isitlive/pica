@@ -356,9 +356,9 @@ pub(crate) fn view(state: &WorkbenchState, cx: &mut Cx<WorkbenchState>) -> El {
         el().key("find-bar-slot")
     };
     let surface = main_surface_view(state, &window_view, cx, &window_key, theme, &mut overlays);
-    let status_bar = ((!tool_page && !crate::workbench_chrome::actions::focused(window))
-        || (crate::workbench_chrome::actions::tool_tab(&active_surface)
-            && crate::workbench_chrome::actions::activity_visible(window))
+    let status_bar = ((!crate::workbench_chrome::actions::focused(window)
+        && !window.syntax_studio.is_open()
+        && !window.settings_panel.is_open())
         || window.sub.notifications.is_open())
     .then(|| {
         status_bar_section(

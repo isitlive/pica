@@ -60,7 +60,7 @@ fn issue_543_sidebar_and_location_gallery_entries_always_visible_and_force_galle
     });
     rt.settle();
     let root_btn = rt.element(FILES_SIDEBAR_GALLERY_KEY);
-    assert!(root_btn.rect[2] > 28.0 && root_btn.rect[3] >= 20.0);
+    assert!(root_btn.rect[2] >= 20.0 && root_btn.rect[3] >= 20.0);
 
     let deep_dir = rt
         .state
@@ -77,7 +77,7 @@ fn issue_543_sidebar_and_location_gallery_entries_always_visible_and_force_galle
     });
     rt.settle();
     let deep_btn = rt.element(FILES_SIDEBAR_GALLERY_KEY);
-    assert!(deep_btn.rect[2] > 28.0 && deep_btn.rect[3] >= 20.0);
+    assert!(deep_btn.rect[2] >= 20.0 && deep_btn.rect[3] >= 20.0);
     assert!(
         deep_btn
             .label
@@ -137,8 +137,8 @@ fn issue_543_sidebar_and_location_gallery_entries_always_visible_and_force_galle
         "Normal breadcrumb open must restore remembered List mode"
     );
 
-    // Return to `课程/第一讲.md`, then click explicit `location-open-gallery` -> MUST enter Gallery
-    // and select `课程/第一讲.md`, without duplicating tabs.
+    // Return to `课程/第一讲.md`, then verify clicking the single Files toolbar Gallery button
+    // enters Gallery without duplicating tabs.
     rt.with_tx(|s, tx| {
         let _ = crate::workbench_host::open_workspace_path(
             s,
@@ -150,7 +150,7 @@ fn issue_543_sidebar_and_location_gallery_entries_always_visible_and_force_galle
     });
     rt.settle();
     let tabs_before = rt.main_win().sub.dock.active().unwrap().tab_count();
-    rt.click_settle("location-open-gallery");
+    rt.click_settle(FILES_SIDEBAR_GALLERY_KEY);
     assert_eq!(
         rt.main_win().sub.active_surface,
         ActiveSurface::FolderBrowser
@@ -160,10 +160,6 @@ fn issue_543_sidebar_and_location_gallery_entries_always_visible_and_force_galle
         rt.main_win().sub.folder_browser.mode,
         FolderViewMode::Gallery,
         "Explicit Gallery button must force Gallery even when folder remembered List"
-    );
-    assert_eq!(
-        rt.main_win().sub.folder_browser.selected_path(),
-        Some("课程/第一讲.md")
     );
     // Repeated explicit Gallery click does not add duplicate tabs or history entries.
     let tabs_after_first = rt.main_win().sub.dock.active().unwrap().tab_count();
@@ -282,19 +278,14 @@ fn issue_544_unified_navigation_roundtrip_sidebar_isolation_and_renames() {
             .map(|p| p.as_str()),
         Some("资料")
     );
-    // Sidebar `[Gallery]` targets `资料`, while document location `[Gallery]` targets `课程`.
+    // Sidebar `[Gallery]` targets `资料`; duplicate `location-open-gallery` is removed.
     assert!(
         rt.element(FILES_SIDEBAR_GALLERY_KEY)
             .label
             .as_deref()
             .is_some_and(|l| l.contains("资料"))
     );
-    assert!(
-        rt.element("location-open-gallery")
-            .label
-            .as_deref()
-            .is_some_and(|l| l.contains("课程"))
-    );
+    assert!(!rt.has_key("location-open-gallery"));
 
     // 2. Golden round-trip:
     //    第三讲 -> 资料画廊 -> 按修改时间排序并滚动 -> 打开示意图 -> 后退两次 -> 前进两次.

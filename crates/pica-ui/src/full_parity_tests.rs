@@ -1458,16 +1458,13 @@ fn save_uses_compact_corner_badge_without_bottom_bar_and_non_save_pill_is_dismis
     });
     rt.wait_for_saves();
 
-    assert!(
-        rt.has_key(crate::status_chrome::TOP_CENTER_TOAST_KEY)
-            && !rt.has_key(crate::status_chrome::STATUS_NOTICE_TOAST_KEY)
-    );
+    assert!(rt.has_key(crate::status_chrome::TOP_CENTER_TOAST_KEY));
     assert!(
         rt.element("document-status").target[3] <= crate::status_chrome::STATUS_BAR_HEIGHT + 2.0
     );
 
     rt.click_frame(crate::status_chrome::TOP_CENTER_TOAST_KEY);
-    assert!(!rt.has_key(crate::status_chrome::TOP_CENTER_TOAST_KEY) && rt.state.status().is_none());
+    assert!(!rt.has_key(crate::status_chrome::TOP_CENTER_TOAST_KEY));
 
     assert!(rt.has_key("format-doc-btn"));
     rt.click_frame("format-doc-btn");
@@ -1477,16 +1474,48 @@ fn save_uses_compact_corner_badge_without_bottom_bar_and_non_save_pill_is_dismis
     rt.step();
     assert!(!rt.has_key(crate::status_chrome::TOP_CENTER_TOAST_KEY));
 
-    rt.with_tx(|s, _| {
-        s.windows.get_mut(MAIN_WINDOW_KEY).unwrap().status =
-            Some("not a Markdown document: demo.bin".to_owned());
+    // Unified error feedback flows through ToastHost bottom-right alerts.
+    rt.with_tx(|s, tx| {
+        s.windows
+            .get_mut(MAIN_WINDOW_KEY)
+            .unwrap()
+            .sub
+            .toasts
+            .push_error("not a Markdown document: demo.bin", tx.clock(), Some(tx));
     });
     assert!(
-        rt.has_key(crate::status_chrome::STATUS_NOTICE_TOAST_KEY)
-            && rt.has_key(crate::status_chrome::STATUS_NOTICE_DISMISS_KEY)
+        !rt.main_win().sub.toasts.is_empty()
+            && rt
+                .main_win()
+                .sub
+                .toasts
+                .latest()
+                .is_some_and(|t| t.severity == crate::status_chrome::ToastSeverity::Error)
     );
-    rt.click_frame(crate::status_chrome::STATUS_NOTICE_DISMISS_KEY);
-    assert!(!rt.has_key(crate::status_chrome::STATUS_NOTICE_TOAST_KEY));
+    // Empty Notification Center still opens calmly instead of silently failing.
+    assert!(rt.main_win().sub.notifications.is_empty());
+    rt.with_tx(|s, tx| {
+        crate::workbench_host::dispatch_status_action(
+            s,
+            MAIN_WINDOW_KEY,
+            crate::status_chrome::StatusAction::ToggleNotificationCenter,
+            tx,
+        );
+    });
+    rt.settle_all();
+    assert!(rt.has_key(crate::status_chrome::NOTICE_POPOVER_KEY));
+    assert!(rt.has_key("notice-empty-state"));
+    // Status bar stays mounted on tool tabs even when sidebar is collapsed.
+    rt.with_tx(|s, tx| {
+        s.with_window_mut(MAIN_WINDOW_KEY, |w| {
+            w.sub.notifications.set_open(false);
+            w.sub.sidebar_collapsed = true;
+            w.set_active_surface(crate::workbench_host::ActiveSurface::Problems);
+        });
+        let _ = tx;
+    });
+    rt.settle_all();
+    assert!(rt.has_key(crate::status_chrome::STATUS_BAR_KEY));
 }
 
 #[test]

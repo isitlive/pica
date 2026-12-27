@@ -210,9 +210,14 @@ fn crlf_is_preserved_by_enter_and_atomic_save() {
         fs::read_to_string(temp.path().join("workspace/windows.md")).unwrap(),
         "前\r\n\r\n后\r\n"
     );
-    assert_eq!(state.status(), Some("Saved windows.md"));
-    state.main().clear_status();
-    assert_eq!(state.status(), None);
+    assert_eq!(
+        state.windows[MAIN_WINDOW_KEY]
+            .sub
+            .toasts
+            .latest()
+            .map(|t| t.title.as_str()),
+        Some(crate::i18n::tr("save_state.saved").as_str())
+    );
 }
 
 #[test]
@@ -283,9 +288,11 @@ fn save_failure_preserves_dirty_text_and_reports_the_error() {
         WorkbenchError::Workspace(WorkspaceError::DiskChanged { .. })
     ));
     assert!(
-        state
-            .status()
-            .is_some_and(|status| status.contains("could not save failure.md"))
+        state.windows[MAIN_WINDOW_KEY]
+            .sub
+            .toasts
+            .latest()
+            .is_some_and(|t| t.title.contains("could not save failure.md"))
     );
     assert!(state.is_dirty());
     assert_eq!(state.document_text(id).as_deref(), Some("draftsaved"));
@@ -305,7 +312,11 @@ fn dirty_close_is_refused_until_save() {
     ));
     assert_eq!(error.to_string(), "save changes before closing: dirty.md");
     assert_eq!(
-        state.status(),
+        state.windows[MAIN_WINDOW_KEY]
+            .sub
+            .toasts
+            .latest()
+            .map(|t| t.title.as_str()),
         Some("save changes before closing: dirty.md")
     );
     assert_eq!(state.active_document(), Some(id));
@@ -320,13 +331,18 @@ fn dirty_close_is_refused_until_save() {
         1
     );
     state.save_active().unwrap();
-    assert_eq!(state.status(), Some("Saved dirty.md"));
+    assert_eq!(
+        state.windows[MAIN_WINDOW_KEY]
+            .sub
+            .toasts
+            .latest()
+            .map(|t| t.title.as_str()),
+        Some(crate::i18n::tr("save_state.saved").as_str())
+    );
     assert_eq!(state.main().close(id).unwrap(), None);
     assert!(state.workspace().document(id).is_none());
     assert!(state.tabs().tabs().is_empty());
-    assert_eq!(state.status(), None);
     state.save_active().unwrap();
-    assert_eq!(state.status(), None);
 }
 
 #[test]

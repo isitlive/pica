@@ -316,6 +316,7 @@ fn notification_center_dedups_guards_generations_and_prioritizes_severity() {
     let (_dir, _session, d1, d2) = open_test_docs();
     let mut center = NotificationCenterHost::new();
 
+    assert!(center.toggle());
     assert!(!center.toggle());
 
     let g1 = center.show_document(NoticeDraft::document(

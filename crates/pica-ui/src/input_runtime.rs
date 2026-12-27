@@ -196,10 +196,14 @@ fn focused_editor_routes_typing_arrows_selection_history_and_save() {
         fs::read_to_string(rt.root().join("note.md")).unwrap(),
         "bac"
     );
-    assert_eq!(rt.state.status(), Some("Saved note.md"));
+    let saved_label = crate::i18n::tr("save_state.saved");
+    assert_eq!(
+        rt.main_win().sub.toasts.latest().map(|t| t.title.as_str()),
+        Some(saved_label.as_str())
+    );
     assert_eq!(
         rt.element("status-message").text.as_deref(),
-        Some("Saved note.md")
+        Some(saved_label.as_str())
     );
     assert!(rt.element(EDITOR_KEY).focused);
 

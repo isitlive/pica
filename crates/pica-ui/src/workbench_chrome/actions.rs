@@ -399,28 +399,7 @@ pub(super) fn panel(
                     .on_press(wk.on_tx(crate::window::open_command_palette))
             });
     }
-    use pica_settings::McpWriteMode;
-    let mode = w.settings_panel.applied_settings().mcp.write_mode;
-    let access = match mode {
-        McpWriteMode::ReadOnly => "review.mode_read_only_label",
-        McpWriteMode::InlineReview | McpWriteMode::ReviewRequired => "review.mode_review_label",
-        McpWriteMode::AutoApply => "review.mode_auto_apply_label",
-    };
-    panel.child(body.scroll_bar(&t.kit())).child(
-        item(
-            crate::status_chrome::STATUS_AGENT_LOCK_KEY,
-            tr("desk.permission"),
-            &glyphs::LOCK,
-            &tr(access),
-            t,
-        )
-        .help(tr(if mode == McpWriteMode::ReadOnly {
-            "status.agent_ro_locked_tip"
-        } else {
-            "status.agent_ro_unlocked_tip"
-        }))
-        .on_press(wk.on_tx(|s, k, tx| run(s, k, Cmd::ToggleAgentReadOnly, tx))),
-    )
+    panel.child(body.scroll_bar(&t.kit()))
 }
 
 #[cfg(test)]

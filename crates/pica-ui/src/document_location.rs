@@ -7,12 +7,11 @@
 //!   `Conflict` with Compare Versions)
 //! - Responsive compact mode when pane width `< 440px`
 
-use rune::{El, Tx, el, icon, row, text};
+use rune::{El, Tx, el, row, text};
 
 use crate::bookmarks::view::bookmarks_trigger_button;
 use crate::dock::ReturnOrigin;
-use crate::files_panel::ICON_GALLERY_GRID;
-use crate::i18n::{tr, tr_fmt};
+use crate::i18n::tr;
 use crate::theme::WorkbenchTheme;
 use crate::ui_kit::{Tone, action_chip_tx, button_base, status_badge};
 
@@ -55,12 +54,6 @@ pub(crate) enum LocationAction {
     GoForward,
     /// Open the Folder Browser at the clicked ancestor directory (`""` = root) restoring its remembered view.
     OpenFolder(String),
-    /// Explicitly open the Folder Browser in Gallery mode at `folder` (`""` = root),
-    /// optionally prioritizing selecting `select` (e.g. the active document, #543/#544).
-    OpenFolderGallery {
-        folder: String,
-        select: Option<String>,
-    },
     /// Toggle the frosted sibling-switcher dropdown anchored to a folder path (`""` = root).
     ToggleSiblings {
         /// Target workspace-relative directory (`""` = root).
@@ -285,89 +278,37 @@ pub(crate) fn view_with_projection<S: 'static>(
 
     if props.mode == LocationBarMode::Workspace {
         let parent_dir = dirs.join("/");
-        let gallery_dir = parent_dir.clone();
-        let gallery_target_name = dirs
-            .last()
-            .copied()
-            .unwrap_or(&props.workspace_name)
-            .to_owned();
-        let gallery_a11y = tr_fmt!("files.open_folder_gallery_target", name => gallery_target_name);
-        let active_rel = props.relative_path.clone();
         let trig_key = format!("{pfx}location-siblings-trigger");
         let trig_anchor = trig_key.clone();
         let cb_sib = on_action.clone();
-        let cb_gallery = on_action.clone();
-        left = left
-            .child(
-                button_base(trig_key, filename, theme)
-                    .items_center()
-                    .gap(4.0)
-                    .px(5.0)
-                    .py(2.0)
-                    .radius(4.0)
-                    .min_w(0.0)
-                    .shrink()
-                    .on_press(move |s: &mut S, tx: &mut Tx| {
-                        cb_sib(
-                            s,
-                            LocationAction::ToggleSiblings {
-                                dir: parent_dir.clone(),
-                                anchor_key: trig_anchor.clone(),
-                            },
-                            tx,
-                        );
-                    })
-                    .child(doc_title)
-                    .child(
-                        text("▾")
-                            .font(theme.micro)
-                            .color(theme.muted.alpha(0.75))
-                            .shrink_by(0.0)
-                            .a11y_hidden(),
-                    ),
-            )
-            .child({
-                let mut btn = button_base(
-                    format!("{pfx}location-open-gallery"),
-                    gallery_a11y.clone(),
-                    theme,
-                )
-                .help(gallery_a11y)
-                .h(26.0)
-                .px(if compact { 6.0 } else { 8.0 })
-                .gap(4.0)
-                .shrink_by(0.0)
+        left = left.child(
+            button_base(trig_key, filename, theme)
                 .items_center()
-                .radius(6.0)
-                .fill(rune::Color::TRANSPARENT)
-                .hover_fill(theme.hover)
+                .gap(4.0)
+                .px(5.0)
+                .py(2.0)
+                .radius(4.0)
+                .min_w(0.0)
+                .shrink()
                 .on_press(move |s: &mut S, tx: &mut Tx| {
-                    cb_gallery(
+                    cb_sib(
                         s,
-                        LocationAction::OpenFolderGallery {
-                            folder: gallery_dir.clone(),
-                            select: Some(active_rel.clone()),
+                        LocationAction::ToggleSiblings {
+                            dir: parent_dir.clone(),
+                            anchor_key: trig_anchor.clone(),
                         },
                         tx,
                     );
                 })
+                .child(doc_title)
                 .child(
-                    icon(&ICON_GALLERY_GRID, 11.5)
-                        .color(theme.muted)
+                    text("▾")
+                        .font(theme.micro)
+                        .color(theme.muted.alpha(0.75))
                         .shrink_by(0.0)
                         .a11y_hidden(),
-                );
-                if !compact {
-                    btn = btn.child(
-                        text(tr("folders.gallery"))
-                            .font(theme.caption_strong)
-                            .color(theme.ink)
-                            .shrink_by(0.0)
-                            .a11y_hidden(),
-                    );
-                }
-                btn
-            });
+                ),
+        );
     } else if props.mode != LocationBarMode::QuickNote {
         left = left.child(doc_title);
     }

@@ -397,7 +397,7 @@ impl WindowViewMut<'_> {
                 changed
             }
             Err(error) => {
-                self.window.status = Some(error.user_message());
+                self.window.push_toast_error(error.user_message());
                 false
             }
         }
@@ -464,12 +464,16 @@ impl WindowViewMut<'_> {
                     let expected = document.revision();
                     match document.commit(Some(pane_id), &transaction, Some(expected), timestamp) {
                         Ok(_) => {
-                            self.window.status = warning;
+                            if let Some(msg) = warning {
+                                self.window.push_toast_warning(msg);
+                            }
                             self.note_document_mutated(id);
                         }
                         Err(error) => {
-                            self.window.status =
-                                Some(format!("could not paste {}: {error}", self.path_text(id)));
+                            self.window.push_toast_error(format!(
+                                "could not paste {}: {error}",
+                                self.path_text(id)
+                            ));
                         }
                     }
                 }

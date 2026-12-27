@@ -620,9 +620,6 @@ pub(crate) trait WorkbenchRead {
                 clauses: value.clauses.as_slice(),
             })
     }
-    fn status(&self) -> Option<&str> {
-        self.window().status.as_deref()
-    }
     #[cfg(test)]
     fn selected_text(&self) -> Option<String> {
         let (document, pane) = self.document_and_pane(self.active_document()?)?;

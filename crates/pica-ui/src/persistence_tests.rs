@@ -1,5 +1,5 @@
 use super::*;
-use crate::state::WorkbenchRead as _;
+use crate::state::MAIN_WINDOW_KEY;
 use pica_workspace::{RecoveryDraft, RecoveryStore};
 
 #[test]
@@ -1051,7 +1051,14 @@ fn keyboard_and_command_palette_save_are_non_blocking_under_slow_disk_and_histor
         std::fs::read_to_string(ws_dir.join("note.md")).expect("read"),
         "kbd initial\n"
     );
-    assert_eq!(state.status(), Some("Saved note.md"));
+    assert_eq!(
+        state.windows[MAIN_WINDOW_KEY]
+            .sub
+            .toasts
+            .latest()
+            .map(|t| t.title.as_str()),
+        Some(crate::i18n::tr("save_state.saved").as_str())
+    );
 
     // 2. Command Palette Save also returns immediately via SaveFlow.
     assert!(state.insert_text("pal "));

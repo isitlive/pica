@@ -297,7 +297,13 @@ impl WorkbenchState {
             return false;
         };
         if dirty.is_empty() {
-            self.route(key, |window| window.window.notice = None);
+            self.route(key, |window| {
+                window
+                    .window
+                    .sub
+                    .notifications
+                    .clear_global_kind(pica_workbench::NoticeKind::Save);
+            });
             return false;
         }
         let paths = dirty
@@ -308,9 +314,13 @@ impl WorkbenchState {
             .join(", ");
         self.route(key, |window| {
             window.activate(dirty[0]);
-            window.window.notice = Some(format!(
-                "Save unsaved changes in {paths} before closing this window."
-            ));
+            let msg = format!("Save unsaved changes in {paths} before closing this window.");
+            window.window.sub.notifications.show_global(
+                pica_workbench::NoticeKind::Save,
+                pica_workbench::NoticeSeverity::Warning,
+                msg.clone(),
+                msg,
+            );
         });
         true
     }

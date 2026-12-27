@@ -2,7 +2,7 @@
 
 use pica_workbench::{NoticeCollection, NoticeDraft, NoticeEntry, NoticeKind, NoticeSeverity};
 use pica_workspace::DocumentId;
-use rune::{Align, Color, El, Icon, ScrollSpec, Side, Tx, col, row, text};
+use rune::{Align, Color, El, Icon, ScrollSpec, Side, Tx, col, el, row, text};
 use rune_kit::{Kit, ScrollBar as _, glyphs};
 
 use super::status_bar::StatusAction;
@@ -140,18 +140,30 @@ impl NotificationCenterHost {
         self.open
     }
 
-    /// Sets popover visibility (closing automatically if no notices exist).
-    pub(crate) fn set_open(&mut self, open: bool) {
-        self.open = open && !self.notices.is_empty();
+    /// Dismisses every global notice matching `kind`; auto-closes if empty.
+    pub(crate) fn clear_global_kind(&mut self, kind: NoticeKind) -> bool {
+        let gens: Vec<u64> = self
+            .notices
+            .entries()
+            .iter()
+            .filter(|n| n.document().is_none() && n.kind() == kind)
+            .map(NoticeEntry::generation)
+            .collect();
+        let had = !gens.is_empty();
+        for gen_id in gens {
+            self.dismiss(gen_id);
+        }
+        had
     }
 
-    /// Toggles popover visibility (`Mod+Shift+N`); stays closed when empty.
+    /// Sets popover visibility (allows opening empty state calmly).
+    pub(crate) fn set_open(&mut self, open: bool) {
+        self.open = open;
+    }
+
+    /// Toggles popover visibility (`Mod+Shift+N`), including calm empty state.
     pub(crate) fn toggle(&mut self) -> bool {
-        if self.open {
-            self.open = false;
-        } else if !self.notices.is_empty() {
-            self.open = true;
-        }
+        self.open = !self.open;
         self.open
     }
 }
@@ -198,19 +210,33 @@ pub(crate) fn notification_center_popover_view<S: 'static>(
         theme,
     );
 
-    let mut list = col()
-        .key("notice-list")
-        .w_full()
-        .min_w(0.0)
-        .shrink()
-        .min_h(0.0)
-        .max_h(400.0)
-        .scroll(ScrollSpec {
-            stick_bottom: false,
-        });
-    for notice in notices.entries().iter().rev() {
-        list = list.child(notice_card_view(notice, theme, &kit, on_action.clone()));
-    }
+    let body: El = if notices.is_empty() {
+        el().key("notice-empty-state")
+            .w_full()
+            .px(16.0)
+            .py(24.0)
+            .center()
+            .child(
+                text(tr("status.notice_empty"))
+                    .font(theme.detail)
+                    .color(theme.muted),
+            )
+    } else {
+        let mut list = col()
+            .key("notice-list")
+            .w_full()
+            .min_w(0.0)
+            .shrink()
+            .min_h(0.0)
+            .max_h(400.0)
+            .scroll(ScrollSpec {
+                stick_bottom: false,
+            });
+        for notice in notices.entries().iter().rev() {
+            list = list.child(notice_card_view(notice, theme, &kit, on_action.clone()));
+        }
+        list.scroll_bar(&kit)
+    };
 
     let panel = col()
         .key(NOTICE_POPOVER_KEY)
@@ -221,7 +247,7 @@ pub(crate) fn notification_center_popover_view<S: 'static>(
         .focus_return(anchor_key)
         .on_escape(move |s: &mut S, tx| esc_cb(s, StatusAction::CloseNotificationCenter, tx))
         .child(header)
-        .child(list.scroll_bar(&kit));
+        .child(body);
 
     frosted_surface(panel, theme, 10.0)
         .transition(popover_transition())

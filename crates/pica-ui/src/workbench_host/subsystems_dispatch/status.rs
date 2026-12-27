@@ -75,23 +75,16 @@ pub(crate) fn dispatch_status_action(
             }
         }
         StatusAction::ToggleNotificationCenter => {
-            if state
-                .with_window(window_key, |w| w.sub.notifications.is_empty())
-                .unwrap_or(false)
-            {
-                state.toast_info(window_key, crate::i18n::tr("status.notice_empty"), tx);
-            } else {
-                state.with_window_ctx(window_key, |ctx| {
-                    let was_open = ctx.window.sub.notifications.is_open();
-                    if !was_open {
-                        ctx.prepare_overlay_mount(false, Some(tx));
-                    }
-                    let w = &mut *ctx.window;
-                    if !w.sub.notifications.toggle() && was_open {
-                        crate::window::shortcuts::restore_surface_focus(w, tx);
-                    }
-                });
-            }
+            state.with_window_ctx(window_key, |ctx| {
+                let was_open = ctx.window.sub.notifications.is_open();
+                if !was_open {
+                    ctx.prepare_overlay_mount(false, Some(tx));
+                }
+                let w = &mut *ctx.window;
+                if !w.sub.notifications.toggle() && was_open {
+                    crate::window::shortcuts::restore_surface_focus(w, tx);
+                }
+            });
         }
         StatusAction::CloseNotificationCenter => {
             state.with_window_mut(window_key, |w| {

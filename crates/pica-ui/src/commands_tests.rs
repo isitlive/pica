@@ -63,7 +63,12 @@ fn availability_and_dirty_close_use_the_real_session() {
         Err(NO_DOCUMENT_REASON)
     );
     assert_eq!(execute(&mut state, &mut tx, CommandId::Save), None);
-    assert_eq!(state.status(), None);
+    assert!(
+        state.windows[crate::state::MAIN_WINDOW_KEY]
+            .sub
+            .toasts
+            .is_empty()
+    );
 
     let id = state.open_markdown("note.md").unwrap();
     assert_eq!(
@@ -105,9 +110,11 @@ fn availability_and_dirty_close_use_the_real_session() {
         &mut tx,
     );
     assert!(
-        state
-            .status()
-            .is_some_and(|status| status.starts_with("save changes before closing: note.md"))
+        state.windows[crate::state::MAIN_WINDOW_KEY]
+            .sub
+            .toasts
+            .latest()
+            .is_some_and(|t| t.title.starts_with("save changes before closing: note.md"))
     );
     assert_eq!(
         execute(&mut state, &mut tx, CommandId::LiveProjection),
@@ -139,7 +146,14 @@ fn availability_and_dirty_close_use_the_real_session() {
         std::thread::sleep(std::time::Duration::from_millis(2));
     }
     crate::workbench_host::poll_all(&mut state, crate::state::MAIN_WINDOW_KEY, 0.0, &mut tx);
-    assert_eq!(state.status(), Some("Saved note.md"));
+    assert_eq!(
+        state.windows[crate::state::MAIN_WINDOW_KEY]
+            .sub
+            .toasts
+            .latest()
+            .map(|t| t.title.as_str()),
+        Some(crate::i18n::tr("save_state.saved").as_str())
+    );
     assert_eq!(
         execute(&mut state, &mut tx, CommandId::CloseTab),
         Some(CommandEffect::CloseTab)

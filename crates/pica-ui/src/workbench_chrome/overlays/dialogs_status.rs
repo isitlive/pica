@@ -195,43 +195,6 @@ pub(super) fn mount_unsaved_prompt_dialog(
     .build(&kit, overlays);
 }
 
-pub(super) fn residual_status_notice_overlay(
-    window_view: &WindowView<'_>,
-    wk: &WinKey,
-) -> Option<crate::status_chrome::StatusNoticeOverlay<WorkbenchState>> {
-    let window = window_view.window;
-    let has_live_bottom_right_task = !window.sub.tasks.is_open()
-        && window
-            .sub
-            .tasks
-            .active()
-            .iter()
-            .any(|t| t.kind.is_long_running());
-    if window.sub.unsaved_prompt.is_some() || has_live_bottom_right_task {
-        return None;
-    }
-    let raw = window
-        .notice
-        .as_deref()
-        .or_else(|| window_view.status())
-        .filter(|s| !s.starts_with("Saved "))?;
-    let is_error = window.status_is_error
-        || raw.starts_with("could not")
-        || raw.starts_with("save changes before closing")
-        || raw.starts_with("Save unsaved changes")
-        || raw.starts_with("not a Markdown document")
-        || raw.contains("outside the workspace");
-    Some(crate::status_chrome::StatusNoticeOverlay {
-        text: raw.to_owned(),
-        is_error,
-        on_dismiss: Box::new(wk.on_win(|w| {
-            w.status = None;
-            w.notice = None;
-            w.status_is_error = false;
-        })),
-    })
-}
-
 pub(super) fn mount_location_siblings_popover(
     popover: &crate::workbench_host::LocationSiblingPopover,
     wk: &WinKey,
