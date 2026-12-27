@@ -89,6 +89,11 @@ impl VisualMotionQueue {
         self.pending.clear();
     }
 
+    #[cfg(test)]
+    pub(crate) fn is_idle(&self) -> bool {
+        self.in_flight.is_none()
+    }
+
     pub(super) fn is_in_flight_for(
         &self,
         document: DocumentId,

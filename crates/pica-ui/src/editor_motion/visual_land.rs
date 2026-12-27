@@ -21,7 +21,7 @@ pub(super) fn land(
     goal_x: f32,
     tx: &mut Tx,
 ) {
-    let key = WorkbenchState::event_key(tx).to_owned();
+    let key = tx.window_key().unwrap_or(&prep.fence.window_key).to_owned();
     let mut landed = false;
     let mut reveal_vrow: Option<String> = None;
     let mut next_step: Option<QueuedVisualStep> = None;
@@ -195,10 +195,15 @@ pub(super) fn land(
 
 /// Serves a synchronous fallback (e.g. multi-selection) through logical rows and
 /// reveals the caret (mounting its virtual row first when virtualized).
-pub(super) fn legacy_visual(state: &mut WorkbenchState, up: bool, extend: bool, tx: &mut Tx) {
-    let key = WorkbenchState::event_key(tx).to_owned();
+pub(super) fn legacy_visual(
+    state: &mut WorkbenchState,
+    key: &str,
+    up: bool,
+    extend: bool,
+    tx: &mut Tx,
+) {
     let mut target_vrow: Option<(String, String)> = None;
-    state.route(&key, |window| {
+    state.route(key, |window| {
         window.apply_key_motion(if up { Motion::Up } else { Motion::Down }, extend);
         target_vrow =
             active_caret_vrow_key(window).map(|vrow| (window.window.active_scroll_key(), vrow));
@@ -217,7 +222,7 @@ pub(super) fn fenced_legacy_visual(
     hint_vrow_key: Option<&str>,
     tx: &mut Tx,
 ) {
-    let key = WorkbenchState::event_key(tx).to_owned();
+    let key = tx.window_key().unwrap_or(&prep.fence.window_key).to_owned();
     let mut reveal_vrow: Option<Option<String>> = None;
     let mut next_step: Option<QueuedVisualStep> = None;
     state.route(&key, |window| {

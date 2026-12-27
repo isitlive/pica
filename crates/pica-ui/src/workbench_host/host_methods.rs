@@ -150,28 +150,32 @@ impl WorkbenchState {
     /// Pushes an info toast to `window_key`.
     pub(crate) fn toast_info(&mut self, window_key: &str, msg: String, tx: &mut Tx) {
         if let Some(w) = self.windows.get_mut(window_key) {
-            w.sub.toasts.push_info(msg, tx.clock(), Some(tx));
+            let now = tx.clock().max(w.sub.last_clock_secs);
+            w.sub.toasts.push_info(msg, now, Some(tx));
         }
     }
 
     /// Pushes a success toast to `window_key`.
     pub(crate) fn toast_success(&mut self, window_key: &str, msg: String, tx: &mut Tx) {
         if let Some(w) = self.windows.get_mut(window_key) {
-            w.sub.toasts.push_success(msg, tx.clock(), Some(tx));
+            let now = tx.clock().max(w.sub.last_clock_secs);
+            w.sub.toasts.push_success(msg, now, Some(tx));
         }
     }
 
     /// Pushes a warning toast to `window_key`.
     pub(crate) fn toast_warning(&mut self, window_key: &str, msg: String, tx: &mut Tx) {
         if let Some(w) = self.windows.get_mut(window_key) {
-            w.sub.toasts.push_warning(msg, tx.clock(), Some(tx));
+            let now = tx.clock().max(w.sub.last_clock_secs);
+            w.sub.toasts.push_warning(msg, now, Some(tx));
         }
     }
 
     /// Pushes an error toast to `window_key`.
     pub(crate) fn toast_error(&mut self, window_key: &str, msg: String, tx: &mut Tx) {
         if let Some(w) = self.windows.get_mut(window_key) {
-            w.sub.toasts.push_error(msg, tx.clock(), Some(tx));
+            let now = tx.clock().max(w.sub.last_clock_secs);
+            w.sub.toasts.push_error(msg, now, Some(tx));
         }
     }
 

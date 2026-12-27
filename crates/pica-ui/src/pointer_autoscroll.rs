@@ -242,7 +242,7 @@ pub(crate) fn drag_lifecycle_for_pane(
             {
                 tx.wake_at(clock + AUTOSCROLL_FRAME_SECS);
             }
-            crate::pointer::dispatch_drag_hit(tx, hx, hy, press_gen, doc_rev, prefix);
+            crate::pointer::dispatch_drag_hit(tx, key, hx, hy, press_gen, doc_rev, prefix);
             tx.live_only();
         }
         rune::Phase::Up => {
@@ -364,7 +364,15 @@ pub(crate) fn poll_drag_autoscroll(
         .map(|doc| (doc_id, doc.revision().get()));
     tx.scroll_to_y(scroll_key, next_y);
     tx.wake_at(now + AUTOSCROLL_FRAME_SECS);
-    crate::pointer::dispatch_drag_hit(tx, hx, hy, press_gen, doc_rev, pane_prefix);
+    crate::pointer::dispatch_drag_hit(
+        tx,
+        window_key.to_owned(),
+        hx,
+        hy,
+        press_gen,
+        doc_rev,
+        pane_prefix,
+    );
     true
 }
 

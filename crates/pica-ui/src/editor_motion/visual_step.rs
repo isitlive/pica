@@ -117,7 +117,7 @@ pub(super) fn start_visual_step(
             false
         }
         VisualOutcome::Legacy => {
-            legacy_visual(state, up, extend, tx);
+            legacy_visual(state, key, up, extend, tx);
             let next_step = state
                 .route(key, |w| {
                     w.window
@@ -346,8 +346,8 @@ pub(super) fn fence_matches(
 /// in-flight queue entry on mismatch and returning whether the callback may
 /// proceed.
 pub(super) fn check_fence_or_abort(state: &mut WorkbenchState, prep: &VisualPrep, tx: &Tx) -> bool {
-    let key = WorkbenchState::event_key(tx).to_owned();
-    state
+    let key = tx.window_key().unwrap_or(&prep.fence.window_key).to_owned();
+    let ok = state
         .route(&key, |window| {
             let ok = fence_matches(window, &key, prep);
             if !ok {
@@ -358,7 +358,16 @@ pub(super) fn check_fence_or_abort(state: &mut WorkbenchState, prep: &VisualPrep
             }
             ok
         })
-        .unwrap_or(false)
+        .unwrap_or(false);
+    if !ok && key != prep.fence.window_key {
+        state.route(&prep.fence.window_key, |window| {
+            window
+                .window
+                .visual_motion_queue
+                .abort_if_matching(prep.flight_gen);
+        });
+    }
+    ok
 }
 
 /// Queues the rect reads for the caret and every probe candidate. The reads

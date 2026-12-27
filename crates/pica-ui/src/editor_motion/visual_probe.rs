@@ -585,7 +585,7 @@ pub(crate) fn visual_line_edge_motion(
                 let g = geom.borrow();
                 (g.caret, g.leaf)
             };
-            let wkey = WorkbenchState::event_key(tx).to_owned();
+            let wkey = tx.window_key().unwrap_or(&prep.fence.window_key).to_owned();
             let valid = state
                 .route(&wkey, |w| fence_matches(w, &wkey, &prep))
                 .unwrap_or(false);
@@ -614,7 +614,10 @@ pub(crate) fn visual_line_edge_motion(
                 probe_x,
                 row_mid_y,
                 move |state: &mut WorkbenchState, byte, tx| {
-                    let wkey = WorkbenchState::event_key(tx).to_owned();
+                    let wkey = tx
+                        .window_key()
+                        .unwrap_or(&prep_cb.fence.window_key)
+                        .to_owned();
                     state.route(&wkey, |window| {
                         if !fence_matches(window, &wkey, &prep_cb) {
                             return;
