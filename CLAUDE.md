@@ -11,11 +11,12 @@ Pica is a local-first native Markdown knowledge workbench written in Rust on **R
 - **CLI-First control plane**: `pica-cli` → `pica-ipc` (live Unix socket with headless CST fallback) → embedded `pica-mcp` (`inline-review` default, `--revision` optimistic locking, `skills/pica/SKILL.md`).
 - **Safety boundaries**: Only `pica-input-source` allows isolated FFI `unsafe` (`unsafe_code = "deny"`); all other 19 crates forbid `unsafe`. `pica-pdf` never enters `Rope`; `pica-export` uses only bundled Pandoc/Typst; `pica-git` is internal-only for site publishing.
 
-## Docs (7 living files in `docs/`)
+## Docs (8 living files in `docs/`)
 
 Read only what you need — do not recreate archived/duplicate design docs:
 
 - `docs/maintenance-and-ui-check.zh-CN.md` — **Primary playbook for maintenance & post-UI-change verification** (isolated `--features tooling` `--snap`/`--script`/`--tree`, 6-point visual checklist, real-input regression rule, OS manual boundaries, per-area tool table).
+- `docs/user-intent-ux.zh-CN.md` — First-principles UX spec (3 interaction invariants, 5 core human intent flows, phased UI consolidation roadmap).
 - `docs/architecture.zh-CN.md` — 20-crate architecture, core invariants (`C-1`–`C-10`), 6 official plugins, security contracts, and "where to change what" table.
 - `docs/mcp-server.zh-CN.md` — CLI-first IPC, `inline-review` vs `review-required` approval protocol, multimodal reads, command map.
 - `docs/feature-status.zh-CN.md` — User-facing capability ledger (update on user-visible changes).

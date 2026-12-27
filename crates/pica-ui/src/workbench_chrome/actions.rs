@@ -1,15 +1,14 @@
-//! Document-first window chrome. The inspector uses the same commands, filters,
-//! and document selection as the keyboard palette.
+//! Document-first contextual window chrome. Global command search lives solely
+//! in the centered `CommandPalette` (`Cmd/Ctrl+Shift+P` / `Cmd/Ctrl+K`).
 use super::*;
 use crate::commands::{self, CommandId as Cmd};
 use crate::state::{RightInspectorTab as Tab, WindowState};
 #[cfg(test)]
 use crate::view::EDITOR_KEY;
-use pica_workbench::actions::TOGGLE_ACTIONS_PANEL_ID;
-use rune::{Key, ScrollSpec};
+use pica_workbench::actions::{SHOW_COMMAND_PALETTE_ID, TOGGLE_ACTIONS_PANEL_ID};
+use rune::ScrollSpec;
 use rune_kit::ScrollBar as _;
 
-pub(crate) const QUERY: &str = "actions-query";
 static LIST: Icon = Icon {
     name: "action-list",
     view: 16.,
@@ -107,7 +106,6 @@ pub(crate) fn show(w: &mut WindowState, tab: Tab) {
     }
     w.outline_inspector_open = true;
     w.right_inspector_tab = tab;
-    w.action_filter = commands::Palette::default();
 }
 pub(crate) fn available_commands(s: &WorkbenchState, k: &str) -> commands::Palette {
     let mut palette = commands::Palette::default();
@@ -135,10 +133,8 @@ pub(crate) fn toggle_panel(s: &mut WorkbenchState, k: &str, tx: &mut Tx) {
             crate::window::shortcuts::restore_surface_focus(w, tx);
             false
         } else if writing(w) && document_tools_fit(w) {
-            crate::window::shortcuts::capture_overlay_origin(w, tx);
             w.agent_draft = None;
             show(w, Tab::Actions);
-            tx.focus(QUERY, false);
             false
         } else {
             true
@@ -264,144 +260,10 @@ pub(crate) fn run(s: &mut WorkbenchState, k: &str, cmd: Cmd, tx: &mut Tx) {
     {
         return;
     }
-    s.with_window_mut(k, |w| w.action_filter = commands::Palette::default());
     tx.focus(s.active_editor_key(k), false);
     if let Some(effect) = commands::execute(s, tx, cmd) {
         crate::workbench_host::dispatch_command_effect(s, k, effect, tx);
     }
-}
-fn search(w: &WindowState, wk: &WinKey, t: WorkbenchTheme) -> El {
-    let input = rune::text_input(&w.action_filter.query, t.ui)
-        .key(QUERY)
-        .role("searchbox")
-        .label(tr("desk.search"))
-        .placeholder(tr("desk.search"), t.muted)
-        .color(t.ink)
-        .caret(t.accent, t.selection)
-        .single_line()
-        .input_mode(rune::InputMode::Search)
-        .min_w(0.)
-        .grow(1.)
-        .on_edit(wk.lens(|w| w.action_filter.query_edit()))
-        .on_input_change(wk.on_tx(|s, k, tx| {
-            let Some(w) = s.windows.get_mut(k) else {
-                return;
-            };
-            let mut filter = std::mem::take(&mut w.action_filter);
-            if !filter.query.text.trim().is_empty() {
-                filter.refilter();
-                if let Some(view) = s.view(Some(k)) {
-                    filter.prioritize(|id| commands::availability(&view, id).is_ok());
-                }
-                s.with_window_mut(k, |w| w.action_filter = filter);
-            }
-            tx.scroll_to_instant("desk-results", 0., 0.);
-        }))
-        .on_submit(wk.on_tx(|s, k, tx| {
-            if let Some(cmd) = s.windows.get(k).and_then(|w| w.action_filter.selected_id()) {
-                run(s, k, cmd, tx);
-            }
-        }));
-    let key = wk.clone();
-    row()
-        .w_full()
-        .min_w(0.)
-        .h(36.)
-        .px(10.)
-        .items_center()
-        .gap(7.)
-        .radius(7.)
-        .fill(t.hover)
-        .on_key_preview(move |s: &mut WorkbenchState, e, tx| {
-            let Some(w) = s.windows.get_mut(key.as_str()) else {
-                return false;
-            };
-            match e.key {
-                Key::Escape => {
-                    w.action_filter = commands::Palette::default();
-                    tx.focus(w.active_editor_key(), false);
-                    true
-                }
-                Key::Up | Key::Down if w.action_filter.selected_id().is_some() => {
-                    w.action_filter.step(e.key == Key::Down);
-                    if let Some(cmd) = w.action_filter.selected_id() {
-                        tx.scroll_into_view(format!("desk-result-{}", cmd.id()));
-                    }
-                    true
-                }
-                _ => false,
-            }
-        })
-        .child(icon(&glyphs::SEARCH, 14.).color(t.muted))
-        .child(input)
-        .children(
-            (w.action_filter.is_open() || !w.action_filter.query.text.trim().is_empty()).then(
-                || {
-                    button_base("desk-clear", tr("desk.clear"), t)
-                        .size(22., 22.)
-                        .center()
-                        .radius(5.)
-                        .hover(t.hover)
-                        .on_press(wk.on_win_tx(|w, tx| {
-                            w.action_filter = commands::Palette::default();
-                            tx.focus(QUERY, false);
-                        }))
-                        .child(icon(&glyphs::CLOSE, 12.).color(t.muted))
-                },
-            ),
-        )
-}
-fn results(w: &WindowView<'_>, wk: &WinKey, t: WorkbenchTheme) -> El {
-    let filter = &w.window.action_filter;
-    let mut list = col()
-        .key("desk-results")
-        .w_full()
-        .min_w(0.)
-        .min_h(0.)
-        .grow(1.)
-        .scroll(ScrollSpec::default())
-        .scroll_anchor();
-    if filter.selected_id().is_none() {
-        return list
-            .child(group(&tr("command_palette.no_match_hint"), t))
-            .scroll_bar(&t.kit());
-    }
-    for spec in filter.matches() {
-        let cmd = spec.command;
-        let reason = commands::availability(w, cmd)
-            .err()
-            .map(commands::localized_reason);
-        let enabled = reason.is_none();
-        let selected = filter.selected_id() == Some(cmd);
-        list = list.child(
-            item(
-                format!("desk-result-{}", cmd.id()),
-                spec.display_title(),
-                &glyphs::CHEVRON_RIGHT,
-                &spec.shortcut_label(&w.window.settings_panel.keybindings()),
-                t,
-            )
-            .disabled(!enabled)
-            .opacity(if enabled { 1. } else { 0.6 })
-            .fill(if selected {
-                t.accent.alpha(0.11)
-            } else {
-                Color::TRANSPARENT
-            })
-            .on_press(wk.on_tx(move |s, k, tx| run(s, k, cmd, tx))),
-        );
-        if let Some(why) = reason {
-            list = list.child(
-                text(why)
-                    .font(t.caption)
-                    .color(t.muted)
-                    .pl(32.)
-                    .pb(5.)
-                    .wrap_anywhere(),
-            );
-        }
-    }
-    list.scroll_bar(&t.kit())
 }
 pub(super) fn panel(
     host: &WorkbenchState,
@@ -443,11 +305,7 @@ pub(super) fn panel(
         .px(13.)
         .py(10.)
         .gap(6.)
-        .child(header)
-        .child(search(w, wk, t));
-    if !w.action_filter.query.text.trim().is_empty() || w.action_filter.is_open() {
-        return panel.child(results(v, wk, t));
-    }
+        .child(header);
 
     let mut body = col()
         .key("desk-body")
@@ -530,15 +388,16 @@ pub(super) fn panel(
                     },
                 )),
             )
-            .child(
-                item("desk-all", tr("desk.all"), &LIST, "", t).on_press(wk.on_tx(|s, k, tx| {
-                    let palette = available_commands(s, k);
-                    if let Some(w) = s.windows.get_mut(k) {
-                        w.action_filter = palette;
-                    }
-                    tx.focus(QUERY, false);
-                })),
-            );
+            .child({
+                let hint = host
+                    .app
+                    .keybindings
+                    .borrow()
+                    .label(SHOW_COMMAND_PALETTE_ID)
+                    .unwrap_or_default();
+                item("desk-all", tr("desk.all"), &LIST, &hint, t)
+                    .on_press(wk.on_tx(crate::window::open_command_palette))
+            });
     }
     use pica_settings::McpWriteMode;
     let mode = w.settings_panel.applied_settings().mcp.write_mode;

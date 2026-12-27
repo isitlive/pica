@@ -39,11 +39,6 @@ pub(crate) fn capture_overlay_origin(w: &mut WindowState, tx: &Tx) {
     } else if w.find.is_open() {
         Some(crate::find::QUERY_KEY.to_owned())
     } else if w.outline_inspector_open
-        && w.right_inspector_tab == crate::state::RightInspectorTab::Actions
-        && !w.editor_focused
-    {
-        Some(crate::workbench_chrome::actions::QUERY.to_owned())
-    } else if w.outline_inspector_open
         && w.right_inspector_tab == crate::state::RightInspectorTab::Comments
         && w.sub.comments_panel.composer_open
     {
@@ -90,10 +85,6 @@ pub(crate) fn restore_surface_focus(w: &mut WindowState, tx: &mut Tx) {
             }
             k if k == crate::find::QUERY_KEY || k == crate::find::REPLACEMENT_KEY => {
                 w.find.is_open()
-            }
-            k if k == crate::workbench_chrome::actions::QUERY => {
-                w.outline_inspector_open
-                    && w.right_inspector_tab == crate::state::RightInspectorTab::Actions
             }
             "comments-reply-input" => {
                 w.outline_inspector_open

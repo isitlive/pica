@@ -40,9 +40,6 @@ desk:
   actions:
     en: "Actions"
     zh-CN: "操作"
-  search:
-    en: "Search actions…"
-    zh-CN: "搜索操作…"
   workspace_tools:
     en: "Workbench"
     zh-CN: "工作台"
@@ -76,9 +73,6 @@ desk:
   permission:
     en: "Agent access"
     zh-CN: "Agent 权限"
-  clear:
-    en: "Back to suggested actions"
-    zh-CN: "返回常用操作"
 inspector:
   global_style:
     en: "Global style"

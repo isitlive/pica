@@ -311,7 +311,6 @@ fn selection_tools_are_scoped_to_text_and_return_to_the_document() {
             "selection-comment",
             "selection-search",
             "agent-prepare",
-            "actions-query",
         ] {
             assert!(rt.has_key(key), "{key}");
         }

@@ -171,7 +171,7 @@ Pica 的 20 个 Workspace Crate 保持严格单向依赖。首页只保留最重
 | --- | --- |
 | 当前有哪些能力、哪些仍有限制 | [能力状态清单](docs/feature-status.zh-CN.md) · [v1.2.3 发布说明](docs/releases/v1.2.3.md) |
 | 整体设计与 20-Crate 依赖边界 | [技术设计索引](docs/README.md) · [系统架构](docs/architecture.zh-CN.md) |
-| 维护流程与改完 UI 后怎么自查 | [维护与 UI 自查指南](docs/maintenance-and-ui-check.zh-CN.md) |
+| 维护流程与改完 UI 后怎么自查 | [维护与 UI 自查指南](docs/maintenance-and-ui-check.zh-CN.md) · [用户意图与交互规范](docs/user-intent-ux.zh-CN.md) |
 | 导出运行时 | [随包导出运行时](docs/export-runtime.zh-CN.md) |
 | 如何接入终端 Agent 与 CLI 控制面 | [Pica Skill](skills/pica/SKILL.md) · [CLI 与语义内核](docs/mcp-server.zh-CN.md) |
 | 构建、测试与贡献流程 | [参与开发](CONTRIBUTING.md) |

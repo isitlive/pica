@@ -554,7 +554,6 @@ pub(crate) fn execute_in<S: WindowHost>(
 }
 
 mod palette;
-pub(crate) use palette::localized_reason;
 #[cfg(test)]
 pub use palette::row_key;
 pub use palette::{Palette, view};

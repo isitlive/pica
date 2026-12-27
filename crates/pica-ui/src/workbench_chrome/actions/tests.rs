@@ -1,6 +1,7 @@
 use super::*;
 use crate::test_support::{TestRuntime, TestWorkbench, cmd_shift_key};
 use crate::window::{INSPECTOR_TOGGLE_KEY, TITLEBAR_SIDEBAR_KEY};
+use rune::Key;
 
 fn note(width: f32) -> TestRuntime {
     TestWorkbench::new()
@@ -36,12 +37,10 @@ fn writing_defaults_and_keyboard_return_paths() {
         assert!(rt.has_key(key), "{key}");
     }
     rt.click_settle("desk-all");
-    assert!(rt.has_key("desk-results"));
-    rt.click_settle("desk-clear");
-    assert!(rt.has_key("desk-comment"));
-    rt.press_key(Key::Text("no_such_action_592".into()));
-    assert!(!rt.has_key("desk-comment"));
+    assert!(rt.main_win().palette.is_open());
+    assert!(rt.element(commands::QUERY_KEY).focused);
     rt.press_key(Key::Escape);
+    assert!(!rt.main_win().palette.is_open());
     let active_editor = rt.main_win().active_editor_key();
     assert!(rt.element(&active_editor).focused);
     rt.click_settle("desk-focus");
@@ -76,9 +75,11 @@ fn writing_defaults_and_keyboard_return_paths() {
     rt.press_key(Key::Escape);
     let active_editor = rt.main_win().active_editor_key();
     assert!(rt.element(&active_editor).focused);
-    // Mod+Alt+K / titlebar toggle explicitly opens the persistent Actions sidebar (#542).
+    // Mod+Alt+K / titlebar toggle explicitly opens the persistent Actions sidebar without stealing editor focus.
     rt.click_settle(INSPECTOR_TOGGLE_KEY);
-    assert!(rt.element(QUERY).focused);
+    assert!(rt.has_key("actions-panel"));
+    let active_editor = rt.main_win().active_editor_key();
+    assert!(rt.element(&active_editor).focused);
     assert_eq!(rt.doc_text(id), before);
 }
 
@@ -309,7 +310,8 @@ fn issue_542_command_palette_vs_actions_panel_and_exact_focus_restoration() {
     assert!(!rt.has_key("actions-panel"));
     rt.press(mod_alt_k);
     assert!(rt.has_key("actions-panel"));
-    assert!(rt.element(QUERY).focused);
+    let active_editor = rt.main_win().active_editor_key();
+    assert!(rt.element(&active_editor).focused);
 
     // 2. Comments composer -> Find -> Esc returns focus directly to comment composer,
     //    and typing lands in the comment draft rather than the document body.
