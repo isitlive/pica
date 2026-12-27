@@ -320,10 +320,15 @@ impl WorkspaceSession {
     /// Refuses to move `from` while a background save of an open document at
     /// or under it is in flight: the write would recreate the old path.
     fn refuse_while_saving(&self, from: &WorkspacePath) -> Result<(), WorkspaceError> {
+        let from_real =
+            std::fs::canonicalize(sandbox::join_workspace_rel(&self.root, from.as_str())).ok();
         for id in self.registry.ids() {
             if let Some(open) = self.registry.get(id)
                 && open.saving
-                && open.path.rebase(from, from).is_some()
+                && (open.path.rebase(from, from).is_some()
+                    || from_real
+                        .as_deref()
+                        .is_some_and(|real| open.canonical.starts_with(real)))
             {
                 return Err(WorkspaceError::SaveInProgress {
                     path: shown(&open.path),

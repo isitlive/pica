@@ -291,10 +291,15 @@ fn run(
         }
     } else {
         let next_idx = AtomicUsize::new(0);
+        let hit_count = AtomicUsize::new(0);
+        let exceeded_limit = std::sync::atomic::AtomicBool::new(false);
         let buckets: Vec<Vec<(usize, ItemOutcome)>> = std::thread::scope(|scope| {
             let mut handles = Vec::with_capacity(workers);
             for _ in 0..workers {
                 let next_idx = &next_idx;
+                let hit_count = &hit_count;
+                let exceeded_limit = &exceeded_limit;
+                let done_counter = &done_counter;
                 let work = &work;
                 let pattern = query.pattern.as_str();
                 let options = query.options;
@@ -303,7 +308,7 @@ fn run(
                     let _ = finder.set_query(pattern, options);
                     let mut local = Vec::new();
                     loop {
-                        if cancel.is_cancelled() {
+                        if cancel.is_cancelled() || exceeded_limit.load(Ordering::Acquire) {
                             break;
                         }
                         let pos = next_idx.fetch_add(1, Ordering::Relaxed);
@@ -311,10 +316,31 @@ fn run(
                             break;
                         };
                         let outcome = search_one(&finder, path, real, *identity, query.limit);
+                        if let ItemOutcome::Hits { hits, capped, .. } = &outcome {
+                            let total_hits =
+                                hit_count.fetch_add(hits.len(), Ordering::Relaxed) + hits.len();
+                            if *capped || total_hits > query.limit {
+                                exceeded_limit.store(true, Ordering::Release);
+                            }
+                        }
+                        done_counter.fetch_add(1, Ordering::Relaxed);
                         local.push((*index, outcome));
                     }
                     local
                 }));
+            }
+            let mut last_done = 0;
+            while handles.iter().any(|h| !h.is_finished()) {
+                let cur = done_counter.load(Ordering::Relaxed);
+                if cur > last_done {
+                    last_done = cur;
+                    progress(ScanProgress::Files { done: cur, total });
+                }
+                std::thread::sleep(std::time::Duration::from_millis(8));
+            }
+            let cur = done_counter.load(Ordering::Relaxed);
+            if cur > last_done {
+                progress(ScanProgress::Files { done: cur, total });
             }
             handles.into_iter().filter_map(|h| h.join().ok()).collect()
         });

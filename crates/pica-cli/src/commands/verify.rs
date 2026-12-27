@@ -2,7 +2,7 @@
 //! checks, LaTeX, Mermaid, local broken links, custom syntax conflicts, and
 //! CST formatting verification in one command.
 
-use std::io::{BufRead, Read as _, Write};
+use std::io::{BufRead, Write};
 
 use pica_buffer::BufferMetadata;
 use pica_editor::DocumentSession;

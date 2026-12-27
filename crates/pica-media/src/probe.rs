@@ -298,9 +298,27 @@ fn parse_svg_attr<'a>(tag: &'a str, name: &str) -> Option<&'a str> {
 
 fn parse_svg_dimensions(head: &[u8]) -> Option<[u32; 2]> {
     let text = String::from_utf8_lossy(head);
-    let start = text.find("<svg")?;
-    let end = text[start..].find('>')?;
-    let tag = &text[start..start + end];
+    let mut rest = text.as_ref();
+    let tag = loop {
+        let start = rest.find('<')?;
+        let after = &rest[start..];
+        if let Some(comment) = after.strip_prefix("<!--") {
+            let end = comment.find("-->")?;
+            rest = &comment[end + 3..];
+            continue;
+        }
+        if after.starts_with("<svg")
+            && after
+                .as_bytes()
+                .get(4)
+                .is_some_and(|b| b.is_ascii_whitespace() || *b == b'>')
+        {
+            let end = after.find('>')?;
+            break &after[..end];
+        }
+        let end = after.find('>')?;
+        rest = &after[end + 1..];
+    };
     if let (Some(w), Some(h)) = (
         parse_svg_attr(tag, "width").and_then(parse_svg_len),
         parse_svg_attr(tag, "height").and_then(parse_svg_len),
@@ -316,7 +334,12 @@ fn parse_svg_dimensions(head: &[u8]) -> Option<[u32; 2]> {
         .filter(|s| !s.is_empty())
         .filter_map(|s| s.parse::<f32>().ok())
         .collect();
-    if nums.len() == 4 && nums[2] > 0.0 && nums[3] > 0.0 {
+    if nums.len() == 4
+        && nums[2].is_finite()
+        && nums[3].is_finite()
+        && nums[2] > 0.0
+        && nums[3] > 0.0
+    {
         return Some([
             nums[2].round().clamp(1.0, 16_384.0) as u32,
             nums[3].round().clamp(1.0, 16_384.0) as u32,

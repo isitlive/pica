@@ -134,6 +134,7 @@ unsafe extern "system" fn hook_proc(code: i32, wparam: usize, lparam: isize) -> 
 
 pub(crate) struct WindowsWatcher {
     id: u64,
+    _not_send_sync: std::marker::PhantomData<*mut ()>,
 }
 
 impl WindowsWatcher {
@@ -163,7 +164,10 @@ impl WindowsWatcher {
             let id = reg.next_id;
             reg.next_id = reg.next_id.saturating_add(1);
             reg.subscribers.push((id, on_change));
-            Some(Self { id })
+            Some(Self {
+                id,
+                _not_send_sync: std::marker::PhantomData,
+            })
         })
     }
 }

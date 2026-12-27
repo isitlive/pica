@@ -334,10 +334,15 @@ impl WorkspaceSession {
         let metadata = std::fs::metadata(&target).ok();
         let identity = metadata.as_ref().and_then(file_id);
         let fingerprint = Fingerprint::of(&bytes, metadata.as_ref());
+        let old_path = self.registry.get(id).map(|open| open.path.clone());
         if self
             .registry
             .retarget(id, path.clone(), target, identity, fingerprint)
         {
+            if let Some(old) = old_path {
+                self.diagnostics_cache.invalidate_path(&old);
+            }
+            self.diagnostics_cache.invalidate_path(path);
             Ok(())
         } else {
             Err(WorkspaceError::UnknownDocument(id))

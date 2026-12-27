@@ -72,8 +72,8 @@ pub fn escape_cell_insert(text: &str, previous: Option<char>) -> String {
 /// Appends `<br>`, separated by a space from an unpaired backslash.
 fn push_break(out: &mut String, initial_backslashes: usize) {
     let own = out.chars().rev().take_while(|&c| c == '\\').count();
-    let backslashes = if own == 0 && out.is_empty() {
-        initial_backslashes
+    let backslashes = if own == out.chars().count() {
+        initial_backslashes + own
     } else {
         own
     };

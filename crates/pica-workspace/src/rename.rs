@@ -259,8 +259,11 @@ impl WorkspaceSnapshot {
         progress: impl FnMut(ScanProgress),
     ) -> Result<RenameReferences, WorkspaceError> {
         let mut plan = RenameReferences::plan(from, to, self, cancel, progress)?;
-        if std::fs::symlink_metadata(self.root.join(from.as_str()))
-            .is_ok_and(|metadata| metadata.file_type().is_symlink())
+        if std::fs::symlink_metadata(crate::sandbox::join_workspace_rel(
+            &self.root,
+            from.as_str(),
+        ))
+        .is_ok_and(|metadata| metadata.file_type().is_symlink())
         {
             plan.updates.clear();
             plan.skipped.clear();

@@ -12,7 +12,7 @@ use super::prefix::continuation_prefix;
 use super::{CodeAction, CodeActionKind, Diagnostic, DiagnosticCode};
 use crate::cst::{child_of_kind, first_token, text_without_prefixes};
 use crate::green::NodeFlags;
-use crate::outline::slugify;
+use crate::outline::{plain_text, slugify};
 use crate::red::RedNode;
 use crate::syntax_kind::{SyntaxKind, TokenKind};
 
@@ -208,7 +208,12 @@ pub(super) fn record_heading<S: TextSource + ?Sized>(
     let content = child_of_kind(heading, SyntaxKind::InlineContent);
     let title = content
         .as_ref()
-        .map(|node| text_without_prefixes(ctx.source, node).trim().to_owned())
+        .map(|node| {
+            let resolved = ctx.tree.inline(ctx.source, node);
+            let mut plain = String::new();
+            plain_text(ctx.source, &resolved, &mut plain, ' ');
+            plain.trim().to_owned()
+        })
         .unwrap_or_default();
     let slug = slugify(&title);
     let title_span = content
@@ -405,18 +410,30 @@ fn analyse_fold_markers<S: TextSource + ?Sized>(
         }
     }
 
-    for entry in stack {
-        let (marker, closing_token, label) = match entry {
-            OpenEntry::Html(m) => (m, "<!-- /fold -->", "<!-- fold -->"),
-            OpenEntry::DirectiveFold(m) => (m, ":::", ":::fold"),
-            OpenEntry::DirectiveOther => continue,
-        };
-        let mut insert_text = String::new();
+    let unclosed: Vec<_> = stack
+        .into_iter()
+        .rev()
+        .filter_map(|entry| match entry {
+            OpenEntry::Html(m) => Some((m, "<!-- /fold -->", "<!-- fold -->")),
+            OpenEntry::DirectiveFold(m) => Some((m, ":::", ":::fold")),
+            OpenEntry::DirectiveOther => None,
+        })
+        .collect();
+    let combined_insert = if unclosed.is_empty() {
+        None
+    } else {
+        let mut s = String::new();
         if needs_leading_eol {
-            insert_text.push_str(eol);
+            s.push_str(eol);
         }
-        insert_text.push_str(closing_token);
-        insert_text.push_str(eol);
+        for (_, tok, _) in &unclosed {
+            s.push_str(tok);
+            s.push_str(eol);
+        }
+        Some(s)
+    };
+    let multi = unclosed.len() > 1;
+    for (idx, (marker, closing_token, label)) in unclosed.into_iter().enumerate() {
         let mut diag = Diagnostic::new(
             DiagnosticCode::Vmd008,
             marker.span,
@@ -427,12 +444,22 @@ fn analyse_fold_markers<S: TextSource + ?Sized>(
             ],
             format!("Fold marker `{label}` is not closed"),
         );
-        diag.fixes.push(CodeAction {
-            kind: CodeActionKind::CloseFoldMarker,
-            fallback_title: format!("Insert closing `{closing_token}`"),
-            is_preferred: true,
-            edits: vec![TextEdit::insert(doc_end, insert_text)],
-        });
+        // Emit one combined closing insertion on the innermost unclosed marker when
+        // multiple folds are open so applying all preferred fixes closes in valid nesting order.
+        if idx == 0
+            && let Some(insert_text) = combined_insert.clone()
+        {
+            diag.fixes.push(CodeAction {
+                kind: CodeActionKind::CloseFoldMarker,
+                fallback_title: if multi {
+                    "Close unclosed fold markers".to_owned()
+                } else {
+                    format!("Insert closing `{closing_token}`")
+                },
+                is_preferred: true,
+                edits: vec![TextEdit::insert(doc_end, insert_text)],
+            });
+        }
         out.push(diag);
     }
 }

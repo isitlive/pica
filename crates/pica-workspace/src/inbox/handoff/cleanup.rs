@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 pub(super) fn unchanged_path(root: &Path, rel: &str) -> Result<PathBuf, WorkspaceError> {
     let path = sandbox::resolve(root, rel)?;
     let actual = sandbox::check_real(root, &path, Path::new(rel))?;
-    if actual != root.join(path.as_str()) {
+    if actual != sandbox::join_workspace_rel(root, path.as_str()) {
         return Err(WorkspaceError::DiskChanged { path: rel.into() });
     }
     Ok(actual)
@@ -142,8 +142,7 @@ pub(super) fn cleanup_source_vault_orphans(
             AssetLedger::load_for_update(source_vault_abs).and_then(|(mut ledger, check)| {
                 ledger.entries.retain(|id, entry| {
                     !removed_ids.contains(id)
-                        || source_root
-                            .join(&entry.relative_path)
+                        || sandbox::join_workspace_rel(source_root, &entry.relative_path)
                             .try_exists()
                             .unwrap_or(true)
                 });

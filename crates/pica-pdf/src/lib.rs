@@ -450,13 +450,8 @@ impl ContinuousLayout {
         let first = self
             .pages
             .iter()
-            .position(|page| page.top + page.height >= scroll_top)
-            .unwrap_or(self.pages.len() - 1);
-        let last = self
-            .pages
-            .iter()
-            .rposition(|page| page.top <= bottom)
-            .unwrap_or(first);
+            .position(|page| page.top + page.height >= scroll_top)?;
+        let last = self.pages.iter().rposition(|page| page.top <= bottom)?;
         if first > last {
             return None;
         }

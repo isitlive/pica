@@ -1,7 +1,7 @@
 //! `pica check`: Markdown diagnostics with `--live`, `--stdin`, `--block-ref`,
 //! `--rule`, `--severity`, `--fix`, `--fix-dry-run`, and enriched JSON output.
 
-use std::io::{BufRead, Read as _, Write};
+use std::io::{BufRead, Write};
 
 use pica_buffer::{BufferMetadata, Timestamp, Transaction};
 use pica_editor::DocumentSession;

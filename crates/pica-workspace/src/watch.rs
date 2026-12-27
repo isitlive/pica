@@ -177,7 +177,13 @@ fn discard_cache_paths(root: &Path, event: &mut Event) -> bool {
 fn is_atomic_save_temp(path: &Path) -> bool {
     path.file_name()
         .and_then(|name| name.to_str())
-        .is_some_and(|name| name.starts_with(".pica-save-") && name.ends_with(".tmp"))
+        .is_some_and(|name| {
+            (name.starts_with(".pica-save-")
+                || name.starts_with(".pica-import-")
+                || name.starts_with(".pica-sidecar-"))
+                && name.ends_with(".tmp")
+                || name.contains(".pica-tmp")
+        })
 }
 
 impl WorkspaceSession {
@@ -227,7 +233,7 @@ impl WorkspaceSession {
             .strip_prefix(&self.root)
             .ok()
             .and_then(Path::to_str)
-            .map(|relative| WorkspacePath::from_normalized(relative.to_owned()));
+            .map(|relative| WorkspacePath::from_normalized(relative.replace('\\', "/")));
         real.is_some_and(|real| changes.affects(&real))
     }
 }

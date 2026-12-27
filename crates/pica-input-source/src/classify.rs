@@ -162,8 +162,8 @@ pub fn classify_engine_id(raw: &str) -> InputMethodKind {
         return InputMethodKind::Unknown;
     }
     match id.as_str() {
-        "0x0804" => return InputMethodKind::Pinyin,
-        "0x0404" | "0x0c04" | "0x1004" => return InputMethodKind::Zhuyin,
+        "0x0804" | "0x1004" => return InputMethodKind::Pinyin,
+        "0x0404" | "0x0c04" => return InputMethodKind::Zhuyin,
         "0x0411" => return InputMethodKind::Japanese,
         "0x0412" => return InputMethodKind::Korean,
         "0x0409" | "0x0809" | "0x0c09" | "0x1009" => return InputMethodKind::English,

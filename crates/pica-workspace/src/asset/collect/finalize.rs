@@ -138,8 +138,8 @@ fn finalize(
                 else {
                     return false;
                 };
-                real_path == root.join(source_rel)
-                    && dest == root.join(target.as_str())
+                real_path == sandbox::join_workspace_rel(&root, source_rel)
+                    && dest == sandbox::join_workspace_rel(&root, target.as_str())
                     && dest != real_path
                     && dest.is_file()
                     && hash_file_sha256(&dest).as_ref().ok() == Some(digest)

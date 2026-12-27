@@ -479,7 +479,7 @@ impl GlossaryVault {
             .iter()
             .find(|r| {
                 r.scope == GlossaryScope::Workspace
-                    && r.term.eq_ignore_ascii_case(term)
+                    && r.term.to_lowercase() == term.to_lowercase()
                     && r.file_path.starts_with(&vault_dir)
             })
             .cloned();

@@ -257,7 +257,7 @@ impl ArtifactStore {
         &self,
         revision: &ArtifactRevision,
     ) -> Result<String, WorkspaceError> {
-        let path = self.store_dir.join(&revision.snapshot_rel);
+        let path = crate::sandbox::join_safe_rel(&self.store_dir, &revision.snapshot_rel)?;
         fs::read_to_string(&path).map_err(|err| WorkspaceError::from_io(&path, err))
     }
 

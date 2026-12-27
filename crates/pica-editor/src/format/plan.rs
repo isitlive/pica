@@ -100,6 +100,7 @@ fn plan_top_level_indices(
     };
     let mut groups = Vec::new();
     let count = tree.top_level_count();
+    let mut prev_idx: Option<usize> = None;
     for &idx in indices {
         let Some(block) = tree.top_level_block(idx) else {
             continue;
@@ -108,6 +109,7 @@ fn plan_top_level_indices(
         if options.isolate_display_blocks {
             if idx > 0
                 && !whole_document
+                && prev_idx != Some(idx - 1)
                 && let Some(prev) = tree.top_level_block(idx - 1)
             {
                 spacing::isolate_display_block_pair(&mut planner.sink, &prev, &block, eol);
@@ -118,6 +120,7 @@ fn plan_top_level_indices(
                 spacing::isolate_display_block_pair(&mut planner.sink, &block, &next, eol);
             }
         }
+        prev_idx = Some(idx);
         let edits = planner.sink.take();
         if !edits.is_empty() {
             groups.push(edits);

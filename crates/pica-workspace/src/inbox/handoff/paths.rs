@@ -135,7 +135,7 @@ pub(super) fn select_initial_target_rel(
             Ok((wp.as_str().to_owned(), 1))
         }
         TargetCollisionPolicy::AutoSuffix => {
-            let mut last_abs = target_root.join(&first_rel);
+            let mut last_abs = crate::sandbox::join_workspace_rel(target_root, &first_rel);
             for attempt in 1..=DEFAULT_MAX_NAME_ATTEMPTS {
                 let candidate_rel = compose_target_rel(target_dir, stem, ext, attempt);
                 let wp = sandbox::resolve(target_root, &candidate_rel)?;

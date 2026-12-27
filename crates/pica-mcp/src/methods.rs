@@ -8,7 +8,7 @@ use std::path::PathBuf;
 use pica_buffer::Revision;
 use pica_workspace::WorkspacePath;
 use serde::Deserialize;
-use serde_json::{Map, Value, json};
+use serde_json::{Value, json};
 
 use crate::activity::{AgentTouch, ConcurrentAgentWarning, workspace_touch};
 use crate::clock;

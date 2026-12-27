@@ -366,8 +366,10 @@ pub(super) fn find_rule_matches_in_slice(
                             inner_text: inner.to_owned(),
                         });
                     }
+                    pos = full_end;
+                } else {
+                    pos = next_char_boundary(text, open_start + start.len());
                 }
-                pos = full_end;
             }
         }
         CompiledInlineMatcher::Regex(re) => {

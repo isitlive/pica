@@ -121,7 +121,7 @@ impl AssetLedger {
             .map_err(|err| WorkspaceError::from_io(workspace_root, err))?;
         let wp = sandbox::resolve(&root, vault_dir)?;
         let vault = sandbox::check_real(&root, &wp, Path::new(wp.as_str()))?;
-        if vault != root.join(wp.as_str()) {
+        if vault != sandbox::join_workspace_rel(&root, wp.as_str()) {
             return Err(WorkspaceError::InvalidPath {
                 path: vault_dir.into(),
                 reason: "media vault must not redirect to another directory",

@@ -273,7 +273,7 @@ impl WorkspaceIndex {
         };
         if paths
             .iter()
-            .any(|path| snapshot.root.join(path.as_str()).is_dir())
+            .any(|path| crate::sandbox::join_workspace_rel(&snapshot.root, path.as_str()).is_dir())
         {
             *self = Self::build(snapshot);
             return;
@@ -289,7 +289,11 @@ impl WorkspaceIndex {
                     let indexed = index_document(snapshot, &document);
                     self.documents.insert(indexed.path.clone(), indexed);
                 }
-                None if snapshot.root.join(changed.as_str()).is_file() => {
+                None if crate::sandbox::join_workspace_rel(&snapshot.root, changed.as_str())
+                    .is_file()
+                    && crate::tree::is_listed(&snapshot.root, &snapshot.config, changed)
+                        .unwrap_or(false) =>
+                {
                     self.skipped.push(changed.clone());
                 }
                 None => {}

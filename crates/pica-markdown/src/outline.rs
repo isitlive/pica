@@ -203,7 +203,7 @@ fn preview_into(
 /// Appends the plain text of resolved inline content to `out`.
 ///
 /// Recursion follows inline nesting, which the inline parser caps.
-fn plain_text(
+pub(crate) fn plain_text(
     source: &(impl TextSource + ?Sized),
     node: &RedNode,
     out: &mut String,

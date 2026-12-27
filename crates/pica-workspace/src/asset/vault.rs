@@ -315,7 +315,7 @@ fn scan_media_vault_internal(
         .map_err(|error| WorkspaceError::from_io(workspace_root, error))?;
     let vault_path = sandbox::resolve(&root, vault_dir)?;
     let vault_abs = sandbox::check_real(&root, &vault_path, Path::new(vault_path.as_str()))?;
-    if vault_abs != root.join(vault_path.as_str()) {
+    if vault_abs != sandbox::join_workspace_rel(&root, vault_path.as_str()) {
         return Err(WorkspaceError::InvalidPath {
             path: vault_dir.into(),
             reason: "media vault must not redirect to another directory",
@@ -567,7 +567,11 @@ pub(super) fn hash_file_sha256(path: &Path) -> std::io::Result<String> {
     let mut hasher = Sha256::new();
     let mut buf = [0_u8; 32 * 1024];
     loop {
-        let n = file.read(&mut buf)?;
+        let n = match file.read(&mut buf) {
+            Ok(n) => n,
+            Err(err) if err.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(err) => return Err(err),
+        };
         if n == 0 {
             break;
         }

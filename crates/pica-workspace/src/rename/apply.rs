@@ -217,6 +217,7 @@ impl WorkspaceSession {
                     Timestamp::default(),
                 )
                 .map_err(|error| session_error(path, error))?;
+            self.diagnostics_cache.invalidate_path(path);
             return Ok(Some(id));
         }
         let real = self.checked_real(path)?;

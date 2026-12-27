@@ -503,7 +503,11 @@ fn copy_file(
         if cancel.is_cancelled() {
             return Err(std::io::Error::other("operation cancelled"));
         }
-        let len = input.read(&mut buffer)?;
+        let len = match input.read(&mut buffer) {
+            Ok(n) => n,
+            Err(err) if err.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(err) => return Err(err),
+        };
         if len == 0 {
             break;
         }

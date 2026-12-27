@@ -1,7 +1,7 @@
 //! `pica format`: CST-verified Level 1/2 formatting with `--live`, `--stdin`,
 //! `--block-ref`, `--level 1|2`, and optional `--cjk-spacing`.
 
-use std::io::{BufRead, Read as _, Write};
+use std::io::{BufRead, Write};
 
 use pica_buffer::{BufferMetadata, TextSource, Timestamp, Transaction};
 use pica_editor::DocumentSession;

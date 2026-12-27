@@ -149,7 +149,8 @@ pub(super) fn commit_target_note_noclobber(
         }
         TargetCollisionPolicy::AutoSuffix => {
             let mut cached = build_rewritten_bytes(plan, initial_target_wp);
-            let mut last_candidate_abs = canonical_target_root.join(initial_target_wp.as_str());
+            let mut last_candidate_abs =
+                sandbox::join_workspace_rel(canonical_target_root, initial_target_wp.as_str());
             for attempt in plan.initial_attempt..=DEFAULT_MAX_NAME_ATTEMPTS {
                 let candidate_rel = compose_target_rel(
                     &plan.target_dir,

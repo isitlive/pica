@@ -61,7 +61,11 @@ pub fn copy_hashed(
         if cancelled() {
             return Err(CopyError::Cancelled);
         }
-        let read = reader.read(&mut buffer).map_err(CopyError::Read)?;
+        let read = match reader.read(&mut buffer) {
+            Ok(n) => n,
+            Err(err) if err.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(err) => return Err(CopyError::Read(err)),
+        };
         if read == 0 {
             return Ok(Copied {
                 bytes,

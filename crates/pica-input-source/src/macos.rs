@@ -257,6 +257,7 @@ fn unregister_centers() {
 
 pub(crate) struct MacOsWatcher {
     id: u64,
+    _not_send_sync: std::marker::PhantomData<*mut ()>,
 }
 
 impl MacOsWatcher {
@@ -279,7 +280,10 @@ impl MacOsWatcher {
         if should_register {
             register_centers();
         }
-        Some(Self { id })
+        Some(Self {
+            id,
+            _not_send_sync: std::marker::PhantomData,
+        })
     }
 }
 

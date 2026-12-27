@@ -211,7 +211,7 @@ pub fn media_gc_due(
     let vault = sandbox::resolve(&root, vault_dir)?;
     let dir = sandbox::check_real(&root, &vault, Path::new(vault.as_str()))?;
     let now = now_unix_secs();
-    Ok(dir == root.join(vault.as_str())
+    Ok(dir == sandbox::join_workspace_rel(&root, vault.as_str())
         && visit_vault_files(&root, &dir, &mut |_, _, _, modified| {
             now.saturating_sub(modified) >= min_age_secs
         }))

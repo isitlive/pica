@@ -259,11 +259,18 @@ fn strip_tui_gutters(raw: &str) -> String {
             if i - start >= 2 {
                 for line in &lines[start..i] {
                     let (_, rest) = tui_gutter_prefix(line).unwrap_or(("", *line));
-                    let clean = rest
+                    let (body, cr) = match rest.strip_suffix('\r') {
+                        Some(b) => (b, "\r"),
+                        None => (rest, ""),
+                    };
+                    let clean = body
                         .strip_suffix(" │")
-                        .or_else(|| rest.strip_suffix(" ┃"))
-                        .unwrap_or(rest);
-                    out.push(clean.to_owned());
+                        .or_else(|| body.strip_suffix(" ┃"))
+                        .unwrap_or(body);
+                    let mut owned = String::with_capacity(clean.len() + cr.len());
+                    owned.push_str(clean);
+                    owned.push_str(cr);
+                    out.push(owned);
                 }
             } else {
                 for line in &lines[start..i] {
@@ -276,6 +283,24 @@ fn strip_tui_gutters(raw: &str) -> String {
         }
     }
     out.join("\n")
+}
+
+fn has_closing_backtick_run(bytes: &[u8], from: usize, count: usize) -> bool {
+    let mut i = from;
+    while i < bytes.len() {
+        if bytes[i] == b'`' {
+            let start = i;
+            while i < bytes.len() && bytes[i] == b'`' {
+                i += 1;
+            }
+            if i - start == count {
+                return true;
+            }
+        } else {
+            i += 1;
+        }
+    }
+    false
 }
 
 fn convert_latex_brackets_outside_code(input: &str) -> String {
@@ -319,7 +344,9 @@ fn convert_latex_brackets_outside_code(input: &str) -> String {
             }
             let count = i - start;
             if in_code_ticks == 0 {
-                in_code_ticks = count;
+                if has_closing_backtick_run(bytes, i, count) {
+                    in_code_ticks = count;
+                }
             } else if in_code_ticks == count {
                 in_code_ticks = 0;
             }

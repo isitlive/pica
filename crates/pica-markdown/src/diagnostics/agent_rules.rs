@@ -155,7 +155,7 @@ pub(super) fn analyse_inline_math<S: TextSource + ?Sized>(
     let single_dollar = math_node
         .children()
         .find_map(|child| match child {
-            RedElement::Node(node) if node.kind() == SyntaxKind::OpenMathFence => {
+            RedElement::Node(node) if node.kind() == SyntaxKind::OpenMathDelim => {
                 Some(text_without_prefixes(ctx.source, &node) == "$")
             }
             _ => None,
