@@ -465,11 +465,25 @@ impl FilesPanel {
     }
 }
 
-pub(super) fn format_workspace_error(error: &pica_workspace::WorkspaceError) -> String {
+pub(in crate::files_panel) fn format_workspace_error(
+    error: &pica_workspace::WorkspaceError,
+) -> String {
+    use pica_workspace::WorkspaceError;
+    let name = |path: &std::path::Path| {
+        path.file_name()
+            .unwrap_or(path.as_os_str())
+            .to_string_lossy()
+            .into_owned()
+    };
     match error {
-        pica_workspace::WorkspaceError::DocumentOpen { .. } => {
-            crate::i18n::tr("files.err_document_open")
+        WorkspaceError::AlreadyExists { path } => {
+            crate::i18n::tr_fmt!("files.err_name_taken",name=>name(path))
         }
+        WorkspaceError::NotFound { path } => {
+            crate::i18n::tr_fmt!("files.err_missing",name=>name(path))
+        }
+        WorkspaceError::ReadOnly { .. } => crate::i18n::tr("files.err_read_only"),
+        WorkspaceError::DocumentOpen { .. } => crate::i18n::tr("files.err_document_open"),
         other => other.to_string(),
     }
 }

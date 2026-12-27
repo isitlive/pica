@@ -476,6 +476,16 @@ pub(crate) fn format_duration_human(seconds: u64) -> String {
     }
 }
 
+/// Short durations already express a bound (“< 1 min”).
+pub(super) fn status_reading_time(seconds: u64) -> String {
+    let duration = format_duration_human(seconds);
+    if seconds < 60 {
+        duration
+    } else {
+        tr_fmt!("status.estimated_read", duration => duration)
+    }
+}
+
 /// Formats the concise bottom status bar word count readout.
 #[must_use]
 pub(crate) fn format_status_word_count(wc: ActiveDocWordCount, compact: bool) -> String {
@@ -488,6 +498,6 @@ pub(crate) fn format_status_word_count(wc: ActiveDocWordCount, compact: bool) ->
     if compact || wc.total.words == 0 {
         return tr_fmt!("status.word_count_short", count => words_str);
     }
-    let read_str = format_duration_human(wc.total.reading_seconds);
+    let read_str = status_reading_time(wc.total.reading_seconds);
     tr_fmt!("status.word_count_with_read", count => words_str, read => read_str)
 }

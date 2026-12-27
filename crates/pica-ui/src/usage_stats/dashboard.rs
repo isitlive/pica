@@ -631,7 +631,7 @@ pub(crate) fn status_word_count_chip<S: 'static>(
     on_press: impl Fn(&mut S, &mut rune::Tx) + 'static,
 ) -> El {
     let label = format_status_word_count(wc, compact);
-    let tip = tr_fmt!("status.word_count_tooltip", words => format_grouped(wc.total.words as u64), chars => format_grouped(wc.total.chars_no_ws as u64), lines => format_grouped(wc.total.lines as u64), read => format_duration_human(wc.total.reading_seconds));
+    let tip = tr_fmt!("status.word_count_tooltip", words => format_grouped(wc.total.words as u64), chars => format_grouped(wc.total.chars_no_ws as u64), lines => format_grouped(wc.total.lines as u64), read => super::text_stats::status_reading_time(wc.total.reading_seconds));
     button_base(key, tip.clone(), theme)
         .help(tip)
         .h(20.0)

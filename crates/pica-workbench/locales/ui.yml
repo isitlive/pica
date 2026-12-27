@@ -925,6 +925,15 @@ files:
   delete_failed:
     en: "Cannot delete %{path}: %{error}"
     zh-CN: "无法删除 %{path}：%{error}"
+  err_name_taken:
+    en: "“%{name}” already exists. Choose a different name."
+    zh-CN: "“%{name}”已存在，请换个名称。"
+  err_missing:
+    en: "“%{name}” could not be found. Refresh the file list and try again."
+    zh-CN: "找不到“%{name}”，请刷新文件列表后重试。"
+  err_read_only:
+    en: "This item is read-only. Check write permissions and try again."
+    zh-CN: "此项为只读，请检查写入权限后重试。"
   err_document_open:
     en: "this document is open — close its tab first"
     zh-CN: "该文档正在打开，请先关闭对应标签页"
@@ -1417,13 +1426,16 @@ status:
     zh-CN: "%{count} 字"
   word_count_with_read:
     en: "%{count} words · %{read}"
-    zh-CN: "%{count} 字 · 约 %{read}"
+    zh-CN: "%{count} 字 · %{read}"
+  estimated_read:
+    en: "%{duration}"
+    zh-CN: "约 %{duration}"
   word_count_selected:
     en: "%{selected} / %{total} words"
     zh-CN: "已选 %{selected} / %{total} 字"
   word_count_tooltip:
-    en: "%{words} words · %{chars} chars · %{lines} lines · ~%{read} read (click for Statistics)"
-    zh-CN: "%{words} 字 · %{chars} 字符 · %{lines} 行 · 预计阅读 %{read}（点击查看详细统计）"
+    en: "%{words} words · %{chars} chars · %{lines} lines · %{read} read (click for Statistics)"
+    zh-CN: "%{words} 字 · %{chars} 字符 · %{lines} 行 · 阅读 %{read}（点击查看详细统计）"
   workspace_problems:
     en: "Workspace Problems"
     zh-CN: "工作区问题"

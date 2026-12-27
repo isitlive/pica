@@ -545,3 +545,38 @@ fn refresh_changes_preserves_untouched_site_front_matter_and_reloads_config_only
     panel.refresh_site_marks_for_changes(&pica_workspace::FileChanges::Rescan, &session);
     assert!(panel.site.front_matter.is_empty());
 }
+
+#[test]
+fn duplicate_rename_retains_the_input_and_both_files_with_a_localized_message() {
+    for (locale, hint) in [
+        ("en", "“note.md” already exists. Choose a different name."),
+        ("zh-CN", "“note.md”已存在，请换个名称。"),
+    ] {
+        let _locale = crate::i18n::with_test_locale(locale);
+        let (dir, mut session) = seeded_workspace();
+        std::fs::write(dir.path().join("notes/note.md"), "Existing").unwrap();
+        let mut panel = FilesPanel::new(&session, false);
+        panel.start_rename(session.resolve("notes/b.md").unwrap());
+        panel.dialog_input = TextEdit::new("note.md");
+        assert!(panel.confirm_rename(&mut session).is_empty());
+        let Some(FilesDialog::Rename(state)) = panel.dialog() else {
+            panic!("rename closed")
+        };
+        let message = state.error.as_deref().unwrap();
+        assert!(message.contains(hint), "{message}");
+        assert_eq!(panel.dialog_input_text(), "note.md");
+        for (name, expected) in [("b.md", "# B\n"), ("note.md", "Existing")] {
+            assert_eq!(
+                std::fs::read_to_string(dir.path().join("notes").join(name)).unwrap(),
+                expected
+            );
+        }
+        panel.dialog_input = TextEdit::new("free.md");
+        panel.confirm_rename(&mut session);
+        assert!(panel.dialog().is_none());
+        assert_eq!(
+            std::fs::read_to_string(dir.path().join("notes/free.md")).unwrap(),
+            "# B\n"
+        );
+    }
+}
