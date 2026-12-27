@@ -65,13 +65,8 @@ impl TokenScope {
     }
 }
 
-/// Classifies the minimum [`TokenScope`] required to execute a control-plane
-/// command over `POST /v1/rpc`.
-///
-/// Uses a default-deny policy for `ReadOnly`: only explicitly read-only query
-/// commands are permitted under [`TokenScope::ReadOnly`]; owner/lifecycle
-/// operations require [`TokenScope::Owner`]; all other (mutating/unknown)
-/// commands require at least [`TokenScope::Agent`].
+/// Minimum [`TokenScope`] required to execute `command` over `POST /v1/rpc`.
+/// Default-deny for `ReadOnly`: unknown/mutating commands require `Agent`.
 #[must_use]
 pub fn required_scope_for_command(command: &str) -> TokenScope {
     if matches!(
@@ -103,8 +98,9 @@ pub fn required_scope_for_command(command: &str) -> TokenScope {
             | "proposal_list"
             | "proposal_get"
             | "pica_guide"
-    ) || matches!(command, "cow_status" | "cow_read")
-        || command.starts_with("read_")
+            | "cow_status"
+            | "cow_read"
+    ) || command.starts_with("read_")
         || command.starts_with("get_")
         || command.starts_with("list_")
     {

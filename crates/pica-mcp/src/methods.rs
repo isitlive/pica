@@ -372,7 +372,7 @@ impl McpServer {
     /// attaching pagination/narrowing guidance when truncated.
     #[must_use]
     pub fn cap_response(&self, value: Value) -> Value {
-        cap_response_value(value, self.config.max_response_chars)
+        crate::response_cap::cap_response_value(value, self.config.max_response_chars)
     }
 
     /// On-demand self-documentation of available Pica CLI/control-plane commands.
@@ -522,88 +522,79 @@ impl McpServer {
         self.proposals.discard_pending(created_proposals);
         self.agent_changes.truncate(agent_changes_start);
         for step in rollback_stack.into_iter().rev() {
-            // If this step renamed `from -> to`, reverse the rename through
-            // `WorkspaceSession::rename` first so any open (and possibly dirty)
-            // document retains its live buffer, undo history, and `DocumentId`.
-            if let Some((from_rel, to_rel)) = &step.rename_pair {
-                let from_disk = self.workspace.root().join(from_rel.as_str());
-                let to_disk = self.workspace.root().join(to_rel.as_str());
-                if to_disk.exists() && !from_disk.exists() {
-                    let _ = self.workspace.rename(to_rel, from_rel);
-                }
+            if let Some((from_rel, to_rel)) = &step.rename_pair
+                && self.workspace.root().join(to_rel.as_str()).exists()
+                && !self.workspace.root().join(from_rel.as_str()).exists()
+            {
+                let _ = self.workspace.rename(to_rel, from_rel);
             }
             for pre in step.pre_states {
-                if !pre.existed_on_disk {
-                    if let Some(id) = self.workspace.find_open(&pre.rel) {
-                        let _ = self.workspace.close_document(id);
-                    }
-                    let _ = std::fs::remove_file(&pre.disk_path);
-                    continue;
-                }
-
-                // Undo committed in-memory transactions until text matches pre-op snapshot.
-                if let Some(id) = self.workspace.find_open(&pre.rel) {
-                    if let Some(pre_text) = &pre.pre_text
-                        && let Some(doc) = self.workspace.document_mut(id)
-                        && doc.revision() != pre.pre_revision.unwrap_or_else(|| doc.revision())
-                    {
-                        for _ in 0..64 {
-                            if doc.text().to_string() == *pre_text {
-                                break;
-                            }
-                            match doc.undo(None) {
-                                Ok(Some(_)) => {}
-                                _ => break,
-                            }
-                        }
-                    }
-                    if let Some(bytes) = &pre.disk_bytes {
-                        let disk_changed =
-                            std::fs::read(&pre.disk_path).ok().as_deref() != Some(bytes.as_slice());
-                        if disk_changed {
-                            if self
-                                .workspace
-                                .restore_document_disk_bytes(id, bytes)
-                                .is_err()
-                            {
-                                let _ = std::fs::write(&pre.disk_path, bytes);
-                            }
-                            if !pre.was_dirty && step.command == "doc_rename" {
-                                let _ = self.workspace.reconcile_with_disk(id);
-                            }
-                        }
-                    }
-                    if let Some(doc) = self.workspace.document_mut(id) {
-                        if !pre.was_dirty
-                            && pre.pre_text.as_deref() == Some(doc.text().to_string().as_str())
-                        {
-                            let rev = doc.revision();
-                            doc.mark_saved_at(rev);
-                        } else if pre.was_dirty
-                            && let Some(saved_rev) = pre.pre_saved_revision
-                        {
-                            doc.mark_saved_at(saved_rev);
-                        }
-                    }
-                    if !pre.was_open && !pre.was_dirty {
-                        let _ = self.workspace.close_document(id);
-                    }
-                } else if let Some(bytes) = &pre.disk_bytes {
-                    let disk_changed =
-                        std::fs::read(&pre.disk_path).ok().as_deref() != Some(bytes.as_slice());
-                    if disk_changed {
-                        if let Some(parent) = pre.disk_path.parent() {
-                            let _ = std::fs::create_dir_all(parent);
-                        }
-                        let _ = std::fs::write(&pre.disk_path, bytes);
-                    }
-                    if pre.was_open {
-                        let _ = self.workspace.open_document(&pre.rel);
-                    }
-                }
+                self.restore_pre_op_state(&step.command, pre);
             }
         }
         self.tidy();
+    }
+
+    fn restore_pre_op_state(&mut self, command: &str, pre: PreOpFileState) {
+        if !pre.existed_on_disk {
+            if let Some(id) = self.workspace.find_open(&pre.rel) {
+                let _ = self.workspace.close_document(id);
+            }
+            let _ = std::fs::remove_file(&pre.disk_path);
+            return;
+        }
+        if let Some(id) = self.workspace.find_open(&pre.rel) {
+            if let Some(pre_text) = &pre.pre_text
+                && let Some(doc) = self.workspace.document_mut(id)
+                && pre.pre_revision != Some(doc.revision())
+            {
+                for _ in 0..64 {
+                    if doc.text().to_string() == *pre_text || !matches!(doc.undo(None), Ok(Some(_)))
+                    {
+                        break;
+                    }
+                }
+            }
+            if let Some(bytes) = &pre.disk_bytes
+                && std::fs::read(&pre.disk_path).ok().as_deref() != Some(bytes.as_slice())
+            {
+                if self
+                    .workspace
+                    .restore_document_disk_bytes(id, bytes)
+                    .is_err()
+                {
+                    let _ = std::fs::write(&pre.disk_path, bytes);
+                }
+                if !pre.was_dirty && command == "doc_rename" {
+                    let _ = self.workspace.reconcile_with_disk(id);
+                }
+            }
+            if let Some(doc) = self.workspace.document_mut(id) {
+                if !pre.was_dirty
+                    && pre.pre_text.as_deref() == Some(doc.text().to_string().as_str())
+                {
+                    let rev = doc.revision();
+                    doc.mark_saved_at(rev);
+                } else if pre.was_dirty
+                    && let Some(saved_rev) = pre.pre_saved_revision
+                {
+                    doc.mark_saved_at(saved_rev);
+                }
+            }
+            if !pre.was_open && !pre.was_dirty {
+                let _ = self.workspace.close_document(id);
+            }
+        } else if let Some(bytes) = &pre.disk_bytes {
+            if std::fs::read(&pre.disk_path).ok().as_deref() != Some(bytes.as_slice()) {
+                if let Some(parent) = pre.disk_path.parent() {
+                    let _ = std::fs::create_dir_all(parent);
+                }
+                let _ = std::fs::write(&pre.disk_path, bytes);
+            }
+            if pre.was_open {
+                let _ = self.workspace.open_document(&pre.rel);
+            }
+        }
     }
 }
 
@@ -702,76 +693,4 @@ fn attach_concurrent_warnings(result: &mut Value, warnings: Vec<ConcurrentAgentW
     if !encoded.is_empty() {
         obj.insert("concurrent_agents".to_owned(), Value::Array(encoded));
     }
-}
-
-/// Caps a JSON response payload to `max_chars` characters, preserving key
-/// metadata fields and returning a valid JSON truncation envelope on UTF-8
-/// character boundaries.
-fn cap_response_value(value: Value, max_chars: usize) -> Value {
-    let serialized = value.to_string();
-    let original_chars = serialized.chars().count();
-    if max_chars == 0 || original_chars <= max_chars {
-        return value;
-    }
-
-    let notice = format!(
-        "Response truncated ({original_chars} chars > {max_chars} char budget). \
-         Narrow with doc_outline, section_slug, block_ref, line_range, or byte_offset."
-    );
-    let mut envelope = Map::new();
-    envelope.insert("truncated".to_owned(), Value::Bool(true));
-    envelope.insert("original_chars".to_owned(), json!(original_chars));
-    envelope.insert("max_response_chars".to_owned(), json!(max_chars));
-    envelope.insert("notice".to_owned(), Value::String(notice));
-    if let Some(obj) = value.as_object() {
-        for key in [
-            "path",
-            "revision",
-            "total_lines",
-            "next_offset",
-            "concurrent_agents",
-            "status",
-            "dry_run",
-            "atomic",
-            "all_succeeded",
-            "completed",
-            "total",
-        ] {
-            if let Some(val) = obj.get(key) {
-                envelope.insert(key.to_owned(), val.clone());
-            }
-        }
-    }
-
-    let base_len = Value::Object(envelope.clone()).to_string().chars().count();
-    let overhead = 24;
-    if max_chars > base_len + overhead {
-        let mut preview_chars = max_chars - base_len - overhead;
-        loop {
-            let excerpt: String = serialized.chars().take(preview_chars).collect();
-            let mut candidate = envelope.clone();
-            candidate.insert("excerpt".to_owned(), Value::String(excerpt));
-            let candidate_val = Value::Object(candidate);
-            let actual_len = candidate_val.to_string().chars().count();
-            if actual_len <= max_chars {
-                return candidate_val;
-            }
-            if preview_chars == 0 {
-                break;
-            }
-            let excess = actual_len - max_chars;
-            preview_chars = preview_chars.saturating_sub(excess.max(preview_chars / 4).max(1));
-        }
-    }
-
-    let fallback_val = Value::Object(envelope);
-    if fallback_val.to_string().chars().count() <= max_chars {
-        return fallback_val;
-    }
-
-    json!({
-        "truncated": true,
-        "original_chars": original_chars,
-        "max_response_chars": max_chars,
-    })
 }

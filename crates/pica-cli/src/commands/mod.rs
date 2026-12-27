@@ -36,6 +36,7 @@ pub mod comment;
 pub mod control;
 mod control_verify;
 pub mod daemon;
+mod daemon_peer;
 pub mod export;
 pub mod export_site;
 pub mod format;

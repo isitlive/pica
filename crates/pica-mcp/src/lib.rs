@@ -31,6 +31,7 @@ mod methods;
 mod policy;
 mod preview;
 mod proposal;
+mod response_cap;
 mod revision;
 mod sections;
 mod server;

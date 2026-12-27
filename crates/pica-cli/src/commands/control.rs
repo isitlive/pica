@@ -358,45 +358,15 @@ fn dispatch_daemon_or_headless(
             code,
             message,
             hint,
-        }) => {
-            if code == "STALE_REF" {
-                let payload = hint
-                    .as_deref()
-                    .and_then(|raw| serde_json::from_str::<Value>(raw).ok())
-                    .filter(Value::is_object)
-                    .unwrap_or_else(|| {
-                        json!({
-                            "code": "STALE_REF",
-                            "stale_ref": true,
-                            "message": message,
-                        })
-                    });
-                Err(ControlDispatchError::StaleRef(payload))
-            } else if code == "VERIFY_FAILED" {
-                let raw = hint.as_deref().unwrap_or(&message);
-                Err(ControlDispatchError::VerifyFailed(
-                    parse_verify_failed_payload(raw),
-                ))
-            } else {
-                Err(ControlDispatchError::Cli(CliError::CommandFailed {
-                    code,
-                    message,
-                }))
-            }
-        }
-        Err(err)
-            if matches!(err, IpcError::Unsupported)
-                || matches!(
-                    &err,
-                    IpcError::Io(io_err)
-                        if matches!(
-                            io_err.kind(),
-                            std::io::ErrorKind::NotFound | std::io::ErrorKind::ConnectionRefused
-                        )
-                ) =>
+        }) => Err(map_remote_control_error(code, message, hint)),
+        Err(IpcError::Unsupported) => Ok((run_headless_command(conn, command, args)?, false)),
+        Err(IpcError::Io(io_err))
+            if matches!(
+                io_err.kind(),
+                std::io::ErrorKind::NotFound | std::io::ErrorKind::ConnectionRefused
+            ) =>
         {
-            let data = run_headless_command(conn, command, args)?;
-            Ok((data, false))
+            Ok((run_headless_command(conn, command, args)?, false))
         }
         Err(err) => Err(ControlDispatchError::Cli(CliError::Ipc(err))),
     }
@@ -477,31 +447,32 @@ fn dispatch_live_or_headless_detailed(
         }) => {
             if !conn.live && matches!(code.as_str(), "workspace_mismatch" | "no_workspace") {
                 dispatch_daemon_or_headless(conn, &ws, command, args)
-            } else if code == "STALE_REF" {
-                let payload = hint
-                    .as_deref()
-                    .and_then(|raw| serde_json::from_str::<Value>(raw).ok())
-                    .filter(Value::is_object)
-                    .unwrap_or_else(|| {
-                        json!({
-                            "code": "STALE_REF",
-                            "stale_ref": true,
-                            "message": message,
-                        })
-                    });
-                Err(ControlDispatchError::StaleRef(payload))
-            } else if code == "VERIFY_FAILED" {
-                let raw = hint.as_deref().unwrap_or(&message);
-                Err(ControlDispatchError::VerifyFailed(
-                    parse_verify_failed_payload(raw),
-                ))
             } else {
-                Err(ControlDispatchError::Cli(CliError::CommandFailed {
-                    code,
-                    message,
-                }))
+                Err(map_remote_control_error(code, message, hint))
             }
         }
+    }
+}
+
+fn map_remote_control_error(
+    code: String,
+    message: String,
+    hint: Option<String>,
+) -> ControlDispatchError {
+    if code == "STALE_REF" {
+        let fallback = json!({ "code": "STALE_REF", "stale_ref": true, "message": message });
+        ControlDispatchError::StaleRef(
+            hint.as_deref()
+                .and_then(|raw| serde_json::from_str::<Value>(raw).ok())
+                .filter(Value::is_object)
+                .unwrap_or(fallback),
+        )
+    } else if code == "VERIFY_FAILED" {
+        ControlDispatchError::VerifyFailed(parse_verify_failed_payload(
+            hint.as_deref().unwrap_or(&message),
+        ))
+    } else {
+        ControlDispatchError::Cli(CliError::CommandFailed { code, message })
     }
 }
 

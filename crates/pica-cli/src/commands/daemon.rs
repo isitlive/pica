@@ -12,15 +12,15 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
 use std::thread;
 use std::time::{Duration, Instant};
 
 use pica_ipc::{
-    ChannelHttpHandler, ClientKind, Endpoint, EventBroadcaster, EventRing, HostHttpConfig,
-    HostRequest, HttpServerConfig, IpcClient, IpcError, LocalHttpServer, Request, Response,
-    SingleInstance, redact_sensitive_json,
+    ChannelHttpHandler, Endpoint, EventBroadcaster, EventRing, HostHttpConfig, HostRequest,
+    HttpServerConfig, IpcClient, IpcError, LocalHttpServer, Response, SingleInstance,
+    redact_sensitive_json,
 };
 use pica_mcp::{WarmWorkspace as CoreWarmWorkspace, WarmWorkspaceEvent};
 use serde_json::{Value, json};
@@ -34,7 +34,6 @@ use crate::error::CliError;
 use crate::output::write_json_pretty;
 
 const MAX_DAEMON_EVENTS: usize = 256;
-const MAX_CONCURRENT_PEERS: usize = 64;
 const STARTUP_WAIT: Duration = Duration::from_secs(5);
 const STOP_WAIT: Duration = Duration::from_secs(3);
 
@@ -550,54 +549,8 @@ pub(crate) fn run_serve(
         let _ = state.get_or_open(&canonical);
     }
 
-    let shutdown_bg = Arc::clone(&shutdown);
-    let active_peers = Arc::new(AtomicUsize::new(0));
-    let tx_accept = tx.clone();
-    let acceptor = thread::Builder::new()
-        .name("pica-daemon-accept".to_owned())
-        .spawn(move || {
-            while !shutdown_bg.load(Ordering::Acquire) {
-                let pending = match listener.accept_blocking() {
-                    Ok(pending) => pending,
-                    Err(_) => {
-                        if shutdown_bg.load(Ordering::Acquire) {
-                            break;
-                        }
-                        thread::sleep(Duration::from_millis(15));
-                        continue;
-                    }
-                };
-                if shutdown_bg.load(Ordering::Acquire) {
-                    break;
-                }
-                if active_peers.load(Ordering::Acquire) >= MAX_CONCURRENT_PEERS {
-                    drop(pending);
-                    thread::sleep(Duration::from_millis(5));
-                    continue;
-                }
-                active_peers.fetch_add(1, Ordering::AcqRel);
-                let active_peer = Arc::clone(&active_peers);
-                let tx_peer = tx_accept.clone();
-                let shutdown_peer = Arc::clone(&shutdown_bg);
-                let spawned = thread::Builder::new()
-                    .name("pica-daemon-peer".to_owned())
-                    .spawn(move || {
-                        struct PeerGuard(Arc<AtomicUsize>);
-                        impl Drop for PeerGuard {
-                            fn drop(&mut self) {
-                                self.0.fetch_sub(1, Ordering::AcqRel);
-                            }
-                        }
-                        let _guard = PeerGuard(active_peer);
-                        handle_daemon_peer(pending, &tx_peer, &shutdown_peer);
-                    });
-                if spawned.is_err() {
-                    active_peers.fetch_sub(1, Ordering::AcqRel);
-                }
-            }
-            drop(listener);
-        })
-        .map_err(|err| CliError::io("spawning daemon acceptor thread", err))?;
+    let acceptor =
+        super::daemon_peer::spawn_daemon_acceptor(listener, tx.clone(), Arc::clone(&shutdown))?;
 
     loop {
         match rx.recv_timeout(Duration::from_millis(150)) {
@@ -637,73 +590,6 @@ pub(crate) fn run_serve(
     endpoint.wake();
     let _ = acceptor.join();
     Ok(Outcome::Success)
-}
-
-fn handle_daemon_peer(
-    pending: pica_ipc::PendingConnection,
-    tx: &mpsc::Sender<HostRequest>,
-    shutdown: &Arc<AtomicBool>,
-) {
-    let Ok(mut conn) = pending.handshake() else {
-        return;
-    };
-    let kind = conn.kind();
-    let handshake_ws = conn.workspace().map(Path::to_path_buf);
-
-    while !shutdown.load(Ordering::Acquire) {
-        let Ok(Some(req)) = conn.receive() else {
-            break;
-        };
-        match (kind, req) {
-            (
-                ClientKind::Cli,
-                Request::Command {
-                    workspace,
-                    command,
-                    args,
-                    client,
-                    mode,
-                },
-            ) => {
-                let is_stop = matches!(command.as_str(), "daemon_stop" | "shutdown" | "stop");
-                let (reply_tx, reply_rx) = mpsc::sync_channel::<Response>(1);
-                if tx
-                    .send(HostRequest {
-                        workspace: workspace.or_else(|| handshake_ws.clone()),
-                        command,
-                        args,
-                        client: client.unwrap_or_else(|| "pica-cli".to_owned()),
-                        mode,
-                        scope: None,
-                        reply_tx,
-                    })
-                    .is_err()
-                {
-                    break;
-                }
-                match reply_rx.recv_timeout(Duration::from_secs(180)) {
-                    Ok(response) => {
-                        if conn.respond(&response).is_err() || is_stop {
-                            break;
-                        }
-                    }
-                    Err(_) => {
-                        let _ = conn.respond(&Response::error(
-                            "timeout",
-                            "daemon timed out processing request",
-                        ));
-                        break;
-                    }
-                }
-            }
-            _ => {
-                let _ = conn.respond(&Response::error(
-                    "invalid_request",
-                    "daemon only accepts CLI control-plane commands",
-                ));
-            }
-        }
-    }
 }
 
 struct DaemonState {
@@ -893,7 +779,11 @@ impl WarmWorkspace {
             Ok(data) => {
                 let payload = if matches!(
                     command,
-                    "doc_read" | "doc_read_multimodal" | "doc_frontmatter" | "doc_context" | "doc_ast"
+                    "doc_read"
+                        | "doc_read_multimodal"
+                        | "doc_frontmatter"
+                        | "doc_context"
+                        | "doc_ast"
                 ) {
                     data
                 } else {
