@@ -57,6 +57,7 @@ pub(crate) fn follow_document_link(
             state.with_window_mut(window_key, |window| {
                 if window.sub.active_surface == ActiveSurface::Document
                     && window.sub.dock.panes.len() == 1
+                    && window.room_for_split(window.sub.dock.active_pane)
                 {
                     let active = window.sub.dock.active_pane;
                     if window
@@ -404,6 +405,7 @@ impl crate::state::WindowState {
         }
         self.sub.begin_navigation();
         self.sub.dock.active_pane = slot;
+        self.reveal_active_pane(tx);
         self.visual_goal = None;
         self.vertical_goal = None;
         self.visual_motion_queue.cancel();
@@ -541,6 +543,7 @@ pub(crate) fn activate_pane_tab(
     state.with_window_ctx(window_key, |ctx| {
         ctx.window.sub.begin_navigation();
         let old = std::mem::replace(&mut ctx.window.sub.dock.active_pane, slot);
+        ctx.window.reveal_active_pane(tx);
         ctx.window.vertical_goal = None;
         ctx.window.visual_goal = None;
         ctx.window.visual_motion_queue.cancel();

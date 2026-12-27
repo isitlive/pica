@@ -274,6 +274,7 @@ pub fn view<S: WindowHost>(
 
 pub(crate) fn localized_reason(reason: &'static str) -> String {
     match reason {
+        PANE_WIDTH_REASON => tr("shell.split_too_narrow"),
         PANE_LIMIT_REASON => tr("shell.pane_limit"),
         SINGLE_PANE_REASON => tr("command_palette.single_pane"),
         NO_CLOSED_TABS_REASON => tr("command_palette.no_closed_tabs"),

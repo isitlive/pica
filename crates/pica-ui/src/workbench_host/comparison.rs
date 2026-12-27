@@ -143,7 +143,9 @@ impl Request {
         let pair = if let Some(pair) = self.pair {
             pair
         } else {
-            let edge = if w.sub.viewport_width - w.sub.sidebar_width < 900. {
+            let edge = if w.sub.viewport_width - w.sub.sidebar_width < 900.
+                || !w.room_for_split(self.focused)
+            {
                 rune_kit::DockEdge::Bottom
             } else {
                 rune_kit::DockEdge::Right

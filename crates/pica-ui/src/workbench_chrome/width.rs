@@ -19,7 +19,8 @@ pub(crate) fn sidebar_fits(w: &crate::state::WindowState) -> bool {
         pica_settings::SIDEBAR_WIDTH_MIN,
         pica_settings::SIDEBAR_WIDTH_MAX,
     );
-    w.sub.viewport_width >= sidebar_w + 42.0 + (columns as f32) * 240.0
+    w.sub.viewport_width
+        >= sidebar_w + 42.0 + SHELL_INSET + 2. + crate::dock::minimum_width(columns)
 }
 
 /// Whether the left workspace sidebar (`navigation-column`) is actually mounted.
@@ -128,6 +129,10 @@ pub(crate) fn estimated_pane_width(
     window: &crate::state::WindowState,
     pane_slot: Option<crate::dock::PaneSlotId>,
 ) -> f32 {
+    window.sub.dock.slot_width(pane_slot, dock_width(window))
+}
+
+pub(super) fn dock_width(window: &crate::state::WindowState) -> f32 {
     let inspector_w = right_inspector_width(window);
     let activity_w = if actions::activity_visible(window) {
         42.0
@@ -150,8 +155,36 @@ pub(crate) fn estimated_pane_width(
     };
     let (inset_l, inset_r, _, border) = document_stage_insets(window);
     let stage_chrome_x = inset_l + inset_r + border * 2.0;
-    let total_main_w =
-        (window.sub.viewport_width - activity_w - inspector_w - sidebar_w - stage_chrome_x)
-            .max(240.0);
-    window.sub.dock.slot_width(pane_slot, total_main_w)
+    (window.sub.viewport_width - activity_w - inspector_w - sidebar_w - stage_chrome_x)
+        .max(crate::dock::MIN_COLUMN)
+}
+
+impl crate::state::WindowState {
+    /// Use the available stage after the optional file rail yields to the
+    /// new column count. Do not hide the notebook inbox to make space.
+    pub(crate) fn room_for_split(&self, slot: crate::dock::PaneSlotId) -> bool {
+        let fixed = if self.sub.session_mode.is_quick_note() && !self.sub.inbox_sidebar_collapsed {
+            self.sub.inbox_sidebar_width
+        } else if actions::activity_visible(self) && !sidebar_visible(self) {
+            42.
+        } else {
+            SHELL_INSET
+        };
+        self.sub.viewport_width - fixed - SHELL_INSET - 2. >= self.sub.dock.width_after_split(slot)
+    }
+
+    pub(crate) fn reveal_active_pane(&self, tx: &mut rune::Tx) {
+        if self.sub.dock.columns() > 1
+            && dock_width(self) < crate::dock::minimum_width(self.sub.dock.columns())
+        {
+            tx.scroll_into_view_in(
+                "dock-scroll",
+                format!("{}-content", self.sub.dock.active_pane.key()),
+            );
+        }
+    }
+
+    pub(crate) fn can_split_active(&self) -> bool {
+        self.sub.dock.can_split_active() && self.room_for_split(self.sub.dock.active_pane)
+    }
 }

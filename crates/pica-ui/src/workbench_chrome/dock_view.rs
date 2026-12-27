@@ -46,7 +46,10 @@ pub(crate) fn main_surface_view(
         }
         let cells = std::cell::RefCell::new(rendered);
         let k_ratio = wk.clone();
-        return rune_kit::Dock::new(&window.sub.dock.layout, move |slot| {
+        let width = width::dock_width(window);
+        let minimum = crate::dock::minimum_width(window.sub.dock.columns());
+        let fitted = window.sub.dock.fitted_layout(width);
+        let dock = rune_kit::Dock::new(&fitted, move |slot| {
             cells
                 .borrow_mut()
                 .remove(slot)
@@ -54,14 +57,34 @@ pub(crate) fn main_surface_view(
         })
         .key(format!("workbench-dock-{window_key}"))
         .pane_key(|slot| slot.key())
-        .min_pane_size(240.0)
-        .divider_width(1.0)
+        .min_pane_size(crate::dock::MIN_COLUMN)
+        .min_applies(rune_kit::MinApplies::Changes)
+        .divider_width(crate::dock::DIVIDER)
         .divider_color(theme.rule)
         .active_divider_color(theme.accent)
         .on_ratio_change(move |s: &mut WorkbenchState, path, ratio| {
             s.with_window_mut(&k_ratio, |w| w.sub.dock.set_split_ratio(&path, ratio));
         })
         .build(&kit);
+        if width < minimum {
+            // Keep every tab on resize. The viewport can pan while the
+            // original split tree and ratios stay intact.
+            use rune_kit::ScrollBar as _;
+            let active = window.sub.dock.active_pane;
+            return row()
+                .key("dock-scroll")
+                .w_full()
+                .h_full()
+                .min_w(0.)
+                .min_h(0.)
+                .scroll_x()
+                .on_layout_tx(move |_: &mut WorkbenchState, _, tx| {
+                    tx.scroll_into_view_in("dock-scroll", format!("{}-content", active.key()));
+                })
+                .child(dock.w(minimum).min_w(minimum).shrink_by(0.))
+                .scroll_bars_xy(&kit);
+        }
+        return dock;
     }
 
     render_surface(

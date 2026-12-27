@@ -80,7 +80,8 @@ pub(super) fn mount_tab_context_menu_overlay(
     let right_tabs = pane.map_or_else(Vec::new, |p| p.tabs_to_right_of(tab));
     let all_tabs = pane.map_or_else(Vec::new, crate::dock::DockPane::all_tabs);
     let can_reopen = !window.sub.dock.closed.is_empty();
-    let can_split = window.sub.dock.can_split() && !tab.is_singleton();
+    let can_split =
+        window.sub.dock.can_split() && !tab.is_singleton() && window.room_for_split(slot);
     let export_enabled = true;
 
     let (file_rel, abs_path, md_doc_id) = match tab {

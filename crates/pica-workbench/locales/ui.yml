@@ -1710,6 +1710,9 @@ shell:
   pdf_link_no_note:
     en: "Open a Markdown note beside this PDF to insert a page link."
     zh-CN: "请先在旁边打开一篇 Markdown 笔记，再插入页码链接。"
+  split_too_narrow:
+    en: "Widen the window or close a pane to split again."
+    zh-CN: "窗口宽度不足。请拉宽窗口或关闭一个窗格后再分屏。"
   pane_limit:
     en: Close a pane before opening another split
     zh-CN: 请先关闭一个窗格，再打开新的分屏

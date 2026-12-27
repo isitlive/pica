@@ -44,6 +44,16 @@ pub(crate) fn dispatch_files_action(
             let _ = open_workspace_path_interactive(state, window_key, &path, true, tx);
         }
         FilesAction::OpenSplit(path) => {
+            if let Some(w) = state.windows.get(window_key) {
+                if !w.sub.dock.can_split() {
+                    state.toast_info(window_key, crate::i18n::tr("shell.pane_limit"), tx);
+                    return;
+                }
+                if !w.room_for_split(w.sub.dock.active_pane) {
+                    state.toast_info(window_key, crate::i18n::tr("shell.split_too_narrow"), tx);
+                    return;
+                }
+            }
             state.with_window_mut(window_key, |window| {
                 let active = window.sub.dock.active_pane;
                 if window

@@ -537,7 +537,7 @@ fn notebook_search_shortcuts_focus_inputs_without_searching_sibling_files() {
 #[test]
 fn workspace_search_keeps_focus_across_the_docked_width_threshold() {
     use crate::workspace_search::SEARCH_FIELD_KEY;
-    for (initial, next) in [(781., 900.), (782., 640.)] {
+    for (initial, next) in [(781., 900.), (782., 640.), (900., 640.)] {
         let mut rt = note();
         let doc = rt.active_doc();
         rt.press_cmd('\\');

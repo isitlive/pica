@@ -33,6 +33,7 @@ pub const LIST_KEY: &str = "command-palette-list";
 pub const EMPTY_KEY: &str = "command-palette-empty";
 /// Why document commands are unavailable.
 pub const NO_DOCUMENT_REASON: &str = "Open a Markdown document first.";
+const PANE_WIDTH_REASON: &str = "Widen the window or close a pane to split again.";
 const PANE_LIMIT_REASON: &str = "Close a pane before opening another split.";
 const SINGLE_PANE_REASON: &str = "Open another pane first.";
 const NO_CLOSED_TABS_REASON: &str = "There are no closed tabs to reopen.";
@@ -419,6 +420,9 @@ pub fn availability(state: &impl WorkbenchRead, command: CommandId) -> Result<()
     let dock = &state.window().sub.dock;
     match command {
         CommandId::SplitRight if !dock.can_split() => return Err(PANE_LIMIT_REASON),
+        CommandId::SplitRight if !state.window().room_for_split(dock.active_pane) => {
+            return Err(PANE_WIDTH_REASON);
+        }
         CommandId::SplitRight if dock.can_split_active() => return Ok(()),
         CommandId::FocusNextPane => {
             return (dock.pane_count() > 1)

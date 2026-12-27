@@ -108,3 +108,72 @@ fn command_availability_tracks_open_panes_and_recently_closed_tabs() {
     assert!(availability(&rt.state, CommandId::ReopenClosedTab).is_ok());
     assert!(availability(&rt.state, CommandId::SplitRight).is_ok());
 }
+
+#[test]
+fn splits_respect_all_column_minimums_and_reveal_the_active_pane_on_resize() {
+    use crate::commands::{CommandId, availability};
+    let mut rt = notes();
+    rt.main_win_mut().sub.sidebar_collapsed = true;
+    rt.resize_settled((640., 720.), 1.);
+    rt.focus_editor();
+    rt.press_cmd('\\');
+    rt.settle();
+    assert_eq!(rt.main_win().sub.dock.columns(), 2);
+    let slot = rt.main_win().sub.dock.active_pane;
+    assert!(availability(&rt.state, CommandId::SplitRight).is_err());
+    rt.press_cmd('\\');
+    rt.settle();
+    assert_eq!(rt.main_win().sub.dock.active_pane, slot);
+    assert_eq!(rt.main_win().sub.dock.columns(), 2);
+    assert!(rt.element(&rt.main_win().active_editor_key()).focused);
+    rt.resize_settled((1200., 720.), 1.);
+    for _ in 0..2 {
+        rt.press_cmd('\\');
+        rt.settle();
+    }
+    assert_eq!(rt.main_win().sub.dock.columns(), 4);
+    let sizes = |rt: &TestRuntime| {
+        let w = rt.main_win();
+        for slot in w.sub.dock.pane_order() {
+            let [_, _, width, _] = rt.element_rect(&format!("{}-content", slot.key()));
+            let expected = crate::workbench_chrome::estimated_pane_width(w, Some(slot));
+            assert!(
+                width >= 239.9 && (width - expected).abs() < 1.5,
+                "{slot:?}: {width} vs {expected}"
+            );
+        }
+    };
+    sizes(&rt);
+    rt.with_tx(|s, _| {
+        s.windows
+            .get_mut(MAIN_WINDOW_KEY)
+            .unwrap()
+            .sub
+            .dock
+            .set_split_ratio(&rune_kit::DockPath::root(), 0.8)
+    });
+    rt.settle();
+    sizes(&rt);
+    let stored = rt.main_win().sub.dock.layout.clone();
+    rt.resize_settled((640., 720.), 1.);
+    rt.settle();
+    sizes(&rt);
+    assert!(rt.has_key("dock-scroll"));
+    for _ in 0..4 {
+        let active = rt.main_win().sub.dock.active_pane;
+        let [x, _, w, _] = rt.element_rect(&format!("{}-content", active.key()));
+        assert!(x >= 0. && x + w <= 640., "{active:?}: {x}+{w}");
+        rt.with_tx(|s, tx| {
+            crate::workbench_host::dispatch_command_effect(
+                s,
+                MAIN_WINDOW_KEY,
+                crate::commands::CommandEffect::FocusNextPane,
+                tx,
+            )
+        });
+        rt.settle();
+    }
+    rt.resize_settled((1200., 720.), 1.);
+    sizes(&rt);
+    assert_eq!(rt.main_win().sub.dock.layout, stored);
+}

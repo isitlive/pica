@@ -343,7 +343,6 @@ pub(super) fn render_dock_pane(
         }
     };
 
-    let k_layout = wk.clone();
     let k_focus = wk.clone();
     let k_drop = wk.clone();
     col()
@@ -352,22 +351,6 @@ pub(super) fn render_dock_pane(
         .h_full()
         .min_w(0.0)
         .min_h(0.0)
-        .on_layout_tx(move |s: &mut WorkbenchState, rect, tx| {
-            let changed = s
-                .with_window_mut(&k_layout, |w| {
-                    let prev = w
-                        .sub
-                        .dock
-                        .measured_pane_widths
-                        .insert(slot, rect[2])
-                        .unwrap_or(0.0);
-                    (prev - rect[2]).abs() > 1.0
-                })
-                .unwrap_or(false);
-            if !changed {
-                tx.live_only();
-            }
-        })
         .on_any_press(move |s: &mut WorkbenchState, _btn, ev, tx| {
             let switched = ev.x >= 0.0
                 && ev.y >= 0.0
