@@ -29,7 +29,7 @@ RUST_TEST_THREADS=4 cargo test --locked -p pica-ui --lib <模块或测试名关�
 | :--- | :--- | :--- |
 | **运行时健康与有限几何** | [`layout_audit/mod.rs`](../crates/pica-ui/src/layout_audit/mod.rs) | 存活可见元素无 `NaN`/`Inf`/负宽高（`non_finite_geometry`），`paint_keep_mismatches == 0`，`live_only_warnings` / `panic_report` / `duplicate_keys` / `portal_warnings` 为空，零 `"unkeyed sibling shift"` / `"duplicate key"` 告警（同时提供 `checked_blocks`/`checked_tables` 与 `settle_math_and_layout`） |
 | **瞬态帧一致性（`T0–T4`）** | [`layout_audit/transient.rs`](../crates/pica-ui/src/layout_audit/transient.rs) | 逐帧 `16.6ms` 检查无重复兄弟 key（`T0`）、文档阅读列无 exiting 残影（`T1`）、块/卡片无异常滑动（`T2`）、终态零残留 `agent_decorations` 与僵尸审阅计数（`T3`）、合并 `agent_ranges` 严格有序不相交（`T4`） |
-| **毫秒级静态 CI 门禁** | `scripts/check-ui-invariants.py`、`check-file-budget.py`、`check-architecture-purity.py`、`check-dsm.py` | 零裸 `"document-scroll"`、零缺 `Phase::Up`/`.cancelled()` 的 `on_drag`、零忽略返回值的 `spawn`、零 `.backdrop_blur`、零 `SystemMaterial::Popover`、零装饰 `SPARKLE` 图标、新生产文件 `<= 700L`、纯 Sans-IO 与单写者边界、`0 L0 upward` DSM 分层 |
+| **毫秒级静态 CI 门禁** | `scripts/check-ui-invariants.py`、`check-file-budget.py`、`check-architecture-purity.py` | 零裸 `"document-scroll"`、零缺 `Phase::Up`/`.cancelled()` 的 `on_drag`、零忽略返回值的 `spawn`、零 `.backdrop_blur`、零 `SystemMaterial::Popover`、零装饰 `SPARKLE` 图标、新生产文件 `<= 700L`、纯 Sans-IO 与单写者边界 |
 
 ### 第 2 步：Rune 原生真图 + 交互脚本 + 元素树（核心手段）
 
@@ -130,8 +130,8 @@ Rune 无头环境覆盖不到 OS 外壳和外部真实链路。只有改动碰�
 | **核心缓冲 / Markdown / 编辑器** | `cargo test --locked -p pica-buffer -p pica-markdown -p pica-editor`（含 CommonMark 652/652 基准） |
 | **工作区 / 设置 / 同步** | `cargo test --locked -p pica-workspace -p pica-settings -p pica-sync` |
 | **CLI / IPC / Agent 行内审阅** | `cargo test --locked -p pica-ipc -p pica-mcp -p pica-cli`；真桌面端到端可用 `xvfb-run -a python3 scripts/check-live-review.py <bin-dir>` |
-| **状态图（`G1–G6`）与插件契约** | `cargo run --locked --quiet -p pica-cli --features dev-tools -- state-graph verify` + `python3 -I scripts/check-plugin-contract.py --check` |
-| **依赖边界 / 文件预算 / 架构纯度 / UI 红线** | `scripts/check-boundaries.sh` + `python3 -I scripts/check-architecture-purity.py` + `python3 -I scripts/check-file-budget.py` + `python3 -I scripts/check-dsm.py` + `python3 -I scripts/check-ui-invariants.py` |
+| **插件契约** | `python3 -I scripts/check-plugin-contract.py --check` |
+| **依赖边界 / 文件预算 / 架构纯度 / UI 红线** | `scripts/check-boundaries.sh` + `python3 -I scripts/check-architecture-purity.py` + `python3 -I scripts/check-file-budget.py` + `python3 -I scripts/check-ui-invariants.py` |
 | **文案 / i18n / 文档 / 发版** | `cargo test --locked -p pica-ui --test i18n_keys` + `python3 -I scripts/check_docs_parity.py` + `python3 -I scripts/check_skill_version.py --cargo-check-cli`；升级版本统一用 `python3 -I scripts/bump-version.py X.Y.Z` |
 | **性能与内存** | `RUST_TEST_THREADS=4 cargo test --locked -p pica-ui --lib perf_tests`、`cargo run --release --locked -p pica-editor --example memory_baseline -- one rich_10_mib` |
 

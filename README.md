@@ -41,7 +41,7 @@ Pica 直接打开本地文件夹，不要求把笔记导入私有数据库。文
 
 - **轻快的工作台**：键盘优先启动器、随手记收件箱、单文件模式、文件树、`⌘P` 统一快速打开与全文搜索（`全部 / 文件与标题 / 全文内容`）、交互式上手活文档（`Pica-Starter-Guide.md`）、多标签与最多 4 窗格分屏；同一文档跨窗格共享正文和撤销历史。
 - **三种视图，一份文档**：在 `源码`、`实时预览`、`只读` 之间切换，Live 与 Reading 垂直排版 1:1 零跳变且只读保留折叠，配合统一纯排版引擎、零抖动左侧源行号轨（`关闭 / 静谧跟随 / 极淡常驻`，点击复制 `file:line`）与标题徽标模式、可配置输入法与大写锁定指示器（`关闭 / 切换时 / 始终`，`光标旁 / 角落`）、查找替换、智能成对输入、IME 保护、本地历史与外部修改冲突对比。
-- **完整而开放的 Markdown**：CommonMark 652/652、GFM、Frontmatter、2D 表格、RaTeX 数学、Mermaid、代码高亮、脚注、词库、本地媒体与 PDF 阅读；Syntax Studio 可视化管理内置 `:::fold` / `:::proof` 覆写与重置、`.pica-syntax.toml` 与 `.pica-lang.toml` 编译器及 `TypesetDocument` 统一 IR；内置多核并行缓存诊断（22 条规则 + `diagnostics.register`）与 Level 1 / Level 2 建设性格式化。
+- **完整而开放的 Markdown**：CommonMark 652/652、GFM、Frontmatter、2D 表格、RaTeX 数学、Mermaid、代码高亮、脚注、词库、本地媒体与 PDF 阅读；Syntax Studio 可视化管理内置 `:::fold` / `:::proof` 覆写与重置、`.pica-syntax.toml` 规则；内置多核并行缓存诊断（22 条规则）与 Level 1 / Level 2 建设性格式化。
 - **零侵入批注与版面状态**：评论锚点和表格布局分别存入 `.pica-comments/` 与 `.pica-meta/`，不向 `.md` 原文插入私有标记；W3C `TextQuoteSelector` 帮助评论在正文修改后重新定位。
 - **可扩展，但不引入浏览器**：6 个官方可选/外部插件可按需启停并支持 `pica plugins doctor` 健康体检（核心写作/阅读能力全部内建常开）；独立重构后的任务中心 Tab 支持快捷筛选、安静分组与多任务聚合胶囊；第三方扩展支持声明式 TOML 包和沙箱 JS/TS 插件，原生渲染、三态高危权限审批、资源限制、超时熔断与热重载一应俱全。
 - **从整理到发布**：统一媒体库 `.pica-assets/`、内容寻址去重备份、本地/S3/WebDAV 同步、便携 Markdown、多格式文档导出、静态站点发布与可选飞书同步。
@@ -55,14 +55,14 @@ Pica 不要求 Agent 模拟键盘操作。`pica` CLI 通过本地 IPC 连接正�
 - **先读后写**：大纲、章节、多模态内容、结构化搜索和反向链接都有机器可读的 JSON 输出。
 - **拒绝盲写**：写入携带文档 revision，配合路径沙箱；支持 `--dry-run` 预演与过期修改冲突检测。
 - **统一审阅体验与零残影渲染**：单一紧凑顶部审阅栏与变更清单下拉，按变更比例与块类型自适应渲染 Diff（`文中修订 | 对照 | 终稿预览`），支持流式键盘操作（`Alt+↑/↓/↵/⌫`）、人工编辑自动接管与只读模式审阅；`inline-review` 默认将修改留在实时内存中，接受前不写盘；`InlineReview` 与 `AutoApply` 均支持多 Agent 三方 CoW 自动合并；单调 `stable_id` 与异步合并提交消除大规模编辑残影与卡顿。
-- **全链路校验门禁与可视化 Co-Pilot**：`pica verify` 与 `pica doc apply --format-touched --verify` 在写盘或入审前拦截错误与格式漂移；`pica skill --expect-version 1.1.0 --json` 强校验 Skill 与二进制版本一致性；`pica ui targets / spotlight / act` 支持安全受控的界面引导。
+- **全链路校验门禁与可视化 Co-Pilot**：`pica verify` 与 `pica doc apply --format-touched --verify` 在写盘或入审前拦截错误与格式漂移；`pica skill --expect-version 1.2.3 --json` 强校验 Skill 与二进制版本一致性；`pica ui targets / spotlight / act` 支持安全受控的界面引导。
 - **全过程可追溯**：记录 Agent 身份与任务来源，支持事件流、审阅队列、零侵入评论，以及带版本历史的纯 Markdown Artifact 发布。
 
 ```bash
 WS=/path/to/notes
 
 # 校验已安装 CLI 与缓存 Skill 版本一致（不一致立即非零退出）
-pica skill --expect-version 1.1.0 --json
+pica skill --expect-version 1.2.3 --json
 
 # 确认目标工作区与桌面连接状态
 pica status --workspace "$WS" --json
@@ -151,11 +151,12 @@ Pica 的 20 个 Workspace Crate 保持严格单向依赖。首页只保留最重
 
 ## GitHub Actions 与自动发布
 
-当前仓库仅保留 4 个职责清晰的工作流（均遵循第一性原理精简，不在每次 `push` / PR 上空跑）：
+当前仓库仅保留 5 个职责清晰的工作流（均遵循第一性原理精简，不在每次 `push` / PR 上空跑）：
 
 | 工作流 | 触发条件 | 作用与关键情况 |
 | --- | --- | --- |
 | [CI](.github/workflows/ci.yml) (`ci.yml`) | 每日定时（UTC `18:00` / 北京时间 `02:00`）、推送 `v*` 标签、手动触发 | 并行执行 Linux 全量门禁（[scripts/check.sh](scripts/check.sh) + 脚本单测）、Windows 平台检查，以及 macOS 检查（ARM64 优先，排队超时或不可用自动回退 Intel 交叉检查） |
+| [Upstream Rune canary](.github/workflows/rune-canary.yml) (`rune-canary.yml`) | 每日定时（UTC `17:00` / 北京时间 `01:00`）、手动触发 | 先用约 5 秒比对 `Cargo.toml` 锁定的 `anomalyco/rune` SHA 与上游 `HEAD`，无变化直接跳过；有更新则在 Linux 验证 `clippy` + `pica-ui --lib` + `pica-desktop` 构建，通过后自动创建/更新 `chore/rune-sync` PR（不直推 `main`） |
 | [Desktop release matrix](.github/workflows/desktop-release.yml) (`desktop-release.yml`) | 推送 `v*` 标签、手动触发 | 先跑一次 `preflight` 校验，再并行构建并验收 6 个三端安装包及 `.sha256`（macOS `arm64` 排队超时自动回退 Intel 交叉编译）；仅 `v*` 标签会公开 GitHub Release 并触发 Homebrew Tap 更新，手动触发只打包验证不发布 |
 | [macOS ARM64 worker](.github/workflows/macos-arm-worker.yml) (`macos-arm-worker.yml`) | 仅 `workflow_dispatch`（由 `ci.yml` / `desktop-release.yml` 通过 [scripts/macos_arm_dispatch.py](scripts/macos_arm_dispatch.py) 自动调用） | 在 Apple Silicon（`macos-15`）上执行 `ci`（原生检查 + Intel 交叉检查）或 `release`（原生打包验收 `arm64` DMG） |
 | [Docs Site](.github/workflows/docs-site.yml) (`docs-site.yml`) | 推送 `main` 且修改 `website/**`、[scripts/install-macos.sh](scripts/install-macos.sh) 或工作流本身、手动触发 | 同步 `install-macos.sh`、构建 VitePress 文档站并部署至 GitHub Pages |

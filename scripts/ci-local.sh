@@ -313,7 +313,6 @@ run_linux_full_check() {
       python3 -I scripts/check-architecture-purity.py
       python3 -I scripts/check-plugin-contract.py --check
       python3 -I scripts/check-file-budget.py
-      python3 -I scripts/check-dsm.py
       python3 -I scripts/check-ui-invariants.py
       python3 -I scripts/check_skill_version.py --cargo-check-cli
       python3 -I scripts/check_docs_parity.py

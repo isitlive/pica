@@ -1,0 +1,145 @@
+name: Upstream Rune canary
+
+on:
+  schedule:
+    # Once daily at 17:00 UTC (01:00 CST)
+    - cron: '0 17 * * *'
+  workflow_dispatch:
+    inputs:
+      target_rev:
+        description: "Optional 40-char anomalyco/rune commit SHA (blank = latest HEAD)"
+        type: string
+        required: false
+        default: ""
+      open_pr:
+        description: "Open or update chore/rune-sync PR when verification passes"
+        type: boolean
+        required: false
+        default: true
+
+concurrency:
+  group: rune-canary
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+  pull-requests: write
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  canary:
+    name: Daily Rune canary (Linux)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Check whether upstream Rune moved
+        id: detect
+        env:
+          INPUT_TARGET_REV: ${{ inputs.target_rev || '' }}
+        run: |
+          set -euo pipefail
+          pinned="$(python3 -I -c '
+          import pathlib, re
+          text = pathlib.Path("Cargo.toml").read_text(encoding="utf-8")
+          m = re.search(r"https://github\.com/anomalyco/rune\.git[^\n]*rev\s*=\s*\"([0-9a-f]{40})\"", text)
+          assert m, "could not find pinned anomalyco/rune rev in Cargo.toml"
+          print(m.group(1))
+          ')"
+          if [[ -n "$INPUT_TARGET_REV" ]]; then
+            target="$INPUT_TARGET_REV"
+          else
+            target="$(git ls-remote https://github.com/anomalyco/rune.git HEAD | awk "{print \$1}")"
+          fi
+          echo "pinned_rev=$pinned" >> "$GITHUB_OUTPUT"
+          echo "target_rev=$target" >> "$GITHUB_OUTPUT"
+          echo "Pinned:   $pinned"
+          echo "Upstream: $target"
+          if [[ "$pinned" == "$target" ]]; then
+            echo "Already up to date; skipping build."
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: dtolnay/rust-toolchain@stable
+        if: steps.detect.outputs.changed == 'true'
+        with:
+          components: clippy
+
+      - uses: Swatinem/rust-cache@v2
+        if: steps.detect.outputs.changed == 'true'
+        with:
+          cache-on-failure: "true"
+
+      - name: Install native build dependencies
+        if: steps.detect.outputs.changed == 'true'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libfontconfig1-dev libfreetype6-dev libx11-dev libx11-xcb-dev \
+            libxcb1-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev \
+            libxcb-xkb-dev libxi-dev libxkbcommon-dev libxkbcommon-x11-dev \
+            libxrandr-dev libwayland-dev libdbus-1-dev pkg-config
+
+      - name: Bump Rune pins and run Linux verification
+        if: steps.detect.outputs.changed == 'true'
+        env:
+          PINNED_REV: ${{ steps.detect.outputs.pinned_rev }}
+          TARGET_REV: ${{ steps.detect.outputs.target_rev }}
+        run: |
+          set -euo pipefail
+          python3 -I -c '
+          import os, pathlib, re
+          pinned, target = os.environ["PINNED_REV"], os.environ["TARGET_REV"]
+          assert re.fullmatch(r"[0-9a-f]{40}", target), f"invalid target_rev: {target}"
+          p = pathlib.Path("Cargo.toml")
+          lines = p.read_text(encoding="utf-8").splitlines(True)
+          out = [
+              line.replace(f"rev = \"{pinned}\"", f"rev = \"{target}\"")
+              if "https://github.com/anomalyco/rune.git" in line else line
+              for line in lines
+          ]
+          p.write_text("".join(out), encoding="utf-8")
+          '
+          cargo update \
+            --package rune \
+            --package rune-kit-core \
+            --package procwatch \
+            --package rune-mermaid \
+            --package rune-highlights \
+            --package rune-psychoscript
+          cargo clippy --locked --workspace --all-targets -- -D warnings
+          RUST_TEST_THREADS=4 cargo test --locked -p pica-ui --lib
+          cargo build --locked -p pica-desktop
+
+      - name: Open or update chore/rune-sync PR
+        if: steps.detect.outputs.changed == 'true' && (github.event_name != 'workflow_dispatch' || inputs.open_pr)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PINNED_REV: ${{ steps.detect.outputs.pinned_rev }}
+          TARGET_REV: ${{ steps.detect.outputs.target_rev }}
+        run: |
+          set -euo pipefail
+          short="${TARGET_REV:0:8}"
+          branch="chore/rune-sync"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -B "$branch"
+          git add Cargo.toml Cargo.lock
+          git commit -m "chore(deps): sync upstream Rune to ${short}" \
+            -m "Compare: https://github.com/anomalyco/rune/compare/${PINNED_REV:0:10}...${TARGET_REV:0:10}"
+          git push --force origin "$branch"
+          title="chore(deps): sync upstream Rune to ${short}"
+          body="Automated daily Rune canary verified Linux \`clippy --workspace --all-targets\`, \`pica-ui --lib\`, and \`pica-desktop\` build.\n\n- Compare: https://github.com/anomalyco/rune/compare/${PINNED_REV:0:10}...${TARGET_REV:0:10}"
+          existing="$(gh pr list --repo "$GITHUB_REPOSITORY" --head "$branch" --state open --json number --jq '.[0].number // ""')"
+          if [[ -n "$existing" ]]; then
+            gh pr edit "$existing" --repo "$GITHUB_REPOSITORY" --title "$title" --body "$(printf '%b' "$body")"
+          else
+            gh pr create --repo "$GITHUB_REPOSITORY" --base main --head "$branch" --title "$title" --body "$(printf '%b' "$body")"
+          fi

@@ -70,4 +70,4 @@ Pica 用单一 `pica` CLI 配合精炼的 [`skills/pica/SKILL.md`](../skills/pic
 | **语义文档与提案** | `doc`, `proposal`, `call`, `glossary`, `prompt`, `artifact` | 列表、多模态读取、结构化搜索、大纲/Frontmatter/双链/诊断、章节编辑、重命名、提案审批、词库、提示词模板与 Artifact 发布 |
 | **媒体库、备份与清理** | `media`, `backup`, `clean` | `.pica-assets` 状态/并行收纳/孤立清理；`pica-sync` 本地/S3/WebDAV 备份还原 GC；空目录安全清理 |
 | **批处理与导出发布** | `check`, `format`, `verify`, `search`, `export`, `export-site`, `publish-site` | 批量诊断、无损格式化、统一校验门禁、全文搜索、免 Pandoc 便携 Markdown 与多格式批量导出、静态站构建与发布 |
-| **状态图与插件** | `state-graph`, `plugins`, `op` | `G1–G6` 与第三方插件 `[state_graph]` 校验/导出、插件体检（`plugins doctor`）与操作路由（`state-graph` 需 `--features dev-tools`） |
+| **插件与操作路由** | `plugins`, `op` | 插件体检（`plugins doctor`）、操作能力路由与离线模拟（`op test` / `op mock`） |
