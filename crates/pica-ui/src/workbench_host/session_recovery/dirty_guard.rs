@@ -147,6 +147,7 @@ fn request_document_action(
         execute_pending_dirty_action(state, window_key, action, false, tx);
         true
     } else {
+        let first_path = state.workspace.document_path(remaining[0]).cloned();
         mount_unsaved(
             state,
             window_key,
@@ -157,6 +158,11 @@ fn request_document_action(
             },
             tx,
         );
+        if let Some(path) = first_path {
+            state.with_window_mut(window_key, |w| {
+                w.status = Some(format!("save changes before closing: {}", path.as_str()));
+            });
+        }
         false
     }
 }
