@@ -41,8 +41,6 @@ pub(crate) enum SidebarTab {
     Files,
     /// Full-text workspace search (`workspace_search::search_view`).
     Search,
-    /// Static site publish targets (`publish_panel`).
-    Publish,
 }
 
 /// Active main-pane surface displayed inside a window.

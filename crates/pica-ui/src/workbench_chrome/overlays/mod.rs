@@ -134,6 +134,16 @@ pub(crate) fn mount_overlays(
         );
     }
 
+    // 0b. Zero-shift floating Find bar (`⌘F`) pinned to top-right inside document stage.
+    if effective_surface(window) == ActiveSurface::Document
+        && window.find.is_open()
+        && !window.settings_panel.is_open()
+        && !window.syntax_studio.is_open()
+        && active_modal.is_none()
+    {
+        mount_floating_find_bar(window_view, cx, overlays);
+    }
+
     if active_popover == Some(ActivePopoverLayer::FileMenu) {
         mount_single_file_menu_overlay(&wk, theme, overlays);
     }
@@ -309,12 +319,19 @@ pub(crate) fn mount_overlays(
             .overlays_view(theme, overlays, |s: &mut WorkbenchState| &mut s.app.github);
     }
 
-    // 9. 5-Step Schema-Driven Publish Wizard (`site_publishing` plugin)
+    // 9. 5-Step Schema-Driven Publish Wizard & Publish Center (`site_publishing` plugin)
     if active_modal == Some(ActiveModalLayer::PublishWizard) {
         window.sub.publish_wizard.overlay_view::<WorkbenchState, _>(
             theme,
             overlays,
             wk.lens(|w| &mut w.sub.publish_wizard),
+        );
+    }
+    if active_modal == Some(ActiveModalLayer::PublishCenter) {
+        window.sub.publish_sidebar.modal_view::<WorkbenchState, _>(
+            theme,
+            overlays,
+            wk.lens(|w| &mut w.sub.publish_sidebar),
         );
     }
 
@@ -636,30 +653,7 @@ pub(crate) fn mount_overlays(
 
     // 10f. Unified Agent Review Bar Change List Dropdown (#585 §3)
     if active_popover == Some(ActivePopoverLayer::ReviewChangesList) {
-        let (header, list) =
-            crate::view::build_review_changes_popover_parts(state, window_key, theme);
-        anchored_menu_overlay(
-            AnchoredMenuConfig {
-                backdrop_key: "agent-review-changes-backdrop",
-                card_key: crate::view::REVIEW_CHANGES_POPOVER_KEY,
-                role: "dialog",
-                label: tr("review.changes_menu_title"),
-                anchor_key: crate::view::REVIEW_CHANGES_TRIGGER_KEY,
-                align: rune::Align::Start,
-                width: 340.0,
-                max_width: Some(420.0),
-                radius: 8.0,
-                scroll_key: "agent-review-changes-scroll",
-                scrollbar_key: "agent-review-changes-scrollbar",
-                max_height: 360.0,
-                absorb_card_press: true,
-            },
-            Some(header),
-            list,
-            theme,
-            wk.on_win(|w| w.sub.clear_popover()),
-            overlays,
-        );
+        mount_review_changes_popover(state, window_key, &wk, theme, overlays);
     }
 
     // The notification stack must never paint over a blocking decision while

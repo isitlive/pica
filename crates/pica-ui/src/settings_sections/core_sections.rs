@@ -511,14 +511,31 @@ pub(crate) fn files_section<S: 'static>(
         },
     );
 
-    section_block(
+    let ws = panel
+        .usage_insights()
+        .workspace
+        .as_deref()
+        .filter(|w| !w.unavailable);
+    let mut tools =
+        ws.and_then(|w| crate::usage_stats::maintenance(w, panel, theme, Rc::clone(&lens)));
+    let mut section = section_block(
         tr("settings.section_files"),
         tr("settings.section_files_description"),
         theme,
-    )
-    .child(gesture_item)
-    .child(location_item)
-    .child(autosave_item)
-    .child(delay_item)
-    .child(auto_clean_item)
+    );
+    if panel.show_media_first
+        && let Some(maintenance_el) = tools.take()
+    {
+        section = section.child(maintenance_el);
+    }
+    section = section
+        .child(gesture_item)
+        .child(location_item)
+        .child(autosave_item)
+        .child(delay_item)
+        .child(auto_clean_item);
+    if let Some(maintenance_el) = tools {
+        section = section.child(maintenance_el);
+    }
+    section
 }

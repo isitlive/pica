@@ -611,23 +611,18 @@ pub fn view<S: 'static>(
             )
     });
 
-    row()
+    let card = col()
         .key(FIND_PANEL_KEY)
         .role("search")
         .label(crate::i18n::tr("find.placeholder_find_doc"))
         .w_full()
-        .px(20.0)
+        .max_w(560.0)
+        .px(12.0)
         .py(8.0)
-        .justify_center()
-        .fill(theme.canvas)
-        .child(
-            col()
-                .w_full()
-                .max_w(720.0)
-                .gap(6.0)
-                .child(find_row)
-                .children(replace_row),
-        )
+        .gap(6.0)
+        .child(find_row)
+        .children(replace_row);
+    crate::theme::frosted_surface(card, theme, 10.0)
 }
 
 // A click may originate in the editor with the panel still open. In that

@@ -340,7 +340,6 @@ pub(crate) fn view(state: &WorkbenchState, cx: &mut Cx<WorkbenchState>) -> El {
     let inspector = outline_inspector_view(state, &window_view, cx, &window_key, theme);
     let recovery_banner =
         crate::workbench_chrome::recovery_banner_view(state, &window_view, &window_key, theme);
-    let show_find = active_surface == ActiveSurface::Document;
     let scattered_media_banner =
         crate::workbench_chrome::can_show_media_reminder(window).then(|| {
             crate::workbench_chrome::scattered_media_banner_view(
@@ -350,13 +349,6 @@ pub(crate) fn view(state: &WorkbenchState, cx: &mut Cx<WorkbenchState>) -> El {
                 theme,
             )
         });
-    let find_bar = if show_find {
-        el().key("find-bar-slot")
-            .w_full()
-            .child(find_view(&window_view, cx))
-    } else {
-        el().key("find-bar-slot")
-    };
     let surface = main_surface_view(state, &window_view, cx, &window_key, theme, &mut overlays);
     let status_bar = ((!crate::workbench_chrome::actions::focused(window)
         && !window.syntax_studio.is_open()
@@ -480,7 +472,6 @@ pub(crate) fn view(state: &WorkbenchState, cx: &mut Cx<WorkbenchState>) -> El {
                     theme,
                     recovery_banner,
                     scattered_media_banner,
-                    find_bar,
                     surface,
                 ))
                 .child(inspector),

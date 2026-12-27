@@ -35,7 +35,6 @@ use crate::settings_sections::SettingsSection;
 use crate::state::{MAIN_WINDOW_KEY, WorkbenchState};
 use crate::style_customizer::{StyleColorSlot, SyntaxStyleTarget};
 use crate::test_support::{TestRuntime, TestWorkbench, has_live_key, live_element};
-use crate::workbench_chrome::ACTIVITY_STYLE_STUDIO_KEY;
 use crate::workbench_host::{
     ActiveSurface, dispatch_command_effect, dispatch_menu_command, dispatch_studio_action,
     open_export_for_document, open_syntax_studio,
@@ -142,7 +141,7 @@ fn open_from_settings_command_menu_and_activity_bar_replaces_old_inline_editors(
     assert!(rt.main_win().syntax_studio.is_open());
     assert_eq!(rt.main_win().syntax_studio.scope, StudioScope::Workspace);
 
-    // 3. Close via header button, reopen via Command Palette & Menu & Activity Bar.
+    // 3. Close via header button, reopen via Command Palette & Menu.
     rt.click_frame(STUDIO_CLOSE_KEY);
     rt.settle();
     assert!(!rt.main_win().syntax_studio.is_open());
@@ -150,16 +149,6 @@ fn open_from_settings_command_menu_and_activity_bar_replaces_old_inline_editors(
     rt.with_tx(|s, tx| {
         dispatch_command_effect(s, MAIN_WINDOW_KEY, CommandEffect::OpenSyntaxStudio, tx);
     });
-    rt.settle();
-    assert!(rt.main_win().syntax_studio.is_open());
-
-    assert!(!rt.has_key(ACTIVITY_STYLE_STUDIO_KEY));
-    rt.click_frame(STUDIO_CLOSE_KEY);
-    rt.settle();
-    if !rt.has_key(ACTIVITY_STYLE_STUDIO_KEY) {
-        rt.click_settle(crate::window::TITLEBAR_SIDEBAR_KEY);
-    }
-    rt.click_frame(ACTIVITY_STYLE_STUDIO_KEY);
     rt.settle();
     assert!(rt.main_win().syntax_studio.is_open());
     rt.click_frame(STUDIO_CLOSE_KEY);

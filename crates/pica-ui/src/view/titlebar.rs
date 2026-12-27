@@ -225,7 +225,6 @@ pub(crate) fn tab_is_title(v: &WindowView<'_>, id: DocumentId) -> bool {
     let w = v.window;
     crate::workbench_chrome::actions::writing(w)
         && (w.sub.sidebar_collapsed || w.focus_writing)
-        && !w.menu_expanded
         && !w.sub.dock.history.has_previous()
         && !w.sub.dock.history.has_next()
         && w.sub.return_origin.is_none()

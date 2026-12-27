@@ -172,7 +172,7 @@ impl SettingsSection {
                 "editor markdown view live source wysiwyg spell grammar dictionary 编辑器 视图 实时预览 只读 阅读 源码 拼写 语法 词典"
             }
             Self::Files => {
-                "files open click preview autosave delay assets folder orphan media cleanup trash 文件 自动保存 延迟 资源目录 双击 单击 预览 自动保存延迟 孤立媒体 清理 废纸篓"
+                "files open click preview autosave delay assets folder orphan media cleanup trash storage disk clean empty folders vault 文件 自动保存 延迟 资源目录 双击 单击 预览 自动保存延迟 孤立媒体 清理 废纸篓 存储 磁盘 空目录 媒体库 收纳"
             }
             Self::Backup => {
                 "backup sync auto snapshot s3 webdav local encryption 备份 同步 自动备份 快照 加密"

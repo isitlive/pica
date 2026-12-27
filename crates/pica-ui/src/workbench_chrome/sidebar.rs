@@ -75,11 +75,6 @@ pub(crate) fn sidebar_view(
                 .child(files_el)
         }
         SidebarTab::Search => knowledge::view(window_view, cx, &wk, theme),
-        SidebarTab::Publish => window.sub.publish_sidebar.view::<WorkbenchState, _>(
-            theme,
-            overlays,
-            wk.lens(|w| &mut w.sub.publish_sidebar),
-        ),
     };
 
     let k_read = wk.clone();

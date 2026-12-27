@@ -104,6 +104,22 @@ impl PublishSidebarState {
         self.waker.install(waker);
     }
 
+    /// Opens the Publish Center modal sheet and refreshes targets lazily.
+    pub(crate) fn open(&mut self) {
+        self.set_visible(true);
+    }
+
+    /// Closes the Publish Center modal sheet and cancels any pending removal dialog.
+    pub(crate) fn close(&mut self) {
+        self.set_visible(false);
+    }
+
+    /// Whether the Publish Center modal sheet is currently open.
+    #[must_use]
+    pub(crate) const fn is_open(&self) -> bool {
+        self.visible
+    }
+
     /// Updates visibility; triggers lazy load/refresh whenever transitioning hidden -> visible.
     pub(crate) fn set_visible(&mut self, visible: bool) {
         let became_visible = visible && !self.visible;
@@ -234,6 +250,67 @@ impl PublishSidebarState {
                 preview_now,
             });
         }
+    }
+
+    /// Renders the Publish Center as a frosted modal sheet into `overlays`.
+    pub(crate) fn modal_view<S: 'static, F>(
+        &self,
+        theme: WorkbenchTheme,
+        overlays: &mut Vec<El>,
+        access: F,
+    ) where
+        F: for<'a> Fn(&'a mut S) -> &'a mut Self + Clone + 'static,
+    {
+        let a_backdrop = access.clone();
+        let a_close = access.clone();
+        let kit = theme.kit();
+        let content = self.view(theme, overlays, access);
+        let sheet = crate::theme::frosted_surface(
+            col()
+                .w(480.0)
+                .max_w(520.0)
+                .h(460.0)
+                .max_h(560.0)
+                .clip_rounded(12.0)
+                .role("dialog")
+                .label(i18n::tr("publish_center.panel"))
+                .on_press(|_s: &mut S, tx: &mut Tx| tx.live_only())
+                .child(content)
+                .child(
+                    row()
+                        .w_full()
+                        .shrink_by(0.0)
+                        .px(12.0)
+                        .py(8.0)
+                        .justify_end()
+                        .border_sides([1.0, 0.0, 0.0, 0.0], theme.rule.alpha(0.55))
+                        .child(
+                            Button::new(i18n::tr("components.close"))
+                                .variant(ButtonVariant::Ghost)
+                                .control_size(ControlSize::Small)
+                                .on_press(move |s: &mut S| a_close(s).close())
+                                .build(&kit)
+                                .key("publish-panel-close"),
+                        ),
+                ),
+            theme,
+            12.0,
+        );
+        overlays.push(
+            col()
+                .key("publish-center-backdrop")
+                .label(i18n::tr("components.close"))
+                .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+                .fill(rune::oklcha(
+                    0.0,
+                    0.0,
+                    0.0,
+                    if theme.dark { 0.42 } else { 0.22 },
+                ))
+                .center()
+                .on_press(move |s: &mut S| a_backdrop(s).close())
+                .child(sheet),
+        );
     }
 
     /// Renders the Publish sidebar panel and any remove-confirmation dialog into `overlays`.
@@ -375,7 +452,7 @@ impl PublishSidebarState {
         col()
             .key(PUBLISH_SIDEBAR_KEY)
             .w_full()
-            .h_full()
+            .grow(1.0)
             .min_h(0.0)
             .child(header)
             .child(body)

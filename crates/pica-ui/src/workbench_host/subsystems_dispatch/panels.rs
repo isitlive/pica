@@ -288,21 +288,30 @@ pub(crate) fn dispatch_publish_action(
     tx: &mut Tx,
 ) {
     match action {
-        PublishHostAction::OpenNewTargetWizard => open_publish_wizard(state, window_key, None),
+        PublishHostAction::OpenNewTargetWizard => {
+            state.with_window_mut(window_key, |w| w.sub.publish_sidebar.close());
+            open_publish_wizard(state, window_key, None);
+        }
         PublishHostAction::OpenTargetWizard {
             kind,
             values,
             preview_now,
-        } => open_publish_wizard(
-            state,
-            window_key,
-            Some(WizardLaunch {
-                kind: Some(kind),
-                values: Some(values),
-                preview_now,
-            }),
-        ),
-        PublishHostAction::LaunchGitHubDocsSite => start_github_docs_publish(state, window_key),
+        } => {
+            state.with_window_mut(window_key, |w| w.sub.publish_sidebar.close());
+            open_publish_wizard(
+                state,
+                window_key,
+                Some(WizardLaunch {
+                    kind: Some(kind),
+                    values: Some(values),
+                    preview_now,
+                }),
+            );
+        }
+        PublishHostAction::LaunchGitHubDocsSite => {
+            state.with_window_mut(window_key, |w| w.sub.publish_sidebar.close());
+            start_github_docs_publish(state, window_key);
+        }
         PublishHostAction::ManageSiteVisibility => {
             dispatch_command_effect(state, window_key, CommandEffect::ManageSiteVisibility, tx);
         }

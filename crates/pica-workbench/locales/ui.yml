@@ -2476,8 +2476,8 @@ settings:
     en: "Editor"
     zh-CN: "编辑器"
   section_files:
-    en: "Files"
-    zh-CN: "文件"
+    en: "Files & Storage"
+    zh-CN: "文件与存储"
   section_files_description:
     en: "Auto save and the folder for pasted and imported media."
     zh-CN: "自动保存，以及粘贴、导入媒体资源的存放位置。"

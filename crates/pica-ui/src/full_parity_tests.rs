@@ -73,8 +73,10 @@ fn activity_bar_switches_all_sidebars_and_surfaces_end_to_end() {
         );
     });
     rt.settle();
-    assert_eq!(rt.main_win().sub.sidebar_tab, SidebarTab::Publish);
+    assert!(rt.main_win().sub.publish_sidebar.is_open());
     assert!(rt.has_key(crate::publish_panel::PUBLISH_SIDEBAR_KEY));
+    rt.click_settle("publish-panel-close");
+    assert!(!rt.main_win().sub.publish_sidebar.is_open());
 
     rt.click_frame(ACTIVITY_FILES_KEY);
     assert_eq!(rt.main_win().sub.sidebar_tab, SidebarTab::Files);
@@ -173,7 +175,7 @@ fn disabling_official_plugins_updates_activity_bar_and_closes_owned_surfaces() {
         );
     });
     rt.settle();
-    assert_eq!(rt.main_win().sub.sidebar_tab, SidebarTab::Publish);
+    assert!(rt.main_win().sub.publish_sidebar.is_open());
 
     {
         let p = &mut rt.main_win_mut().settings_panel;
@@ -184,7 +186,7 @@ fn disabling_official_plugins_updates_activity_bar_and_closes_owned_surfaces() {
     rt.step();
     rt.settle();
 
-    assert_eq!(rt.main_win().sub.sidebar_tab, SidebarTab::Files);
+    assert!(!rt.main_win().sub.publish_sidebar.is_open());
 
     rt.click_frame(ACTIVITY_SETTINGS_KEY);
     assert!(rt.has_key("settings-nav-backup"));

@@ -30,6 +30,7 @@ pub(crate) enum ActiveModalLayer {
     GlossaryBrowser,
     PublishWizard,
     PublishRemoveConfirm,
+    PublishCenter,
     GitHubDialog,
     FeishuModal,
     Comparison,
@@ -159,6 +160,11 @@ impl WindowState {
         }
         if keep != Some(ActiveModalLayer::SiteVisibility) {
             self.sub.site_visibility.close();
+        }
+        if keep != Some(ActiveModalLayer::PublishCenter)
+            && keep != Some(ActiveModalLayer::PublishRemoveConfirm)
+        {
+            self.sub.publish_sidebar.close();
         }
         if keep != Some(ActiveModalLayer::RichBlockEditor) {
             self.sub.rich_editor.cancel();

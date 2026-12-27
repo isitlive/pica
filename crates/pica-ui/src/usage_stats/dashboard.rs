@@ -6,7 +6,6 @@ use rune::{El, TextStyle, col, el, icon, row, text};
 use rune_kit::Spinner;
 
 use super::host::{DailyChartBar, UsageInsightsSnapshot};
-use super::media_vault::maintenance;
 use super::text_stats::{
     ActiveDocWordCount, WorkspaceStats, format_bytes, format_duration_human, format_grouped,
     format_status_word_count, format_word_volume,
@@ -81,14 +80,6 @@ pub(crate) fn statistics_section_view<S: 'static>(
         );
     }
 
-    // A direct link from the scattered-media banner must keep the action in view.
-    let mut tools = ws.and_then(|w| maintenance(w, panel, theme, Rc::clone(&lens)));
-    if panel.show_media_first
-        && let Some(section) = tools.take()
-    {
-        content = content.child(section);
-    }
-
     if let (Some(name), Some(doc)) = (&snap.active_doc_name, snap.active_doc_stats) {
         content = content.child(
             col()
@@ -159,14 +150,10 @@ pub(crate) fn statistics_section_view<S: 'static>(
         );
     }
 
-    content = content
+    content
         .child(workspace(snap, ws, theme, Rc::clone(&lens)))
         .child(divider(theme))
-        .child(activity(snap, panel.stats_time, theme, lens));
-    if let Some(section) = tools {
-        content = content.child(section);
-    }
-    content
+        .child(activity(snap, panel.stats_time, theme, lens))
 }
 
 fn divider(theme: WorkbenchTheme) -> El {

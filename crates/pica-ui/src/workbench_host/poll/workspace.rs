@@ -107,8 +107,13 @@ pub(super) fn poll_backup_and_workspace_stats(
     }
 
     let stats_visible = ctx.window.settings_panel.is_open()
-        && ctx.window.settings_panel.effective_section()
-            == Some(crate::settings_sections::SettingsSection::Statistics);
+        && matches!(
+            ctx.window.settings_panel.effective_section(),
+            Some(
+                crate::settings_sections::SettingsSection::Statistics
+                    | crate::settings_sections::SettingsSection::Files
+            )
+        );
     if std::mem::take(&mut ctx.window.settings_panel.requests_mut().stats_refresh)
         && ctx.window.sub.session_mode.is_workspace()
         && !ctx.window.sub.workspace_stats.is_scanning()

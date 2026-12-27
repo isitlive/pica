@@ -4,15 +4,15 @@
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
-use std::time::Duration;
 
 #[cfg(test)]
 use pica_export::SiteIssueKind;
 use pica_export::{
-    BundledEnvironment, CancelToken, ExportEnvironment, ExportError, SiteBuildProgress, SiteIssue,
-    SitePreview, SiteProgress, SiteReport, require_ready,
+    BundledEnvironment, CancelToken, ExportEnvironment, ExportError, ExportTheme,
+    SiteBuildProgress, SiteIssue, SitePreview, SiteProgress, SiteReport,
 };
 use pica_markdown::CustomSyntaxRuleSet;
+use pica_publish::SiteRequest;
 use pica_settings::Settings;
 use pica_workspace::WorkspaceConfig;
 use rune::{El, FileDialogOptions, ScrollSpec, Tx, Waker, col, row, text};
@@ -25,43 +25,67 @@ use crate::theme::WorkbenchTheme;
 pub(crate) use crate::ui_kit::issue_line;
 use crate::ui_kit::{RevealToast, Tone, frosted_dialog_kit, notice_banner, sunken_card};
 
-#[path = "site_export_request.rs"]
-mod request;
-pub(crate) use request::SiteExportRequest;
+/// Owned inputs for one static site dry run and build (delegates `SiteJob` construction
+/// to [`pica_publish::SiteRequest`]).
+#[derive(Clone)]
+pub(crate) struct SiteExportRequest {
+    pub root: PathBuf,
+    pub config: WorkspaceConfig,
+    pub output: PathBuf,
+    pub note_css: String,
+    pub custom_syntax: CustomSyntaxRuleSet,
+}
+
+impl SiteExportRequest {
+    #[must_use]
+    pub(crate) fn for_workspace(root: PathBuf, config: WorkspaceConfig, output: PathBuf) -> Self {
+        Self {
+            root,
+            config,
+            output,
+            note_css: String::new(),
+            custom_syntax: CustomSyntaxRuleSet::default(),
+        }
+    }
+
+    fn to_site_request(&self, environment: Arc<dyn ExportEnvironment>) -> SiteRequest {
+        let title = self.root.file_name().map_or_else(
+            || "Pica".to_owned(),
+            |name| name.to_string_lossy().into_owned(),
+        );
+        SiteRequest {
+            root: self.root.clone(),
+            config: self.config,
+            output: self.output.clone(),
+            title,
+            environment,
+            base_url: None,
+            theme: ExportTheme::Light,
+            strict: false,
+            note_css: self.note_css.clone(),
+            custom_syntax: self.custom_syntax.clone(),
+        }
+    }
+}
 
 /// Number of broken links / skipped resources listed in the confirmation before
 /// "…and N more".
 pub(crate) const LISTED_ISSUES: usize = 5;
 
-/// Element key of the Static Site Export dialog.
 pub(crate) const SITE_EXPORT_DIALOG_KEY: &str = "site-export-dialog";
-/// Element key of the "Manage…" button inside the confirmation dialog.
 pub(crate) const SITE_EXPORT_MANAGE_KEY: &str = "site-export-manage";
-/// Element key of the Cancel button.
 pub(crate) const SITE_EXPORT_CANCEL_KEY: &str = "site-export-cancel";
-/// Element key of the explicit Export confirmation button.
 pub(crate) const SITE_EXPORT_CONFIRM_KEY: &str = "site-export-confirm";
-/// Element key of the "Reveal in file manager" button on completion.
 pub(crate) const SITE_EXPORT_REVEAL_KEY: &str = "site-export-reveal";
-/// Element key of the Close button on terminal dialogs.
 pub(crate) const SITE_EXPORT_CLOSE_KEY: &str = "site-export-close";
 
-const SITE_EXPORT_TIMEOUT: Duration = Duration::from_secs(600);
 const DIALOG_WIDTH: f32 = 520.0;
 
-/// Host side-effect requested by [`SiteExportFlow`].
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum SiteExportCommand {
-    /// Save every dirty Markdown document before choosing an output folder,
-    /// then report the outcome via [`SiteExportFlow::on_save_all_finished`].
     SaveAllFirst,
-    /// Open the Site Visibility manager for `(root, config)`, then notify
-    /// [`SiteExportFlow::on_visibility_saved`] or
-    /// [`SiteExportFlow::on_visibility_cancelled`].
     OpenVisibilityManager {
-        /// Workspace root folder.
         root: PathBuf,
-        /// Workspace configuration.
         config: WorkspaceConfig,
     },
 }
@@ -141,7 +165,6 @@ pub(crate) struct SiteExportFlow {
     awaiting_visibility_refresh: bool,
     retired: bool,
     environment: Arc<dyn ExportEnvironment>,
-    cache_dir: Option<PathBuf>,
     request: Option<Arc<SiteExportRequest>>,
     styles: (String, CustomSyntaxRuleSet),
     cancel: Option<CancelToken>,
@@ -169,24 +192,17 @@ impl SiteExportFlow {
     /// Creates an idle flow backed by the bundled runtime and workspace render cache.
     #[must_use]
     pub(crate) fn new() -> Self {
-        Self::with_environment_and_cache(
-            Arc::new(BundledEnvironment::installed()),
-            Some(pica_settings::site_render_cache_dir()),
-        )
+        Self::with_environment_inner(Arc::new(BundledEnvironment::installed()))
     }
 
-    /// Creates an idle flow backed by an injected [`ExportEnvironment`] (with
-    /// render cache disabled so tests stay isolated to temp directories).
+    /// Creates an idle flow backed by an injected [`ExportEnvironment`].
     #[cfg(test)]
     #[must_use]
     pub(crate) fn with_environment(environment: Arc<dyn ExportEnvironment>) -> Self {
-        Self::with_environment_and_cache(environment, None)
+        Self::with_environment_inner(environment)
     }
 
-    fn with_environment_and_cache(
-        environment: Arc<dyn ExportEnvironment>,
-        cache_dir: Option<PathBuf>,
-    ) -> Self {
+    fn with_environment_inner(environment: Arc<dyn ExportEnvironment>) -> Self {
         let waker = WakerSlot::new();
         Self {
             phase: SiteExportPhase::Idle,
@@ -194,7 +210,6 @@ impl SiteExportFlow {
             awaiting_visibility_refresh: false,
             retired: false,
             environment,
-            cache_dir,
             request: None,
             styles: Default::default(),
             cancel: None,
@@ -399,30 +414,13 @@ impl SiteExportFlow {
         }));
 
         let environment = Arc::clone(&self.environment);
-        let cache_dir = self.cache_dir.clone();
-
         let spawned = self
             .build_task
             .start("pica-site-export", None, move |progress| {
-                let status = environment.status();
-                let runtime = require_ready(&status)?;
-                let job = request.build_job(&cancel)?;
                 let mut on_progress = |p: SiteBuildProgress| progress.report(p);
-                match &cache_dir {
-                    Some(cache) => job.run_with_workspace_cache(
-                        environment.as_ref(),
-                        runtime,
-                        &cancel,
-                        cache,
-                        &mut on_progress,
-                    ),
-                    None => job.run_with_progress(
-                        environment.as_ref(),
-                        runtime,
-                        &cancel,
-                        &mut on_progress,
-                    ),
-                }
+                request
+                    .to_site_request(environment)
+                    .run_with_progress(&cancel, &mut on_progress)
             });
 
         if let Err(error) = spawned {
@@ -554,9 +552,7 @@ impl SiteExportFlow {
 
         let environment = Arc::clone(&self.environment);
         let spawned = self.preview_task.start("pica-site-preview", move || {
-            let status = environment.status();
-            require_ready(&status)?;
-            request.build_job(&cancel)?.preview(&cancel)
+            request.to_site_request(environment).preview(&cancel)
         });
 
         if let Err(error) = spawned {

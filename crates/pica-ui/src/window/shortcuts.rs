@@ -371,6 +371,9 @@ fn dismiss_overlay_kind(w: &mut WindowState, kind: crate::ui_layers::OverlayKind
         OverlayKind::NotificationCenter => {
             w.sub.notifications.set_open(false);
         }
+        OverlayKind::PublishCenter => {
+            w.sub.publish_sidebar.close();
+        }
         OverlayKind::SyntaxStudioGuard => {
             w.syntax_studio.pending_guard = None;
         }

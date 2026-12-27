@@ -233,8 +233,14 @@ fn typing_after_a_search_control_never_inserts_into_the_document() {
 fn a_refined_query_keeps_the_first_hit_and_escape_releases_matches() {
     let mut rt = runtime("湖泊 水质 湖泊");
     let id = rt.active_doc();
+    let editor_y_before = rt.element(crate::view::EDITOR_KEY).rect[1];
     rt.press_cmd('f');
     rt.settle();
+    let editor_y_after = rt.element(crate::view::EDITOR_KEY).rect[1];
+    assert_eq!(
+        editor_y_after, editor_y_before,
+        "floating find bar must not shift the editor vertically"
+    );
     assert!(rt.element(QUERY_KEY).focused);
     assert!(!rt.has_key(REPLACEMENT_KEY));
     rt.press_key(Key::Text("湖".into()));

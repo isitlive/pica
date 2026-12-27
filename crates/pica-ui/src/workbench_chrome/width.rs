@@ -79,7 +79,6 @@ pub(crate) fn document_stage_frame(
     theme: WorkbenchTheme,
     recovery_banner: El,
     scattered_media_banner: Option<El>,
-    find_bar: El,
     surface: El,
 ) -> El {
     let (inset_l, inset_r, inset_b, border) = document_stage_insets(window);
@@ -113,7 +112,6 @@ pub(crate) fn document_stage_frame(
             stage
                 .child(recovery_banner)
                 .children(scattered_media_banner)
-                .child(find_bar)
                 .child(
                     col()
                         .key("main-surface-slot")

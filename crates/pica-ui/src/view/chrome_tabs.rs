@@ -26,7 +26,7 @@ pub(crate) fn palette_view(state: &WindowView<'_>, cx: &mut Cx<WorkbenchState>) 
     )
 }
 
-pub(super) fn find_view(state: &WindowView<'_>, cx: &mut Cx<WorkbenchState>) -> El {
+pub(crate) fn find_view(state: &WindowView<'_>, cx: &mut Cx<WorkbenchState>) -> El {
     if !state.window.find.is_open() {
         return el();
     }

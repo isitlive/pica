@@ -52,11 +52,12 @@ pub(crate) enum OverlayKind {
     ProjectionMenu = 34,
     TableMenu = 35,
     MenubarMenu = 36,
+    PublishCenter = 37,
 }
 
 impl OverlayKind {
     /// All overlay variants in strict highest-to-lowest z-order.
-    pub(crate) const ALL_BY_Z_DESC: [Self; 37] = [
+    pub(crate) const ALL_BY_Z_DESC: [Self; 38] = [
         Self::TabOverflow,
         Self::TabContextMenu,
         Self::PluginApprovalModal,
@@ -80,6 +81,7 @@ impl OverlayKind {
         Self::MenubarMenu,
         Self::PublishWizard,
         Self::PublishRemoveConfirm,
+        Self::PublishCenter,
         Self::GitHubDialog,
         Self::FeishuModal,
         Self::ComparisonDialog,
@@ -109,6 +111,7 @@ impl OverlayKind {
             Self::GlossaryBrowser => ActiveModalLayer::GlossaryBrowser,
             Self::PublishWizard => ActiveModalLayer::PublishWizard,
             Self::PublishRemoveConfirm => ActiveModalLayer::PublishRemoveConfirm,
+            Self::PublishCenter => ActiveModalLayer::PublishCenter,
             Self::GitHubDialog => ActiveModalLayer::GitHubDialog,
             Self::FeishuModal => ActiveModalLayer::FeishuModal,
             Self::ComparisonDialog => ActiveModalLayer::Comparison,
@@ -160,6 +163,7 @@ impl OverlayKind {
                 | Self::GlossaryBrowser
                 | Self::PublishWizard
                 | Self::PublishRemoveConfirm
+                | Self::PublishCenter
                 | Self::GitHubDialog
                 | Self::FeishuModal
                 | Self::ComparisonDialog
@@ -373,6 +377,16 @@ pub(crate) fn resolve_overlay_key(
     {
         return OverlayKeyResolution::DelegateToMountedOverlay;
     }
+    if overlays.is_active(OverlayKind::PublishCenter) {
+        return if input.is_escape {
+            OverlayKeyResolution::CloseOverlay {
+                kind: OverlayKind::PublishCenter,
+                restore_focus: true,
+            }
+        } else {
+            OverlayKeyResolution::DelegateToMountedOverlay
+        };
+    }
     if overlays.is_active(OverlayKind::SyntaxStudioGuard) {
         return if input.is_escape {
             OverlayKeyResolution::CloseOverlay {
@@ -583,6 +597,11 @@ impl WindowState {
         set.set(
             OverlayKind::PublishRemoveConfirm,
             sub.publish_sidebar.confirming_remove(),
+        );
+        set.set(
+            OverlayKind::PublishCenter,
+            (!guard_visibility || plugins.enabled(plugin_ids::SITE_PUBLISHING))
+                && sub.publish_sidebar.is_open(),
         );
         set.set(
             OverlayKind::GitHubDialog,

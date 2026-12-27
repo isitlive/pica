@@ -9,7 +9,6 @@ use super::bookmarks_fold::{
 use super::menu_dispatch::dispatch_menu_command;
 use super::navigation::{
     open_code_lang_popover_at_caret, open_folder_browser_mode, open_singleton_surface,
-    select_sidebar_tab,
 };
 use crate::commands::CommandEffect;
 use crate::dock::PaneTab;
@@ -19,11 +18,11 @@ use crate::menus::MenuCommand;
 use crate::state::WorkbenchState;
 use crate::status_chrome::StatusAction;
 use crate::workbench_host::{
-    ActiveSurface, PendingDirtyAction, SidebarTab, create_quick_blank_note_in_workspace,
+    ActiveSurface, PendingDirtyAction, create_quick_blank_note_in_workspace,
     dispatch_feishu_command, dispatch_status_action, open_backup_section, open_export_for_active,
-    open_github_manager, open_insert_media_dialog, open_local_history_dialog, open_publish_wizard,
-    open_statistics_section, open_syntax_studio, pane_tabs, reopen_closed_tab,
-    request_dirty_guarded_action, split_tab_right, start_github_docs_publish,
+    open_files_storage_section, open_github_manager, open_insert_media_dialog,
+    open_local_history_dialog, open_publish_wizard, open_syntax_studio, pane_tabs,
+    reopen_closed_tab, request_dirty_guarded_action, split_tab_right, start_github_docs_publish,
     start_new_comment_from_selection, start_site_export, toggle_comments_inspector,
 };
 
@@ -303,11 +302,21 @@ pub(crate) fn dispatch_command_effect(
             open_backup_section(state, window_key, tx);
         }
         CommandEffect::OpenPublish if state.is_workspace_session(window_key) => {
-            select_sidebar_tab(state, window_key, SidebarTab::Publish, tx);
+            state.with_window_ctx(window_key, |ctx| {
+                ctx.prepare_modal_mount(
+                    crate::ui_layers::ActiveModalLayer::PublishCenter,
+                    ctx.window.sub.publish_sidebar.is_open(),
+                    Some(tx),
+                );
+                ctx.window.sub.publish_sidebar.open();
+            });
         }
         CommandEffect::InsertMedia => open_insert_media_dialog(state, window_key, tx),
         CommandEffect::CollectMedia if state.is_workspace_session(window_key) => {
-            open_statistics_section(state, window_key, tx);
+            open_files_storage_section(state, window_key, tx);
+            state.with_window_mut(window_key, |w| {
+                w.settings_panel.show_media_first = true;
+            });
         }
         CommandEffect::CleanEmptyFolders if state.is_workspace_session(window_key) => {
             state.with_window_mut(window_key, |w| {

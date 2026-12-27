@@ -103,7 +103,9 @@ pub(crate) use self::types::{
     UnsavedPromptChoice, WindowSessionMode,
 };
 pub(crate) use self::window_subsystems::{ActivePopover, WindowSubsystems};
-pub(crate) use workspace_panels::{open_statistics_section, selection_query};
+pub(crate) use workspace_panels::{
+    open_files_storage_section, open_statistics_section, selection_query,
+};
 
 pub(crate) use self::{
     commands_nav::*, history::*, ipc_save::*, mode_dock::*, poll::*, session_recovery::*,

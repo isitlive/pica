@@ -16,7 +16,7 @@ use crate::settings::{PanelLens, SettingsPanel};
 use crate::theme::WorkbenchTheme;
 use crate::ui_kit::{button_base, section_header};
 
-pub(super) fn maintenance<S: 'static>(
+pub(crate) fn maintenance<S: 'static>(
     w: &WorkspaceStats,
     panel: &SettingsPanel,
     theme: WorkbenchTheme,

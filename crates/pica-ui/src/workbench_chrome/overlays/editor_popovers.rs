@@ -426,3 +426,61 @@ pub(super) fn mount_bookmarks_popover_overlay(
         overlays,
     );
 }
+
+/// Mounts the zero-shift floating Find bar (`⌘F`) pinned top-right inside the document stage.
+pub(super) fn mount_floating_find_bar(
+    window_view: &WindowView<'_>,
+    cx: &mut Cx<WorkbenchState>,
+    overlays: &mut Vec<El>,
+) {
+    let window = window_view.window;
+    let menubar_mounted = !cfg!(target_os = "macos")
+        && ((!crate::workbench_chrome::actions::writing(window)
+            && !crate::workbench_chrome::actions::tool_tab(&effective_surface(window))
+            && !window.is_search_open())
+            || window.menu_expanded);
+    let menubar_h = if menubar_mounted { 28.0 } else { 0.0 };
+    let (_, stage_inset_r, _, _) = width::document_stage_insets(window);
+    let top = crate::window::titlebar_band_height(cx.chrome_insets()) + menubar_h + 8.0;
+    let right = crate::workbench_chrome::right_inspector_width(window) + stage_inset_r + 14.0;
+    let w = (width::dock_width(window) - 28.0).clamp(280.0, 560.0);
+    overlays.push(crate::view::find_view(window_view, cx).w(w).pin(
+        None,
+        Some(top),
+        Some(right),
+        None,
+    ));
+}
+
+/// Mounts the unified Agent Review Bar change-list dropdown popover (#585 §3).
+pub(super) fn mount_review_changes_popover(
+    state: &WorkbenchState,
+    window_key: &str,
+    wk: &WinKey,
+    theme: WorkbenchTheme,
+    overlays: &mut Vec<El>,
+) {
+    let (header, list) = crate::view::build_review_changes_popover_parts(state, window_key, theme);
+    anchored_menu_overlay(
+        AnchoredMenuConfig {
+            backdrop_key: "agent-review-changes-backdrop",
+            card_key: crate::view::REVIEW_CHANGES_POPOVER_KEY,
+            role: "dialog",
+            label: tr("review.changes_menu_title"),
+            anchor_key: crate::view::REVIEW_CHANGES_TRIGGER_KEY,
+            align: rune::Align::Start,
+            width: 340.0,
+            max_width: Some(420.0),
+            radius: 8.0,
+            scroll_key: "agent-review-changes-scroll",
+            scrollbar_key: "agent-review-changes-scrollbar",
+            max_height: 360.0,
+            absorb_card_press: true,
+        },
+        Some(header),
+        list,
+        theme,
+        wk.on_win(|w| w.sub.clear_popover()),
+        overlays,
+    );
+}

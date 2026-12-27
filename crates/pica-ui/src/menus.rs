@@ -461,6 +461,11 @@ fn build_menu_specs(snapshot: &MenuSnapshot) -> Vec<MenuSpec> {
             entries: menu_entries![
                 item "native-go-back", tr("menu.go_back"), S::Platform { disp_mac: "⌘[", disp_other: "Alt+←", native_mac: "Cmd+[", native_other: "Alt+Left" }, snapshot.can_go_back => C::GoBack;
                 item "native-go-forward", tr("menu.go_forward"), S::Platform { disp_mac: "⌘]", disp_other: "Alt+→", native_mac: "Cmd+]", native_other: "Alt+Right" }, snapshot.can_go_forward => C::GoForward;
+                sep;
+                cmd "native-go-quick-open", tr(if snapshot.is_workspace { "menu.go_to_file" } else { "quick_open.open_tabs" }), snapshot.is_workspace || has_tab => Cmd::QuickOpen;
+                cmd "native-go-search-workspace", tr("menu.search_workspace"), snapshot.is_workspace => Cmd::WorkspaceSearch;
+                cmd "native-go-folders", tr("activity.folders"), snapshot.is_workspace => Cmd::OpenFolders;
+                cmd "native-go-bookmarks", tr("menu.list_bookmarks"), snapshot.target.is_markdown() => Cmd::ListBookmarks;
             ],
         },
         MenuSpec {

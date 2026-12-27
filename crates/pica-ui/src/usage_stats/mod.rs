@@ -39,7 +39,7 @@ pub(crate) use host::{
     WorkspaceHighwater, WorkspaceStatsHost,
 };
 #[allow(unused_imports)]
-pub(crate) use media_vault::{collect_progress_bar, format_collect_progress};
+pub(crate) use media_vault::{collect_progress_bar, format_collect_progress, maintenance};
 #[allow(unused_imports)]
 pub(crate) use text_stats::{
     ActiveDocWordCount, DirectoryNoteStats, DocWordStatsCache, DocumentTextStats, MediaBucket,

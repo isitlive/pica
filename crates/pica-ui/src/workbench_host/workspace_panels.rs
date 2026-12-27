@@ -84,10 +84,14 @@ impl WorkbenchState {
     }
 }
 
-/// Opens Settings directly to the Usage & Workspace Statistics section and
-/// scans only a folder workspace, reusing an existing snapshot.
-pub(crate) fn open_statistics_section(state: &mut WorkbenchState, window_key: &str, tx: &mut Tx) {
-    tx.focus_when_shown("settings-nav-statistics", false);
+fn open_settings_with_stats(
+    state: &mut WorkbenchState,
+    window_key: &str,
+    section: crate::settings_sections::SettingsSection,
+    focus_key: &'static str,
+    tx: &mut Tx,
+) {
+    tx.focus_when_shown(focus_key, false);
     state.app.usage_tracker.tick_activity(Instant::now(), true);
     state.with_window_ctx(window_key, |ctx| {
         ctx.window.sub.notifications.set_open(false);
@@ -117,9 +121,34 @@ pub(crate) fn open_statistics_section(state: &mut WorkbenchState, window_key: &s
             active_doc_stats,
         );
         ctx.window.settings_panel.set_usage_insights(snap);
-        ctx.window
-            .settings_panel
-            .set_active_section(crate::settings_sections::SettingsSection::Statistics);
+        ctx.window.settings_panel.set_active_section(section);
         ctx.enter_singleton_surface(ActiveSurface::Settings, PaneTab::Settings, true);
     });
+}
+
+/// Opens Settings directly to the Usage & Workspace Statistics section and
+/// scans only a folder workspace, reusing an existing snapshot.
+pub(crate) fn open_statistics_section(state: &mut WorkbenchState, window_key: &str, tx: &mut Tx) {
+    open_settings_with_stats(
+        state,
+        window_key,
+        crate::settings_sections::SettingsSection::Statistics,
+        "settings-nav-statistics",
+        tx,
+    );
+}
+
+/// Opens Settings directly to Files & Storage (Media Vault, Scattered Media, Empty Folders).
+pub(crate) fn open_files_storage_section(
+    state: &mut WorkbenchState,
+    window_key: &str,
+    tx: &mut Tx,
+) {
+    open_settings_with_stats(
+        state,
+        window_key,
+        crate::settings_sections::SettingsSection::Files,
+        "settings-nav-files",
+        tx,
+    );
 }

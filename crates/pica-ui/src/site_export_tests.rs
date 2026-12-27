@@ -2,6 +2,7 @@
 
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::time::Duration;
 
 use pica_export::{ExportRequest, ReadyRuntime, RuntimeStatus};
 use rune::{Cx, Env, PathAction, Runtime};

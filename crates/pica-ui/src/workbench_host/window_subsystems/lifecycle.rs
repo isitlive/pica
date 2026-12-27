@@ -396,8 +396,6 @@ impl WindowSubsystems {
             })
             .flatten();
         self.artifacts.set_visible(artifacts_visible, artifact_live);
-        let pub_visible = !self.sidebar_collapsed && self.sidebar_tab == SidebarTab::Publish;
-        self.publish_sidebar.set_visible(pub_visible);
         let settings_open = matches!(
             self.active_surface,
             ActiveSurface::Settings | ActiveSurface::SyntaxStudio
@@ -439,9 +437,7 @@ impl WindowSubsystems {
             self.site_export.retire();
             self.site_visibility.close();
             self.publish_wizard.cancel_and_close();
-            if self.sidebar_tab == SidebarTab::Publish {
-                self.sidebar_tab = SidebarTab::Files;
-            }
+            self.publish_sidebar.close();
         } else if transition.is_enabled(plugin_ids::SITE_PUBLISHING) {
             self.site_export.activate();
         }

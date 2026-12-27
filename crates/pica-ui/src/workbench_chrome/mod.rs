@@ -44,14 +44,7 @@ pub(crate) use self::{dock_view::*, menubar::menubar_section, modals::*, overlay
 
 pub(crate) const ACTIVITY_FILES_KEY: &str = "activity-files";
 pub(crate) const ACTIVITY_SEARCH_KEY: &str = "activity-search";
-pub(crate) const ACTIVITY_STYLE_STUDIO_KEY: &str = "activity-style-studio";
 pub(crate) const ACTIVITY_SETTINGS_KEY: &str = "activity-settings";
-
-static ICON_STYLE_STUDIO: Icon = Icon {
-    name: "pica-act-style-studio",
-    view: 16.0,
-    body: r#"<path d="M3 4.5H13M3 8H13M3 11.5H13" stroke="currentColor" stroke-linecap="round"/><circle cx="6" cy="4.5" r="1.5" fill="currentColor"/><circle cx="10.5" cy="8" r="1.5" fill="currentColor"/><circle cx="7" cy="11.5" r="1.5" fill="currentColor"/>"#,
-};
 
 static ICON_FILES: Icon = Icon {
     name: "pica-act-files",
@@ -171,35 +164,6 @@ pub(crate) fn activity_bar_view(
             |s: &mut WorkbenchState| &mut s.app.github,
         ));
     }
-    let studio_open = window.syntax_studio.is_open();
-    bottom = bottom.child(activity_btn(
-        ACTIVITY_STYLE_STUDIO_KEY,
-        &ICON_STYLE_STUDIO,
-        tr("syntax_studio.title"),
-        studio_open,
-        theme,
-        &wk,
-        |s, key, tx| {
-            let currently_open = s
-                .with_window(key, |w| w.syntax_studio.is_open())
-                .unwrap_or(false);
-            if currently_open {
-                crate::workbench_host::dispatch_studio_action(
-                    s,
-                    key,
-                    crate::syntax_studio::StudioHostAction::Close,
-                    Some(tx),
-                );
-            } else {
-                crate::workbench_host::open_syntax_studio(
-                    s,
-                    key,
-                    crate::syntax_studio::StudioLaunchTarget::Default,
-                    Some(tx),
-                );
-            }
-        },
-    ));
     bottom = bottom.child(activity_btn(
         ACTIVITY_SETTINGS_KEY,
         &ICON_SETTINGS,

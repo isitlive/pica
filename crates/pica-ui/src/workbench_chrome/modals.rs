@@ -668,7 +668,7 @@ pub(crate) fn scattered_media_banner_view(
                                 .variant(ButtonVariant::Submit)
                                 .control_size(rune_kit::ControlSize::Small)
                                 .on_press(wk.on_tx(|s, k, tx| {
-                                    crate::workbench_host::open_statistics_section(s, k, tx);
+                                    crate::workbench_host::open_files_storage_section(s, k, tx);
                                     s.with_window_mut(k, |w| {
                                         w.settings_panel.show_media_first = true
                                     });
