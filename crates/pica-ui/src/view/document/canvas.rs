@@ -79,7 +79,36 @@ fn document_view_inner(
     let block_count = doc_pane.map_or(0, |(doc, _, _)| doc.syntax().top_level_count());
     let is_virtualized = block_count > VIRTUALIZE_BLOCK_THRESHOLD;
 
-    let body = if let Some((document, pane, pane_id)) = doc_pane {
+    let body = if studio_preview && let Some((document, _, _)) = doc_pane {
+        let reveal = Vec::new();
+        let viewport = ViewportProjection::new(
+            document.text(),
+            document.syntax(),
+            projection,
+            &reveal,
+            None,
+        );
+        let snap = crate::document::snapshot_with_viewport(
+            document,
+            &viewport,
+            projection,
+            pica_buffer::BufferOffset::ZERO,
+        );
+        semantic_document(
+            host,
+            state,
+            window_key,
+            id,
+            None,
+            false,
+            &key_prefix,
+            &snap,
+            &reveal,
+            theme,
+            scale,
+            overlays,
+        )
+    } else if let Some((document, pane, pane_id)) = doc_pane {
         let rev = document.revision().get();
         let reveal = crate::rich_editor::guard::effective_doc_reveal(
             document,

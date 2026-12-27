@@ -341,6 +341,11 @@ impl VirtualHeightTable {
             .flatten()
     }
 
+    /// Drops cached heights for a single closed split pane while preserving sibling panes.
+    pub(crate) fn remove_pane(&mut self, doc: DocumentId, pane: PaneId) {
+        self.docs.remove(&(doc, pane));
+    }
+
     /// Drops cached heights and stable IDs for all panes of `doc`.
     pub(crate) fn remove_doc(&mut self, doc: DocumentId) {
         self.docs.retain(|&(d, _), _| d != doc);

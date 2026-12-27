@@ -234,9 +234,14 @@ pub(crate) fn outline_inspector_view(
                 );
             rune_kit::scroll_bar(
                 &theme.kit(),
+                "external-plugin-panel-scroll-area",
                 "external-plugin-panel-scroll",
-                "external-plugin-panel-scrollbar",
-                col().w_full().min_w(0.0).child(panel_content),
+                col()
+                    .w_full()
+                    .min_w(0.0)
+                    .min_h(0.0)
+                    .scroll(rune::ScrollSpec::default())
+                    .child(panel_content),
             )
             .grow(1.0)
             .w_full()

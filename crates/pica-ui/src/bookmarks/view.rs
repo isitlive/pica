@@ -168,7 +168,13 @@ pub(crate) fn mount_bookmarks_popover<S: 'static>(
         )
         .child(header_actions);
 
-    let mut list = col().w_full().min_w(0.0).padding(6.0).gap(2.0);
+    let mut list = col()
+        .w_full()
+        .min_w(0.0)
+        .min_h(0.0)
+        .scroll(rune::ScrollSpec::default())
+        .padding(6.0)
+        .gap(2.0);
     if bookmarks.is_empty() {
         list = list.child(
             col()
@@ -293,8 +299,8 @@ pub(crate) fn mount_bookmarks_popover<S: 'static>(
         .child(
             rune_kit::scroll_bar(
                 &theme.kit(),
+                "bookmarks-popover-scroll-area",
                 "bookmarks-popover-scroll",
-                "bookmarks-popover-scrollbar",
                 list,
             )
             .w_full()

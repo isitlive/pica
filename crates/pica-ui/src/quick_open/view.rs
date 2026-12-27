@@ -192,8 +192,8 @@ pub(crate) fn view<S: 'static>(
     let mut content_row = row().w_full().min_w(0.0).gap(10.0).child(
         rune_kit::scroll_bar(
             &theme.kit(),
+            "quick-open-list-area",
             "quick-open-list",
-            "quick-open-scrollbar",
             list,
         )
         .grow(1.0)

@@ -361,7 +361,12 @@ pub(crate) fn build_review_changes_popover_parts(
                 .color(theme.muted),
         );
 
-    let mut list = col().w_full().py(4.0).gap(2.0);
+    let mut list = col()
+        .w_full()
+        .min_h(0.0)
+        .scroll(rune::ScrollSpec::default())
+        .py(4.0)
+        .gap(2.0);
     for (idx, entry) in file_changes.into_iter().enumerate() {
         let is_current = active_doc.is_some() && entry.document == active_doc;
         let file_name = entry.path.file_name().to_owned();

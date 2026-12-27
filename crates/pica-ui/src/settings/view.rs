@@ -341,7 +341,7 @@ pub(crate) fn view_with_plugin_cards<S: 'static>(
             Rc::clone(&lens),
         )
     } else {
-        rune_kit::scroll_bar(&kit, SETTINGS_BODY_KEY, "settings-scrollbar", body)
+        rune_kit::scroll_bar(&kit, "settings-scroll-area", SETTINGS_BODY_KEY, body)
             .grow(1.0)
             .min_w(0.0)
             .min_h(0.0)

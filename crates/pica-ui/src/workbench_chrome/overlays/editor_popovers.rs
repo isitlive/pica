@@ -286,7 +286,14 @@ pub(super) fn mount_code_lang_popover(
             apply_code_language_choice(s, k, doc_id, block_index, rel_offset, &first_choice, tx);
         }));
 
-    let mut list = col().w_full().min_w(0.0).px(4.0).py(4.0).gap(2.0);
+    let mut list = col()
+        .w_full()
+        .min_w(0.0)
+        .min_h(0.0)
+        .scroll(rune::ScrollSpec::default())
+        .px(4.0)
+        .py(4.0)
+        .gap(2.0);
     for (lang_id, display) in filtered {
         let is_current = lang_id == current_lower;
         let opt_key = if lang_id.is_empty() {

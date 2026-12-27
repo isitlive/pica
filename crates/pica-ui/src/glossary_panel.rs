@@ -310,7 +310,12 @@ pub(crate) fn glossary_browser_overlay_view<S: 'static>(
         card = card.child(tag_strip);
     }
 
-    let mut list = col().w_full().min_w(0.0).gap(6.0);
+    let mut list = col()
+        .w_full()
+        .min_w(0.0)
+        .min_h(0.0)
+        .scroll(rune::ScrollSpec::default())
+        .gap(6.0);
     if filtered.is_empty() {
         list = list.child(empty_state(
             "glossary-browser-empty",
@@ -453,8 +458,8 @@ pub(crate) fn glossary_browser_overlay_view<S: 'static>(
 
     let scroll_list = rune_kit::scroll_bar(
         &theme.kit(),
+        "glossary-browser-scroll-area",
         "glossary-browser-list",
-        "glossary-browser-scrollbar",
         list,
     )
     .w_full()

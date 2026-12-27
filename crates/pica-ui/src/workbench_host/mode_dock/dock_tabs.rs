@@ -265,15 +265,15 @@ pub(in crate::workbench_host) fn close_document_in_slot(
                         .remove(&(doc_id, pid));
                     ctx.window.sub.expanded_frontmatter.remove(&(doc_id, pid));
                     ctx.window.sub.mermaid_zoom.remove_pane(doc_id, pid);
+                    ctx.window
+                        .virtual_height_table
+                        .borrow_mut()
+                        .remove_pane(doc_id, pid);
                 }
                 ctx.window
                     .sub
                     .saved_doc_scroll_anchors
                     .remove(&(slot, doc_id));
-                ctx.window
-                    .virtual_height_table
-                    .borrow_mut()
-                    .remove_doc(doc_id);
                 if let Some(closed) = closed {
                     ctx.window.sub.dock.closed.push(closed);
                 }

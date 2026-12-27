@@ -622,8 +622,8 @@ pub(crate) fn decision_card_modal<S: 'static>(
 
     let scroll_body = rune_kit::scroll_bar(
         &theme.kit(),
+        "plugin-approval-scroll-area",
         "plugin-approval-scroll",
-        "plugin-approval-scrollbar",
         body,
     )
     .w_full()

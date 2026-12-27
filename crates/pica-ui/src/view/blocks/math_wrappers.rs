@@ -242,10 +242,14 @@ fn mount_table_live_math_preview(
         .virtual_height_table
         .borrow()
         .stable_id(ctx.id, block_index);
-    let table_key = crate::rich_islands::table::table_element_key_with_stable(
-        ctx.document.syntax(),
-        leaf.range.start,
-        Some(stable_id),
+    let table_key = format!(
+        "{}{}",
+        ctx.key_prefix,
+        crate::rich_islands::table::table_element_key_with_stable(
+            ctx.document.syntax(),
+            leaf.range.start,
+            Some(stable_id),
+        )
     );
     let scroll_boundary = format!("{}document-scroll", ctx.key_prefix);
     let card_min_w = (natural_w + 22.0).min(max_card_w).max(76.0);

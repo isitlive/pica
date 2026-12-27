@@ -199,7 +199,7 @@ pub fn view<S: WindowHost>(
     }
 
     let kit = theme.kit();
-    let scrolled_list = rune_kit::scroll_bar(&kit, LIST_KEY, "commands-scrollbar", list)
+    let scrolled_list = rune_kit::scroll_bar(&kit, "commands-list-area", LIST_KEY, list)
         .w_full()
         .max_h(320.0);
 

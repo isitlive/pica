@@ -218,7 +218,7 @@ pub(crate) fn view<S: 'static>(
         footer_section(panel, &kit, lens, actions)
     };
 
-    let scrolled_body = rune_kit::scroll_bar(&kit, "export-body", "export-scrollbar", body)
+    let scrolled_body = rune_kit::scroll_bar(&kit, "export-body-area", "export-body", body)
         .w_full()
         .shrink()
         .min_h(0.0);

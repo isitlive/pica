@@ -57,7 +57,7 @@ pub(super) fn anchored_menu_overlay(
         inner = inner.child(hdr);
     }
     inner = inner.child(
-        rune_kit::scroll_bar(&theme.kit(), cfg.scroll_key, cfg.scrollbar_key, list)
+        rune_kit::scroll_bar(&theme.kit(), cfg.scrollbar_key, cfg.scroll_key, list)
             .w_full()
             .max_h(cfg.max_height),
     );
