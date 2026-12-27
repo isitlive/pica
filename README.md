@@ -147,19 +147,17 @@ Pica 的 20 个 Workspace Crate 保持严格单向依赖。首页只保留最重
 | Agent 控制面 | `pica-cli` · `pica-ipc` · `pica-mcp` | CLI、进程间通信与语义事务；`pica-mcp` 不是对外 MCP JSON-RPC 服务端 |
 | 原生桌面 | `pica-ui` · `pica-desktop` | 唯一的 Rune GPU 宿主，直接渲染文档与异步富媒体组件 |
 
-架构约束由测试和脚本机械守护：除单一隔离的平台输入源叶子 Crate `pica-input-source` 外，其余 19 个 Crate 均强制禁止 `unsafe`；禁止第二套 Markdown 解析器，增量解析必须与全量解析等价，仅桌面层允许链接 Rune。性能实测与当前未达标项公开记录在[核心契约](docs/core-contract.zh-CN.md)和[内存基线](docs/memory-baseline.zh-CN.md)。
+架构约束由测试和脚本机械守护：除单一隔离的平台输入源叶子 Crate `pica-input-source` 外，其余 19 个 Crate 均强制禁止 `unsafe`；禁止第二套 Markdown 解析器，增量解析必须与全量解析等价，仅桌面层允许链接 Rune。详细边界、模块所有权与维护流程见[系统架构](docs/architecture.zh-CN.md)和[维护与 UI 自查指南](docs/maintenance-and-ui-check.zh-CN.md)。
 
 ## 文档导航
 
 | 我想了解… | 文档 |
 | --- | --- |
-| 当前有哪些能力、哪些仍有限制 | [能力状态清单](docs/feature-status.zh-CN.md) · [v1.1.3 发布说明](docs/releases/v1.1.3.md) |
+| 当前有哪些能力、哪些仍有限制 | [能力状态清单](docs/feature-status.zh-CN.md) · [v1.2.3 发布说明](docs/releases/v1.2.3.md) |
 | 整体设计与 20-Crate 依赖边界 | [技术设计索引](docs/README.md) · [系统架构](docs/architecture.zh-CN.md) |
-| 无损 CST、核心语法覆盖清单与诊断 | [Markdown 前端](docs/markdown-frontend.zh-CN.md) · [核心语法覆盖清单](docs/covered-grammar-manifest.zh-CN.md) |
-| 如何接入终端 Agent | [Pica Skill](skills/pica/SKILL.md) · [命令参考](skills/pica/references/commands.md) |
-| 规范 UI 控件矩阵与自动化审计 | [规范 UI 控件矩阵](docs/ui-action-matrix.zh-CN.md) · [UI 审计指南](docs/ui-audit.zh-CN.md) |
-| 插件协议与安全边界 | [插件体系](docs/plugin-system.zh-CN.md) · [架构设计](docs/plugin-architecture-design.zh-CN.md) · [示例插件](examples/plugins/) |
-| 媒体库、备份与同步 | [统一媒体与备份设计](docs/managed-assets.zh-CN.md) |
+| 维护流程与改完 UI 后怎么自查 | [维护与 UI 自查指南](docs/maintenance-and-ui-check.zh-CN.md) · [规范 UI 控件矩阵](docs/ui-action-matrix.zh-CN.md) |
+| 状态图契约与导出运行时 | [强连通状态图](docs/state-graph-design.zh-CN.md) · [随包导出运行时](docs/export-runtime.zh-CN.md) |
+| 如何接入终端 Agent 与 CLI 控制面 | [Pica Skill](skills/pica/SKILL.md) · [CLI 与语义内核](docs/mcp-server.zh-CN.md) |
 | 构建、测试与贡献流程 | [参与开发](CONTRIBUTING.md) |
 
 ## 开源协议

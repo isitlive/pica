@@ -402,15 +402,21 @@ A->>B: "\n""#;
 
 #[test]
 fn eight_distinct_plugin_architecture_diagrams_stay_cached_across_panes() {
-    let markdown = include_str!("../../../../docs/plugin-architecture-design.zh-CN.md");
-    let body = markdown
-        .split_once("```mermaid")
-        .unwrap()
-        .1
-        .split_once("```")
-        .unwrap()
-        .0
-        .trim();
+    let body = r#"flowchart TB
+    Main["Pica 主线程 (Rune UI / 输入 / 排版 / GPU 渲染)\n严禁执行任何第三方插件代码"]
+    L0["Layer 0: 声明式 TOML 配置包\n(packs/ & .pica-packs/)\n主题 / 语法样式 / 片段 / 模板 / 导出预设"]
+    Queue["有界异步队列 (cap=32) + 只读 DocumentSnapshot"]
+    L1["Layer 1: 独立后台沙箱工作池 (PluginHost)\nFuel 限流 + <=500ms Watchdog + 3-Strike 熔断"]
+    UI["PluginUiNode 声明式原生节点\n(Card/List/Row/Text/Badge/Button/KeyValue/Markdown/Svg)"]
+    TX["PluginEditProposal\n(base_revision 校验 -> TransactionOrigin::Plugin)"]
+    L2["Layer 2: 外部 CLI 适配器\n(Pandoc / Typst / lark-cli)\n参数数组 + 白名单 + 超时 + 用完即退"]
+
+    Main -->|"只读应用 / 零常驻"| L0
+    Main -->|"dispatch"| Queue
+    Queue --> L1
+    L1 -->|"原生 Rune 渲染"| UI --> Main
+    L1 -->|"原子事务提案"| TX --> Main
+    Main -.->|"按需子进程"| L2"#;
     let sources: Vec<_> = (0..8)
         .map(|index| body.replacen("Pica 主线程", &format!("Pica 主线程 {index}"), 1))
         .collect();

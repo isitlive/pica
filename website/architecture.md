@@ -1,6 +1,6 @@
-# 系统架构、测试护栏与隐私
+# 系统架构、护栏与隐私
 
-Pica 在工程上坚持**严格单向分层、纯无状态核心（Sans-IO）、全局零 `unsafe` 与自动化视觉门禁**，避免随着功能增长演变成难以维护的大泥球。
+Pica 在工程上坚持**严格单向分层、纯无状态核心（Sans-IO）、受控 `unsafe` 隔离与轻量高信噪比护栏**，避免随着功能增长演变成难以维护的大泥球。
 
 ---
 
@@ -11,32 +11,31 @@ Pica 在工程上坚持**严格单向分层、纯无状态核心（Sans-IO）、
 | **文本与语法底座** | `pica-buffer`, `pica-markdown` | 不可变 CoW `Rope`（行/列/UTF-8 偏移）与无损增量 Green/Red CST（CommonMark 652/652） |
 | **编辑与状态机** | `pica-editor`, `pica-workspace`, `pica-workbench` | 选区、事务撤销栈、三视图投影、工作区索引、状态图写门控（纯 Sans-IO，零 UI 依赖） |
 | **领域能力** | `pica-export`, `pica-sync`, `pica-publish`, `pica-media`, `pica-input-source`, `pica-pdf`, `pica-git`, `pica-github`, `pica-lark` | 离线导出、去重备份/同步、静态站发布、媒体探测、低延迟输入源感知、纯 Rust PDF、Git/GitHub/飞书协议 |
-| **协议与插件** | `pica-settings`, `pica-ipc`, `pica-mcp` | 配置持久化、本地 Unix IPC、Agent 协议与修订号防冲突 |
+| **协议与设置** | `pica-settings`, `pica-ipc`, `pica-mcp` | 配置持久化、本地 Unix IPC、Agent 协议与修订号防冲突 |
 | **交互宿主** | `pica-ui`, `pica-desktop`, `pica-cli` | Rune 原生 GPU 工作台、桌面入口与 CLI 控制面 |
 
-仓库根 `Cargo.toml` 全局强制 `unsafe_code = "forbid"`（仅单一隔离的零依赖叶子 Crate `pica-input-source` 在 `macOS`/`Windows` 子模块内封装最小公开 OS API FFI），并由 CI 治理脚本严格守卫依赖边界（禁止引入传染性 MPL-2.0 依赖，禁止核心层反向依赖 UI）。
+仓库根 `Cargo.toml` 全局强制 `unsafe_code = "forbid"`（仅单一隔离的零依赖叶子 Crate `pica-input-source` 在 `macOS`/`Windows` 子模块内封装最小公开 OS API FFI），并由 CI 治理脚本守卫依赖边界（零 GPUI、零传染性 MPL-2.0 依赖，禁止核心层反向依赖 UI）。
 
 ---
 
-## 二、4 层代码级 UI 与稳定性自动化护栏
+## 二、4 层轻量自动化护栏
 
-桌面软件的回归往往最难抓的是「逻辑没错，但画面挤扁、文字重叠、打字闪烁」。Pica 在 CI 与上游 Rune Canary 中部署了四层自动门禁：
+我们避免维护脆弱的万行几何规则或抽象猴子框架，只保留四层高信噪比防线：
 
-1. **静态架构与 `#583` 设计禁令棘轮**（< 50ms，编译前执行）：
-   - `scripts/check-architecture-purity.py`：守卫 4 个纯 Sans-IO 状态机与单写者边界；
-   - `scripts/check-file-budget.py`：单文件行数上限与死代码棘轮；
-   - `scripts/check-ui-invariants.py`：强制 `0/0` 禁止裸 `"document-scroll"`、不完整 `on_drag`、丢弃 `spawn`、`.backdrop_blur(`、`SystemMaterial::Popover`、`glyphs::SPARKLE`、`raw-block-index-canvas-key`、`sync-math-in-blocks`、`snapshot-cache-clear-in-ipc`、`unchecked-replace-from-disk` 与 `hover-shadows-group-opacity`；
-   - `scripts/check_skill_version.py`：强校验 `Cargo.toml`、`SKILL.md`、实时 `pica skill --json`、双语官网文档与 macOS `Info.plist` 版本号完全一致。
-2. **几何、人体工学与规范控件镜像审计**（`crates/pica-ui/src/layout_audit/`）：
-   - 在真实 headless `rune::Runtime` 布局帧上检查全元素 NaN/零尺寸/越界/重叠/裁剪；
-   - **E1–E5 与 H7–H9 人体工学断言**：阅读列防挤压与页边距浪费、富文本预览配比与防死黑、活跃代码块防水平静默裁切、重复/对称控件清理、Fitts's Law 可达性评分，以及基于 `pica-workbench::ui_mirror` 的零漂移控件矩阵（`docs/ui-action-matrix.zh-CN.md`）与 L6 双路线差分模拟器。
-3. **帧级防残影、对抗式 Sniper 与深滚稳定回归**：
-   - **T1–T4 瞬态帧审计**：在 16.6ms 中间帧验证零退出残影、零异常位移与严格不相交的 `agent_ranges`；
-   - 内置确定性 **Layout Margin Sniper** 与 **Syntax & Input Sniper** 自动搜索边界极值并缩减最小反例；
-   - 验证在标准文档与超 64 块虚拟化长文档深处点击公式/Mermaid、切换右/下停靠、拖拽宽度及关闭预览时均不回跳页首。
-4. **上游 Rune Canary 与深度状态机 Fuzz**：
-   - 定时追踪上游 `anomalyco/rune` 更新，三平台（Linux / macOS / Windows）全绿才自动同步；失败时先验基线再自动 `git bisect` 定位上游引入提交；
-   - 夜间多随机种子交互 Fuzz 与状态图 Monkey 压测覆盖复杂窗口/分屏/弹窗切换。
+1. **静态架构与红线棘轮**（毫秒级，编译前执行）：
+   - `scripts/check-architecture-purity.py`：守卫 4 个纯 Sans-IO 核心与持久化单写者边界；
+   - `scripts/check-file-budget.py`：单文件 700 行上限与死代码棘轮；
+   - `scripts/check-ui-invariants.py`：零裸 `"document-scroll"`、零不完整 `on_drag`、零丢弃 `spawn`、零 `.backdrop_blur(`、零 `SystemMaterial::Popover`、零装饰 `SPARKLE` 图标等红线；
+   - `scripts/check_skill_version.py` & `scripts/check_docs_parity.py`：强校验版本号、插件数、Crate 数与文档链接一致性。
+2. **运行时健康底线与规范控件镜像**（`crates/pica-ui/src/layout_audit/`）：
+   - 校验存活可见元素无 `NaN`/负尺寸、零 `paint_keep` 不一致、零 `live_only`/panic/重复 key/portal 告警与兄弟键漂移；
+   - **T0–T4 瞬态帧检查**：在 `16.6ms` 中间帧验证无 exiting 残影、无异常滑动、终态零残留 `agent_decorations` 与严格不相交的 `agent_ranges`；
+   - 配合 `pica-workbench::ui_mirror` 自动生成的零漂移控件矩阵（`docs/ui-action-matrix.zh-CN.md`）。
+3. **12 场景无头 GPU 真图与性能检查**（`scripts/pica-visual-check.py`）：
+   - 按需启用 `--features tooling`（零正式发版体积开销），在真实排版与渲染引擎上截取 12 个工作台场景 PNG，自动验证明暗极性、macOS 红绿灯零重叠、静止帧零空闲重绘、布局节点数上限与 CPU p50。
+4. **核心不变量 Fuzz 与上游 Rune Canary**：
+   - 每日聚焦核心数据层（`pica-buffer`、`pica-markdown`、`pica-editor`、`pica-workspace`）的随机属性 Fuzz、覆盖率棘轮与导出视觉验收；
+   - 定时追踪上游 `anomalyco/rune` 更新，三平台（Linux / macOS / Windows）全绿才自动同步。
 
 ---
 
