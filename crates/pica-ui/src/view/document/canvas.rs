@@ -467,9 +467,13 @@ fn document_view_inner(
         .pl(page_rail.left_outer_pad)
         .pr(page_rail.right_outer_pad)
         .pt(32.0)
-        // Generous typewriter bottom breathing room so writing at the end
-        // of a document glides naturally instead of pinning against the bezel.
-        .pb(240.0)
+        // Limit the writing margin to roughly a third of the editing area.
+        // A fixed 240pt can push even the last paragraph out of a short window.
+        .pb(if projection.is_read_only() {
+            32.
+        } else {
+            ((state.window.sub.viewport_height - 144.) / 3.).clamp(40., 240.)
+        })
         .child(body);
     let editor = editor.child(reading_col.self_center());
 
