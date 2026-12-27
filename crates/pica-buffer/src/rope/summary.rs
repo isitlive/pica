@@ -130,13 +130,6 @@ pub(super) fn saturating_u32(value: usize) -> u32 {
     u32::try_from(value).unwrap_or(u32::MAX)
 }
 
-/// Returns the smallest character boundary of `text` at or after `index`.
-fn ceil_char_boundary(text: &str, index: usize) -> usize {
-    (index..text.len())
-        .find(|&candidate| text.is_char_boundary(candidate))
-        .unwrap_or(text.len())
-}
-
 /// Cuts `text` into chunks of at most [`MAX_CHUNK`] bytes that never split a
 /// character.
 ///
@@ -157,7 +150,7 @@ pub(super) fn chunk_text(text: &str) -> Vec<Chunk> {
         let end = if piece == pieces {
             len
         } else {
-            ceil_char_boundary(text, piece * len / pieces)
+            text.ceil_char_boundary(piece * len / pieces)
         };
         if let Some(slice) = text.get(start..end)
             && !slice.is_empty()

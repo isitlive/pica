@@ -195,7 +195,7 @@ impl<'a> PreeditDisplay<'a> {
     /// UTF-8 byte offset within `self.text` where the visible caret sits.
     #[must_use]
     pub(crate) fn caret_byte(self) -> usize {
-        floor_char_boundary(self.text, self.caret)
+        self.text.floor_char_boundary(self.caret)
     }
 
     /// Appends understated preedit underline and segmented target-clause
@@ -222,8 +222,8 @@ impl<'a> PreeditDisplay<'a> {
         let mut drew_target_clause = false;
         for clause in self.clauses {
             let r = clause.range();
-            let a = floor_char_boundary(self.text, r.start);
-            let b = floor_char_boundary(self.text, r.end);
+            let a = self.text.floor_char_boundary(r.start);
+            let b = self.text.floor_char_boundary(r.end);
             if a < b && clause.is_target() {
                 drew_target_clause = true;
                 spans.push(
@@ -235,8 +235,8 @@ impl<'a> PreeditDisplay<'a> {
             }
         }
         if !drew_target_clause && let Some((raw_a, raw_b)) = self.cursor {
-            let a = floor_char_boundary(self.text, raw_a.min(raw_b));
-            let b = floor_char_boundary(self.text, raw_a.max(raw_b));
+            let a = self.text.floor_char_boundary(raw_a.min(raw_b));
+            let b = self.text.floor_char_boundary(raw_a.max(raw_b));
             if a < b {
                 spans.push(
                     Span::new(start + a, start + b)
@@ -249,16 +249,6 @@ impl<'a> PreeditDisplay<'a> {
     }
 }
 
-/// Floors `byte` down to the nearest valid UTF-8 character boundary within `text`.
-#[must_use]
-pub(crate) fn floor_char_boundary(text: &str, byte: usize) -> usize {
-    let mut i = byte.min(text.len());
-    while i > 0 && !text.is_char_boundary(i) {
-        i -= 1;
-    }
-    i
-}
-
 /// Clamps and orders an OS-supplied IME preedit cursor/selection pair to valid
 /// UTF-8 character boundaries within `text`.
 #[must_use]
@@ -267,8 +257,8 @@ pub(crate) fn clamp_preedit_cursor(
     cursor: Option<(usize, usize)>,
 ) -> Option<(usize, usize)> {
     let (raw_a, raw_b) = cursor?;
-    let a = floor_char_boundary(text, raw_a);
-    let b = floor_char_boundary(text, raw_b);
+    let a = text.floor_char_boundary(raw_a);
+    let b = text.floor_char_boundary(raw_b);
     Some((a.min(b), a.max(b)))
 }
 
@@ -307,7 +297,7 @@ pub(crate) fn resolve_preedit_caret(
     if let Some(target_end) = clauses
         .iter()
         .find(|c| c.is_target() && c.range().end > 0)
-        .map(|c| floor_char_boundary(text, c.range().end))
+        .map(|c| text.floor_char_boundary(c.range().end))
         .filter(|&e| e > 0)
     {
         return target_end;

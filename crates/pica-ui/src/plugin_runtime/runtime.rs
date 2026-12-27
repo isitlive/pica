@@ -23,12 +23,12 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-#[cfg(test)]
-use pica_settings::{ExternalPluginCommand, discover_external_plugins_in_dir};
 use pica_settings::{
     DiscoveredExternalPlugin, ExternalPluginLoadIssue, ExternalPluginSource, PluginSettings,
     discover_external_plugins,
 };
+#[cfg(test)]
+use pica_settings::{ExternalPluginCommand, discover_external_plugins_in_dir};
 use pica_workbench::plugin_contract::{
     CONTRACT_MAX_CONSECUTIVE_FAILURES, MAX_HEAP_BYTES, permission_spec, requires_content_hash_trust,
 };

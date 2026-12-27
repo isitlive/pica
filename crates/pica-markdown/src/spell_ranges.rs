@@ -352,9 +352,8 @@ pub fn extract_block_spell_ranges(
                 continue;
             }
             let rel_start =
-                floor_char_boundary(&block_text, extra.start.saturating_sub(block_range.start));
-            let rel_end = ceil_char_boundary(
-                &block_text,
+                block_text.floor_char_boundary(extra.start.saturating_sub(block_range.start));
+            let rel_end = block_text.ceil_char_boundary(
                 extra
                     .end
                     .min(block_range.end)
@@ -421,11 +420,9 @@ fn process_inline_content(
         if extra.end <= content_start || extra.start >= content_end {
             continue;
         }
-        let rel_start = floor_char_boundary(&raw, extra.start.saturating_sub(content_start));
-        let rel_end = ceil_char_boundary(
-            &raw,
-            extra.end.min(content_end).saturating_sub(content_start),
-        );
+        let rel_start = raw.floor_char_boundary(extra.start.saturating_sub(content_start));
+        let rel_end =
+            raw.ceil_char_boundary(extra.end.min(content_end).saturating_sub(content_start));
         if rel_start < rel_end {
             inline_skips.push((content_start + rel_start)..(content_start + rel_end));
         }
@@ -882,20 +879,4 @@ fn trim_whitespace_range(s: &str) -> Option<(usize, usize)> {
         .find(|&(_, ch)| !ch.is_whitespace())
         .map(|(idx, ch)| idx + ch.len_utf8())?;
     (start < end).then_some((start, end))
-}
-
-fn floor_char_boundary(s: &str, index: usize) -> usize {
-    let mut idx = index.min(s.len());
-    while idx > 0 && !s.is_char_boundary(idx) {
-        idx -= 1;
-    }
-    idx
-}
-
-fn ceil_char_boundary(s: &str, index: usize) -> usize {
-    let mut idx = index.min(s.len());
-    while idx < s.len() && !s.is_char_boundary(idx) {
-        idx += 1;
-    }
-    idx
 }

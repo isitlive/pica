@@ -13,7 +13,7 @@
     "crates/pica-markdown/src/block_ref.rs": 832,
     "crates/pica-markdown/src/green.rs": 768,
     "crates/pica-markdown/src/spell_filter.rs": 1283,
-    "crates/pica-markdown/src/spell_ranges.rs": 901,
+    "crates/pica-markdown/src/spell_ranges.rs": 882,
     "crates/pica-markdown/src/tree.rs": 707,
     "crates/pica-mcp/src/preview.rs": 846,
     "crates/pica-mcp/src/tools/doc_read_multimodal.rs": 729,

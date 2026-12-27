@@ -1,15 +1,25 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
+use serde::{Deserialize, Serialize};
+
 use super::record::{
-    ApprovalReason, ManifestPermissionRequest, PluginApprovalRecord, TrustDecision,
+    ApprovalReason, ManifestPermissionRequest, PluginApprovalRecord, StoredApprovalRecord,
+    TrustDecision,
 };
 use super::{
     APPROVAL_STORE_MAX_BYTES, APPROVAL_STORE_SCHEMA_VERSION, PluginSecurityError, normalize_domain,
     validate_secret_name, validate_sha256_hex,
 };
 use crate::plugin_contract::{permission_spec, requires_content_hash_trust};
-use crate::plugin_json::{JsonValue, PayloadBudget, parse_json_with_budget, to_json_pretty};
+use crate::plugin_json::{PayloadBudget, parse_json_with_budget};
+
+#[derive(Serialize, Deserialize)]
+struct StoredApprovalFile {
+    schema_version: u32,
+    #[serde(default)]
+    plugins: BTreeMap<String, StoredApprovalRecord>,
+}
 
 /// Persisted local store of user plugin approvals (separate from plugin manifests)
 /// written atomically via [`pica_settings::write_atomic`].
@@ -60,31 +70,18 @@ impl PluginApprovalStore {
         };
         let (root, _) = parse_json_with_budget(&raw, budget)
             .map_err(|err| PluginSecurityError::Store(err.to_string()))?;
-        let Some(root_obj) = root.as_object() else {
-            return Err(PluginSecurityError::Store(
-                "approval store root must be a JSON object".to_owned(),
-            ));
-        };
-        let schema_version = root_obj
-            .get("schema_version")
-            .and_then(JsonValue::as_u64)
-            .unwrap_or(0);
-        if schema_version != u64::from(APPROVAL_STORE_SCHEMA_VERSION) {
+        let file: StoredApprovalFile = serde_json::from_value(root)
+            .map_err(|err| PluginSecurityError::Store(err.to_string()))?;
+        if file.schema_version != APPROVAL_STORE_SCHEMA_VERSION {
             return Err(PluginSecurityError::Store(format!(
-                "unsupported approval store schema_version {schema_version}"
+                "unsupported approval store schema_version {}",
+                file.schema_version
             )));
         }
         let mut records = BTreeMap::new();
-        if let Some(plugins_val) = root_obj.get("plugins") {
-            let Some(plugins_obj) = plugins_val.as_object() else {
-                return Err(PluginSecurityError::Store(
-                    "'plugins' field must be a JSON object".to_owned(),
-                ));
-            };
-            for (plugin_id, rec_val) in plugins_obj {
-                let record = PluginApprovalRecord::from_json(plugin_id.clone(), rec_val)?;
-                records.insert(plugin_id.clone(), record);
-            }
+        for (plugin_id, stored) in file.plugins {
+            let record = PluginApprovalRecord::from_stored(plugin_id.clone(), stored)?;
+            records.insert(plugin_id, record);
         }
         Ok(Self {
             path: Some(path),
@@ -101,17 +98,17 @@ impl PluginApprovalStore {
         let Some(path) = &self.path else {
             return Ok(());
         };
-        let mut plugins_map = BTreeMap::new();
-        for (id, record) in &self.records {
-            plugins_map.insert(id.clone(), record.to_json());
-        }
-        let mut root = BTreeMap::new();
-        root.insert(
-            "schema_version".to_owned(),
-            JsonValue::Number(f64::from(APPROVAL_STORE_SCHEMA_VERSION)),
-        );
-        root.insert("plugins".to_owned(), JsonValue::Object(plugins_map));
-        let encoded = to_json_pretty(&JsonValue::Object(root));
+        let file = StoredApprovalFile {
+            schema_version: APPROVAL_STORE_SCHEMA_VERSION,
+            plugins: self
+                .records
+                .iter()
+                .map(|(id, record)| (id.clone(), record.to_stored()))
+                .collect(),
+        };
+        let mut encoded = serde_json::to_string_pretty(&file)
+            .map_err(|err| PluginSecurityError::Store(err.to_string()))?;
+        encoded.push('\n');
         pica_settings::write_atomic(path, encoded.as_bytes())
             .map_err(|err| PluginSecurityError::Store(err.to_string()))
     }

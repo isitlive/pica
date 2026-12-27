@@ -1,8 +1,9 @@
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
+
+use serde::{Deserialize, Serialize};
 
 use super::{PluginSecurityError, normalize_domain, validate_secret_name, validate_sha256_hex};
 use crate::plugin_contract::{permission_spec, requires_content_hash_trust};
-use crate::plugin_json::JsonValue;
 
 /// Capabilities *requested* by a plugin's `plugin.toml` manifest.
 ///
@@ -121,73 +122,52 @@ impl PluginApprovalRecord {
         Ok(())
     }
 
-    pub(super) fn to_json(&self) -> JsonValue {
-        let mut obj = BTreeMap::new();
-        obj.insert(
-            "approved_content_hash".to_owned(),
-            JsonValue::String(self.approved_content_hash.clone()),
-        );
-        obj.insert(
-            "approved_permissions".to_owned(),
-            string_set_to_json(&self.approved_permissions),
-        );
-        obj.insert(
-            "approved_dirs".to_owned(),
-            string_set_to_json(&self.approved_dirs),
-        );
-        obj.insert(
-            "approved_domains".to_owned(),
-            string_set_to_json(&self.approved_domains),
-        );
-        obj.insert(
-            "approved_commands".to_owned(),
-            string_set_to_json(&self.approved_commands),
-        );
-        obj.insert(
-            "approved_secrets".to_owned(),
-            string_set_to_json(&self.approved_secrets),
-        );
-        obj.insert(
-            "approved_at_epoch_secs".to_owned(),
-            JsonValue::Number(self.approved_at_epoch_secs as f64),
-        );
-        JsonValue::Object(obj)
+    pub(super) fn to_stored(&self) -> StoredApprovalRecord {
+        StoredApprovalRecord {
+            approved_content_hash: self.approved_content_hash.clone(),
+            approved_permissions: self.approved_permissions.clone(),
+            approved_dirs: self.approved_dirs.clone(),
+            approved_domains: self.approved_domains.clone(),
+            approved_commands: self.approved_commands.clone(),
+            approved_secrets: self.approved_secrets.clone(),
+            approved_at_epoch_secs: self.approved_at_epoch_secs,
+        }
     }
 
-    pub(super) fn from_json(
+    pub(super) fn from_stored(
         plugin_id: String,
-        value: &JsonValue,
+        stored: StoredApprovalRecord,
     ) -> Result<Self, PluginSecurityError> {
-        let Some(obj) = value.as_object() else {
-            return Err(PluginSecurityError::Store(format!(
-                "approval record for '{plugin_id}' must be a JSON object"
-            )));
-        };
-        let hash = obj
-            .get("approved_content_hash")
-            .and_then(JsonValue::as_str)
-            .ok_or_else(|| {
-                PluginSecurityError::Store(format!(
-                    "approval record for '{plugin_id}' missing 'approved_content_hash'"
-                ))
-            })?
-            .to_ascii_lowercase();
         let record = Self {
             plugin_id,
-            approved_content_hash: hash,
-            approved_permissions: json_to_string_set(obj.get("approved_permissions"))?,
-            approved_dirs: json_to_string_set(obj.get("approved_dirs"))?,
-            approved_domains: json_to_string_set(obj.get("approved_domains"))?,
-            approved_commands: json_to_string_set(obj.get("approved_commands"))?,
-            approved_secrets: json_to_string_set(obj.get("approved_secrets"))?,
-            approved_at_epoch_secs: obj
-                .get("approved_at_epoch_secs")
-                .and_then(JsonValue::as_u64)
-                .unwrap_or(0),
+            approved_content_hash: stored.approved_content_hash.to_ascii_lowercase(),
+            approved_permissions: stored.approved_permissions,
+            approved_dirs: stored.approved_dirs,
+            approved_domains: stored.approved_domains,
+            approved_commands: stored.approved_commands,
+            approved_secrets: stored.approved_secrets,
+            approved_at_epoch_secs: stored.approved_at_epoch_secs,
         };
         record.validate()?;
         Ok(record)
     }
+}
+
+#[derive(Serialize, Deserialize)]
+pub(super) struct StoredApprovalRecord {
+    pub(super) approved_content_hash: String,
+    #[serde(default)]
+    pub(super) approved_permissions: BTreeSet<String>,
+    #[serde(default)]
+    pub(super) approved_dirs: BTreeSet<String>,
+    #[serde(default)]
+    pub(super) approved_domains: BTreeSet<String>,
+    #[serde(default)]
+    pub(super) approved_commands: BTreeSet<String>,
+    #[serde(default)]
+    pub(super) approved_secrets: BTreeSet<String>,
+    #[serde(default)]
+    pub(super) approved_at_epoch_secs: u64,
 }
 
 /// Why user approval is required before executing a plugin with its requested scopes.
@@ -231,29 +211,4 @@ pub enum TrustDecision {
         /// Reason for rejection.
         reason: String,
     },
-}
-
-fn string_set_to_json(set: &BTreeSet<String>) -> JsonValue {
-    JsonValue::Array(set.iter().cloned().map(JsonValue::String).collect())
-}
-
-fn json_to_string_set(val: Option<&JsonValue>) -> Result<BTreeSet<String>, PluginSecurityError> {
-    let Some(val) = val else {
-        return Ok(BTreeSet::new());
-    };
-    let Some(items) = val.as_array() else {
-        return Err(PluginSecurityError::Store(
-            "expected JSON array of strings in approval record".to_owned(),
-        ));
-    };
-    let mut set = BTreeSet::new();
-    for item in items {
-        let Some(s) = item.as_str() else {
-            return Err(PluginSecurityError::Store(
-                "expected string item in approval array".to_owned(),
-            ));
-        };
-        set.insert(s.to_owned());
-    }
-    Ok(set)
 }
