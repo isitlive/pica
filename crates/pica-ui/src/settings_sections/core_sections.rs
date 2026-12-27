@@ -13,63 +13,71 @@ use crate::theme::{WorkbenchTheme, focus_color};
 
 use super::{section_block, section_heading_block, small_button};
 
+fn segmented_enum_item<T: Copy + PartialEq + 'static, S: 'static>(
+    meta: SettingItemMeta,
+    choices: Vec<(T, String)>,
+    current: T,
+    max_w: Option<f32>,
+    theme: WorkbenchTheme,
+    lens: &PanelLens<S>,
+    apply: fn(&mut SettingsPanel, T) -> bool,
+) -> El {
+    let labels: Vec<String> = choices.iter().map(|(_, label)| label.clone()).collect();
+    let selected = choices.iter().position(|(value, _)| *value == current);
+    let lens = Rc::clone(lens);
+    setting_item::segmented_item(
+        meta,
+        &labels,
+        selected,
+        max_w,
+        theme,
+        move |host: &mut S, idx, _tx| {
+            if let Some((value, _)) = choices.get(idx) {
+                apply(lens(host), *value);
+            }
+        },
+    )
+}
+
 /// Builds the General section (Language, Launch Behavior, Quick Note Inbox, Menu Bar Icon).
 pub(crate) fn general_section<S: 'static>(
     panel: &SettingsPanel,
     theme: WorkbenchTheme,
     lens: PanelLens<S>,
 ) -> El {
-    let lang_choices = [
-        (Language::System, tr("settings.language_system")),
-        (Language::English, tr("settings.language_english")),
-        (Language::SimplifiedChinese, tr("settings.language_chinese")),
-    ];
-    let lang_labels: Vec<String> = lang_choices.iter().map(|(_, l)| l.clone()).collect();
-    let lang_sel = lang_choices
-        .iter()
-        .position(|(lang, _)| *lang == panel.draft().general.language);
-    let lang_lens = Rc::clone(&lens);
-    let language_item = setting_item::segmented_item(
+    let language_item = segmented_enum_item(
         SettingItemMeta::new("settings-language-group", tr("settings.language"))
             .description(tr("settings.language_description"))
             .stacked(),
-        &lang_labels,
-        lang_sel,
+        vec![
+            (Language::System, tr("settings.language_system")),
+            (Language::English, tr("settings.language_english")),
+            (Language::SimplifiedChinese, tr("settings.language_chinese")),
+        ],
+        panel.draft().general.language,
         Some(380.0),
         theme,
-        move |host: &mut S, idx, _tx| {
-            if let Some((lang, _)) = lang_choices.get(idx) {
-                lang_lens(host).set_language(*lang);
-            }
-        },
+        &lens,
+        SettingsPanel::set_language,
     );
 
-    let launch_choices = [
-        (LaunchBehavior::Launcher, tr("settings.launch_launcher")),
-        (
-            LaunchBehavior::ResumeLast,
-            tr("settings.launch_resume_last"),
-        ),
-        (LaunchBehavior::QuickNote, tr("settings.launch_quick_note")),
-    ];
-    let launch_labels: Vec<String> = launch_choices.iter().map(|(_, l)| l.clone()).collect();
-    let launch_sel = launch_choices
-        .iter()
-        .position(|(b, _)| *b == panel.draft().general.launch_behavior);
-    let launch_lens = Rc::clone(&lens);
-    let launch_item = setting_item::segmented_item(
+    let launch_item = segmented_enum_item(
         SettingItemMeta::new("settings-launch-group", tr("settings.launch_behavior"))
             .description(tr("settings.launch_behavior_description"))
             .stacked(),
-        &launch_labels,
-        launch_sel,
+        vec![
+            (LaunchBehavior::Launcher, tr("settings.launch_launcher")),
+            (
+                LaunchBehavior::ResumeLast,
+                tr("settings.launch_resume_last"),
+            ),
+            (LaunchBehavior::QuickNote, tr("settings.launch_quick_note")),
+        ],
+        panel.draft().general.launch_behavior,
         Some(460.0),
         theme,
-        move |host: &mut S, idx, _tx| {
-            if let Some((behavior, _)) = launch_choices.get(idx) {
-                launch_lens(host).set_launch_behavior(*behavior);
-            }
-        },
+        &lens,
+        SettingsPanel::set_launch_behavior,
     );
 
     let inbox_edit_lens = Rc::clone(&lens);
@@ -151,69 +159,51 @@ pub(crate) fn editor_section<S: 'static>(
     theme: WorkbenchTheme,
     lens: PanelLens<S>,
 ) -> El {
-    let choices = [
-        (MarkdownViewMode::Live, tr("settings.markdown_view_live")),
-        (
-            MarkdownViewMode::Source,
-            tr("settings.markdown_view_source"),
-        ),
-        (
-            MarkdownViewMode::Reading,
-            tr("settings.markdown_view_reading"),
-        ),
-    ];
-    let labels: Vec<String> = choices.iter().map(|(_, l)| l.clone()).collect();
-    let selected = choices
-        .iter()
-        .position(|(mode, _)| *mode == panel.draft().editor.default_markdown_view);
-    let l = Rc::clone(&lens);
-    let view_item = setting_item::segmented_item(
+    let view_item = segmented_enum_item(
         SettingItemMeta::new(
             "settings-editor-view-group",
             tr("settings.default_markdown_view"),
         )
         .description(tr("settings.default_markdown_view_description"))
         .stacked(),
-        &labels,
-        selected,
+        vec![
+            (MarkdownViewMode::Live, tr("settings.markdown_view_live")),
+            (
+                MarkdownViewMode::Source,
+                tr("settings.markdown_view_source"),
+            ),
+            (
+                MarkdownViewMode::Reading,
+                tr("settings.markdown_view_reading"),
+            ),
+        ],
+        panel.draft().editor.default_markdown_view,
         Some(380.0),
         theme,
-        move |host: &mut S, idx, _tx| {
-            if let Some((mode, _)) = choices.get(idx) {
-                l(host).set_default_markdown_view(*mode);
-            }
-        },
+        &lens,
+        SettingsPanel::set_default_markdown_view,
     );
 
-    let spell_choices = [
-        (SpellCheckLevel::Off, tr("settings.spell_check_off")),
-        (
-            SpellCheckLevel::SystemOnly,
-            tr("settings.spell_check_system"),
-        ),
-        (
-            SpellCheckLevel::SystemAndGrammar,
-            tr("settings.spell_check_system_grammar"),
-        ),
-    ];
-    let spell_labels: Vec<String> = spell_choices.iter().map(|(_, l)| l.clone()).collect();
-    let spell_sel = spell_choices
-        .iter()
-        .position(|(lvl, _)| *lvl == panel.draft().editor.spell_check);
-    let spell_lens = Rc::clone(&lens);
-    let spell_item = setting_item::segmented_item(
+    let spell_item = segmented_enum_item(
         SettingItemMeta::new("settings-spell-check-group", tr("settings.spell_check"))
             .description(tr("settings.spell_check_description"))
             .stacked(),
-        &spell_labels,
-        spell_sel,
+        vec![
+            (SpellCheckLevel::Off, tr("settings.spell_check_off")),
+            (
+                SpellCheckLevel::SystemOnly,
+                tr("settings.spell_check_system"),
+            ),
+            (
+                SpellCheckLevel::SystemAndGrammar,
+                tr("settings.spell_check_system_grammar"),
+            ),
+        ],
+        panel.draft().editor.spell_check,
         Some(520.0),
         theme,
-        move |host: &mut S, idx, _tx| {
-            if let Some((lvl, _)) = spell_choices.get(idx) {
-                spell_lens(host).set_spell_check_level(*lvl);
-            }
-        },
+        &lens,
+        SettingsPanel::set_spell_check_level,
     );
 
     let dict_words = panel.spell_dict_words();
@@ -356,71 +346,53 @@ pub(crate) fn editor_section<S: 'static>(
         dict_card = dict_card.child(chips);
     }
 
-    let ime_mode_choices = [
-        (ImeIndicatorMode::Off, tr("settings.ime_indicator_off")),
-        (
-            ImeIndicatorMode::OnSwitch,
-            tr("settings.ime_indicator_on_switch"),
-        ),
-        (
-            ImeIndicatorMode::Always,
-            tr("settings.ime_indicator_always"),
-        ),
-    ];
-    let ime_mode_labels: Vec<String> = ime_mode_choices.iter().map(|(_, l)| l.clone()).collect();
-    let ime_mode_sel = ime_mode_choices
-        .iter()
-        .position(|(m, _)| *m == panel.draft().editor.ime_indicator_mode);
-    let ime_mode_lens = Rc::clone(&lens);
-    let ime_mode_item = setting_item::segmented_item(
+    let ime_mode_item = segmented_enum_item(
         SettingItemMeta::new(
             "settings-ime-indicator-mode-group",
             tr("settings.ime_indicator_mode"),
         )
         .description(tr("settings.ime_indicator_mode_description"))
         .stacked(),
-        &ime_mode_labels,
-        ime_mode_sel,
+        vec![
+            (ImeIndicatorMode::Off, tr("settings.ime_indicator_off")),
+            (
+                ImeIndicatorMode::OnSwitch,
+                tr("settings.ime_indicator_on_switch"),
+            ),
+            (
+                ImeIndicatorMode::Always,
+                tr("settings.ime_indicator_always"),
+            ),
+        ],
+        panel.draft().editor.ime_indicator_mode,
         Some(420.0),
         theme,
-        move |host: &mut S, idx, _tx| {
-            if let Some((mode, _)) = ime_mode_choices.get(idx) {
-                ime_mode_lens(host).set_ime_indicator_mode(*mode);
-            }
-        },
+        &lens,
+        SettingsPanel::set_ime_indicator_mode,
     );
 
-    let ime_pos_choices = [
-        (
-            ImeIndicatorPosition::Caret,
-            tr("settings.ime_indicator_caret"),
-        ),
-        (
-            ImeIndicatorPosition::Corner,
-            tr("settings.ime_indicator_corner"),
-        ),
-    ];
-    let ime_pos_labels: Vec<String> = ime_pos_choices.iter().map(|(_, l)| l.clone()).collect();
-    let ime_pos_sel = ime_pos_choices
-        .iter()
-        .position(|(p, _)| *p == panel.draft().editor.ime_indicator_position);
-    let ime_pos_lens = Rc::clone(&lens);
-    let ime_pos_item = setting_item::segmented_item(
+    let ime_pos_item = segmented_enum_item(
         SettingItemMeta::new(
             "settings-ime-indicator-position-group",
             tr("settings.ime_indicator_position"),
         )
         .description(tr("settings.ime_indicator_position_description"))
         .stacked(),
-        &ime_pos_labels,
-        ime_pos_sel,
+        vec![
+            (
+                ImeIndicatorPosition::Caret,
+                tr("settings.ime_indicator_caret"),
+            ),
+            (
+                ImeIndicatorPosition::Corner,
+                tr("settings.ime_indicator_corner"),
+            ),
+        ],
+        panel.draft().editor.ime_indicator_position,
         Some(320.0),
         theme,
-        move |host: &mut S, idx, _tx| {
-            if let Some((pos, _)) = ime_pos_choices.get(idx) {
-                ime_pos_lens(host).set_ime_indicator_position(*pos);
-            }
-        },
+        &lens,
+        SettingsPanel::set_ime_indicator_position,
     );
 
     section_heading_block(tr("settings.section_editor"), theme)
@@ -439,87 +411,64 @@ pub(crate) fn files_section<S: 'static>(
 ) -> El {
     let files = &panel.draft().files;
 
-    let gestures = [
-        (FileOpenGesture::Preview, tr("settings.file_click_preview")),
-        (
-            FileOpenGesture::SingleClick,
-            tr("settings.file_single_click"),
-        ),
-        (
-            FileOpenGesture::DoubleClick,
-            tr("settings.file_double_click"),
-        ),
-    ];
-    let gesture_labels: Vec<String> = gestures.iter().map(|(_, l)| l.clone()).collect();
-    let gesture_sel = gestures.iter().position(|(g, _)| *g == files.open_gesture);
-    let gesture_lens = Rc::clone(&lens);
-    let gesture_item = setting_item::segmented_item(
+    let gesture_item = segmented_enum_item(
         SettingItemMeta::new("settings-gesture-group", tr("settings.file_open_gesture")).stacked(),
-        &gesture_labels,
-        gesture_sel,
+        vec![
+            (FileOpenGesture::Preview, tr("settings.file_click_preview")),
+            (
+                FileOpenGesture::SingleClick,
+                tr("settings.file_single_click"),
+            ),
+            (
+                FileOpenGesture::DoubleClick,
+                tr("settings.file_double_click"),
+            ),
+        ],
+        files.open_gesture,
         Some(420.0),
         theme,
-        move |host: &mut S, idx, _tx| {
-            if let Some((gesture, _)) = gestures.get(idx) {
-                gesture_lens(host).set_file_open_gesture(*gesture);
-            }
-        },
+        &lens,
+        SettingsPanel::set_file_open_gesture,
     );
 
-    let locations = [
-        (
-            FileOpenLocation::CurrentWindow,
-            tr("settings.file_open_current_window"),
-        ),
-        (
-            FileOpenLocation::NewWindow,
-            tr("settings.file_open_new_window"),
-        ),
-    ];
-    let loc_labels: Vec<String> = locations.iter().map(|(_, l)| l.clone()).collect();
-    let loc_sel = locations
-        .iter()
-        .position(|(loc, _)| *loc == files.open_location);
-    let loc_lens = Rc::clone(&lens);
-    let location_item = setting_item::segmented_item(
+    let location_item = segmented_enum_item(
         SettingItemMeta::new("settings-location-group", tr("settings.file_open_location"))
             .stacked(),
-        &loc_labels,
-        loc_sel,
+        vec![
+            (
+                FileOpenLocation::CurrentWindow,
+                tr("settings.file_open_current_window"),
+            ),
+            (
+                FileOpenLocation::NewWindow,
+                tr("settings.file_open_new_window"),
+            ),
+        ],
+        files.open_location,
         Some(360.0),
         theme,
-        move |host: &mut S, idx, _tx| {
-            if let Some((loc, _)) = locations.get(idx) {
-                loc_lens(host).set_file_open_location(*loc);
-            }
-        },
+        &lens,
+        SettingsPanel::set_file_open_location,
     );
 
-    let autosaves = [
-        (AutoSaveMode::Off, tr("settings.auto_save_off")),
-        (
-            AutoSaveMode::AfterDelay,
-            tr("settings.auto_save_after_delay"),
-        ),
-        (
-            AutoSaveMode::OnFocusChange,
-            tr("settings.auto_save_on_focus_change"),
-        ),
-    ];
-    let autosave_labels: Vec<String> = autosaves.iter().map(|(_, l)| l.clone()).collect();
-    let autosave_sel = autosaves.iter().position(|(m, _)| *m == files.auto_save);
-    let autosave_lens = Rc::clone(&lens);
-    let autosave_item = setting_item::segmented_item(
+    let autosave_item = segmented_enum_item(
         SettingItemMeta::new("settings-autosave-group", tr("settings.auto_save")).stacked(),
-        &autosave_labels,
-        autosave_sel,
+        vec![
+            (AutoSaveMode::Off, tr("settings.auto_save_off")),
+            (
+                AutoSaveMode::AfterDelay,
+                tr("settings.auto_save_after_delay"),
+            ),
+            (
+                AutoSaveMode::OnFocusChange,
+                tr("settings.auto_save_on_focus_change"),
+            ),
+        ],
+        files.auto_save,
         Some(420.0),
         theme,
-        move |host: &mut S, idx, _tx| {
-            if let Some((mode, _)) = autosaves.get(idx) {
-                autosave_lens(host).set_auto_save_mode(*mode);
-            }
-        },
+        &lens,
+        SettingsPanel::set_auto_save_mode,
     );
 
     let delay_disabled = files.auto_save != AutoSaveMode::AfterDelay;

@@ -71,15 +71,13 @@ impl EditorialDiffStyle {
     /// Quieter editorial diff palette for inline Agent changes inside the live editor.
     #[must_use]
     pub(crate) fn inline_review(theme: WorkbenchTheme) -> Self {
+        let font = TextStyle {
+            weight: 420.0,
+            ..theme.ui.lh(21.0)
+        };
         Self {
-            inline_font: TextStyle {
-                weight: 420.0,
-                ..theme.ui.lh(21.0)
-            },
-            split_font: TextStyle {
-                weight: 420.0,
-                ..theme.ui.lh(21.0)
-            },
+            inline_font: font,
+            split_font: font,
             equal_color: theme.muted,
             del_color: theme.error.alpha(0.86),
             del_strike_color: theme.error.alpha(0.62),
@@ -95,7 +93,7 @@ impl EditorialDiffStyle {
 }
 
 #[derive(Default)]
-struct DiffTextBuf {
+pub(crate) struct DiffTextBuf {
     body: String,
     spans: Vec<Span>,
     strikes: Vec<(usize, usize, Option<Color>)>,
@@ -103,7 +101,11 @@ struct DiffTextBuf {
 }
 
 impl DiffTextBuf {
-    fn push_equal(&mut self, s: &str, style: EditorialDiffStyle) {
+    pub(crate) fn is_blank(&self) -> bool {
+        self.body.trim().is_empty()
+    }
+
+    pub(crate) fn push_equal(&mut self, s: &str, style: EditorialDiffStyle) {
         let start = self.body.len();
         self.body.push_str(s);
         let end = self.body.len();
@@ -113,7 +115,7 @@ impl DiffTextBuf {
         }
     }
 
-    fn push_change(&mut self, s: &str, is_delete: bool, style: EditorialDiffStyle) {
+    pub(crate) fn push_change(&mut self, s: &str, is_delete: bool, style: EditorialDiffStyle) {
         let start = self.body.len();
         self.body.push_str(s);
         let end = self.body.len();
@@ -141,7 +143,12 @@ impl DiffTextBuf {
         }
     }
 
-    fn finish(self, font: TextStyle, base_color: Color, empty_fallback: Option<&str>) -> El {
+    pub(crate) fn finish(
+        self,
+        font: TextStyle,
+        base_color: Color,
+        empty_fallback: Option<&str>,
+    ) -> El {
         let body = match empty_fallback {
             Some(fb) if self.body.is_empty() => fb.to_owned(),
             _ => self.body,
@@ -195,16 +202,9 @@ pub(crate) fn editorial_split_diff_el(
             DiffOp::Insert(s) => right.push_change(s, false, style),
         }
     }
-    let left_el = left.finish(
-        style.split_font,
-        style.equal_color,
-        Some(style.empty_placeholder),
-    );
-    let right_el = right.finish(
-        style.split_font,
-        style.equal_color,
-        Some(style.empty_placeholder),
-    );
+    let fb = Some(style.empty_placeholder);
+    let left_el = left.finish(style.split_font, style.equal_color, fb);
+    let right_el = right.finish(style.split_font, style.equal_color, fb);
 
     let pane = |caption: String, body: El, left_border: bool| {
         let mut c = col()

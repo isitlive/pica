@@ -4,84 +4,17 @@
 //! Keeps original and proposed text strictly separated so Chinese prose and
 //! LaTeX expressions never get mashed into an unreadable interleaved line.
 
-use rune::{Color, El, Span, TextHighlight, TextStyle, col, row, text};
+use rune::{Color, El, col, row, text};
 
 use crate::agent_inline_review::DiffOp;
-use crate::diff_ui::EditorialDiffStyle;
+use crate::diff_ui::{DiffTextBuf, EditorialDiffStyle};
 use crate::theme::WorkbenchTheme;
-
-#[derive(Default)]
-struct CleanDiffBuf {
-    body: String,
-    spans: Vec<Span>,
-    strikes: Vec<(usize, usize, Option<Color>)>,
-    highlights: Vec<(std::ops::Range<usize>, Color)>,
-}
-
-impl CleanDiffBuf {
-    fn push_equal(&mut self, s: &str, style: EditorialDiffStyle) {
-        let start = self.body.len();
-        self.body.push_str(s);
-        let end = self.body.len();
-        if style.pill_spans && end > start {
-            self.spans
-                .push(Span::new(start, end).color(style.equal_color));
-        }
-    }
-
-    fn push_change(&mut self, s: &str, is_delete: bool, style: EditorialDiffStyle) {
-        let start = self.body.len();
-        self.body.push_str(s);
-        let end = self.body.len();
-        if end == start {
-            return;
-        }
-        let (fg, bg) = if is_delete {
-            (style.del_color, style.del_bg)
-        } else {
-            (style.ins_color, style.ins_bg)
-        };
-        let mut sp = Span::new(start, end).color(fg);
-        if !is_delete {
-            sp = sp.weight(520.0);
-        }
-        if style.pill_spans {
-            sp = sp.bg(bg, 3.0);
-        } else {
-            self.highlights.push((start..end, bg));
-        }
-        self.spans.push(sp);
-        if is_delete {
-            self.strikes
-                .push((start, end, Some(style.del_strike_color)));
-        }
-    }
-
-    fn finish(self, font: TextStyle, base_color: Color, empty_fallback: Option<&str>) -> El {
-        let body = match empty_fallback {
-            Some(fb) if self.body.is_empty() => fb.to_owned(),
-            _ => self.body,
-        };
-        let mut t = text(body)
-            .w_full()
-            .min_w(0.0)
-            .font(font)
-            .color(base_color)
-            .wrap_anywhere()
-            .spans(self.spans)
-            .strikes(self.strikes);
-        for (range, bg) in self.highlights {
-            t = t.text_highlight(TextHighlight::new(range, bg));
-        }
-        t
-    }
-}
 
 /// Renders ONLY the clean `After` side of [`DiffOp`]s (with additions highlighted
 /// and zero deleted words interleaved), ideal for conflict variants.
 #[must_use]
 pub(super) fn editorial_after_only_diff_el(ops: &[DiffOp], style: EditorialDiffStyle) -> El {
-    let mut buf = CleanDiffBuf::default();
+    let mut buf = DiffTextBuf::default();
     for op in ops {
         match op {
             DiffOp::Equal(s) => buf.push_equal(s, style),
@@ -107,7 +40,7 @@ pub(super) fn editorial_stacked_diff_el(
     style: EditorialDiffStyle,
     theme: WorkbenchTheme,
 ) -> El {
-    let (mut before, mut after) = (CleanDiffBuf::default(), CleanDiffBuf::default());
+    let (mut before, mut after) = (DiffTextBuf::default(), DiffTextBuf::default());
     for op in ops {
         match op {
             DiffOp::Equal(s) => {
@@ -118,8 +51,8 @@ pub(super) fn editorial_stacked_diff_el(
             DiffOp::Insert(s) => after.push_change(s, false, style),
         }
     }
-    let has_before = !before.body.trim().is_empty();
-    let has_after = !after.body.trim().is_empty();
+    let has_before = !before.is_blank();
+    let has_after = !after.is_blank();
     let before_el = before.finish(
         style.inline_font,
         style.equal_color,

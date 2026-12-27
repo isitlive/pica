@@ -349,93 +349,40 @@ pub(crate) fn font_families_section<S: 'static>(
         ),
     ];
 
-    let mut sans_chips = row().w_full().flex_wrap().gap(5.0).items_center();
-    for (val, slug, label_key) in sans_presets {
-        let selected = cur_sans == val;
-        let label = if label_key.starts_with("settings.") {
-            tr(label_key)
-        } else {
-            label_key.to_owned()
-        };
-        let l = Rc::clone(&lens);
-        sans_chips = sans_chips.child(font_preset_chip(
-            format!("settings-font-sans-{slug}"),
-            label,
-            selected,
-            theme,
-            move |host: &mut S| {
-                l(host).set_font_family(val);
-            },
-        ));
-    }
-
-    let mut mono_chips = row().w_full().flex_wrap().gap(5.0).items_center();
-    for (val, slug, label_key) in mono_presets {
-        let selected = cur_mono == val;
-        let label = tr(label_key);
-        let l = Rc::clone(&lens);
-        mono_chips = mono_chips.child(font_preset_chip(
-            format!("settings-font-mono-{slug}"),
-            label,
-            selected,
-            theme,
-            move |host: &mut S| {
-                l(host).set_mono_font_family(val);
-            },
-        ));
-    }
-
-    let sans_edit_l = Rc::clone(&lens);
-    let sans_change_l = Rc::clone(&lens);
-    let sans_submit_l = Rc::clone(&lens);
-    let sans_input = text_input(panel.font_family_text(), theme.detail)
-        .key("settings-font-family-input")
-        .role("textbox")
-        .label(tr("settings.font_family_sans"))
-        .placeholder(tr("settings.font_family_sans_placeholder"), theme.muted)
-        .single_line()
-        .color(theme.ink)
-        .caret(theme.accent, theme.selection)
-        .w_full()
-        .px(9.0)
-        .py(5.0)
-        .fill(theme.canvas)
-        .outline(1.0, 0.0, border("settings-font-family-input"))
-        .radius(6.0)
-        .focus_ring(1.5, 1.0, focus_color(theme))
-        .on_edit(move |host| sans_edit_l(host).font_family_edit())
-        .on_input_change(move |host, _tx| {
-            sans_change_l(host).preview_draft();
-        })
-        .on_submit(move |host, _tx| {
-            sans_submit_l(host).save();
-        });
-
-    let mono_edit_l = Rc::clone(&lens);
-    let mono_change_l = Rc::clone(&lens);
-    let mono_submit_l = Rc::clone(&lens);
-    let mono_input = text_input(panel.mono_font_family_text(), theme.detail.mono())
-        .key("settings-mono-font-family-input")
-        .role("textbox")
-        .label(tr("settings.font_family_mono"))
-        .placeholder(tr("settings.font_family_mono_placeholder"), theme.muted)
-        .single_line()
-        .color(theme.ink)
-        .caret(theme.accent, theme.selection)
-        .w_full()
-        .px(9.0)
-        .py(5.0)
-        .fill(theme.canvas)
-        .outline(1.0, 0.0, border("settings-mono-font-family-input"))
-        .radius(6.0)
-        .focus_ring(1.5, 1.0, focus_color(theme))
-        .on_edit(move |host| mono_edit_l(host).mono_font_family_edit())
-        .on_input_change(move |host, _tx| {
-            mono_change_l(host).preview_draft();
-        })
-        .on_submit(move |host, _tx| {
-            mono_submit_l(host).save();
-        });
+    let sans_group = font_family_group(
+        FontFamilyGroupSpec {
+            title_key: "settings.font_family_sans",
+            chip_prefix: "settings-font-sans",
+            input_key: "settings-font-family-input",
+            placeholder_key: "settings.font_family_sans_placeholder",
+            presets: &sans_presets,
+            current: cur_sans,
+            value: panel.font_family_text(),
+            font: theme.detail,
+            border_color: border("settings-font-family-input"),
+        },
+        theme,
+        &lens,
+        SettingsPanel::set_font_family,
+        SettingsPanel::font_family_edit,
+    );
+    let mono_group = font_family_group(
+        FontFamilyGroupSpec {
+            title_key: "settings.font_family_mono",
+            chip_prefix: "settings-font-mono",
+            input_key: "settings-mono-font-family-input",
+            placeholder_key: "settings.font_family_mono_placeholder",
+            presets: &mono_presets,
+            current: cur_mono,
+            value: panel.mono_font_family_text(),
+            font: theme.detail.mono(),
+            border_color: border("settings-mono-font-family-input"),
+        },
+        theme,
+        &lens,
+        SettingsPanel::set_mono_font_family,
+        SettingsPanel::mono_font_family_edit,
+    );
 
     col()
         .key("settings-font-families")
@@ -458,30 +405,78 @@ pub(crate) fn font_families_section<S: 'static>(
                         .wrap_anywhere(),
                 ),
         )
-        .child(
-            col()
-                .w_full()
-                .gap(6.0)
-                .child(
-                    text(tr("settings.font_family_sans"))
-                        .font(theme.detail)
-                        .color(theme.ink),
-                )
-                .child(sans_chips)
-                .child(sans_input),
-        )
-        .child(
-            col()
-                .w_full()
-                .gap(6.0)
-                .child(
-                    text(tr("settings.font_family_mono"))
-                        .font(theme.detail)
-                        .color(theme.ink),
-                )
-                .child(mono_chips)
-                .child(mono_input),
-        )
+        .child(sans_group)
+        .child(mono_group)
+}
+
+struct FontFamilyGroupSpec<'a> {
+    title_key: &'static str,
+    chip_prefix: &'static str,
+    input_key: &'static str,
+    placeholder_key: &'static str,
+    presets: &'a [(Option<&'static str>, &'static str, &'static str)],
+    current: Option<&'a str>,
+    value: &'a rune::TextEdit,
+    font: rune::TextStyle,
+    border_color: rune::Color,
+}
+
+fn font_family_group<S: 'static>(
+    spec: FontFamilyGroupSpec<'_>,
+    theme: WorkbenchTheme,
+    lens: &PanelLens<S>,
+    set_preset: fn(&mut SettingsPanel, Option<&str>) -> bool,
+    edit_ref: fn(&mut SettingsPanel) -> &mut rune::TextEdit,
+) -> El {
+    let mut chips = row().w_full().flex_wrap().gap(5.0).items_center();
+    for &(val, slug, label_key) in spec.presets {
+        let label = if label_key.starts_with("settings.") {
+            tr(label_key)
+        } else {
+            label_key.to_owned()
+        };
+        let l = Rc::clone(lens);
+        chips = chips.child(font_preset_chip(
+            format!("{}-{slug}", spec.chip_prefix),
+            label,
+            spec.current == val,
+            theme,
+            move |host: &mut S| {
+                set_preset(l(host), val);
+            },
+        ));
+    }
+    let (edit_l, change_l, submit_l) = (Rc::clone(lens), Rc::clone(lens), Rc::clone(lens));
+    let title = tr(spec.title_key);
+    let input = text_input(spec.value, spec.font)
+        .key(spec.input_key)
+        .role("textbox")
+        .label(title.clone())
+        .placeholder(tr(spec.placeholder_key), theme.muted)
+        .single_line()
+        .color(theme.ink)
+        .caret(theme.accent, theme.selection)
+        .w_full()
+        .px(9.0)
+        .py(5.0)
+        .fill(theme.canvas)
+        .outline(1.0, 0.0, spec.border_color)
+        .radius(6.0)
+        .focus_ring(1.5, 1.0, focus_color(theme))
+        .on_edit(move |host| edit_ref(edit_l(host)))
+        .on_input_change(move |host, _tx| {
+            change_l(host).preview_draft();
+        })
+        .on_submit(move |host, _tx| {
+            submit_l(host).save();
+        });
+
+    col()
+        .w_full()
+        .gap(6.0)
+        .child(text(title).font(theme.detail).color(theme.ink))
+        .child(chips)
+        .child(input)
 }
 
 /// Concise Settings → Typography launch card that opens the independent

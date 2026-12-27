@@ -26,14 +26,10 @@ use crate::i18n::tr;
 use crate::settings::{PanelLens, SettingsPanel};
 use crate::theme::WorkbenchTheme;
 
-#[allow(unused_imports)]
 pub(crate) use self::about::about_section;
 pub(crate) use self::about_prompts::{ai_prompts_section, custom_syntax_section};
-#[allow(unused_imports)]
 pub(crate) use self::core_sections::{editor_section, files_section, general_section};
-#[allow(unused_imports)]
 pub(crate) use self::export_keybindings::keybindings_section;
-#[allow(unused_imports)]
 pub(crate) use self::plugins::plugins_section;
 
 /// All Settings sections (core sections + plugin-contributed sections such as Backup & Sync).
