@@ -119,10 +119,15 @@ pub(super) fn typography_wide_view<S: 'static>(
         .border_sides([0.0, 0.0, 0.0, 1.0], theme.rule.alpha(0.5))
         .fill(theme.paper)
         .child(
-            rune_kit::scroll_bar(&kit, "settings-scroll-area", SETTINGS_BODY_KEY, controls_body)
-                .grow(1.0)
-                .min_w(0.0)
-                .min_h(0.0),
+            rune_kit::scroll_bar(
+                &kit,
+                "settings-scroll-area",
+                SETTINGS_BODY_KEY,
+                controls_body,
+            )
+            .grow(1.0)
+            .min_w(0.0)
+            .min_h(0.0),
         );
 
     row()

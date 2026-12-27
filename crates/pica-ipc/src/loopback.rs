@@ -337,7 +337,9 @@ pub(crate) fn write_private_json_atomic<T: Serialize>(
         ".{}.tmp-",
         path.file_name().and_then(|n| n.to_str()).unwrap_or("ipc")
     );
-    let mut temp = tempfile::Builder::new().prefix(&prefix).tempfile_in(parent)?;
+    let mut temp = tempfile::Builder::new()
+        .prefix(&prefix)
+        .tempfile_in(parent)?;
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;

@@ -325,15 +325,25 @@ pub(in crate::workbench_host) fn execute_pending_dirty_action(
             cleanup_untouched_quick_note(state, window_key);
             flush_session_now(state, window_key);
             if force {
-                let ids: Vec<DocumentId> = if window_key == crate::state::MAIN_WINDOW_KEY {
-                    state.workspace.open_documents().map(|(id, _)| id).collect()
+                if window_key == crate::state::MAIN_WINDOW_KEY {
+                    let all_keys: Vec<String> = state.windows.keys().cloned().collect();
+                    let ids: Vec<DocumentId> =
+                        state.workspace.open_documents().map(|(id, _)| id).collect();
+                    for id in ids {
+                        for k in &all_keys {
+                            let _ = state.route(k, |w| w.force_close(id));
+                        }
+                    }
                 } else {
-                    state
+                    let ids: Vec<DocumentId> = state
                         .with_window(window_key, |w| w.pane.tabs().tabs().to_vec())
                         .unwrap_or_default()
-                };
-                for id in ids {
-                    let _ = state.route(window_key, |w| w.force_close(id));
+                        .into_iter()
+                        .filter(|&id| state.doc_only_in_window(window_key, id))
+                        .collect();
+                    for id in ids {
+                        let _ = state.route(window_key, |w| w.force_close(id));
+                    }
                 }
             }
             if window_key == crate::state::MAIN_WINDOW_KEY {

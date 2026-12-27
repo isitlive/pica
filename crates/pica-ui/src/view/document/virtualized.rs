@@ -111,7 +111,11 @@ pub(in crate::view) fn virtualized_document(
             key_prefix,
         );
         if let Some(idx) = block_idx {
-            let stable_id = state.window.virtual_height_table.borrow().stable_id(id, idx);
+            let stable_id = state
+                .window
+                .virtual_height_table
+                .borrow()
+                .stable_id(id, idx);
             model = model.with_stable_block_id(stable_id, document.syntax(), key_prefix);
         }
         let pres_ctx = if can_display_table_menu {

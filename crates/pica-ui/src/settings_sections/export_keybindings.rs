@@ -82,7 +82,7 @@ pub(crate) fn keybindings_section<S: 'static>(
 
     for issue in panel.keybindings().file_issues() {
         block = block.child(
-            text(format!("keybindings.toml: {issue:?}"))
+            text(format!("keybindings.toml: {issue}"))
                 .font(theme.detail)
                 .color(theme.warning)
                 .wrap_anywhere(),

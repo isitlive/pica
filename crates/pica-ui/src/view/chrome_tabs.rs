@@ -407,7 +407,7 @@ pub(crate) fn outline_section(
         outline.entries().len(),
         entries_hash,
         dark,
-        state.window.sub.theme_epoch,
+        host.app.theme_epoch,
         math_epoch,
         scale.to_bits(),
     );

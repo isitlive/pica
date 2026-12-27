@@ -234,8 +234,6 @@ impl WindowSubsystems {
             } else {
                 crate::window::NOTEBOOK_DEFAULT_SIZE.0
             },
-            theme_epoch: 1,
-            last_theme_key: None,
             return_origin: None,
             waker: None,
             waker_slot: WakerSlot::new(),

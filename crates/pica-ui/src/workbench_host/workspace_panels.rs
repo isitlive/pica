@@ -97,7 +97,9 @@ pub(crate) fn open_statistics_section(state: &mut WorkbenchState, window_key: &s
         if ctx.window.sub.session_mode.is_workspace() {
             ctx.window.sub.workspace_stats.ensure_scanned();
         }
-        let active_id = ctx.active_doc_id();
+        let active_id = ctx
+            .active_doc_id()
+            .or_else(|| ctx.window.pane.tabs().active());
         let active_doc_name = active_id
             .and_then(|id| ctx.workspace.document_path(id))
             .map(|p| p.file_name().to_owned());

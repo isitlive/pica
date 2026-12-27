@@ -197,10 +197,6 @@ pub(crate) struct WindowSubsystems {
     /// Actual content height, including maximized and transient windows which
     /// never update the persisted window frame.
     pub(crate) viewport_height: f32,
-    /// Theme epoch counter for invalidating math/mermaid caches on dark/font changes.
-    pub(crate) theme_epoch: u64,
-    /// Remembered theme/typography/style fingerprint for theme-epoch detection.
-    pub(crate) last_theme_key: Option<u64>,
     /// Smart return origin for the Document Location bar.
     pub(crate) return_origin: Option<ReturnOrigin>,
     /// Optional waker copy for tabs created lazily (PDF / Resource).

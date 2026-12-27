@@ -538,7 +538,7 @@ pub(crate) fn sync_window_title(state: &mut WorkbenchState, window_key: &str, tx
         let (mode, item) = state
             .with_window(window_key, |w| {
                 let item = match crate::workbench_chrome::effective_surface(w) {
-                    ActiveSurface::Document => w.pane.tabs().active().and_then(|id| {
+                    ActiveSurface::Document => w.active_document_id().and_then(|id| {
                         let name = state.workspace.document_path(id)?.file_name();
                         let dirty = state
                             .workspace

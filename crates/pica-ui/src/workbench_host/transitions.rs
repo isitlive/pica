@@ -22,7 +22,7 @@ impl WindowCtx<'_> {
 
     #[must_use]
     pub(crate) fn active_doc_id(&self) -> Option<DocumentId> {
-        self.window.pane.tabs().active()
+        self.window.active_document_id()
     }
 
     pub(crate) fn toast_error(&mut self, msg: String, now: f64, tx: Option<&mut Tx>) {

@@ -431,7 +431,7 @@ impl SyncBackend for S3Backend {
                 )));
             }
             let xml = String::from_utf8_lossy(&body);
-            let content_blocks = extract_xml_blocks(&xml, "Contents");
+            let content_blocks = extract_xml_tags(&xml, "Contents");
             if content_blocks.is_empty() {
                 for raw_key in extract_xml_tags(&xml, "Key") {
                     let decoded = xml_unescape(&raw_key);
@@ -618,7 +618,11 @@ impl WebDavBackend {
     }
 
     fn ensure_collections(&self, key: &str) -> SyncResult<()> {
-        let mut all_segs: Vec<&str> = self.root_path.split('/').filter(|s| !s.is_empty()).collect();
+        let mut all_segs: Vec<&str> = self
+            .root_path
+            .split('/')
+            .filter(|s| !s.is_empty())
+            .collect();
         let key_dirs: Vec<&str> = key.split('/').collect();
         if key_dirs.len() > 1 {
             all_segs.extend(&key_dirs[..key_dirs.len() - 1]);
@@ -665,7 +669,7 @@ impl WebDavBackend {
             format!("{base_path}/{}/", self.root_path.trim_matches('/'))
         };
         let norm_self = rel_dir.trim_matches('/');
-        for resp_block in extract_xml_blocks(&xml, "response") {
+        for resp_block in extract_xml_tags(&xml, "response") {
             let Some(raw_href) = extract_xml_tags(&resp_block, "href").into_iter().next() else {
                 continue;
             };
@@ -934,7 +938,6 @@ fn extract_xml_tags(xml: &str, local_name: &str) -> Vec<String> {
     out
 }
 
-/// Extracts full inner XML blocks of `<response>` / `<d:response>` tags.
 fn is_webdav_collection(resp_block: &str) -> bool {
     extract_xml_tags(resp_block, "resourcetype")
         .iter()
@@ -949,10 +952,6 @@ fn is_webdav_collection(resp_block: &str) -> bool {
                     .is_some_and(|local| local.eq_ignore_ascii_case("collection"))
             })
         })
-}
-
-fn extract_xml_blocks(xml: &str, local_name: &str) -> Vec<String> {
-    extract_xml_tags(xml, local_name)
 }
 
 /// Helper to check whether a relative path is safe to materialize inside a workspace.

@@ -225,8 +225,13 @@ pub(super) fn poll_backup_and_workspace_stats(
         ctx.window.sub.workspace_stats.ensure_scanned();
     }
     if stats_visible {
-        let active_doc_name = active_path.map(|p| p.file_name().to_owned());
-        let active_doc_stats = active_id.and_then(|id| {
+        let stats_id = active_id.or_else(|| ctx.window.pane.tabs().active());
+        let active_doc_name = active_path.map(|p| p.file_name().to_owned()).or_else(|| {
+            stats_id
+                .and_then(|id| ctx.workspace.document_path(id))
+                .map(|p| p.file_name().to_owned())
+        });
+        let active_doc_stats = stats_id.and_then(|id| {
             ctx.window
                 .sub
                 .doc_word_stats
@@ -589,7 +594,7 @@ pub(super) fn poll_visible_media_and_math(
         && math_enabled
         && pane.projection().is_rendered()
     {
-        let warmup_key = (id, ctx.window.sub.theme_epoch, scale.to_bits());
+        let warmup_key = (id, ctx.app.theme_epoch, scale.to_bits());
         if ctx.window.sub.last_math_warmup != Some(warmup_key) {
             ctx.window.sub.last_math_warmup = Some(warmup_key);
             ctx.window.sub.last_math_prefetch = None;

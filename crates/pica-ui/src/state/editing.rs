@@ -276,6 +276,7 @@ impl WindowViewMut<'_> {
         }
         let is_live_table = self.projection().is_some_and(ProjectionPolicy::is_rendered);
         if let Some(document) = self.workspace.document_mut(id) {
+            let rev_before = document.revision();
             let nav_result = if is_live_table {
                 crate::rich_islands::table::table_tab_or_append_row(document, pane_id, shift)
             } else {
@@ -287,7 +288,11 @@ impl WindowViewMut<'_> {
                 crate::rich_islands::table::navigate_table(document, pane_id, dir)
             };
             if matches!(nav_result, Ok(true)) {
-                self.note_document_mutated(id);
+                if document.revision() != rev_before {
+                    self.note_document_mutated(id);
+                } else {
+                    self.sync_table_menu(id);
+                }
                 return true;
             }
         }

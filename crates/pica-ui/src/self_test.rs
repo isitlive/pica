@@ -171,9 +171,9 @@ fn run_phase_one(ws_dir: &Path, cfg_file: &Path) -> Result<usize, String> {
         .borrow_mut()
         .save(next_settings)
         .map_err(|err| format!("[phase1] save settings failed: {err}"))?;
+    state.app.theme_epoch = state.app.theme_epoch.wrapping_add(1);
     for w in state.windows.values_mut() {
         w.settings_panel.sync_from_session();
-        w.sub.theme_epoch = w.sub.theme_epoch.wrapping_add(1);
     }
 
     let doc_id = state

@@ -83,13 +83,14 @@ pub(crate) fn poll_all(
     let mut changed = false;
 
     // 0. Run deferred post-first-frame startup once after Frame 1 (`tx.instant()`).
-    if window_key == crate::state::MAIN_WINDOW_KEY
-        && state
-            .with_window(window_key, |w| !w.sub.startup_ready_done)
-            .unwrap_or(false)
+    if state
+        .with_window(window_key, |w| !w.sub.startup_ready_done)
+        .unwrap_or(false)
     {
         state.with_window_mut(window_key, |w| w.sub.startup_ready_done = true);
-        on_app_ready(state, tx);
+        if window_key == crate::state::MAIN_WINDOW_KEY {
+            on_app_ready(state, tx);
+        }
         changed = true;
     }
 
@@ -117,6 +118,12 @@ pub(crate) fn poll_all(
         );
         changed = true;
     }
+
+    let sibling_composing: Vec<DocumentId> = state
+        .windows
+        .values()
+        .filter_map(crate::state::WindowState::composition_doc)
+        .collect();
 
     // 2. Poll window-scoped hosts via a single split-borrowed WindowCtx.
     if let Some(mut ctx) = state.window_ctx(window_key) {
@@ -222,6 +229,7 @@ pub(crate) fn poll_all(
             active_path.as_ref(),
             active_rev,
             now,
+            tx,
         );
         changed |= poll_spell_checker(&mut ctx, &applied, active_id, active_path.as_ref());
         changed |= poll_backup_and_workspace_stats(
@@ -279,6 +287,7 @@ pub(crate) fn poll_all(
             now_inst,
             tx,
             active_id,
+            &sibling_composing,
             &mut deferred,
         );
     }
@@ -578,7 +587,8 @@ pub(super) fn poll_github_and_fs(
             {
                 window.sub.workspace_custom_syntax = rules.clone();
                 window.snapshot_cache.borrow_mut().clear();
-                window.sub.theme_epoch = window.sub.theme_epoch.saturating_add(1);
+                state.app.theme_epoch = state.app.theme_epoch.saturating_add(1);
+                state.app.islands.sync_theme_epoch(state.app.theme_epoch);
                 if let Some(ref committed) = committed_settings
                     && !window.syntax_studio.is_dirty()
                 {

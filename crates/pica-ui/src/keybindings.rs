@@ -335,6 +335,19 @@ pub(crate) enum RebindError {
     Persist(SettingsError),
 }
 
+impl std::fmt::Display for RebindError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::InvalidChord(err) => write!(f, "{err}"),
+            Self::BuiltinConflict { owner } => write!(f, "Reserved shortcut ({owner})"),
+            Self::RebindableConflict { action_id } => {
+                write!(f, "Shortcut already assigned to {action_id}")
+            }
+            Self::Persist(err) => write!(f, "{err}"),
+        }
+    }
+}
+
 /// Converts a Rune [`KeyEvent`] into a canonical [`KeyStroke`] for matching or recording.
 #[cfg(test)]
 #[must_use]

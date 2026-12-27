@@ -55,7 +55,7 @@ impl WorkbenchState {
     pub(crate) fn active_doc_id(&self, window_key: &str) -> Option<DocumentId> {
         self.windows
             .get(window_key)
-            .and_then(|w| w.pane.tabs().active())
+            .and_then(WindowState::active_document_id)
     }
 
     /// Returns the single unified pending Agent review count for status bar badges

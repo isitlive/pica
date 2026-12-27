@@ -123,6 +123,7 @@ pub(super) fn snap_gap_hit(
     tx: &mut Tx,
 ) {
     let wkey = mode.window_key();
+    let expected_gen = state.windows.get(wkey).map_or(0, |w| w.pointer_press_gen);
     let candidates = gap_snap_candidates(state, wkey, pane_prefix, hinted_block);
     if candidates.is_empty() {
         return;
@@ -158,6 +159,13 @@ pub(super) fn snap_gap_hit(
                 b.pending == 0
             };
             if !finished {
+                return;
+            }
+            if state
+                .windows
+                .get(mode_cb.window_key())
+                .is_none_or(|w| w.pointer_press_gen != expected_gen)
+            {
                 return;
             }
             let winner = batch_ref.borrow_mut().best.take();

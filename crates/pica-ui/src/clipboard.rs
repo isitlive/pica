@@ -135,6 +135,9 @@ pub(crate) fn handle_pasted_png(
         track,
         png_bytes,
     ) {
+        if let Some(doc) = state.workspace.document_mut(doc_id) {
+            doc.untrack(track);
+        }
         state
             .window
             .sub

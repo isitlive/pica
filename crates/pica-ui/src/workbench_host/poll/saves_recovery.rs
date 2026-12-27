@@ -190,6 +190,7 @@ pub(super) fn poll_saves_recovery_and_media_import(
     now_inst: Instant,
     tx: &mut Tx,
     active_id: Option<DocumentId>,
+    sibling_composing: &[DocumentId],
     deferred: &mut PollDeferred,
 ) -> bool {
     let mut changed = false;
@@ -225,13 +226,19 @@ pub(super) fn poll_saves_recovery_and_media_import(
         handle_save_outcome(ctx, completed, now, now_inst, tx, &mut deferred.toasts);
     }
 
-    let composing_doc = ctx.window.composition_doc();
+    let composing_doc = ctx
+        .window
+        .composition_doc()
+        .or_else(|| sibling_composing.first().copied());
     let due_autosave = ctx
         .window
         .sub
         .autosave
         .take_due(&applied.files, now_inst, composing_doc);
     for doc_id in due_autosave {
+        if sibling_composing.contains(&doc_id) {
+            continue;
+        }
         if matches!(
             ctx.app.save_flow.start_autosave(ctx.workspace, doc_id),
             Ok(true)

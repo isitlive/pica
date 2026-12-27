@@ -488,7 +488,7 @@ impl SettingsPanel {
                 Err(ShortcutError::Conflict)
             }
             Err(RebindError::InvalidChord(err)) => {
-                let message = format!("{err:?}");
+                let message = err.to_string();
                 self.reject(message.clone());
                 Err(ShortcutError::InvalidAccelerator(message))
             }
@@ -521,7 +521,7 @@ impl SettingsPanel {
                     "Reassigned shortcut."
                 ));
             }
-            Err(err) => self.reject(format!("Failed to update shortcut: {err:?}")),
+            Err(err) => self.reject(err.to_string()),
         }
     }
 

@@ -333,9 +333,16 @@ fn autosave_window_before_prompt(state: &mut WorkbenchState, key: &str, all_work
         .app
         .save_flow
         .wait_for_documents(&mut state.workspace, &candidates);
+    let composing = if all_workspace {
+        state
+            .windows
+            .values()
+            .find_map(crate::state::WindowState::composition_doc)
+    } else {
+        state.windows.get(key).and_then(|w| w.composition_doc())
+    };
     if let Some(window) = state.windows.get_mut(key) {
         let files = &window.settings_panel.applied_settings().files;
-        let composing = window.composition_doc();
         let remaining = window.sub.autosave.autosave_before_prompt(
             &mut state.workspace,
             files,
@@ -382,11 +389,10 @@ fn open_unsaved_modal_for_dirty(
                     .iter()
                     .copied()
                     .filter(|&id| {
-                        state.doc_only_in_window(window_key, id)
-                            && state
-                                .workspace
-                                .document(id)
-                                .is_some_and(pica_editor::DocumentSession::is_dirty)
+                        state
+                            .workspace
+                            .document(id)
+                            .is_some_and(pica_editor::DocumentSession::is_dirty)
                     })
                     .collect()
             })

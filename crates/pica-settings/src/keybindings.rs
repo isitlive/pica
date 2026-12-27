@@ -38,6 +38,17 @@ pub enum KeybindingsIssue {
     },
 }
 
+impl std::fmt::Display for KeybindingsIssue {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Unreadable(msg) => write!(f, "unreadable ({msg})"),
+            Self::Corrupt(msg) => write!(f, "invalid TOML ({msg})"),
+            Self::UnsupportedVersion(v) => write!(f, "unsupported version {v}"),
+            Self::NotText { id } => write!(f, "binding `{id}` is not text"),
+        }
+    }
+}
+
 /// The loaded overrides and their optional durable file.
 #[derive(Clone, Debug, Default)]
 pub struct KeybindingsStore {

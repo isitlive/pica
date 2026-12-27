@@ -118,10 +118,10 @@ pub(super) fn poll_ipc_and_appearance(
         h.finish()
     };
     state.with_window_ctx(window_key, |ctx| {
-        if ctx.window.sub.last_theme_key != Some(theme_key) {
-            ctx.window.sub.last_theme_key = Some(theme_key);
-            ctx.window.sub.theme_epoch = ctx.window.sub.theme_epoch.saturating_add(1);
-            ctx.app.islands.sync_theme_epoch(ctx.window.sub.theme_epoch);
+        if ctx.app.last_theme_key != Some(theme_key) {
+            ctx.app.last_theme_key = Some(theme_key);
+            ctx.app.theme_epoch = ctx.app.theme_epoch.saturating_add(1);
+            ctx.app.islands.sync_theme_epoch(ctx.app.theme_epoch);
         }
     });
     changed
@@ -271,6 +271,7 @@ pub(super) fn poll_active_doc_and_channels(
     active_path: Option<&WorkspacePath>,
     active_rev: Option<pica_buffer::Revision>,
     now: f64,
+    tx: &mut Tx,
 ) -> bool {
     // The active revision may change on every keystroke. Only request a
     // heading index while the outline is visible, and cancel it on tab change.
@@ -311,7 +312,11 @@ pub(super) fn poll_active_doc_and_channels(
     if current.is_some_and(|a| a.presentation_error.is_some())
         && (!was_unavailable || prev_sidecar_doc != next_sidecar_doc)
     {
-        ctx.toast_error(crate::i18n::tr("comments.presentation_error"), now, None);
+        ctx.toast_error(
+            crate::i18n::tr("comments.presentation_error"),
+            now,
+            Some(tx),
+        );
     }
     if prev_sidecar_doc != next_sidecar_doc {
         ctx.window
@@ -323,11 +328,11 @@ pub(super) fn poll_active_doc_and_channels(
         ctx.window.sub.table_resize_preview = None;
     }
 
-    changed |=
-        ctx.window
-            .sub
-            .doc_word_stats
-            .poll(ctx.workspace, active_id, &mut ctx.app.usage_tracker);
+    changed |= ctx.window.sub.doc_word_stats.poll(
+        ctx.workspace,
+        active_id.or_else(|| ctx.window.pane.tabs().active()),
+        &mut ctx.app.usage_tracker,
+    );
 
     if let Some(notes) = ctx.window.sub.empty_stage_slot.poll() {
         ctx.window.sub.empty_stage_recent_notes = notes;
@@ -355,7 +360,7 @@ pub(super) fn poll_active_doc_and_channels(
     changed |= ctx.window.sub.files_panel.poll_note_titles();
     changed |= ctx.window.sub.inbox_panel.poll();
     if let Some(err) = ctx.window.sub.inbox_panel.take_error_toast() {
-        ctx.toast_error(err, now, None);
+        ctx.toast_error(err, now, Some(tx));
         changed = true;
     }
     if ctx.window.sub.session_mode.is_quick_note() {
@@ -367,7 +372,7 @@ pub(super) fn poll_active_doc_and_channels(
     let (site_vis_changed, site_vis_err) = ctx.window.sub.site_visibility.poll();
     changed |= site_vis_changed;
     if let Some(err) = site_vis_err {
-        ctx.toast_error(err, now, None);
+        ctx.toast_error(err, now, Some(tx));
         changed = true;
     }
     if let Some((dir_key, batch)) = ctx.window.sub.location_siblings_titles_slot.poll()

@@ -318,12 +318,12 @@ pub(super) fn save_active_studio_scope(
                 return Err(msg);
             }
             let saved = state.settings_session().borrow().settings().clone();
+            state.app.last_theme_key = None;
+            state.app.theme_epoch = state.app.theme_epoch.saturating_add(1);
+            state.app.islands.sync_theme_epoch(state.app.theme_epoch);
             for (k, w) in &mut state.windows {
                 w.settings_panel.sync_from_session();
                 w.snapshot_cache.borrow_mut().clear();
-                w.sub.last_theme_key = None;
-                w.sub.theme_epoch = w.sub.theme_epoch.saturating_add(1);
-                state.app.islands.sync_theme_epoch(w.sub.theme_epoch);
                 if k == window_key {
                     w.syntax_studio.mark_active_scope_saved(Some(&saved));
                 } else if !w.syntax_studio.is_dirty() {
@@ -347,11 +347,11 @@ pub(super) fn save_active_studio_scope(
                 return Err(msg);
             }
             let committed = state.settings_session().borrow().settings().clone();
+            state.app.theme_epoch = state.app.theme_epoch.saturating_add(1);
+            state.app.islands.sync_theme_epoch(state.app.theme_epoch);
             for (k, w) in &mut state.windows {
                 w.sub.workspace_custom_syntax = draft_workspace.clone();
                 w.snapshot_cache.borrow_mut().clear();
-                w.sub.theme_epoch = w.sub.theme_epoch.saturating_add(1);
-                state.app.islands.sync_theme_epoch(w.sub.theme_epoch);
                 if k == window_key {
                     w.syntax_studio.mark_active_scope_saved(None);
                 } else if !w.syntax_studio.is_dirty() {
@@ -394,10 +394,10 @@ fn finish_close_studio(state: &mut WorkbenchState, window_key: &str, tx: Option<
 }
 
 fn invalidate_all_window_caches(state: &mut WorkbenchState) {
+    state.app.last_theme_key = None;
+    state.app.theme_epoch = state.app.theme_epoch.saturating_add(1);
+    state.app.islands.sync_theme_epoch(state.app.theme_epoch);
     for w in state.windows.values_mut() {
         w.snapshot_cache.borrow_mut().clear();
-        w.sub.last_theme_key = None;
-        w.sub.theme_epoch = w.sub.theme_epoch.saturating_add(1);
-        state.app.islands.sync_theme_epoch(w.sub.theme_epoch);
     }
 }

@@ -500,12 +500,12 @@ impl SharedDocMeta {
             mermaid_enabled: is_live,
             highlight_enabled,
             table_ops_enabled: !is_read_only
-                && state.window.pane.tabs().active() == Some(id)
+                && state.window.active_document_id() == Some(id)
                 && state.window.active_pane_id(id) == pane_id_opt
                 && !crate::workbench_chrome::actions::focused(state.window),
             avail_width,
             page_rail,
-            theme_epoch: state.window.sub.theme_epoch,
+            theme_epoch: host.app.theme_epoch,
             math_epoch: host.app.islands.math.ready_epoch(),
             mermaid_epoch: host.app.islands.mermaid.ready_epoch(),
             highlight_epoch: host.app.islands.highlight.ready_epoch(),

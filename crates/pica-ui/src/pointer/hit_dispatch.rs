@@ -468,7 +468,9 @@ pub(super) fn apply_resolved_hit(
             };
             match window.window.pointer_select_mode.clone() {
                 PointerSelectMode::Char => {
+                    let prev_gen = window.window.pointer_press_gen;
                     window.select_buffer_range(hit..hit, true);
+                    window.window.pointer_press_gen = prev_gen;
                 }
                 PointerSelectMode::Word(orig) => {
                     let target = window.word_range_at(hit).unwrap_or(hit..hit);

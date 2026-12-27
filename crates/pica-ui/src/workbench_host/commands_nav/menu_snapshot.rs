@@ -10,7 +10,7 @@ use crate::menus::MenuSnapshot;
 use crate::state::{RightInspectorTab, WindowState, WorkbenchState};
 
 fn active_doc_edit_flags(state: &WorkbenchState, window: &WindowState) -> (bool, bool, bool) {
-    let active_doc = window.pane.tabs().active();
+    let active_doc = window.active_document_id();
     let (can_undo, can_redo) = active_doc
         .and_then(|id| state.workspace.document(id))
         .map_or((false, false), |doc| (doc.can_undo(), doc.can_redo()));

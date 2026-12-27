@@ -186,6 +186,16 @@ impl PlatformWatcher {
         }
     }
 
+    /// Returns `false` if a background push watcher thread has exited so fallback polling resumes.
+    pub(crate) fn is_alive(&self) -> bool {
+        match self {
+            #[cfg(any(target_os = "macos", target_os = "windows"))]
+            Self::Native { .. } => true,
+            #[cfg(target_os = "linux")]
+            Self::LinuxDbus(watcher) => watcher.is_alive(),
+        }
+    }
+
     /// Requests a non-blocking refresh over the persistent watcher channel
     /// (instant RPC on Linux D-Bus; no-op on push-only native hooks).
     pub(crate) fn request_refresh(&self) {

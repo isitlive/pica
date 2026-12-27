@@ -332,15 +332,15 @@ pub(super) fn cli_ui_reload_settings(
         tx.set_font_families(sans, mono);
         state.app.last_font_families = Some(desired_fonts);
     }
+    state.app.last_theme_key = None;
+    state.app.theme_epoch = state.app.theme_epoch.saturating_add(1);
+    state.app.islands.sync_theme_epoch(state.app.theme_epoch);
     for window in state.windows.values_mut() {
         window.settings_panel.sync_from_session();
         if !window.syntax_studio.is_dirty() {
             let ws_rules = window.sub.workspace_custom_syntax.clone();
             window.syntax_studio.sync_baselines(&applied, &ws_rules);
         }
-        window.sub.last_theme_key = None;
-        window.sub.theme_epoch = window.sub.theme_epoch.saturating_add(1);
-        state.app.islands.sync_theme_epoch(window.sub.theme_epoch);
     }
     Ok(serde_json::json!({
         "reloaded": true,
@@ -443,9 +443,9 @@ pub(super) fn cli_ui_audit(state: &WorkbenchState, window_key: &str) -> CliResul
         viewport_height = w.editor_scroll_rect.map_or(0.0, |r| r[3]);
         sidebar_width = w.sub.sidebar_width;
         sidebar_collapsed = w.sub.sidebar_collapsed;
-        theme_epoch = w.sub.theme_epoch;
+        theme_epoch = state.app.theme_epoch;
         problems_count = w.sub.problems.counts().total;
-        if let Some(doc_id) = w.pane.tabs().active() {
+        if let Some(doc_id) = w.active_document_id() {
             active_doc_path = state
                 .workspace
                 .document_path(doc_id)

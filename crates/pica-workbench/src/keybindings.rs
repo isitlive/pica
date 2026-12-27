@@ -156,6 +156,17 @@ pub enum ChordError {
     InvalidToken(String),
 }
 
+impl std::fmt::Display for ChordError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Empty => f.write_str("Empty shortcut"),
+            Self::MissingKey => f.write_str("Shortcut must include a non-modifier key"),
+            Self::NeedsModifier => f.write_str("Shortcut requires a modifier key (Ctrl/Alt/Cmd)"),
+            Self::InvalidToken(token) => write!(f, "Invalid shortcut key: {token}"),
+        }
+    }
+}
+
 impl KeyChord {
     /// Parses a `keybindings.toml` chord string such as `"cmd-shift-e"` or `"ctrl-k ctrl-s"`.
     pub fn parse(input: &str) -> Result<Self, ChordError> {

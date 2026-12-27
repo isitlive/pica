@@ -104,7 +104,7 @@ pub fn key(state: &mut WorkbenchState, event: &KeyEvent, tx: &mut Tx) -> bool {
                         Ok(true)
                     ) {
                         window.touch_caret(tx.clock());
-                        window.note_document_mutated(id);
+                        window.sync_table_menu(id);
                         Some(true)
                     } else {
                         None

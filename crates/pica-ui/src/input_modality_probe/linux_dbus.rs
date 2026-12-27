@@ -68,6 +68,7 @@ pub(crate) fn parse_ibus_address_file(raw: &str) -> Option<String> {
 mod imp {
     use std::path::PathBuf;
     use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, Ordering};
     use std::time::Duration;
 
     use rune_dbus::{
@@ -90,6 +91,7 @@ mod imp {
     /// immediately and tears down the thread without leaking descriptors.
     pub(crate) struct LinuxDbusWatcher {
         tx: WakeSender<DbusCmd>,
+        alive: Arc<AtomicBool>,
         _thread: Option<std::thread::JoinHandle<()>>,
     }
 
@@ -101,17 +103,32 @@ mod imp {
                 Ok(pair) => pair,
                 Err(_) => return None,
             };
+            let alive = Arc::new(AtomicBool::new(true));
+            let alive_bg = Arc::clone(&alive);
             let handle = match std::thread::Builder::new()
                 .name("pica-ime-dbus".to_owned())
-                .spawn(move || run_watcher_thread(rx, on_change))
-            {
+                .spawn(move || {
+                    struct AliveGuard(Arc<AtomicBool>);
+                    impl Drop for AliveGuard {
+                        fn drop(&mut self) {
+                            self.0.store(false, Ordering::Release);
+                        }
+                    }
+                    let _guard = AliveGuard(alive_bg);
+                    run_watcher_thread(rx, on_change);
+                }) {
                 Ok(h) => h,
                 Err(_) => return None,
             };
             Some(Self {
                 tx,
+                alive,
                 _thread: Some(handle),
             })
+        }
+
+        pub(crate) fn is_alive(&self) -> bool {
+            self.alive.load(Ordering::Acquire)
         }
 
         pub(crate) fn request_refresh(&self) {

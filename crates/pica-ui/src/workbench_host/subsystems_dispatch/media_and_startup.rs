@@ -27,7 +27,7 @@ use crate::workbench_host::{
 pub(crate) fn open_insert_media_dialog(state: &mut WorkbenchState, window_key: &str, tx: &mut Tx) {
     let can_insert = state
         .with_window(window_key, |w| {
-            w.pane.tabs().active().is_some_and(|id| {
+            w.active_document_id().is_some_and(|id| {
                 let is_md = state
                     .workspace
                     .document_path(id)
@@ -83,7 +83,7 @@ fn handle_editor_media_import(
 ) {
     let Some((doc_id, pane_id, doc_path, note_media, is_single_file)) = state
         .with_window(window_key, |w| {
-            let doc_id = w.pane.tabs().active()?;
+            let doc_id = w.active_document_id()?;
             let pane_id = w.active_pane_id(doc_id)?;
             let pane_editable = state
                 .workspace
@@ -153,6 +153,9 @@ fn handle_editor_media_import(
                 partitioned.media,
                 origin,
             ) {
+                if let Some(doc) = ctx.workspace.document_mut(doc_id) {
+                    doc.untrack(track);
+                }
                 ctx.toast_error(err.to_string(), tx.clock(), Some(tx));
             }
         });

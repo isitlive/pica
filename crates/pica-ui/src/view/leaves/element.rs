@@ -151,7 +151,16 @@ pub(in crate::view) fn leaf_element(
     };
     let font = leaf_font(leaf, is_live, in_quote, theme, sheet);
     let text_color = if is_live { block_box.color } else { theme.ink };
-    let label = format!("Markdown {:?}: {}", leaf.kind, content);
+    let kind_label = match &leaf.kind {
+        LeafKind::Paragraph => "paragraph",
+        LeafKind::Heading { .. } => "heading",
+        LeafKind::CodeBlock { .. } => "code block",
+        LeafKind::MathBlock => "math block",
+        LeafKind::Table => "table",
+        LeafKind::ThematicBreak => "divider",
+        _ => "block",
+    };
+    let label = format!("Markdown {kind_label}: {content}");
     let leaf_k = format!(
         "{key_prefix}{}",
         crate::document::stable_leaf_key(stable_id, leaf.index)

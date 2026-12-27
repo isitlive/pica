@@ -90,6 +90,10 @@ pub(crate) struct AppSubsystems {
     pub(crate) latest_event_seq: u64,
     /// Bounded recent host event ring buffer for `daemon_events`.
     pub(crate) desktop_events: VecDeque<(u64, serde_json::Value)>,
+    /// Process-wide monotonically bumped theme/style epoch driving island cache invalidation.
+    pub(crate) theme_epoch: u64,
+    /// Last resolved `(dark, settings_rev)` hash pushed into `islands.sync_theme_epoch`.
+    pub(crate) last_theme_key: Option<u64>,
     /// Workspace-scoped `G4` persistence state per open document (`#565`).
     pub(crate) doc_persistence_nodes: BTreeMap<DocumentId, G4Node>,
     /// Workspace-scoped `G5` Agent review & collision state (`#565`).
@@ -166,6 +170,8 @@ impl AppSubsystems {
             started_at: Instant::now(),
             latest_event_seq: 0,
             desktop_events: VecDeque::new(),
+            theme_epoch: 1,
+            last_theme_key: None,
             doc_persistence_nodes: BTreeMap::new(),
             agent_review_node: if settings.mcp.write_mode == McpWriteMode::ReadOnly {
                 G5Node::ReadOnlyLocked

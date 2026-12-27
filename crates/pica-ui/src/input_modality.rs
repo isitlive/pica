@@ -368,7 +368,7 @@ impl InputModalityTracker {
         if self.force_event_driven_for_test {
             return true;
         }
-        self.watcher.is_some()
+        self.watcher.as_ref().is_some_and(PlatformWatcher::is_alive)
     }
 
     /// Updates focus gating for push wakeups and immediately reconciles input
