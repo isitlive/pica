@@ -1,19 +1,14 @@
 //! Thread-safe content-hash deduplicating media staging store for portable batch exports.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
-use std::fs::File;
-use std::io::Seek as _;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
 
-use pica_media::{MediaKind, copy_hashed, probe_reader};
 use pica_workspace::AssetProvenance;
-use pica_workspace::uri::encode_markdown_path;
 
 use crate::error::ExportError;
-use crate::markdown_bundle::validate_assets_dir;
+use crate::markdown_bundle::{resolve_public_media_url, stage_hashed_media, validate_assets_dir};
 use crate::pandoc::CancelToken;
-use crate::portable::safe_extension;
 
 use super::links::relative_output_href;
 use super::{BatchExportRequest, BatchMediaLayout};
@@ -129,9 +124,15 @@ impl<'a> SharedBatchMedia<'a> {
             }));
         }
 
-        let mut file = File::open(real).map_err(|e| ExportError::io("opening media file", e))?;
-        let Some(probe) =
-            probe_reader(&mut file).map_err(|e| ExportError::io("probing media file", e))?
+        let Some((asset_rel, _)) = stage_hashed_media(
+            real,
+            self.stage_root,
+            &base_rel,
+            &self.assets_dir_clean,
+            self.split_by_kind,
+            ".pica-batch-media-",
+            &|| cancel.is_cancelled(),
+        )?
         else {
             self.staged_cache
                 .lock()
@@ -139,90 +140,11 @@ impl<'a> SharedBatchMedia<'a> {
                 .insert(cache_key, None);
             return Ok(None);
         };
-        let kind = probe.kind;
-        let max_bytes = kind.max_copy_bytes();
-        let len = file
-            .metadata()
-            .map_err(|e| ExportError::io("inspecting media file", e))?
-            .len();
-        if len > max_bytes {
-            self.staged_cache
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .insert(cache_key, None);
-            return Ok(None);
-        }
-        file.seek(std::io::SeekFrom::Start(0))
-            .map_err(|e| ExportError::io("rewinding media file", e))?;
 
-        let kind_subdir = match kind {
-            MediaKind::Image => "images",
-            MediaKind::Audio => "audio",
-            MediaKind::Video => "video",
-        };
-        let local_sub = match (self.assets_dir_clean.as_str(), self.split_by_kind) {
-            (".", false) => String::new(),
-            (".", true) => kind_subdir.to_owned(),
-            (dir, false) => dir.to_owned(),
-            (dir, true) => format!("{dir}/{kind_subdir}"),
-        };
-        let rel_dir = match (base_rel.is_empty(), local_sub.is_empty()) {
-            (true, true) => String::new(),
-            (true, false) => local_sub,
-            (false, true) => base_rel,
-            (false, false) => format!("{base_rel}/{local_sub}"),
-        };
-        let dest_dir = if rel_dir.is_empty() {
-            self.stage_root.to_path_buf()
-        } else {
-            self.stage_root.join(&rel_dir)
-        };
-        std::fs::create_dir_all(&dest_dir)
-            .map_err(|e| ExportError::io("creating exported media directory", e))?;
-
-        let mut part = tempfile::Builder::new()
-            .prefix(".pica-batch-media-")
-            .tempfile_in(&dest_dir)
-            .map_err(|e| ExportError::io("staging exported media file", e))?;
-        let copied = copy_hashed(
-            &mut file,
-            part.as_file_mut(),
-            max_bytes,
-            &|| cancel.is_cancelled(),
-            &mut |_| {},
-        )
-        .map_err(|error| {
-            if matches!(error, pica_media::CopyError::Cancelled) {
-                ExportError::Cancelled
-            } else {
-                ExportError::io(
-                    "copying media asset",
-                    std::io::Error::other(format!("{error:?}")),
-                )
-            }
-        })?;
-
-        let ext = safe_extension(real);
-        let file_name = format!("pica-{}.{ext}", &copied.digest[..32]);
-        let target = dest_dir.join(&file_name);
-        let asset_rel = if rel_dir.is_empty() {
-            file_name
-        } else {
-            format!("{rel_dir}/{file_name}")
-        };
-
-        {
-            let mut copied_set = self
-                .copied_files
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner);
-            if !target.is_file() {
-                part.persist(&target)
-                    .map_err(|e| ExportError::io("placing exported media file", e.error))?;
-            }
-            copied_set.insert(asset_rel.clone());
-        }
-
+        self.copied_files
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(asset_rel.clone());
         self.staged_cache
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
@@ -232,28 +154,20 @@ impl<'a> SharedBatchMedia<'a> {
     }
 
     fn format_link_url(&self, real: &Path, note_output_rel: &str, asset_rel: &str) -> String {
-        let ledger_url = self.public_url_profile.and_then(|profile| {
-            let ws_rel = real.strip_prefix(self.workspace_root).ok()?;
-            let ws_rel_str = ws_rel
-                .components()
-                .map(|c| c.as_os_str().to_string_lossy())
-                .collect::<Vec<_>>()
-                .join("/");
-            self.ledger_by_rel
-                .get(ws_rel_str.as_str())
-                .and_then(|prov| prov.public_urls.get(profile))
-                .cloned()
-        });
-        if let Some(url) = ledger_url {
-            return url;
-        }
-        if let Some(base) = self.media_base_url.map(str::trim).filter(|b| !b.is_empty()) {
-            return format!(
-                "{}/{}",
-                base.trim_end_matches('/'),
-                encode_markdown_path(asset_rel)
-            );
-        }
-        relative_output_href(note_output_rel, asset_rel, true)
+        resolve_public_media_url(
+            real,
+            self.workspace_root,
+            asset_rel,
+            self.media_base_url,
+            self.public_url_profile,
+            |ws_rel_str| {
+                let profile = self.public_url_profile?;
+                self.ledger_by_rel
+                    .get(ws_rel_str)
+                    .and_then(|prov| prov.public_urls.get(profile))
+                    .cloned()
+            },
+        )
+        .unwrap_or_else(|| relative_output_href(note_output_rel, asset_rel, true))
     }
 }

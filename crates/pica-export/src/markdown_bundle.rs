@@ -239,6 +239,136 @@ struct StagedBundleMedia {
     link_url: String,
 }
 
+/// Stages a content-addressed media file (`pica-<hash>.<ext>`) into `stage_root`
+/// under `base_rel`/`assets_dir` (optionally split by `images|audio|video`).
+/// Returns `Ok(Some((rel_asset_path, created)))`, or `Ok(None)` for non-media
+/// or oversized files.
+pub(crate) fn stage_hashed_media(
+    real: &Path,
+    stage_root: &Path,
+    base_rel: &str,
+    assets_dir: &str,
+    split_by_kind: bool,
+    temp_prefix: &str,
+    is_cancelled: &dyn Fn() -> bool,
+) -> Result<Option<(String, bool)>, ExportError> {
+    use std::io::Seek as _;
+    let mut file =
+        File::open(real).map_err(|error| ExportError::io("opening media file", error))?;
+    let Some(probe) =
+        probe_reader(&mut file).map_err(|error| ExportError::io("probing media file", error))?
+    else {
+        return Ok(None);
+    };
+    let max_bytes = probe.kind.max_copy_bytes();
+    let len = file
+        .metadata()
+        .map_err(|error| ExportError::io("inspecting media file", error))?
+        .len();
+    if len > max_bytes {
+        return Ok(None);
+    }
+    file.seek(std::io::SeekFrom::Start(0))
+        .map_err(|error| ExportError::io("rewinding media file", error))?;
+
+    let kind_subdir = match probe.kind {
+        MediaKind::Image => "images",
+        MediaKind::Audio => "audio",
+        MediaKind::Video => "video",
+    };
+    let local_sub = match (assets_dir, split_by_kind) {
+        (".", false) => String::new(),
+        (".", true) => kind_subdir.to_owned(),
+        (dir, false) => dir.to_owned(),
+        (dir, true) => format!("{dir}/{kind_subdir}"),
+    };
+    let rel_dir = match (base_rel.is_empty(), local_sub.is_empty()) {
+        (true, true) => String::new(),
+        (true, false) => local_sub,
+        (false, true) => base_rel.to_owned(),
+        (false, false) => format!("{base_rel}/{local_sub}"),
+    };
+    let dest_dir = if rel_dir.is_empty() {
+        stage_root.to_path_buf()
+    } else {
+        stage_root.join(&rel_dir)
+    };
+    std::fs::create_dir_all(&dest_dir)
+        .map_err(|error| ExportError::io("creating exported media directory", error))?;
+
+    let mut part = tempfile::Builder::new()
+        .prefix(temp_prefix)
+        .tempfile_in(&dest_dir)
+        .map_err(|error| ExportError::io("staging exported media file", error))?;
+    let copied = copy_hashed(
+        &mut file,
+        part.as_file_mut(),
+        max_bytes,
+        is_cancelled,
+        &mut |_| {},
+    )
+    .map_err(|error| {
+        if matches!(error, pica_media::CopyError::Cancelled) {
+            ExportError::Cancelled
+        } else {
+            ExportError::io(
+                "copying media asset",
+                std::io::Error::other(format!("{error:?}")),
+            )
+        }
+    })?;
+
+    let file_name = format!("pica-{}.{}", &copied.digest[..32], safe_extension(real));
+    let target = dest_dir.join(&file_name);
+    let created = if target.is_file() {
+        false
+    } else {
+        part.persist(&target)
+            .map_err(|error| ExportError::io("placing exported media file", error.error))?;
+        true
+    };
+    let rel_asset_path = if rel_dir.is_empty() {
+        file_name
+    } else {
+        format!("{rel_dir}/{file_name}")
+    };
+    Ok(Some((rel_asset_path, created)))
+}
+
+/// Resolves an optional published URL override (ledger profile → `media_base_url`).
+pub(crate) fn resolve_public_media_url(
+    real: &Path,
+    workspace_root: &Path,
+    rel_asset_path: &str,
+    media_base_url: Option<&str>,
+    public_url_profile: Option<&str>,
+    lookup_ledger: impl FnOnce(&str) -> Option<String>,
+) -> Option<String> {
+    if let Some(profile) = public_url_profile {
+        let _ = profile;
+        if let Ok(ws_rel) = real.strip_prefix(workspace_root) {
+            let ws_rel_str = ws_rel
+                .components()
+                .map(|c| c.as_os_str().to_string_lossy())
+                .collect::<Vec<_>>()
+                .join("/");
+            if let Some(url) = lookup_ledger(&ws_rel_str) {
+                return Some(url);
+            }
+        }
+    }
+    media_base_url
+        .map(str::trim)
+        .filter(|b| !b.is_empty())
+        .map(|base| {
+            format!(
+                "{}/{}",
+                base.trim_end_matches('/'),
+                encode_markdown_path(rel_asset_path)
+            )
+        })
+}
+
 #[allow(clippy::too_many_arguments)]
 fn stage_local_media(
     real: &Path,
@@ -250,113 +380,33 @@ fn stage_local_media(
     public_url_profile: Option<&str>,
     ledger_by_rel: &BTreeMap<&str, &pica_workspace::AssetProvenance>,
 ) -> Result<Option<(StagedBundleMedia, bool)>, ExportError> {
-    let mut file =
-        File::open(real).map_err(|error| ExportError::io("opening media file", error))?;
-    let probe =
-        probe_reader(&mut file).map_err(|error| ExportError::io("probing media file", error))?;
-    let Some(probe) = probe else {
-        // Non-media links (e.g. another `.md` note) are left untouched by Markdown bundle export.
-        return Ok(None);
-    };
-    let kind = probe.kind;
-    let max_bytes = kind.max_copy_bytes();
-    let len = file
-        .metadata()
-        .map_err(|error| ExportError::io("inspecting media file", error))?
-        .len();
-    if len > max_bytes {
-        return Ok(None);
-    }
-
-    // Rewind and compute SHA-256 while copying into a temporary buffer/file.
-    use std::io::Seek as _;
-    file.seek(std::io::SeekFrom::Start(0))
-        .map_err(|error| ExportError::io("rewinding media file", error))?;
-
-    let kind_subdir = match kind {
-        MediaKind::Image => "images",
-        MediaKind::Audio => "audio",
-        MediaKind::Video => "video",
-    };
-
-    let rel_dir = match (assets_dir, split_by_kind) {
-        (".", false) => String::new(),
-        (".", true) => kind_subdir.to_owned(),
-        (dir, false) => dir.to_owned(),
-        (dir, true) => format!("{dir}/{kind_subdir}"),
-    };
-    let dest_dir = if rel_dir.is_empty() {
-        stage_root.to_path_buf()
-    } else {
-        stage_root.join(&rel_dir)
-    };
-    std::fs::create_dir_all(&dest_dir)
-        .map_err(|error| ExportError::io("creating exported media directory", error))?;
-
-    let mut part = tempfile::Builder::new()
-        .prefix(".pica-bundle-")
-        .tempfile_in(&dest_dir)
-        .map_err(|error| ExportError::io("staging exported media file", error))?;
-    let copied = copy_hashed(
-        &mut file,
-        part.as_file_mut(),
-        max_bytes,
+    let Some((rel_asset_path, created)) = stage_hashed_media(
+        real,
+        stage_root,
+        "",
+        assets_dir,
+        split_by_kind,
+        ".pica-bundle-",
         &|| false,
-        &mut |_| {},
+    )?
+    else {
+        return Ok(None);
+    };
+    let link_url = resolve_public_media_url(
+        real,
+        workspace_root,
+        &rel_asset_path,
+        media_base_url,
+        public_url_profile,
+        |ws_rel_str| {
+            let profile = public_url_profile?;
+            ledger_by_rel
+                .get(ws_rel_str)
+                .and_then(|prov| prov.public_urls.get(profile))
+                .cloned()
+        },
     )
-    .map_err(|error| {
-        ExportError::io(
-            "copying media asset",
-            std::io::Error::other(format!("{error:?}")),
-        )
-    })?;
-
-    let ext = safe_extension(real);
-    let file_name = format!("pica-{}.{ext}", &copied.digest[..32]);
-    let target = dest_dir.join(&file_name);
-    let created = if target.is_file() {
-        false
-    } else {
-        part.persist(&target)
-            .map_err(|error| ExportError::io("placing exported media file", error.error))?;
-        true
-    };
-
-    let rel_asset_path = if rel_dir.is_empty() {
-        file_name
-    } else {
-        format!("{rel_dir}/{file_name}")
-    };
-
-    // Resolve output URL priority:
-    // 1. Assigned per-asset URL in `.pica-assets/ledger.json` for `public_url_profile`
-    // 2. Explicit `media_base_url` prefix (`https://cdn.example.com/<rel_asset_path>`)
-    // 3. Clean relative path (`<assets_dir>/[images|audio|video/]pica-<hash>.<ext>`)
-    let ledger_url = public_url_profile.and_then(|profile| {
-        let ws_rel = real.strip_prefix(workspace_root).ok()?;
-        let ws_rel_str = ws_rel
-            .components()
-            .map(|c| c.as_os_str().to_string_lossy())
-            .collect::<Vec<_>>()
-            .join("/");
-        ledger_by_rel
-            .get(ws_rel_str.as_str())
-            .and_then(|prov| prov.public_urls.get(profile))
-            .cloned()
-    });
-
-    let link_url = if let Some(url) = ledger_url {
-        url
-    } else if let Some(base) = media_base_url.map(str::trim).filter(|b| !b.is_empty()) {
-        format!(
-            "{}/{}",
-            base.trim_end_matches('/'),
-            encode_markdown_path(&rel_asset_path)
-        )
-    } else {
-        encode_markdown_path(&rel_asset_path)
-    };
-
+    .unwrap_or_else(|| encode_markdown_path(&rel_asset_path));
     Ok(Some((StagedBundleMedia { link_url }, created)))
 }
 

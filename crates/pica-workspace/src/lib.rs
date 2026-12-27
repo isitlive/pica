@@ -68,6 +68,7 @@ pub use asset::{
     finalize_collected_originals_with_protected, gc_media_vault, is_importable_media_path,
     media_gc_due, plan_media_collection, scan_media_vault,
 };
+pub use atomic::write_atomic;
 pub use catalog::{CATALOG_FILE_NAME, FileStamp, WorkspaceCatalog};
 pub use changes::FileChanges;
 pub use cleanup::{

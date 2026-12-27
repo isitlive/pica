@@ -2790,6 +2790,7 @@ dependencies = [
  "pica-media",
  "pica-pdf",
  "pica-workspace",
+ "regex",
  "resvg",
  "rustix",
  "serde",
@@ -2816,7 +2817,9 @@ dependencies = [
 name = "pica-github"
 version = "1.2.3"
 dependencies = [
+ "base64 0.23.1",
  "keyring",
+ "percent-encoding",
  "secrecy",
  "security-framework 3.7.0",
  "semver",
@@ -2875,6 +2878,7 @@ dependencies = [
  "regex",
  "serde",
  "serde_json",
+ "sha1",
  "toml 1.2.3+spec-1.1.0",
  "unicode-properties",
  "yaml-rust2",
@@ -2884,6 +2888,8 @@ dependencies = [
 name = "pica-mcp"
 version = "1.2.3"
 dependencies = [
+ "base64 0.23.1",
+ "hex",
  "pica-buffer",
  "pica-editor",
  "pica-export",
@@ -2949,11 +2955,15 @@ dependencies = [
 name = "pica-sync"
 version = "1.2.3"
 dependencies = [
+ "base64 0.23.1",
  "chrono",
  "criterion",
+ "hex",
  "keyring",
+ "percent-encoding",
  "procwatch",
  "ring",
+ "roxmltree 0.21.2",
  "secrecy",
  "serde",
  "serde_json",
@@ -3051,6 +3061,7 @@ dependencies = [
  "ratex-parser",
  "serde",
  "serde_json",
+ "sha1",
  "sha2 0.11.3",
  "similar",
  "temp-env",

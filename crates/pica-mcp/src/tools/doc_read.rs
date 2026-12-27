@@ -26,9 +26,9 @@ struct Args {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct LineRange {
-    start: u64,
-    end: u64,
+pub(super) struct LineRange {
+    pub(super) start: u64,
+    pub(super) end: u64,
 }
 
 impl Tool for DocRead {
@@ -158,7 +158,7 @@ fn page(
 
 /// The bytes of lines `start..=end` (1-based), terminators included, clamped
 /// to the document.
-fn line_bytes(text: &Rope, lines: &LineRange) -> Range<BufferOffset> {
+pub(super) fn line_bytes(text: &Rope, lines: &LineRange) -> Range<BufferOffset> {
     let row_start = |row: u64| {
         u32::try_from(row)
             .ok()

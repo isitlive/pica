@@ -1,6 +1,9 @@
 //! Repository branches, recursive Git trees, and file contents (read, upsert,
 //! delete) over the GitHub REST API.
 
+use base64::Engine as _;
+use base64::engine::general_purpose::STANDARD as BASE64_STANDARD;
+use percent_encoding::{AsciiSet, NON_ALPHANUMERIC, utf8_percent_encode};
 use serde::{Deserialize, Serialize};
 
 use crate::client::Client;
@@ -15,11 +18,12 @@ const REF_MAX: usize = 255;
 /// Maximum decoded file size accepted from the Contents API, in bytes.
 const MAX_DECODED_FILE_BYTES: usize = 1024 * 1024;
 
-/// Uppercase hexadecimal digits for RFC 3986 percent-encoding.
-const HEX_UPPER: &[u8; 16] = b"0123456789ABCDEF";
-
-/// Standard RFC 4648 base64 encoding alphabet.
-const BASE64_TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+/// RFC 3986 percent-encoding set leaving only unreserved bytes (`A-Z a-z 0-9 - . _ ~`).
+const RFC3986_COMPONENT: &AsciiSet = &NON_ALPHANUMERIC
+    .remove(b'-')
+    .remove(b'.')
+    .remove(b'_')
+    .remove(b'~');
 
 /// Summary of a branch in a GitHub repository.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -523,148 +527,40 @@ fn parse_commit_result(
 /// leaving only unreserved bytes (`A-Z`, `a-z`, `0-9`, `-`, `.`, `_`, `~`)
 /// unencoded.
 fn percent_encode_component(input: &str) -> String {
-    let mut out = String::with_capacity(input.len());
-    for byte in input.bytes() {
-        if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'.' | b'_' | b'~') {
-            out.push(char::from(byte));
-        } else {
-            out.push('%');
-            out.push(char::from(HEX_UPPER[usize::from(byte >> 4)]));
-            out.push(char::from(HEX_UPPER[usize::from(byte & 0x0f)]));
-        }
-    }
-    out
+    utf8_percent_encode(input, RFC3986_COMPONENT).to_string()
 }
 
 /// Percent-encodes a validated relative repository path, preserving `/`
 /// separators and RFC 3986 percent-encoding each segment.
 fn percent_encode_path(path: &str) -> String {
-    let mut out = String::with_capacity(path.len());
-    for (index, segment) in path.split('/').enumerate() {
-        if index > 0 {
-            out.push('/');
-        }
-        out.push_str(&percent_encode_component(segment));
-    }
-    out
+    path.split('/')
+        .map(percent_encode_component)
+        .collect::<Vec<_>>()
+        .join("/")
 }
 
 /// Encodes `input` using standard RFC 4648 base64.
 fn base64_encode(input: &[u8]) -> String {
-    if input.is_empty() {
-        return String::new();
-    }
-    let out_len = input.len().div_ceil(3).saturating_mul(4);
-    let mut out = String::with_capacity(out_len);
-    let (chunks, remainder) = input.as_chunks::<3>();
-    for chunk in chunks {
-        let n = (u32::from(chunk[0]) << 16) | (u32::from(chunk[1]) << 8) | u32::from(chunk[2]);
-        out.push(char::from(BASE64_TABLE[((n >> 18) & 0x3f) as usize]));
-        out.push(char::from(BASE64_TABLE[((n >> 12) & 0x3f) as usize]));
-        out.push(char::from(BASE64_TABLE[((n >> 6) & 0x3f) as usize]));
-        out.push(char::from(BASE64_TABLE[(n & 0x3f) as usize]));
-    }
-    match remainder {
-        [a] => {
-            let n = u32::from(*a) << 16;
-            out.push(char::from(BASE64_TABLE[((n >> 18) & 0x3f) as usize]));
-            out.push(char::from(BASE64_TABLE[((n >> 12) & 0x3f) as usize]));
-            out.push('=');
-            out.push('=');
-        }
-        [a, b] => {
-            let n = (u32::from(*a) << 16) | (u32::from(*b) << 8);
-            out.push(char::from(BASE64_TABLE[((n >> 18) & 0x3f) as usize]));
-            out.push(char::from(BASE64_TABLE[((n >> 12) & 0x3f) as usize]));
-            out.push(char::from(BASE64_TABLE[((n >> 6) & 0x3f) as usize]));
-            out.push('=');
-        }
-        _ => {}
-    }
-    out
+    BASE64_STANDARD.encode(input)
 }
 
 /// Decodes standard RFC 4648 base64, ignoring `\r` and `\n`, and enforcing
 /// `max_bytes` on the decoded output.
 fn base64_decode(input: &str, max_bytes: usize) -> Result<Vec<u8>, GitHubError> {
-    let estimated = (input.len() / 4).saturating_mul(3).min(max_bytes);
-    let mut out = Vec::with_capacity(estimated);
-    let mut quad = [0u8; 4];
-    let mut quad_len = 0usize;
-    let mut seen_padding = false;
-
-    for byte in input.bytes() {
-        if matches!(byte, b'\n' | b'\r') {
-            continue;
-        }
-        if seen_padding {
-            return Err(protocol("invalid base64 padding in file content"));
-        }
-        quad[quad_len] = byte;
-        quad_len += 1;
-        if quad_len == 4 {
-            seen_padding = decode_quad(quad, &mut out, max_bytes)?;
-            quad_len = 0;
-        }
+    let cleaned: Vec<u8> = input
+        .bytes()
+        .filter(|&b| !matches!(b, b'\n' | b'\r'))
+        .collect();
+    if cleaned.len() / 4 * 3 > max_bytes.saturating_add(3) {
+        return Err(protocol("the decoded file exceeds the size limit"));
     }
-
-    if quad_len != 0 {
-        return Err(protocol("truncated base64 file content"));
+    let decoded = BASE64_STANDARD
+        .decode(cleaned)
+        .map_err(|_| protocol("invalid base64 file content"))?;
+    if decoded.len() > max_bytes {
+        return Err(protocol("the decoded file exceeds the size limit"));
     }
-
-    Ok(out)
-}
-
-fn decode_quad(quad: [u8; 4], out: &mut Vec<u8>, max_bytes: usize) -> Result<bool, GitHubError> {
-    let a = decode_sextet(quad[0])?;
-    let b = decode_sextet(quad[1])?;
-    match (quad[2], quad[3]) {
-        (b'=', b'=') => {
-            if (b & 0x0f) != 0 {
-                return Err(protocol("invalid base64 trailing bits in file content"));
-            }
-            if out.len().saturating_add(1) > max_bytes {
-                return Err(protocol("the decoded file exceeds the size limit"));
-            }
-            out.push((a << 2) | (b >> 4));
-            Ok(true)
-        }
-        (b'=', _) => Err(protocol("invalid base64 padding in file content")),
-        (c_byte, b'=') => {
-            let c = decode_sextet(c_byte)?;
-            if (c & 0x03) != 0 {
-                return Err(protocol("invalid base64 trailing bits in file content"));
-            }
-            if out.len().saturating_add(2) > max_bytes {
-                return Err(protocol("the decoded file exceeds the size limit"));
-            }
-            out.push((a << 2) | (b >> 4));
-            out.push((b << 4) | (c >> 2));
-            Ok(true)
-        }
-        (c_byte, d_byte) => {
-            let c = decode_sextet(c_byte)?;
-            let d = decode_sextet(d_byte)?;
-            if out.len().saturating_add(3) > max_bytes {
-                return Err(protocol("the decoded file exceeds the size limit"));
-            }
-            out.push((a << 2) | (b >> 4));
-            out.push((b << 4) | (c >> 2));
-            out.push((c << 6) | d);
-            Ok(false)
-        }
-    }
-}
-
-fn decode_sextet(byte: u8) -> Result<u8, GitHubError> {
-    match byte {
-        b'A'..=b'Z' => Ok(byte - b'A'),
-        b'a'..=b'z' => Ok(byte - b'a' + 26),
-        b'0'..=b'9' => Ok(byte - b'0' + 52),
-        b'+' => Ok(62),
-        b'/' => Ok(63),
-        _ => Err(protocol("invalid base64 character in file content")),
-    }
+    Ok(decoded)
 }
 
 #[cfg(test)]

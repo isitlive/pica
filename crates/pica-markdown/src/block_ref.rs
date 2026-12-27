@@ -400,6 +400,8 @@ impl BlockIndex {
     }
 }
 
+use sha1::{Digest as _, Sha1};
+
 /// Computes the deterministic 4-character unambiguous Base32 fingerprint for a
 /// block kind and raw block text.
 ///
@@ -413,7 +415,7 @@ pub fn compute_block_fingerprint(kind_name: &str, raw_text: &str) -> String {
     hasher.update(kind_name.as_bytes());
     hasher.update(b"\0");
     hasher.update(trimmed.as_bytes());
-    let digest = hasher.finalize();
+    let digest: [u8; 20] = hasher.finalize().into();
     encode_fingerprint_20bits(&digest)
 }
 
@@ -531,132 +533,6 @@ fn encode_fingerprint_20bits(digest: &[u8; 20]) -> String {
         out.push(char::from(byte));
     }
     out
-}
-
-/// Minimal zero-unsafe FIPS 180-4 SHA-1 hasher for deterministic content
-/// fingerprinting without extra crate dependencies.
-struct Sha1 {
-    state: [u32; 5],
-    block: [u8; 64],
-    block_len: usize,
-    total_bytes: u64,
-}
-
-impl Sha1 {
-    const fn new() -> Self {
-        Self {
-            state: [
-                0x6745_2301,
-                0xEFCD_AB89,
-                0x98BA_DCFE,
-                0x1032_5476,
-                0xC3D2_E1F0,
-            ],
-            block: [0; 64],
-            block_len: 0,
-            total_bytes: 0,
-        }
-    }
-
-    fn update(&mut self, mut data: &[u8]) {
-        self.total_bytes = self.total_bytes.saturating_add(data.len() as u64);
-        if self.block_len > 0 {
-            let need = 64 - self.block_len;
-            let take = need.min(data.len());
-            if let (Some(dst), Some(src)) = (
-                self.block.get_mut(self.block_len..self.block_len + take),
-                data.get(..take),
-            ) {
-                dst.copy_from_slice(src);
-            }
-            self.block_len += take;
-            data = data.get(take..).unwrap_or_default();
-            if self.block_len == 64 {
-                let block = self.block;
-                self.compress(&block);
-                self.block_len = 0;
-            }
-        }
-        while data.len() >= 64 {
-            let mut chunk = [0u8; 64];
-            if let Some(src) = data.get(..64) {
-                chunk.copy_from_slice(src);
-            }
-            self.compress(&chunk);
-            data = data.get(64..).unwrap_or_default();
-        }
-        if !data.is_empty() {
-            if let Some(dst) = self.block.get_mut(..data.len()) {
-                dst.copy_from_slice(data);
-            }
-            self.block_len = data.len();
-        }
-    }
-
-    fn finalize(mut self) -> [u8; 20] {
-        let bit_len = self.total_bytes.wrapping_mul(8);
-        self.update(&[0x80]);
-        if self.block_len > 56 {
-            let pad = 64 - self.block_len;
-            self.update(&[0u8; 64][..pad]);
-        }
-        let pad = 56 - self.block_len;
-        if pad > 0 {
-            self.update(&[0u8; 56][..pad]);
-        }
-        self.update(&bit_len.to_be_bytes());
-        let mut out = [0u8; 20];
-        for (i, word) in self.state.iter().enumerate() {
-            let bytes = word.to_be_bytes();
-            if let Some(dst) = out.get_mut(i * 4..i * 4 + 4) {
-                dst.copy_from_slice(&bytes);
-            }
-        }
-        out
-    }
-
-    fn compress(&mut self, chunk: &[u8; 64]) {
-        let mut w = [0u32; 80];
-        for (i, slot) in w.iter_mut().take(16).enumerate() {
-            let base = i * 4;
-            *slot = u32::from_be_bytes([
-                chunk[base],
-                chunk[base + 1],
-                chunk[base + 2],
-                chunk[base + 3],
-            ]);
-        }
-        for i in 16..80 {
-            w[i] = (w[i - 3] ^ w[i - 8] ^ w[i - 14] ^ w[i - 16]).rotate_left(1);
-        }
-
-        let [mut a, mut b, mut c, mut d, mut e] = self.state;
-        for (i, &word) in w.iter().enumerate() {
-            let (f, k) = match i {
-                0..=19 => ((b & c) | ((!b) & d), 0x5A82_7999u32),
-                20..=39 => (b ^ c ^ d, 0x6ED9_EBA1u32),
-                40..=59 => ((b & c) | (b & d) | (c & d), 0x8F1B_BCDC),
-                _ => (b ^ c ^ d, 0xCA62_C1D6),
-            };
-            let temp = a
-                .rotate_left(5)
-                .wrapping_add(f)
-                .wrapping_add(e)
-                .wrapping_add(k)
-                .wrapping_add(word);
-            e = d;
-            d = c;
-            c = b.rotate_left(30);
-            b = a;
-            a = temp;
-        }
-
-        self.state[0] = self.state[0].wrapping_add(a);
-        self.state[1] = self.state[1].wrapping_add(b);
-        self.state[2] = self.state[2].wrapping_add(c);
-        self.state[3] = self.state[3].wrapping_add(d);
-        self.state[4] = self.state[4].wrapping_add(e);
-    }
 }
 
 #[cfg(test)]

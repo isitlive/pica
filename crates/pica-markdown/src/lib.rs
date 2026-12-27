@@ -29,6 +29,7 @@ mod refs;
 pub mod spell_filter;
 pub mod spell_ranges;
 mod syntax_kind;
+pub mod tags;
 mod text;
 mod tree;
 mod uri;

@@ -413,8 +413,7 @@ fn run_single_markdown(
         return Ok(Outcome::Success);
     }
     let text = active_rope.to_string();
-    write_atomic(output, text.as_bytes())
-        .map_err(|source| CliError::io(format!("cannot write {}", output.display()), source))?;
+    pica_workspace::write_atomic(output, text.as_bytes()).map_err(CliError::from)?;
     if args.out.json {
         let json = BatchExportReport::single_exported(
             input,
@@ -683,22 +682,12 @@ fn write_json_ast(
     let json = document.to_json();
     let len = json.len() as u64;
     match output {
-        Some(path) => write_atomic(path, json.as_bytes())
-            .map_err(|source| CliError::io(format!("cannot write {}", path.display()), source))?,
+        Some(path) => {
+            pica_workspace::write_atomic(path, json.as_bytes()).map_err(CliError::from)?
+        }
         None => write_line(out, &json)?,
     }
     Ok(len)
-}
-
-fn write_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
-    let dir = path
-        .parent()
-        .filter(|p| !p.as_os_str().is_empty())
-        .unwrap_or_else(|| Path::new("."));
-    let mut temp = tempfile::NamedTempFile::new_in(dir)?;
-    temp.write_all(bytes)?;
-    temp.as_file().sync_all()?;
-    temp.persist(path).map_err(|error| error.error).map(|_| ())
 }
 
 #[cfg(test)]

@@ -89,9 +89,11 @@ rune-mermaid = { git = "https://github.com/anomalyco/rune.git", rev = "3a8cc5304
 rune-highlights = { git = "https://github.com/anomalyco/rune.git", rev = "3a8cc5304902bf9de362b6541613c2f90ad2e428" }
 rune-psychoscript = { git = "https://github.com/anomalyco/rune.git", rev = "3a8cc5304902bf9de362b6541613c2f90ad2e428", features = ["runtime", "compiler", "watch", "serde"] }
 aho-corasick = "1.1"
+base64 = "0.23"
 bitflags = "2"
 clap = { version = "4", features = ["derive"] }
 criterion = { version = "0.5.1", default-features = false, features = ["cargo_bench_support"] }
+hex = "0.4"
 html5ever = "0.40"
 # GitHub account (pica-github): the OS credential store and blocking HTTPS with
 # rustls only. Cookies, redirects and gzip are off; see docs/architecture.zh-CN.md §6.
@@ -145,6 +147,9 @@ ratex-layout = "0.1.16"
 ratex-types = "0.1.16"
 mermaid-rs-renderer = { version = "0.3.1", default-features = false }
 notify = "8.2.2"
+percent-encoding = "2.3"
+roxmltree = "0.21"
+sha1 = "0.10"
 imagesize = { version = "0.15", default-features = false, features = ["png", "jpeg", "gif", "webp", "bmp"] }
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp", "bmp"] }
 resvg = { version = "0.46", default-features = false }

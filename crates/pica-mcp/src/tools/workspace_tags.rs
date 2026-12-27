@@ -3,9 +3,9 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use pica_buffer::{Rope, TextSource};
-use pica_editor::frontmatter_metadata;
-use pica_markdown::{RedElement, RedNode, SyntaxKind, SyntaxTree, TokenKind};
+use pica_buffer::Rope;
+use pica_markdown::SyntaxTree;
+pub(crate) use pica_markdown::tags::DocumentTags;
 use pica_workspace::{ScanCancel, WorkspaceSession};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -22,16 +22,6 @@ struct Args {
     limit: Option<usize>,
     #[serde(default)]
     prefix: Option<String>,
-}
-
-/// Tags extracted from a single Markdown document via its lossless CST.
-#[derive(Clone, Debug, Default)]
-pub(crate) struct DocumentTags {
-    /// Tags declared in leading YAML/TOML frontmatter (`tags` / `tag`).
-    pub(crate) frontmatter: Vec<String>,
-    /// Inline `#tag` tokens parsed from CST inline content (excluding code,
-    /// math, links, headings markers, HTML, and escapes).
-    pub(crate) inline: Vec<String>,
 }
 
 /// Aggregated statistics for one canonical tag across the workspace.
@@ -137,214 +127,7 @@ pub(crate) fn collect_workspace_tags(workspace: &WorkspaceSession) -> WorkspaceT
 
 /// Extracts frontmatter tags and CST inline `#tags` from one parsed document.
 pub(crate) fn extract_document_tags(syntax: &SyntaxTree, text: &Rope) -> DocumentTags {
-    let mut out = DocumentTags::default();
-
-    // 1. Frontmatter `tags` / `tag` fields via lossless CST frontmatter parser.
-    if let Some(map) = frontmatter_metadata(syntax, text) {
-        for key in ["tags", "tag"] {
-            if let Some(val) = map.get(key) {
-                extract_frontmatter_tag_value(val, &mut out.frontmatter);
-            }
-        }
-    }
-
-    // 2. Inline `#tag` tokens via CST traversal (never matches inside fences,
-    //    indented code, math, HTML, links, images, escapes, or heading markers).
-    for block in syntax.root().child_nodes() {
-        collect_inline_tags_in_node(text, syntax, &block, &mut out.inline);
-    }
-
-    out
-}
-
-fn extract_frontmatter_tag_value(value: &Value, out: &mut Vec<String>) {
-    match value {
-        Value::String(raw) => {
-            for part in raw.split([',', ';']) {
-                if let Some(tag) = normalize_tag(part) {
-                    out.push(tag);
-                }
-            }
-        }
-        Value::Array(items) => {
-            for item in items {
-                if let Some(raw) = item.as_str()
-                    && let Some(tag) = normalize_tag(raw)
-                {
-                    out.push(tag);
-                }
-            }
-        }
-        _ => {}
-    }
-}
-
-fn normalize_tag(raw: &str) -> Option<String> {
-    let trimmed = raw.trim().trim_start_matches('#').trim();
-    if trimmed.is_empty() || trimmed.len() > 128 {
-        return None;
-    }
-    if trimmed.chars().any(char::is_whitespace) {
-        // Frontmatter strings like "ai writing" are valid tags if declared explicitly;
-        // collapse internal runs of whitespace to single spaces.
-        let collapsed: String = trimmed.split_whitespace().collect::<Vec<_>>().join(" ");
-        return (!collapsed.is_empty()).then_some(collapsed);
-    }
-    Some(trimmed.to_owned())
-}
-
-fn collect_inline_tags_in_node(
-    text: &Rope,
-    syntax: &SyntaxTree,
-    node: &RedNode,
-    out: &mut Vec<String>,
-) {
-    match node.kind() {
-        SyntaxKind::Frontmatter
-        | SyntaxKind::FencedCodeBlock
-        | SyntaxKind::IndentedCodeBlock
-        | SyntaxKind::MathBlock
-        | SyntaxKind::HtmlBlock
-        | SyntaxKind::LinkReferenceDefinition
-        | SyntaxKind::CodeSpan
-        | SyntaxKind::InlineMath
-        | SyntaxKind::Link
-        | SyntaxKind::Image
-        | SyntaxKind::Autolink
-        | SyntaxKind::InlineHtml
-        | SyntaxKind::Escape
-        | SyntaxKind::FootnoteRef
-        | SyntaxKind::HeadingMarker => return,
-        SyntaxKind::InlineContent => {
-            let resolved = syntax.inline(text, node);
-            collect_inline_tags_in_resolved(text, &resolved, out);
-            return;
-        }
-        _ => {}
-    }
-    for child in node.child_nodes() {
-        collect_inline_tags_in_node(text, syntax, &child, out);
-    }
-}
-
-fn collect_inline_tags_in_resolved(text: &Rope, node: &RedNode, out: &mut Vec<String>) {
-    match node.kind() {
-        SyntaxKind::CodeSpan
-        | SyntaxKind::InlineMath
-        | SyntaxKind::Link
-        | SyntaxKind::Image
-        | SyntaxKind::Autolink
-        | SyntaxKind::InlineHtml
-        | SyntaxKind::Escape
-        | SyntaxKind::FootnoteRef => return,
-        _ => {}
-    }
-
-    let children: Vec<RedElement> = node.children().collect();
-    let mut i = 0;
-    while i < children.len() {
-        match &children[i] {
-            RedElement::Node(child_node) => {
-                collect_inline_tags_in_resolved(text, child_node, out);
-                i += 1;
-            }
-            RedElement::Token(token) if token.kind() == TokenKind::HashRun => {
-                let hash_slice = text.slice(token.range());
-                if hash_slice.as_ref() == "#" && precedes_tag_boundary(text, &children, i) {
-                    let mut tag = String::new();
-                    let mut expected_start = token.range().end;
-                    let mut j = i + 1;
-                    while j < children.len() {
-                        let RedElement::Token(next_tok) = &children[j] else {
-                            break;
-                        };
-                        if next_tok.range().start != expected_start {
-                            break;
-                        }
-                        if !is_tag_token_kind(next_tok.kind()) {
-                            break;
-                        }
-                        let piece = text.slice(next_tok.range());
-                        let mut valid_len = 0_usize;
-                        let mut stopped_early = false;
-                        for ch in piece.chars() {
-                            if is_inline_tag_char(ch) {
-                                valid_len += ch.len_utf8();
-                            } else {
-                                stopped_early = true;
-                                break;
-                            }
-                        }
-                        if valid_len == 0 {
-                            break;
-                        }
-                        tag.push_str(&piece[..valid_len]);
-                        expected_start = next_tok.range().end;
-                        j += 1;
-                        if stopped_early {
-                            break;
-                        }
-                    }
-                    let cleaned = tag.trim_end_matches(['/', '-', '_']);
-                    if is_valid_inline_tag(cleaned) {
-                        out.push(cleaned.to_owned());
-                    }
-                    i = j;
-                } else {
-                    i += 1;
-                }
-            }
-            RedElement::Token(_) => {
-                i += 1;
-            }
-        }
-    }
-}
-
-fn precedes_tag_boundary(text: &Rope, siblings: &[RedElement], index: usize) -> bool {
-    if index == 0 {
-        return true;
-    }
-    match &siblings[index - 1] {
-        RedElement::Node(prev) => matches!(
-            prev.kind(),
-            SyntaxKind::SoftBreak | SyntaxKind::HardBreak | SyntaxKind::OpenDelim
-        ),
-        RedElement::Token(prev) => match prev.kind() {
-            TokenKind::Whitespace
-            | TokenKind::LineEnding
-            | TokenKind::OpenParen
-            | TokenKind::OpenBracket
-            | TokenKind::Pipe => true,
-            TokenKind::OtherPunct => {
-                let s = text.slice(prev.range());
-                s.chars()
-                    .next_back()
-                    .is_none_or(|c| !c.is_alphanumeric() && c != '_' && c != '/')
-            }
-            _ => false,
-        },
-    }
-}
-
-fn is_tag_token_kind(kind: TokenKind) -> bool {
-    matches!(
-        kind,
-        TokenKind::Text | TokenKind::HyphenRun | TokenKind::UnderscoreRun | TokenKind::OtherPunct
-    )
-}
-
-fn is_inline_tag_char(ch: char) -> bool {
-    ch.is_alphanumeric() || matches!(ch, '-' | '_' | '/')
-}
-
-fn is_valid_inline_tag(tag: &str) -> bool {
-    if tag.is_empty() || tag.len() > 128 || tag.starts_with('/') {
-        return false;
-    }
-    // Require at least one alphabetic / CJK letter so pure numbers like `#123`
-    // (issue references) are not classified as tags.
-    tag.chars().any(char::is_alphabetic)
+    pica_markdown::tags::extract_document_tags(syntax, text)
 }
 
 struct TagAccumulator {

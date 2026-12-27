@@ -24,7 +24,7 @@ const NEW_FILE_MODE: u32 = 0o644;
 /// This is crash-consistent replacement (readers see the old or the new file),
 /// not a power-loss guarantee: directory syncing is best-effort and the disk's
 /// own write cache is outside this function's control.
-pub(crate) fn write_atomic(real: &Path, bytes: &[u8]) -> Result<(), WorkspaceError> {
+pub fn write_atomic(real: &Path, bytes: &[u8]) -> Result<(), WorkspaceError> {
     write_atomic_checked(real, bytes, || Ok(()))
 }
 
