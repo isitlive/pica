@@ -171,19 +171,6 @@ pub(crate) fn view_with_plugin_cards<S: 'static>(
                 ));
             }
         }
-        Some(SettingsSection::CustomSyntax) => {
-            let custom_syntax_card = col()
-                .key("settings-card-custom-syntax")
-                .w_full()
-                .min_w(0.0)
-                .gap(20.0)
-                .child(crate::settings_sections::custom_syntax_section(
-                    panel,
-                    theme,
-                    Rc::clone(&lens),
-                ));
-            body = body.child(custom_syntax_card);
-        }
         Some(SettingsSection::General) => {
             body = body.child(
                 card(crate::settings_sections::general_section(

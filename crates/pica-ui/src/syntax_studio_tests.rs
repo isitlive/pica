@@ -115,18 +115,28 @@ fn open_from_settings_command_menu_and_activity_bar_replaces_old_inline_editors(
     );
     assert!(rt.has_key(STUDIO_ROOT_KEY));
 
-    // 2. Settings → Custom Syntax replaces old cramped CRUD editor with jump links.
+    // 2. Settings → Typography hosts both Built-in Styles and Workspace Custom Rules links.
     rt.with_tx(|s, tx| {
         dispatch_command_effect(s, MAIN_WINDOW_KEY, CommandEffect::Settings, tx);
         let p = &mut s.windows.get_mut(MAIN_WINDOW_KEY).unwrap().settings_panel;
-        p.set_active_section(SettingsSection::CustomSyntax);
+        p.set_active_section(SettingsSection::Typography);
     });
     rt.settle();
-    assert!(rt.has_key("settings-open-syntax-studio"));
     assert!(rt.has_key("settings-open-syntax-studio-workspace"));
-    assert!(!rt.has_key("settings-custom-syntax-add-inline"));
-
-    // Jump into Workspace scope directly from Settings → Custom Syntax.
+    for _ in 0..16 {
+        let body = rt.element_rect("settings-body");
+        let el = rt.element_rect("settings-open-syntax-studio-workspace");
+        if el[1] >= body[1] + 8.0 && el[1] + el[3] <= body[1] + body[3] - 8.0 {
+            break;
+        }
+        let delta = if el[1] + el[3] > body[1] + body[3] - 8.0 {
+            -220.0
+        } else {
+            220.0
+        };
+        rt.wheel(body[0] + body[2] * 0.5, body[1] + body[3] * 0.5, delta);
+        rt.step();
+    }
     rt.click_frame("settings-open-syntax-studio-workspace");
     rt.settle();
     assert!(rt.main_win().syntax_studio.is_open());

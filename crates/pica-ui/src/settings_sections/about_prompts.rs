@@ -2,7 +2,7 @@ use std::rc::Rc;
 
 use rune::{El, ScrollSpec, TextEdit, TextStyle, Tx, col, row, text, text_input};
 
-use crate::i18n::{tr, tr_fmt};
+use crate::i18n::tr;
 use crate::setting_item::{self, SettingItemMeta, TextItemOptions};
 use crate::settings::{PanelLens, PromptEditorForm, SettingsPanel};
 use crate::theme::{WorkbenchTheme, focus_color};
@@ -302,101 +302,4 @@ pub(crate) fn ai_prompts_section<S: 'static>(
     }
 
     root
-}
-
-/// Custom Syntax Rules launch card: summarizes configured global rules and
-/// opens the independent Syntax Studio for full visual + TOML editing across
-/// Global (`settings.toml`) and Workspace (`.pica-syntax.toml`) scopes.
-pub(crate) fn custom_syntax_section<S: 'static>(
-    panel: &SettingsPanel,
-    theme: WorkbenchTheme,
-    lens: PanelLens<S>,
-) -> El {
-    let custom = &panel.draft().custom_syntax;
-    let inline_count = custom.inline.len();
-    let block_count = custom.block.len();
-    let report = pica_markdown::check_syntax_rules(custom);
-
-    let l_global = Rc::clone(&lens);
-    let l_ws = Rc::clone(&lens);
-
-    let mut root = section_block(
-        tr("settings.section_custom_syntax"),
-        tr("settings.section_custom_syntax_description"),
-        theme,
-    )
-    .key("settings-custom-syntax-section")
-    .child(
-        row()
-            .w_full()
-            .min_w(0.0)
-            .flex_wrap()
-            .gap(8.0)
-            .child(crate::ui_kit::stat_pill(
-                tr("syntax_studio.custom_inline_group"),
-                inline_count.to_string(),
-                theme,
-            ))
-            .child(crate::ui_kit::stat_pill(
-                tr("syntax_studio.custom_block_group"),
-                block_count.to_string(),
-                theme,
-            )),
-    );
-
-    if !report.is_safe() {
-        let count = report.errors().count().to_string();
-        root = root.child(
-            crate::ui_kit::notice_banner(
-                "settings-custom-syntax-conflict-note",
-                tr_fmt!(
-                    "syntax_studio.checker_blocking_summary",
-                    count => count;
-                    "Syntax rules have blocking conflicts."
-                ),
-                crate::ui_kit::Tone::Danger,
-                theme,
-            )
-            .role("alert"),
-        );
-    }
-
-    root.child(
-        row()
-            .w_full()
-            .min_w(0.0)
-            .flex_wrap()
-            .items_center()
-            .gap(8.0)
-            .child(crate::ui_kit::action_chip(
-                "settings-open-syntax-studio",
-                tr("syntax_studio.open_studio"),
-                crate::ui_kit::Tone::Primary,
-                false,
-                false,
-                theme,
-                move |host: &mut S| {
-                    l_global(host).request_open_syntax_studio(
-                        crate::syntax_studio::StudioLaunchTarget::CustomRules(
-                            crate::syntax_studio::StudioScope::Global,
-                        ),
-                    );
-                },
-            ))
-            .child(crate::ui_kit::action_chip(
-                "settings-open-syntax-studio-workspace",
-                tr("syntax_studio.open_workspace_scope"),
-                crate::ui_kit::Tone::Subtle,
-                false,
-                false,
-                theme,
-                move |host: &mut S| {
-                    l_ws(host).request_open_syntax_studio(
-                        crate::syntax_studio::StudioLaunchTarget::CustomRules(
-                            crate::syntax_studio::StudioScope::Workspace,
-                        ),
-                    );
-                },
-            )),
-    )
 }

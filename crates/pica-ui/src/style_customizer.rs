@@ -9,11 +9,11 @@ use pica_settings::{
 };
 use rune::{Cursor, El, col, el, row, text, text_input};
 
-use crate::i18n::tr;
+use crate::i18n::{tr, tr_fmt};
 use crate::settings::{PanelLens, SettingsPanel};
-use crate::syntax_studio::StudioLaunchTarget;
+use crate::syntax_studio::{StudioLaunchTarget, StudioScope};
 use crate::theme::{WorkbenchTheme, accent_color, focus_color};
-use crate::ui_kit::{Tone, action_chip};
+use crate::ui_kit::{Tone, action_chip, notice_banner, stat_pill};
 
 /// Which color property slot on a syntax target a custom HEX input edits.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -483,57 +483,115 @@ fn font_family_group<S: 'static>(
 /// Syntax Studio for per-syntax Markdown styling while keeping ordinary global
 /// typography in Settings.
 pub(crate) fn syntax_studio_typography_link_card<S: 'static>(
+    panel: &SettingsPanel,
     theme: WorkbenchTheme,
     lens: PanelLens<S>,
 ) -> El {
-    col()
+    let custom = &panel.draft().custom_syntax;
+    let inline_count = custom.inline.len();
+    let block_count = custom.block.len();
+    let report = pica_markdown::check_syntax_rules(custom);
+    let l_ws = Rc::clone(&lens);
+
+    let mut root = col()
         .key("settings-typography-syntax-studio-card")
         .w_full()
         .min_w(0.0)
         .pt(16.0)
+        .gap(10.0)
         .border_sides([1.0, 0.0, 0.0, 0.0], theme.rule.alpha(0.55))
         .child(
+            col()
+                .w_full()
+                .min_w(0.0)
+                .gap(3.0)
+                .child(
+                    text(tr("settings.syntax_styles_title"))
+                        .font(theme.label_sm)
+                        .color(theme.ink)
+                        .w_full()
+                        .min_w(0.0)
+                        .wrap_anywhere(),
+                )
+                .child(
+                    text(tr("settings.syntax_styles_description"))
+                        .font(theme.detail)
+                        .color(theme.muted)
+                        .w_full()
+                        .min_w(0.0)
+                        .wrap_anywhere(),
+                ),
+        );
+
+    if inline_count > 0 || block_count > 0 {
+        root = root.child(
             row()
                 .w_full()
                 .min_w(0.0)
                 .flex_wrap()
-                .items_center()
-                .justify_between()
-                .gap(12.0)
-                .child(
-                    col()
-                        .grow(1.0)
-                        .min_w(160.0)
-                        .gap(3.0)
-                        .child(
-                            text(tr("settings.syntax_styles_title"))
-                                .font(theme.label_sm)
-                                .color(theme.ink)
-                                .w_full()
-                                .min_w(0.0)
-                                .wrap_anywhere(),
-                        )
-                        .child(
-                            text(tr("settings.syntax_styles_description"))
-                                .font(theme.detail)
-                                .color(theme.muted)
-                                .w_full()
-                                .min_w(0.0)
-                                .wrap_anywhere(),
-                        ),
-                )
-                .child(action_chip(
-                    "settings-open-syntax-studio-from-typography",
-                    tr("syntax_studio.open_studio"),
-                    Tone::Primary,
-                    false,
-                    false,
+                .gap(8.0)
+                .child(stat_pill(
+                    tr("syntax_studio.custom_inline_group"),
+                    inline_count.to_string(),
                     theme,
-                    move |host: &mut S| {
-                        lens(host).request_open_syntax_studio(StudioLaunchTarget::BuiltinStyles);
-                    },
+                ))
+                .child(stat_pill(
+                    tr("syntax_studio.custom_block_group"),
+                    block_count.to_string(),
+                    theme,
                 )),
-        )
+        );
+    }
+
+    if !report.is_safe() {
+        let count = report.errors().count().to_string();
+        root = root.child(
+            notice_banner(
+                "settings-custom-syntax-conflict-note",
+                tr_fmt!(
+                    "syntax_studio.checker_blocking_summary",
+                    count => count;
+                    "Syntax rules have blocking conflicts."
+                ),
+                Tone::Danger,
+                theme,
+            )
+            .role("alert"),
+        );
+    }
+
+    root.child(
+        row()
+            .w_full()
+            .min_w(0.0)
+            .flex_wrap()
+            .items_center()
+            .gap(8.0)
+            .child(action_chip(
+                "settings-open-syntax-studio-from-typography",
+                tr("syntax_studio.open_studio"),
+                Tone::Primary,
+                false,
+                false,
+                theme,
+                move |host: &mut S| {
+                    lens(host).request_open_syntax_studio(StudioLaunchTarget::BuiltinStyles);
+                },
+            ))
+            .child(action_chip(
+                "settings-open-syntax-studio-workspace",
+                tr("syntax_studio.open_workspace_scope"),
+                Tone::Subtle,
+                false,
+                false,
+                theme,
+                move |host: &mut S| {
+                    l_ws(host).request_open_syntax_studio(StudioLaunchTarget::CustomRules(
+                        StudioScope::Workspace,
+                    ));
+                },
+            )),
+    )
 }
 
 fn font_preset_chip<S: 'static>(

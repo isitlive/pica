@@ -214,7 +214,7 @@ fn typography_controls<S: 'static>(
         crate::style_customizer::font_families_section(panel, theme, Rc::clone(&lens)),
         divider(theme),
         margin_group(panel, theme, Rc::clone(&lens)),
-        crate::style_customizer::syntax_studio_typography_link_card(theme, lens),
+        crate::style_customizer::syntax_studio_typography_link_card(panel, theme, lens),
     ]
 }
 

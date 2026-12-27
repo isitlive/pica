@@ -27,7 +27,7 @@ use crate::settings::{PanelLens, SettingsPanel};
 use crate::theme::WorkbenchTheme;
 
 pub(crate) use self::about::about_section;
-pub(crate) use self::about_prompts::{ai_prompts_section, custom_syntax_section};
+pub(crate) use self::about_prompts::ai_prompts_section;
 pub(crate) use self::core_sections::{editor_section, files_section, general_section};
 pub(crate) use self::export_keybindings::keybindings_section;
 pub(crate) use self::plugins::plugins_section;
@@ -39,8 +39,6 @@ pub(crate) enum SettingsSection {
     Appearance,
     /// Document typography metrics and live preview.
     Typography,
-    /// User-defined custom syntax rules, conflict checker, and block layout attributes.
-    CustomSyntax,
     /// General preferences (interface language).
     General,
     /// Default Markdown view mode.
@@ -69,12 +67,11 @@ static PLUGIN_ICON: Icon = Icon {
 
 impl SettingsSection {
     /// Keep related destinations together, including when plugins are disabled.
-    pub(crate) const ALL: [Self; 12] = [
+    pub(crate) const ALL: [Self; 11] = [
         Self::General,
         Self::Appearance,
         Self::Typography,
         Self::Editor,
-        Self::CustomSyntax,
         Self::Keybindings,
         Self::Files,
         Self::Backup,
@@ -91,7 +88,6 @@ impl SettingsSection {
             Self::Appearance => &glyphs::EYEDROPPER,
             Self::Typography => &glyphs::CURSOR_TEXT,
             Self::Editor => &crate::status_chrome::ICON_PENCIL,
-            Self::CustomSyntax => &glyphs::FILE_CODE,
             Self::Keybindings => &glyphs::KEYBOARD,
             Self::Files => &glyphs::FOLDER,
             Self::Backup => &crate::status_chrome::ICON_CLOUD_SYNC,
@@ -108,7 +104,6 @@ impl SettingsSection {
             | Self::Appearance
             | Self::Typography
             | Self::Editor
-            | Self::CustomSyntax
             | Self::Keybindings => "settings.group_writing",
             Self::Files | Self::Backup | Self::Statistics => "settings.group_workspace",
             Self::AiPrompts | Self::Plugins | Self::About => "settings.group_app",
@@ -132,7 +127,6 @@ impl SettingsSection {
         tr(match self {
             Self::Appearance => "settings.section_appearance",
             Self::Typography => "settings.section_typography",
-            Self::CustomSyntax => "settings.section_custom_syntax",
             Self::General => "settings.section_general",
             Self::Editor => "settings.section_editor",
             Self::Files => "settings.section_files",
@@ -151,7 +145,6 @@ impl SettingsSection {
         match self {
             Self::Appearance => "settings-nav-appearance",
             Self::Typography => "settings-nav-typography",
-            Self::CustomSyntax => "settings-nav-custom-syntax",
             Self::General => "settings-nav-general",
             Self::Editor => "settings-nav-editor",
             Self::Files => "settings-nav-files",
@@ -170,10 +163,7 @@ impl SettingsSection {
         match self {
             Self::Appearance => "appearance theme dark light system 外观 主题 深色 浅色",
             Self::Typography => {
-                "typography font size line height spacing letter 字体 字号 行高 段落 间距 排版"
-            }
-            Self::CustomSyntax => {
-                "custom syntax rules inline block delimiter regex conflict checker fold card columns export 自定义语法 规则 冲突检查 折叠 卡片 多栏 排版块"
+                "typography font size line height spacing letter custom syntax rules inline block delimiter fold proof 字体 字号 行高 段落 间距 排版 自定义语法 规则 冲突检查 折叠 卡片 排版块"
             }
             Self::General => {
                 "general language locale english chinese launch startup launcher quick note inbox tray menu bar 通用 语言 简体中文 启动 启动台 随手记 收件箱 菜单栏 托盘"
