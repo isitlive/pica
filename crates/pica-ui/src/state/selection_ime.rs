@@ -665,18 +665,16 @@ impl WindowViewMut<'_> {
     }
 
     fn clear_composition_state(&mut self, arm_zombie_guard: bool) {
-        let Some(composition) = self.window.composition.take() else {
+        let comp = self.window.composition.take();
+        self.window.ime_cancelled_waiting_reset |= comp.is_some() && arm_zombie_guard;
+        let Some((d, pid)) = comp.map(|c| (c.document, c.pane)).or_else(|| {
+            let d = self.active_document()?;
+            Some((d, self.window.active_pane_id(d)?))
+        }) else {
             return;
         };
-        if arm_zombie_guard {
-            self.window.ime_cancelled_waiting_reset = true;
-        }
-        if let Some(pane) = self
-            .workspace
-            .document_mut(composition.document)
-            .and_then(|document| document.pane_mut(composition.pane))
-        {
-            pane.set_marked_range(None);
+        if let Some(p) = self.workspace.document_mut(d).and_then(|w| w.pane_mut(pid)) {
+            p.set_marked_range(None);
         }
     }
 

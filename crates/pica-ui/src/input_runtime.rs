@@ -1245,3 +1245,400 @@ fn issue_500_key_repeat_does_not_retrigger_one_shot_formatting_toggles() {
     rt.press_cmd('b');
     assert_eq!(rt.doc_text(doc_id), "hello");
 }
+
+fn leaf_in_elements(elements: &[rune::ElementInfo], needle: &str) -> rune::ElementInfo {
+    elements
+        .iter()
+        .find(|el| {
+            el.key.as_deref().is_some_and(|k| k.starts_with("leaf-"))
+                && el.text.as_deref().is_some_and(|t| t.contains(needle))
+        })
+        .unwrap_or_else(|| panic!("no presented leaf contains {needle:?}"))
+        .clone()
+}
+
+#[test]
+fn secondary_window_pointer_clicks_gap_snap_and_drag_reposition_only_emitting_window() {
+    let content = "# Heading\n\nalpha beta gamma\n\nsecond line here\n";
+    let other_content = "# Other\n\nother paragraph\n";
+    let (mut rt, ids) = boot_input_docs(&[("shared.md", content), ("other.md", other_content)], 0);
+    let shared_id = ids[0];
+    let other_id = ids[1];
+    let key = open_second_window(&mut rt, "shared.md");
+
+    // Put Window 1 caret at a distinct non-zero position (byte 5) so any accidental
+    // misrouting to MAIN_WINDOW_KEY is immediately caught.
+    for _ in 0..5 {
+        rt.press_key(Key::Right);
+    }
+    assert_eq!(rt.selection(shared_id), (5, 5));
+    assert_eq!(window_selection(&rt, &key, shared_id), (0, 0));
+
+    let alpha_start = content.find("alpha beta gamma").unwrap();
+    let alpha_end = alpha_start + "alpha beta gamma".len();
+    let second_start = content.find("second line here").unwrap();
+    let second_end = second_start + "second line here".len();
+
+    rt.with_window(&key, |window| {
+        window.frame(FRAME_DT);
+        let alpha_el = leaf_in_elements(&window.elements(), "alpha beta gamma");
+        let second_el = leaf_in_elements(&window.elements(), "second line here");
+
+        // 1. Direct click on line 2 (`second line here`) in Window 2.
+        let (sx, sy) = (
+            second_el.rect[0] + 6.0,
+            second_el.rect[1] + second_el.rect[3] * 0.5,
+        );
+        window.pointer_down(sx, sy);
+        window.pointer_up(sx, sy);
+        let mut landed = false;
+        for _ in 0..20 {
+            window.frame(FRAME_DT);
+            let sel = window.state.windows[&key]
+                .active_pane_id(shared_id)
+                .and_then(|pid| window.state.workspace.document(shared_id)?.pane(pid))
+                .unwrap()
+                .selections()
+                .primary();
+            if sel.is_empty() && (second_start..=second_end).contains(&sel.head.get()) {
+                landed = true;
+                break;
+            }
+        }
+        assert!(landed, "direct click in secondary window must move its caret");
+
+        // 2. Right-margin gap-snap click beside `alpha beta gamma` in Window 2.
+        let (gx, gy) = (
+            alpha_el.rect[0] + alpha_el.rect[2] + 24.0,
+            alpha_el.rect[1] + alpha_el.rect[3] * 0.5,
+        );
+        window.pointer_down(gx, gy);
+        window.pointer_up(gx, gy);
+        let mut snapped = false;
+        for _ in 0..20 {
+            window.frame(FRAME_DT);
+            let sel = window.state.windows[&key]
+                .active_pane_id(shared_id)
+                .and_then(|pid| window.state.workspace.document(shared_id)?.pane(pid))
+                .unwrap()
+                .selections()
+                .primary();
+            if sel.is_empty() && sel.head.get() == alpha_end {
+                snapped = true;
+                break;
+            }
+        }
+        assert!(snapped, "gap-snap click in secondary window must snap to line end");
+
+        // 3. Drag selection across `alpha beta gamma` in Window 2.
+        let y = alpha_el.rect[1] + alpha_el.rect[3] * 0.5;
+        let x1 = alpha_el.rect[0] + 2.0;
+        let x2 = alpha_el.rect[0] + alpha_el.rect[2] - 2.0;
+        window.pointer_down(x1, y);
+        for _ in 0..5 {
+            window.frame(FRAME_DT);
+        }
+        window.pointer_move(x2, y);
+        for _ in 0..5 {
+            window.frame(FRAME_DT);
+        }
+        window.pointer_up(x2, y);
+        for _ in 0..10 {
+            window.frame(FRAME_DT);
+        }
+        let sel = window.state.windows[&key]
+            .active_pane_id(shared_id)
+            .and_then(|pid| window.state.workspace.document(shared_id)?.pane(pid))
+            .unwrap()
+            .selections()
+            .primary();
+        assert!(
+            !sel.is_empty()
+                && sel.start().get() >= alpha_start
+                && sel.end().get() <= alpha_end,
+            "drag in secondary window must produce a non-empty selection inside the leaf, got {sel:?}"
+        );
+    })
+    .expect("secondary window stays open");
+    assert_eq!(
+        rt.selection(shared_id),
+        (5, 5),
+        "clicks, gap snaps, and drags in Window 2 must never touch Window 1"
+    );
+
+    // 4. Different-document click in Window 2 (`other.md`).
+    let other_row = crate::files_panel::row_key(&rt.state.workspace.resolve("other.md").unwrap());
+    let other_para_start = other_content.find("other paragraph").unwrap();
+    let other_para_end = other_para_start + "other paragraph".len();
+    rt.with_window(&key, |window| {
+        window.click(&other_row);
+        window.frame(FRAME_DT);
+        window.frame(FRAME_DT);
+        let para = leaf_in_elements(&window.elements(), "other paragraph");
+        let (px, py) = (para.rect[0] + 10.0, para.rect[1] + para.rect[3] * 0.5);
+        window.pointer_down(px, py);
+        window.pointer_up(px, py);
+        let mut moved = false;
+        for _ in 0..20 {
+            window.frame(FRAME_DT);
+            let sel = window.state.windows[&key]
+                .active_pane_id(other_id)
+                .and_then(|pid| window.state.workspace.document(other_id)?.pane(pid))
+                .unwrap()
+                .selections()
+                .primary();
+            if sel.is_empty() && (other_para_start..=other_para_end).contains(&sel.head.get()) {
+                moved = true;
+                break;
+            }
+        }
+        assert!(
+            moved,
+            "clicking a different document in Window 2 must move its caret"
+        );
+    })
+    .expect("secondary window stays open");
+    assert_eq!(rt.selection(shared_id), (5, 5));
+}
+
+#[test]
+fn secondary_window_visual_motion_up_down_and_wrapped_home_end_work_without_stalling() {
+    let wrapped = "word ".repeat(55);
+    let content = format!("first line\n\n{wrapped}endmark\n\nfinal line\n");
+    let (mut rt, ids) = boot_input_docs(&[("wrap.md", &content)], 0);
+    let id = ids[0];
+    let key = open_second_window(&mut rt, "wrap.md");
+
+    rt.state.route(MAIN_WINDOW_KEY, |w| {
+        w.select_buffer_range(BufferOffset::new(3)..BufferOffset::new(3), false);
+    });
+    assert_eq!(rt.selection(id), (3, 3));
+    assert_eq!(window_selection(&rt, &key, id), (0, 0));
+
+    let wrap_start = content.find("word ").unwrap();
+    let wrap_end = content.find("endmark").unwrap() + "endmark".len();
+    rt.with_window(&key, |window| {
+        window.click(EDITOR_KEY);
+        for _ in 0..15 {
+            window.frame(FRAME_DT);
+        }
+        // `window.click(EDITOR_KEY)` clicks the editor center (below the short doc),
+        // which now legitimately snaps the secondary window's caret to EOF; reset to 0
+        // and settle a frame so `EDITOR_CARET` sits on the first line before pressing Down.
+        window.state.route(&key, |w| {
+            w.select_buffer_range(BufferOffset::ZERO..BufferOffset::ZERO, false);
+        });
+        window.frame(FRAME_DT);
+
+        let caret_of = |w: &rune::Runtime<crate::state::WorkbenchState>| {
+            w.state.windows[&key]
+                .active_pane_id(id)
+                .and_then(|pid| w.state.workspace.document(id)?.pane(pid))
+                .unwrap()
+                .selections()
+                .primary()
+                .head
+                .get()
+        };
+
+        // Press Down twice, then Up once, settling each visual pick-read flight.
+        window.key(Key::Down.into());
+        for _ in 0..15 {
+            window.frame(FRAME_DT);
+        }
+        let after_down1 = caret_of(window);
+        assert!(
+            after_down1 > 0,
+            "first Key::Down in secondary window must advance caret, got {after_down1}"
+        );
+        assert!(window.state.windows[&key].visual_motion_queue.is_idle());
+
+        window.key(Key::Down.into());
+        for _ in 0..15 {
+            window.frame(FRAME_DT);
+        }
+        let after_down2 = caret_of(window);
+        assert!(
+            after_down2 > after_down1,
+            "second Key::Down in secondary window must advance further ({after_down1} -> {after_down2})"
+        );
+        assert!(window.state.windows[&key].visual_motion_queue.is_idle());
+
+        window.key(Key::Up.into());
+        for _ in 0..15 {
+            window.frame(FRAME_DT);
+        }
+        let after_up = caret_of(window);
+        assert!(
+            after_up < after_down2,
+            "Key::Up in secondary window must move back ({after_down2} -> {after_up})"
+        );
+        assert!(window.state.windows[&key].visual_motion_queue.is_idle());
+
+        // Wrapped Home/End on the long paragraph inside Window 2.
+        window.state.route(&key, |w| {
+            w.select_buffer_range(
+                BufferOffset::new(wrap_start + 5)..BufferOffset::new(wrap_start + 5),
+                false,
+            );
+        });
+        window.frame(FRAME_DT);
+        window.key(Key::End.into());
+        for _ in 0..15 {
+            window.frame(FRAME_DT);
+        }
+        let at_end = caret_of(window);
+        assert!(
+            at_end > wrap_start + 5 && at_end <= wrap_end,
+            "Key::End on wrapped line in secondary window must advance ({wrap_start}+5 -> {at_end})"
+        );
+        window.key(Key::Home.into());
+        for _ in 0..15 {
+            window.frame(FRAME_DT);
+        }
+        let at_home = caret_of(window);
+        assert!(
+            at_home < at_end && at_home >= wrap_start,
+            "Key::Home on wrapped line in secondary window must retreat ({at_end} -> {at_home})"
+        );
+    })
+    .expect("secondary window stays open");
+    assert_eq!(rt.selection(id), (3, 3));
+}
+
+#[test]
+fn secondary_window_mod_hover_and_mod_click_follow_link_only_in_emitting_window() {
+    let content = "[jump](#target)\n\nfiller one\n\nfiller two\n\n# Target\n\ndone\n";
+    let (mut rt, ids) = boot_input_docs(&[("links.md", content)], 0);
+    let id = ids[0];
+    let key = open_second_window(&mut rt, "links.md");
+    let target_offset = content.find("# Target").unwrap();
+    let follow_mods = if cfg!(any(target_os = "macos", target_os = "ios")) {
+        Mods {
+            cmd: true,
+            ..Mods::default()
+        }
+    } else {
+        Mods {
+            ctrl: true,
+            ..Mods::default()
+        }
+    };
+
+    rt.with_window(&key, |window| {
+        window.state.route(&key, |w| {
+            w.set_projection(ProjectionPolicy::LiveWysiwyg);
+        });
+        window.frame(FRAME_DT);
+        window.frame(FRAME_DT);
+        let link_el = leaf_in_elements(&window.elements(), "jump");
+        let (lx, ly) = (
+            link_el.rect[0] + 6.0,
+            link_el.rect[1] + link_el.rect[3] * 0.5,
+        );
+
+        window.physical_input(rune::PhysicalInput::Modifiers(follow_mods));
+        window.pointer_move(lx, ly);
+        for _ in 0..10 {
+            window.frame(FRAME_DT);
+        }
+        assert!(
+            window.state.windows[&key].mod_hovering_link,
+            "Mod-hovering a link in Window 2 must set mod_hovering_link on Window 2"
+        );
+        assert!(
+            !window.state.windows[MAIN_WINDOW_KEY].mod_hovering_link,
+            "Mod-hovering a link in Window 2 must not touch MAIN_WINDOW_KEY"
+        );
+
+        window.pointer_down(lx, ly);
+        window.pointer_up(lx, ly);
+        let mut jumped = false;
+        for _ in 0..20 {
+            window.frame(FRAME_DT);
+            let head = window.state.windows[&key]
+                .active_pane_id(id)
+                .and_then(|pid| window.state.workspace.document(id)?.pane(pid))
+                .unwrap()
+                .selections()
+                .primary()
+                .head
+                .get();
+            if head == target_offset {
+                jumped = true;
+                break;
+            }
+        }
+        assert!(
+            jumped,
+            "Mod+Click in Window 2 must jump Window 2 to #target"
+        );
+    })
+    .expect("secondary window stays open");
+    assert_eq!(rt.selection(id), (0, 0));
+}
+
+#[test]
+fn orphaned_marked_range_and_g3_cleanup_without_workspace_do_not_strand_composition() {
+    use pica_workbench::state_graph::g3_runtime::G3Cleanup;
+    let (mut rt, id) = boot_single("hello");
+
+    rt.state.route(MAIN_WINDOW_KEY, |w| {
+        w.ime_preedit("拼".to_owned());
+    });
+    assert!(rt.main_win().composition_doc().is_some());
+    assert!(
+        rt.state
+            .document_and_pane(id)
+            .unwrap()
+            .1
+            .marked_range()
+            .is_some()
+    );
+
+    // Without a workspace reference, ClearMarkedRange must NOT drop `composition`.
+    rt.state
+        .windows
+        .get_mut(MAIN_WINDOW_KEY)
+        .unwrap()
+        .apply_g3_cleanups(&[G3Cleanup::ClearMarkedRange], None);
+    assert!(rt.main_win().composition_doc().is_some());
+    assert!(
+        rt.state
+            .document_and_pane(id)
+            .unwrap()
+            .1
+            .marked_range()
+            .is_some()
+    );
+
+    // Even if `window.composition` was somehow already cleared, `ime_cancel()` must
+    // sweep an orphaned `pane.marked_range()`.
+    rt.state.route(MAIN_WINDOW_KEY, |w| {
+        w.ime_cancel();
+    });
+    let pane_id = rt.main_win().active_pane_id(id).unwrap();
+    rt.state
+        .workspace
+        .document_mut(id)
+        .unwrap()
+        .pane_mut(pane_id)
+        .unwrap()
+        .set_marked_range(Some(BufferOffset::ZERO..BufferOffset::new(1)));
+    assert!(rt.main_win().composition_doc().is_none());
+    assert!(
+        rt.state
+            .document_and_pane(id)
+            .unwrap()
+            .1
+            .marked_range()
+            .is_some()
+    );
+    rt.state.route(MAIN_WINDOW_KEY, |w| {
+        w.ime_cancel();
+    });
+    assert_eq!(
+        rt.state.document_and_pane(id).unwrap().1.marked_range(),
+        None
+    );
+}

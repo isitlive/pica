@@ -17,6 +17,7 @@ use crate::state::{WindowHost as _, WorkbenchRead, WorkbenchState};
 #[derive(Clone)]
 pub(super) enum Hit {
     Press {
+        window_key: String,
         press_gen: u64,
         doc_rev: Option<(
             pica_workspace::DocumentId,
@@ -29,6 +30,7 @@ pub(super) enum Hit {
         follow_link: bool,
     },
     Drag {
+        window_key: String,
         press_gen: u64,
         doc_rev: Option<(pica_workspace::DocumentId, u64)>,
         pane_prefix: String,
@@ -39,11 +41,18 @@ impl Hit {
     fn is_drag(&self) -> bool {
         matches!(self, Self::Drag { .. })
     }
+
+    pub(super) fn window_key(&self) -> &str {
+        match self {
+            Self::Press { window_key, .. } | Self::Drag { window_key, .. } => window_key,
+        }
+    }
 }
 
 /// Entry point used by [`crate::pointer_autoscroll`] to dispatch a fenced drag hit.
 pub(crate) fn dispatch_drag_hit(
     tx: &mut Tx,
+    window_key: String,
     x: f32,
     y: f32,
     press_gen: u64,
@@ -55,6 +64,7 @@ pub(crate) fn dispatch_drag_hit(
         x,
         y,
         Hit::Drag {
+            window_key,
             press_gen,
             doc_rev,
             pane_prefix,
@@ -141,6 +151,7 @@ pub(crate) fn press(
         event.window_x,
         event.window_y,
         Hit::Press {
+            window_key: key,
             press_gen,
             doc_rev,
             clicks,
@@ -182,10 +193,10 @@ pub(crate) fn drag(state: &mut WorkbenchState, event: PointerEvent, tx: &mut Tx)
     };
     if mod_down {
         let (x, y) = (event.window_x, event.window_y);
+        let wkey = key.clone();
         tx.live_only();
         tx.elements_at(x, y, move |state: &mut WorkbenchState, picks, tx| {
             let Some((elem_key, leaf_hit)) = pick_target_leaf(&picks) else {
-                let wkey = WorkbenchState::event_key(tx).to_owned();
                 let changed = state
                     .route(&wkey, |w| {
                         let prev = w.window.mod_hovering_link;
@@ -198,12 +209,12 @@ pub(crate) fn drag(state: &mut WorkbenchState, event: PointerEvent, tx: &mut Tx)
                 }
                 return;
             };
+            let wkey_inner = wkey.clone();
             tx.live_only();
             tx.text_offset_at(elem_key, x, y, move |state: &mut WorkbenchState, at, tx| {
-                let wkey = WorkbenchState::event_key(tx).to_owned();
-                let math_ready = resolve_ready_inline_math(state, &wkey, &leaf_hit);
+                let math_ready = resolve_ready_inline_math(state, &wkey_inner, &leaf_hit);
                 let changed = state
-                    .route(&wkey, |w| {
+                    .route(&wkey_inner, |w| {
                         let hovering = at
                             .and_then(|local| resolve(w, &leaf_hit, local, &math_ready))
                             .and_then(|hit| link_target_at(w, hit))
@@ -260,9 +271,9 @@ fn hit(tx: &mut Tx, x: f32, y: f32, mode: Hit) {
             }
             PickOutcome::Opaque => match &mode {
                 Hit::Press { press_gen, .. } => {
-                    let wkey = WorkbenchState::event_key(tx).to_owned();
+                    let wkey = mode.window_key();
                     let expected = *press_gen;
-                    state.route(&wkey, |w| {
+                    state.route(wkey, |w| {
                         if w.window.pointer_press_gen == expected {
                             w.window.clear_pointer_gesture();
                         }
@@ -338,16 +349,17 @@ pub(super) fn apply_resolved_hit(
     mode: &Hit,
     tx: &mut Tx,
 ) {
-    let wkey = WorkbenchState::event_key(tx).to_owned();
-    let math_ready = resolve_ready_inline_math(state, &wkey, leaf_hit);
+    let wkey = mode.window_key();
+    let math_ready = resolve_ready_inline_math(state, wkey, leaf_hit);
     let mut link_to_follow: Option<String> = None;
-    state.route(&wkey, |window| match mode {
+    state.route(wkey, |window| match mode {
         Hit::Press {
             press_gen,
             doc_rev,
             clicks,
             shift,
             follow_link,
+            ..
         } => {
             if window.window.pointer_press_gen != *press_gen {
                 return;
@@ -479,6 +491,6 @@ pub(super) fn apply_resolved_hit(
         }
     });
     if let Some(target) = link_to_follow {
-        state.follow_link(&target, tx);
+        crate::workbench_host::follow_document_link(state, wkey, &target, tx);
     }
 }

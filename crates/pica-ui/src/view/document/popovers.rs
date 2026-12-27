@@ -145,6 +145,7 @@ pub(in crate::view) fn make_table_callbacks(
     let wk_t4 = wk.clone();
     let wk_pres = wk.clone();
     let wk_live = wk.clone();
+    let wk_link = wk.clone();
     TableCallbacks::<WorkbenchState> {
         inspector_trigger: false,
         on_cell_click: Rc::new(move |s, table_range, r, c, tx| {
@@ -234,7 +235,7 @@ pub(in crate::view) fn make_table_callbacks(
             open_definition_popover(s, k, doc_id, pop);
         }))),
         on_follow_link: Some(Rc::new(move |s, dest, tx| {
-            s.follow_link(dest, tx);
+            crate::workbench_host::follow_document_link(s, &wk_link, dest, tx);
         })),
         on_presentation: Some(Rc::new(move |s, table_key, cols, rows, op, tx| {
             if current(s, &wk_pres, true) {

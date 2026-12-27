@@ -122,8 +122,8 @@ pub(super) fn snap_gap_hit(
     hinted_block: Option<BlockHint>,
     tx: &mut Tx,
 ) {
-    let wkey = WorkbenchState::event_key(tx).to_owned();
-    let candidates = gap_snap_candidates(state, &wkey, pane_prefix, hinted_block);
+    let wkey = mode.window_key();
+    let candidates = gap_snap_candidates(state, wkey, pane_prefix, hinted_block);
     if candidates.is_empty() {
         return;
     }
@@ -178,17 +178,15 @@ pub(super) fn snap_gap_hit(
             } = mode_cb
                 && matches!(best_hit, LeafHit::Stable { .. } | LeafHit::Indexed { .. })
             {
-                let wkey_esc = WorkbenchState::event_key(tx).to_owned();
+                let wkey_esc = mode_cb.window_key();
                 let resolved_block = match best_hit {
-                    LeafHit::Stable { stable_id, .. } => {
-                        state.view(Some(&wkey_esc)).and_then(|v| {
-                            let doc_id = v.active_document()?;
-                            v.window
-                                .virtual_height_table
-                                .borrow()
-                                .block_index_of(doc_id, stable_id)
-                        })
-                    }
+                    LeafHit::Stable { stable_id, .. } => state.view(Some(wkey_esc)).and_then(|v| {
+                        let doc_id = v.active_document()?;
+                        v.window
+                            .virtual_height_table
+                            .borrow()
+                            .block_index_of(doc_id, stable_id)
+                    }),
                     LeafHit::Indexed { block, .. } => Some(block),
                     LeafHit::Range { .. } | LeafHit::Trailing => None,
                 };
@@ -197,7 +195,7 @@ pub(super) fn snap_gap_hit(
                     let below_block = y > rect[1] + rect[3] + 8.0;
                     if above_first || below_block {
                         let escaped = state
-                            .route(&wkey_esc, |w| {
+                            .route(wkey_esc, |w| {
                                 if w.projection() != Some(ProjectionPolicy::LiveWysiwyg)
                                     || w.is_read_only()
                                 {

@@ -177,8 +177,8 @@ impl WindowState {
         for &cleanup in cleanups {
             match cleanup {
                 G3Cleanup::ClearMarkedRange => {
-                    if let Some(composition) = self.composition.take()
-                        && let Some(ws) = workspace.as_deref_mut()
+                    if let Some(ws) = workspace.as_deref_mut()
+                        && let Some(composition) = self.composition.take()
                         && let Some(pane) = ws
                             .document_mut(composition.document)
                             .and_then(|doc| doc.pane_mut(composition.pane))
