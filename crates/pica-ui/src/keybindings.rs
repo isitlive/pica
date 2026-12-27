@@ -34,6 +34,47 @@ pub(crate) enum ChordMatch {
     None,
 }
 
+/// Use the same action name in the fixed binding list and recorder rejection.
+/// The underlying workbench owner is a stable English identifier.
+pub(crate) fn fixed_binding_title(owner: &str) -> String {
+    let key = match owner {
+        "Save" => "menu.save",
+        "Save As" => "menu.save_as",
+        "Close Tab" => "menu.close_tab",
+        "Close Pane" => "menu.close_pane",
+        "Split Right" => "menu.split_right",
+        "Focus Next Pane" => "menu.focus_next_pane",
+        "Quick Open" => "menu.go_to_file",
+        "Toggle Sidebar" => "menu.toggle_sidebar",
+        "Notifications" => "menu.view_notifications",
+        "Reopen Closed Tab" => "menu.reopen_closed_tab",
+        "Previous Tab" => "menu.previous_tab",
+        "Next Tab" => "menu.next_tab",
+        "New File" => "menu.new_file",
+        "Open Folder" => "menu.open_folder",
+        "Open File" => "menu.open_file",
+        "Rename" => "menu.rename_entry",
+        "Quit" => "menu.quit",
+        "Zoom In" => "menu.zoom_in",
+        "Zoom Out" => "menu.zoom_out",
+        "Actual Size" => "menu.actual_size",
+        "Undo" => "menu.undo",
+        "Redo" => "menu.redo",
+        "Copy" => "menu.copy",
+        "Cut" => "menu.cut",
+        "Paste" => "menu.paste",
+        "Select All" => "menu.select_all",
+        "Bold" => "menu.bold",
+        "Italic" => "menu.italic",
+        "Inline Code" => "menu.inline_code",
+        "Go Back" => "menu.go_back",
+        "Go Forward" => "menu.go_forward",
+        "Switch Tab" => "keybindings.switch_tab",
+        _ => return owner.to_owned(),
+    };
+    crate::i18n::tr(key).trim_end_matches('…').to_owned()
+}
+
 /// Runtime owner of user keybindings (`keybindings.toml`) and resolved chords.
 #[derive(Clone, Debug)]
 pub(crate) struct KeybindingsHost {
@@ -125,6 +166,11 @@ impl KeybindingsHost {
     #[must_use]
     pub(crate) fn file_issues(&self) -> &[KeybindingsIssue] {
         self.store.issues()
+    }
+
+    /// Fixed shortcuts used both to validate edits and to explain conflicts.
+    pub(crate) fn fixed_bindings(&self) -> &[FixedBinding] {
+        &self.fixed
     }
 
     /// Checks whether binding `action_id` to `candidate` would conflict.

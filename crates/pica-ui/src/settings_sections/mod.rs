@@ -11,6 +11,9 @@ mod core_sections;
 mod export_keybindings;
 mod plugins;
 mod plugins_doctor_ui;
+mod shortcut_search;
+
+pub(crate) use shortcut_search::first_shortcut_key;
 
 use std::rc::Rc;
 
@@ -253,32 +256,13 @@ impl SettingsSection {
         }
     }
 
-    fn matches_shortcut(
-        panel: &SettingsPanel,
-        action: &pica_workbench::actions::ActionSpec,
-        title: &str,
-    ) -> bool {
-        let query = panel.search_query().trim();
-        if query.is_empty() {
-            return true;
-        }
-        let kb = panel.keybindings();
-        let label = kb.label(action.id).unwrap_or_default();
-        let spec = kb.chord(action.id).map(|c| c.to_spec()).unwrap_or_default();
-        Self::Keybindings.row_matches(
-            query,
-            &[action.id, title, &label, &spec, &spec.replace('-', "+")],
-        )
-    }
-
     pub(crate) fn matches_panel(self, panel: &SettingsPanel) -> bool {
         let query = panel.search_query();
         if self == Self::Keybindings && !query.trim().is_empty() {
-            return rebindable_actions()
-                .into_iter()
-                .any(|action| Self::matches_shortcut(panel, action, &tr(action.title_key)));
+            return first_shortcut_key(panel).is_some();
         }
         self.matches_query(query)
+            || (self == Self::Typography && crate::settings::typography_target(query).is_some())
             || (self == Self::Plugins
                 && (panel.pack_registry().packs().iter().any(|pack| {
                     self.row_matches(
@@ -340,7 +324,11 @@ pub(crate) fn navigation_rail<S: 'static>(
             active == Some(section),
             short,
             theme,
-            move |host| sec_lens(host).set_active_section(section),
+            move |host, tx| {
+                let panel = sec_lens(host);
+                panel.set_active_section(section);
+                panel.reveal_search_target(tx);
+            },
         ));
     }
     rune_kit::ScrollBar::scroll_bar(rail, &theme.kit())
@@ -351,7 +339,7 @@ fn nav_item<S: 'static>(
     selected: bool,
     short: bool,
     theme: WorkbenchTheme,
-    on_press: impl Fn(&mut S) + 'static,
+    on_press: impl Fn(&mut S, &mut Tx) + 'static,
 ) -> El {
     let label = section.label();
     crate::ui_kit::button_base(section.nav_key(), label.clone(), theme)
@@ -368,10 +356,7 @@ fn nav_item<S: 'static>(
         } else {
             Color::TRANSPARENT
         })
-        .on_press(move |host: &mut S, tx: &mut Tx| {
-            on_press(host);
-            tx.scroll_to_instant(crate::settings::SETTINGS_BODY_KEY, 0.0, 0.0);
-        })
+        .on_press(on_press)
         .child(
             icon(section.glyph(), 16.0)
                 .color(if selected { theme.ink } else { theme.muted })

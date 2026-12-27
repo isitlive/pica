@@ -301,8 +301,9 @@ pub(crate) fn view_with_plugin_cards<S: 'static>(
         .py(5.0)
         .on_edit(move |host| search_lens(host).search_edit())
         .on_input_change(move |host, tx| {
-            search_chg_lens(host).sync_active_section_for_search();
-            tx.scroll_to_instant(SETTINGS_BODY_KEY, 0.0, 0.0);
+            let panel = search_chg_lens(host);
+            panel.sync_active_section_for_search();
+            panel.reveal_search_target(tx);
         });
     let mut search_box = row()
         .w_full()

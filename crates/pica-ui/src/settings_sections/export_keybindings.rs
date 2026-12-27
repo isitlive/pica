@@ -1,6 +1,5 @@
 use std::rc::Rc;
 
-use pica_workbench::actions::rebindable_actions;
 use rune::{El, ShortcutError, col, row, text};
 use rune_kit::Keybind;
 use rune_kit::headless::{ShortcutRecorder, ShortcutRejection};
@@ -10,7 +9,8 @@ use crate::keybindings::rune_shortcut_to_chord;
 use crate::settings::{PanelLens, SettingsPanel};
 use crate::theme::WorkbenchTheme;
 
-use super::{SettingsSection, section_block, small_button};
+use super::shortcut_search::{ShortcutTarget, fixed_row, matching_shortcuts};
+use super::{section_block, small_button};
 
 /// Builds the Keybindings section using `rune_kit::ShortcutRecorder` for every
 /// rebindable workbench action plus conflict confirmation and Reset All.
@@ -90,12 +90,15 @@ pub(crate) fn keybindings_section<S: 'static>(
     }
 
     let mut has_overrides = false;
-    for action in rebindable_actions() {
-        let title = tr(action.title_key);
-        if !SettingsSection::matches_shortcut(panel, action, &title) {
-            continue;
-        }
-        let action_id = action.id;
+    for item in matching_shortcuts(panel) {
+        let action_id = match item.target {
+            ShortcutTarget::Editable(id) => id,
+            ShortcutTarget::Fixed { key, label } => {
+                block = block.child(fixed_row(key, item.title, label, theme));
+                continue;
+            }
+        };
+        let title = item.title;
         let rec_state = panel.recorder_state(action_id);
         let rec_lens = Rc::clone(&lens);
         let change_lens = Rc::clone(&lens);

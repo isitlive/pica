@@ -1401,12 +1401,6 @@ review:
   empty:
     en: "No Agent changes are waiting for review."
     zh-CN: "没有等待审阅的 Agent 更改。"
-  previous:
-    en: "Previous"
-    zh-CN: "上一页"
-  next:
-    en: "Next"
-    zh-CN: "下一页"
 
 status:
   position:
@@ -2650,8 +2644,8 @@ settings:
     en: "Language of menus, dialogs and window controls. Applies to every window when you save."
     zh-CN: "菜单、对话框和窗口控件使用的语言。保存后对所有窗口生效。"
   theme_description:
-    en: "Changes appear in all windows. Choose Cancel to restore the previous theme."
-    zh-CN: "所有窗口都会实时预览。点「取消」可恢复原来的主题。"
+    en: "All windows preview the theme. Closing settings, including with Esc, saves changes. Choose “Discard changes” to restore the previous theme."
+    zh-CN: "所有窗口都会实时预览主题。关闭设置（包括按 Esc）会保存更改。点击「放弃更改」可恢复原主题。"
   accent_title:
     en: "Accent color"
     zh-CN: "强调色"
@@ -3055,8 +3049,8 @@ settings:
     en: "In Terminal, run pica --version to see your version or pica update --json to check GitHub."
     zh-CN: "也可以在终端运行 pica --version 查看本机版本，或用 pica update --json 检查更新。"
   kb_hint:
-    en: "Search by command or shortcut. Click a binding to change it. Esc cancels and Backspace clears."
-    zh-CN: "可以按操作名称或按键组合搜索。点按快捷键即可修改，Esc 取消，Backspace 清除。"
+    en: "Search by action or shortcut. Click an editable shortcut to record a new one. Esc cancels and Backspace clears."
+    zh-CN: "可按操作名称或按键组合搜索。点击可修改的快捷键开始录制，Esc 取消，Backspace 清除。"
   kb_clear:
     en: "Clear"
     zh-CN: "清除"
@@ -3809,9 +3803,15 @@ keybindings:
   reset_all:
     en: "Reset all shortcuts"
     zh-CN: "恢复全部默认快捷键"
+  switch_tab:
+    en: "Switch to tab"
+    zh-CN: "切换到指定标签页"
+  fixed:
+    en: "Built-in shortcut · Read-only"
+    zh-CN: "内置快捷键 · 不可修改"
   reserved:
-    en: "This shortcut is reserved for %{name}."
-    zh-CN: "此快捷键已由「%{name}」保留。"
+    en: "This shortcut is reserved for %{name}. Choose another shortcut."
+    zh-CN: "此快捷键已由「%{name}」保留，请选择其他组合。"
   record:
     en: "Record shortcut"
     zh-CN: "录制快捷键"

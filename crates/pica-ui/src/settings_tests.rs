@@ -1385,3 +1385,105 @@ fn typography_three_column_layout_places_live_preview_center_and_controls_right(
         TypographySettings::default()
     );
 }
+
+#[test]
+fn compact_search_reveals_the_matching_control_without_stealing_keyboard_focus() {
+    for (locale, query, key) in [
+        ("zh-CN", "字号", "settings-font-size-item"),
+        ("zh-CN", "字体大小", "settings-font-size-item"),
+        ("zh-CN", "字体", "settings-font-family-input"),
+        ("zh-CN", "代码字体", "settings-mono-font-family-input"),
+        ("en", "font size", "settings-font-size-item"),
+        ("en", "page margin", "settings-page-margin-item"),
+        ("en", "body font", "settings-font-family-input"),
+    ] {
+        let _locale = crate::i18n::with_test_locale(locale);
+        for size in [(560., 400.), (640., 420.), (1200., 800.)] {
+            let mut rt = Runtime::new(
+                App {
+                    panel: panel("main", &session()),
+                },
+                app_view,
+                size,
+                Env::new(false, 1.),
+            );
+            settle(&mut rt);
+            rt.click("settings-search");
+            rt.key(KeyEvent::from(Key::Text(query.to_owned())));
+            settle(&mut rt);
+            assert!(element(&rt, "settings-search").focused);
+            let [_, top, _, height] = element(&rt, SETTINGS_BODY_KEY).rect;
+            let [_, y, _, h] = element(&rt, key).rect;
+            assert!(
+                h > 0. && y >= top - 1. && y + h <= top + height + 1.,
+                "{query} at {size:?}: {y}+{h} in {top}+{height}"
+            );
+            rt.click("settings-clear-search");
+            settle(&mut rt);
+            assert!(rt.state.panel.search_query().is_empty());
+        }
+    }
+}
+
+#[test]
+fn shortcut_search_ranks_exact_matches_and_explains_fixed_bindings_in_the_recorder_language() {
+    use pica_workbench::actions::FORMAT_DOCUMENT_ID;
+    use pica_workbench::keybindings::{KeyChord, ShortcutPlatform};
+    for (locale, title, fixed) in [
+        ("zh-CN", "转到文件", "内置快捷键 · 不可修改"),
+        ("en", "Go to File", "Built-in shortcut · Read-only"),
+    ] {
+        let _locale = crate::i18n::with_test_locale(locale);
+        let mut rt = runtime(panel("main", &session()));
+        let primary = match rt.state.panel.keybindings().platform() {
+            ShortcutPlatform::Mac => "cmd",
+            ShortcutPlatform::Other => "ctrl",
+        };
+        let chord = KeyChord::parse(&format!("{primary}-p")).unwrap();
+        assert!(
+            rt.state
+                .panel
+                .keybindings()
+                .fixed_bindings()
+                .iter()
+                .all(|b| !crate::keybindings::fixed_binding_title(&b.owner).starts_with("menu."))
+        );
+        for letter in ["p", "f"] {
+            let shortcut = format!("{primary}+{letter}");
+            rt.click("settings-search");
+            rt.key(KeyEvent::from(Key::Text(shortcut)));
+            settle(&mut rt);
+            let rows: Vec<_> = rt
+                .elements()
+                .into_iter()
+                .filter_map(|e| {
+                    e.key.filter(|k| {
+                        !e.exiting
+                            && (k.starts_with("settings-kb-row-")
+                                || k.starts_with("settings-kb-fixed-"))
+                    })
+                })
+                .collect();
+            if letter == "p" {
+                assert_eq!(rows[0], format!("settings-kb-fixed-{primary}-p"));
+                for label in [title, fixed] {
+                    assert!(
+                        rt.elements()
+                            .iter()
+                            .any(|e| e.text.as_deref() == Some(label)),
+                        "{label}"
+                    );
+                }
+            } else {
+                assert_eq!(rows[0], "settings-kb-row-editor.find");
+            }
+            rt.click("settings-clear-search");
+            settle(&mut rt);
+        }
+        let p = &mut rt.state.panel;
+        let previous = p.keybindings().chord(FORMAT_DOCUMENT_ID).cloned();
+        assert!(p.rebind_action(FORMAT_DOCUMENT_ID, chord).is_err());
+        assert!(p.error().unwrap().contains(title));
+        assert_eq!(p.keybindings().chord(FORMAT_DOCUMENT_ID), previous.as_ref());
+    }
+}

@@ -484,7 +484,7 @@ impl SettingsPanel {
                 Err(ShortcutError::Conflict)
             }
             Err(RebindError::BuiltinConflict { owner }) => {
-                self.reject(tr_fmt!("keybindings.reserved", name => owner; "Reserved shortcut"));
+                self.reject(tr_fmt!("keybindings.reserved", name => crate::keybindings::fixed_binding_title(&owner); "Reserved shortcut"));
                 Err(ShortcutError::Conflict)
             }
             Err(RebindError::InvalidChord(err)) => {
