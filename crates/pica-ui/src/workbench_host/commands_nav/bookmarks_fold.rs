@@ -198,6 +198,8 @@ pub(crate) fn toggle_current_section_fold(
 ) {
     let is_workspace = state.is_workspace_session(window_key);
     let plan = state.with_window_ctx(window_key, |ctx| {
+        // Folding can move the caret or hide the menu's anchor entirely.
+        ctx.window.sub.slash_menu.close();
         let doc_id = ctx.window.active_document_id()?;
         let pane_id = ctx.window.active_pane_id(doc_id)?;
         let doc = ctx.workspace.document(doc_id)?;

@@ -390,3 +390,69 @@ pub(super) fn render_dock_pane(
         .child(pane_header)
         .child(body)
 }
+
+/// Native pane switcher for a split layout that no longer fits after resize.
+pub(super) fn pane_switcher(view: &WindowView<'_>, wk: &WinKey, theme: WorkbenchTheme) -> El {
+    let dock = &view.window.sub.dock;
+    let mut strip = row()
+        .key("dock-pane-switcher")
+        .w_full()
+        .min_w(0.)
+        .gap(3.)
+        .px(5.)
+        .py(3.)
+        .items_center()
+        .fill(theme.canvas);
+    for (i, slot) in dock.pane_order().into_iter().enumerate() {
+        let active = slot == dock.active_pane;
+        let title = dock
+            .panes
+            .get(&slot)
+            .and_then(crate::dock::DockPane::active_tab)
+            .map(|t| pane_tab_title(view, t))
+            .unwrap_or_default();
+        let label = crate::i18n::tr_fmt!("shell.switch_pane", index=>i+1, title=>title);
+        strip = strip.child(
+            button_base(format!("{}-select", slot.key()), label.clone(), theme)
+                .checked(active)
+                .help(label)
+                .grow(1.)
+                .w(0.)
+                .min_w(0.)
+                .h(25.)
+                .px(6.)
+                .gap(4.)
+                .items_center()
+                .radius(5.)
+                .hover(theme.hover)
+                .fill(if active {
+                    theme.paper
+                } else {
+                    rune::Color::TRANSPARENT
+                })
+                .on_press(wk.on_tx(move |s, k, tx| {
+                    s.with_window_ctx(k, |ctx| {
+                        ctx.window
+                            .focus_dock_slot(ctx.workspace, &mut ctx.app.save_flow, slot, tx);
+                        crate::window::shortcuts::restore_surface_focus(ctx.window, tx);
+                    });
+                }))
+                .child(
+                    text((i + 1).to_string())
+                        .font(theme.detail)
+                        .color(theme.muted)
+                        .a11y_hidden(),
+                )
+                .child(
+                    text(title)
+                        .font(theme.detail)
+                        .color(theme.ink)
+                        .min_w(0.)
+                        .truncate()
+                        .shrink()
+                        .a11y_hidden(),
+                ),
+        );
+    }
+    strip
+}

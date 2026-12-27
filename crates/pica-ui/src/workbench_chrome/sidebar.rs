@@ -16,10 +16,11 @@ pub(crate) fn sidebar_view(
         return el().key("navigation-column-collapsed");
     }
     let applied = window.settings_panel.applied_settings();
-    let width = window.sub.sidebar_width.clamp(
-        pica_settings::SIDEBAR_WIDTH_MIN,
-        pica_settings::SIDEBAR_WIDTH_MAX,
-    );
+    let max_width = super::width::sidebar_limit(window);
+    let width = window
+        .sub
+        .sidebar_width
+        .clamp(pica_settings::SIDEBAR_WIDTH_MIN, max_width);
 
     let effective_tab = if window.search_open {
         SidebarTab::Search
@@ -94,7 +95,7 @@ pub(crate) fn sidebar_view(
         "sidebar-resize-handle",
         "Resize sidebar",
         pica_settings::SIDEBAR_WIDTH_MIN,
-        pica_settings::SIDEBAR_WIDTH_MAX,
+        max_width,
         pica_settings::SIDEBAR_WIDTH_DEFAULT,
         1.0,
         theme,
@@ -120,6 +121,7 @@ pub(crate) fn sidebar_view(
         .key("navigation-column")
         .w(width)
         .live_width(&window.sidebar_width_live)
+        .max_w(max_width)
         .shrink_by(0.0)
         .min_w(0.0)
         .h_full()

@@ -1658,6 +1658,9 @@ a11y:
     zh-CN: "未知文档"
 
 shell:
+  switch_pane:
+    en: "Pane %{index} · %{title}"
+    zh-CN: "窗格 %{index} · %{title}"
   quick_note_badge:
     en: "Quick Note"
     zh-CN: "随手记"

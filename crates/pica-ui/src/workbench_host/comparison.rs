@@ -126,7 +126,7 @@ impl Request {
             )?;
             self.reveal(state, key, id, tx);
             if let Some(w) = state.windows.get_mut(key)
-                && crate::workbench_chrome::floating_search(w)
+                && crate::workbench_chrome::compact_search(w)
             {
                 w.search_open = false;
                 w.sub.sidebar_collapsed = true;

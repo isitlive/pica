@@ -40,8 +40,8 @@ pub(crate) fn sidebar_visible(window: &crate::state::WindowState) -> bool {
     window.search_open || (!window.sub.sidebar_collapsed && sidebar_fits(window))
 }
 
-/// Keep the search field mounted when the dock cannot yield a full sidebar.
-pub(crate) fn floating_search(w: &crate::state::WindowState) -> bool {
+/// Close the search panel after opening a result when it displaced a pane.
+pub(crate) fn compact_search(w: &crate::state::WindowState) -> bool {
     w.search_open && sidebar_visible(w) && !sidebar_fits(w)
 }
 
@@ -129,7 +129,19 @@ pub(crate) fn estimated_pane_width(
     window: &crate::state::WindowState,
     pane_slot: Option<crate::dock::PaneSlotId>,
 ) -> f32 {
-    window.sub.dock.slot_width(pane_slot, dock_width(window))
+    let width = dock_width(window);
+    if width < crate::dock::minimum_width(window.sub.dock.columns()) {
+        width
+    } else {
+        window.sub.dock.slot_width(pane_slot, width)
+    }
+}
+
+pub(super) fn sidebar_limit(window: &crate::state::WindowState) -> f32 {
+    (window.sub.viewport_width - 42. - SHELL_INSET - 2. - crate::dock::MIN_COLUMN).clamp(
+        pica_settings::SIDEBAR_WIDTH_MIN,
+        pica_settings::SIDEBAR_WIDTH_MAX,
+    )
 }
 
 pub(super) fn dock_width(window: &crate::state::WindowState) -> f32 {
@@ -145,11 +157,11 @@ pub(super) fn dock_width(window: &crate::state::WindowState) -> f32 {
         } else {
             window.sub.inbox_sidebar_width
         }
-    } else if sidebar_visible(window) && !floating_search(window) {
-        window.sub.sidebar_width.clamp(
-            pica_settings::SIDEBAR_WIDTH_MIN,
-            pica_settings::SIDEBAR_WIDTH_MAX,
-        )
+    } else if sidebar_visible(window) {
+        window
+            .sub
+            .sidebar_width
+            .clamp(pica_settings::SIDEBAR_WIDTH_MIN, sidebar_limit(window))
     } else {
         0.0
     };
@@ -171,17 +183,6 @@ impl crate::state::WindowState {
             SHELL_INSET
         };
         self.sub.viewport_width - fixed - SHELL_INSET - 2. >= self.sub.dock.width_after_split(slot)
-    }
-
-    pub(crate) fn reveal_active_pane(&self, tx: &mut rune::Tx) {
-        if self.sub.dock.columns() > 1
-            && dock_width(self) < crate::dock::minimum_width(self.sub.dock.columns())
-        {
-            tx.scroll_into_view_in(
-                "dock-scroll",
-                format!("{}-content", self.sub.dock.active_pane.key()),
-            );
-        }
     }
 
     pub(crate) fn can_split_active(&self) -> bool {

@@ -226,7 +226,7 @@ pub(crate) fn view<S: 'static>(
     let keyboard = get.clone();
     let mut page = col()
         .key(PROBLEMS_PAGE_KEY)
-        .role("region")
+        .role("document")
         .label(tr("problems.workspace_title"))
         .focusable(true)
         .on_key(move |s: &mut S, event, tx| {
@@ -389,7 +389,7 @@ fn render_fix_notice<S: 'static>(
                 .wrap_anywhere(),
         );
     }
-    box_el
+    box_el.scroll_bar(kit)
 }
 
 fn render_empty_state(
@@ -417,7 +417,9 @@ fn render_empty_state(
                 .child(Loader::new().size(16.0).color(theme.accent).build(kit)),
         );
     }
-    box_el.child(editorial_empty_state(key, title, description, theme))
+    box_el
+        .child(editorial_empty_state(key, title, description, theme))
+        .scroll_bar(kit)
 }
 
 /// Focus the jump target, including a virtual row not mounted at the moment.

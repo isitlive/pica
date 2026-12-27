@@ -585,9 +585,10 @@ def main() -> int:
                 [
                     {"t": 0.12, "type": "key", "name": ",", "cmd": True, "ctrl": True},
                     {"t": 0.35, "type": "click", "key": "settings-nav-typography"},
-                    {"t": 0.55, "type": "click", "key": "settings-open-syntax-studio-from-typography"},
+                    {"t": 0.55, "type": "wheel", "key": "settings-body", "dy": -680},
+                    {"t": 1.30, "type": "click", "key": "settings-open-syntax-studio-from-typography"},
                 ],
-                90,
+                135,
             ),
             (
                 "12-long-table-find-light-zh.png",

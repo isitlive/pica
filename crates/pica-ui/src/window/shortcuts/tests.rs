@@ -554,6 +554,18 @@ fn workspace_search_keeps_focus_across_the_docked_width_threshold() {
         rt.press_key(Key::Text("topic".to_owned()));
         assert_eq!(rt.doc_text(doc), "# First");
         assert_eq!(rt.main_win().search_host.search().query(), "topic");
+        rt.press_key(Key::Text(
+            " long query that should scroll horizontally in the search box".into(),
+        ));
+        rt.settle();
+        let field = rt.element(SEARCH_FIELD_KEY);
+        let [x, _, w, _] = field.rect;
+        let [cx, _, _, _] = field.caret.unwrap();
+        assert!(field.single_line_scroll > 0. && cx >= x && cx <= x + w);
+        assert_eq!(rt.doc_text(doc), "# First");
+        rt.press_cmd('a');
+        rt.press_key(Key::Text("topic".into()));
+        assert_eq!(rt.main_win().search_host.search().query(), "topic");
         rt.press_key(Key::Escape);
         rt.settle();
         assert!(!rt.has_key(SEARCH_FIELD_KEY));

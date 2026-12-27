@@ -157,8 +157,14 @@ fn splits_respect_all_column_minimums_and_reveal_the_active_pane_on_resize() {
     let stored = rt.main_win().sub.dock.layout.clone();
     rt.resize_settled((640., 720.), 1.);
     rt.settle();
-    sizes(&rt);
-    assert!(rt.has_key("dock-scroll"));
+    assert!(rt.has_key("dock-pane-switcher"));
+    for slot in rt.main_win().sub.dock.pane_order() {
+        rt.pointer_click(&format!("{}-select", slot.key()));
+        rt.settle();
+        assert_eq!(rt.main_win().sub.dock.active_pane, slot);
+        let [_, _, w, _] = rt.element_rect(&format!("{}-content", slot.key()));
+        assert!(w >= 240. && rt.has_key(&format!("{}-close-pane", slot.key())));
+    }
     for _ in 0..4 {
         let active = rt.main_win().sub.dock.active_pane;
         let [x, _, w, _] = rt.element_rect(&format!("{}-content", active.key()));
@@ -175,5 +181,6 @@ fn splits_respect_all_column_minimums_and_reveal_the_active_pane_on_resize() {
     }
     rt.resize_settled((1200., 720.), 1.);
     sizes(&rt);
+    assert!(!rt.has_key("dock-pane-switcher"));
     assert_eq!(rt.main_win().sub.dock.layout, stored);
 }

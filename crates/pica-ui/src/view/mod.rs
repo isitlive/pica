@@ -335,20 +335,6 @@ pub(crate) fn view(state: &WorkbenchState, cx: &mut Cx<WorkbenchState>) -> El {
         } else {
             sidebar_view(state, &window_view, cx, &window_key, theme, &mut overlays)
         };
-    // A docked search and its compact overlay share the same field key, even
-    // across a live resize. Paint the overlay last so it owns pointer hits.
-    let (sidebar, floating) = if crate::workbench_chrome::floating_search(window) {
-        (
-            None,
-            Some(
-                sidebar
-                    .absolute(42., 0.)
-                    .on_press(|_: &mut WorkbenchState| {}),
-            ),
-        )
-    } else {
-        (Some(sidebar), None)
-    };
     let inspector = outline_inspector_view(state, &window_view, cx, &window_key, theme);
     let recovery_banner =
         crate::workbench_chrome::recovery_banner_view(state, &window_view, &window_key, theme);
@@ -486,7 +472,7 @@ pub(crate) fn view(state: &WorkbenchState, cx: &mut Cx<WorkbenchState>) -> El {
                 .grow(1.0)
                 .min_h(0.0)
                 .child(activity)
-                .children(sidebar)
+                .child(sidebar)
                 .child(crate::workbench_chrome::document_stage_frame(
                     window,
                     theme,
@@ -495,8 +481,7 @@ pub(crate) fn view(state: &WorkbenchState, cx: &mut Cx<WorkbenchState>) -> El {
                     find_bar,
                     surface,
                 ))
-                .child(inspector)
-                .children(floating),
+                .child(inspector),
         )
         .children(status_bar);
 
