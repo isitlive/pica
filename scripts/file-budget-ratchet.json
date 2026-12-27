@@ -24,13 +24,12 @@
     "crates/pica-ui/src/diff_ui.rs": 1204,
     "crates/pica-ui/src/files_panel/mod.rs": 911,
     "crates/pica-ui/src/local_history.rs": 751,
-    "crates/pica-ui/src/menus.rs": 912,
+    "crates/pica-ui/src/menus.rs": 911,
     "crates/pica-ui/src/persistence.rs": 895,
     "crates/pica-ui/src/site_export.rs": 1087,
     "crates/pica-ui/src/site_visibility.rs": 742,
     "crates/pica-ui/src/theme.rs": 1202,
     "crates/pica-ui/src/view/inline_html.rs": 835,
-    "crates/pica-ui/src/workbench_chrome/mod.rs": 703,
     "crates/pica-workspace/src/artifact.rs": 1001,
     "crates/pica-workspace/src/glossary.rs": 858
   }

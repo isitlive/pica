@@ -1,10 +1,6 @@
 //! Application menus built from a single declarative [`MenuSpec`] tree over
-//! the closed action registry, active official plugins, user keybindings, and
-//! recent history.
-//!
-//! Supplies both native OS [`rune::MenuItem`] entries (macOS menu bar &
-//! Windows standard windows) and an in-window [`rune_kit::Menubar`] (Linux /
-//! Windows and deterministic headless tests) from one shared model.
+//! the closed action registry, active plugins, keybindings, and recents.
+//! Supplies native OS [`rune::MenuItem`]s and the in-window [`rune_kit::Menubar`].
 
 use pica_settings::{PluginSettings, RecentEntry};
 use pica_workbench::actions::{self, ActionSurface, ActionTarget, MenuSection};
@@ -101,6 +97,8 @@ pub(crate) enum MenuCommand {
     OpenSyntaxStudio,
     /// Open the `#425` Artifact history, diff & restore viewer.
     OpenArtifacts,
+    /// Open the Site Publishing sidebar panel (`site_publishing` plugin).
+    OpenPublish,
     /// Toggle the persistent Agent/MCP Read-Only Safety Lock.
     ToggleAgentReadOnly,
     /// Editor zoom in (`Mod+=`).
@@ -411,6 +409,7 @@ fn build_menu_specs(snapshot: &MenuSnapshot) -> Vec<MenuSpec> {
                 item "native-file-print", tr("menu.print"), S::None, has_doc || is_pdf => C::PrintDocument;
                 item "native-file-rename", tr("menu.rename_entry"), S::Fixed("F2"), has_doc && snapshot.is_workspace => C::RenameEntry;
                 plugins MenuSection::File;
+                item "native-file-publish-panel", tr("publish_center.panel"), S::None, snapshot.is_workspace && snapshot.plugins.enabled(pica_workbench::plugins::ids::SITE_PUBLISHING) => C::OpenPublish;
                 sep;
                 bar tr("menu.settings"), S::Action(actions::OPEN_SETTINGS_ID), true => C::Action(actions::OPEN_SETTINGS_ID);
                 item "native-file-close-tab", tr("menu.close_tab"), S::Mod("W"), has_tab => C::CloseTab;

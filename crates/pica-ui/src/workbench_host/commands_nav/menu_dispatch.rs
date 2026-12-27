@@ -249,6 +249,9 @@ pub(crate) fn dispatch_menu_command(
         MenuCommand::OpenArtifacts => {
             dispatch_command_effect(state, window_key, CommandEffect::OpenArtifacts, tx);
         }
+        MenuCommand::OpenPublish => {
+            dispatch_command_effect(state, window_key, CommandEffect::OpenPublish, tx);
+        }
         MenuCommand::ToggleAgentReadOnly => toggle_agent_read_only(state, window_key, tx),
         MenuCommand::ZoomIn | MenuCommand::ZoomOut | MenuCommand::ZoomReset => {
             let handled_pdf = state

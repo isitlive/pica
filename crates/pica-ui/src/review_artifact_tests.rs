@@ -23,7 +23,6 @@ use crate::layout_audit::{audit_runtime, settle_math_and_layout};
 use crate::state::MAIN_WINDOW_KEY;
 use crate::status_chrome::{STATUS_AGENT_LOCK_KEY, task_actor_label};
 use crate::test_support::{TestRuntime, TestWorkbench};
-use crate::workbench_chrome::ACTIVITY_ARTIFACTS_KEY;
 use crate::workbench_host::{
     ActiveSurface, dispatch_artifact_command, dispatch_command_effect, handle_cli_command,
     open_workspace_path,
@@ -214,8 +213,10 @@ fn artifact_panel_lists_diffs_restores_and_queues_rereview() {
     settle_math_and_layout(&mut rt);
 
     rt.open_navigation();
-    assert!(rt.has_key(ACTIVITY_ARTIFACTS_KEY));
-    rt.click_settle(ACTIVITY_ARTIFACTS_KEY);
+    rt.with_tx(|s, tx| {
+        dispatch_command_effect(s, MAIN_WINDOW_KEY, CommandEffect::OpenArtifacts, tx);
+    });
+    rt.settle();
     assert_eq!(rt.main_win().sub.active_surface, ActiveSurface::Artifacts);
     assert!(rt.has_key(ARTIFACT_PAGE_KEY));
     assert!(rt.has_key(ARTIFACT_DIFF_KEY));

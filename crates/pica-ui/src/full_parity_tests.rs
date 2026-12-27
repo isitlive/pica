@@ -18,9 +18,7 @@ use crate::test_support::{
     platform_primary_mods, shift_key, wait_until,
 };
 use crate::window::INSPECTOR_TOGGLE_KEY;
-use crate::workbench_chrome::{
-    ACTIVITY_FILES_KEY, ACTIVITY_PUBLISH_KEY, ACTIVITY_SEARCH_KEY, ACTIVITY_SETTINGS_KEY,
-};
+use crate::workbench_chrome::{ACTIVITY_FILES_KEY, ACTIVITY_SEARCH_KEY, ACTIVITY_SETTINGS_KEY};
 use crate::workbench_host::{ActiveSurface, SidebarTab};
 
 const WELCOME_PARITY_MD: &str = "---\ntitle: 欢迎 🙂\ndraft: true\n---\n\n# 欢迎使用 Pica\r\n\r\n- [ ] 待办事项\r\n\r\n> [!NOTE]\r\n> 这是一条提示\r\n\r\n---\r\n\r\n$$\r\nE = mc^2\r\n$$\r\n\r\n| 名称 | 状态 |\r\n| --- | --- |\r\n| Rune | 就绪 |\r\n\r\n```rust\r\nfn main() {}\r\n```\r\n\r\n```mermaid\r\ngraph LR\r\n  A[Start] --> B[End]\r\n```\r\n\r\nEnd paragraph.\r\n";
@@ -48,7 +46,6 @@ fn activity_bar_switches_all_sidebars_and_surfaces_end_to_end() {
     for key in [
         ACTIVITY_FILES_KEY,
         ACTIVITY_SEARCH_KEY,
-        ACTIVITY_PUBLISH_KEY,
         ACTIVITY_SETTINGS_KEY,
         INSPECTOR_TOGGLE_KEY,
     ] {
@@ -67,7 +64,15 @@ fn activity_bar_switches_all_sidebars_and_surfaces_end_to_end() {
     assert_eq!(rt.main_win().sub.sidebar_tab, SidebarTab::Search);
     assert!(rt.has_key(crate::workspace_search::SEARCH_FIELD_KEY));
 
-    rt.click_frame(ACTIVITY_PUBLISH_KEY);
+    rt.with_tx(|s, tx| {
+        crate::workbench_host::dispatch_command_effect(
+            s,
+            MAIN_WINDOW_KEY,
+            crate::commands::CommandEffect::OpenPublish,
+            tx,
+        );
+    });
+    rt.settle();
     assert_eq!(rt.main_win().sub.sidebar_tab, SidebarTab::Publish);
     assert!(rt.has_key(crate::publish_panel::PUBLISH_SIDEBAR_KEY));
 
@@ -159,7 +164,15 @@ fn disabling_official_plugins_updates_activity_bar_and_closes_owned_surfaces() {
     let mut rt = boot_parity((1280.0, 800.0));
 
     rt.open_navigation();
-    rt.click_frame(ACTIVITY_PUBLISH_KEY);
+    rt.with_tx(|s, tx| {
+        crate::workbench_host::dispatch_command_effect(
+            s,
+            MAIN_WINDOW_KEY,
+            crate::commands::CommandEffect::OpenPublish,
+            tx,
+        );
+    });
+    rt.settle();
     assert_eq!(rt.main_win().sub.sidebar_tab, SidebarTab::Publish);
 
     {
@@ -172,7 +185,6 @@ fn disabling_official_plugins_updates_activity_bar_and_closes_owned_surfaces() {
     rt.settle();
 
     assert_eq!(rt.main_win().sub.sidebar_tab, SidebarTab::Files);
-    assert!(!rt.has_key(ACTIVITY_PUBLISH_KEY));
 
     rt.click_frame(ACTIVITY_SETTINGS_KEY);
     assert!(rt.has_key("settings-nav-backup"));

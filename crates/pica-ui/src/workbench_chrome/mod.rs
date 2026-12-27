@@ -44,8 +44,6 @@ pub(crate) use self::{dock_view::*, menubar::menubar_section, modals::*, overlay
 
 pub(crate) const ACTIVITY_FILES_KEY: &str = "activity-files";
 pub(crate) const ACTIVITY_SEARCH_KEY: &str = "activity-search";
-pub(crate) const ACTIVITY_PUBLISH_KEY: &str = "activity-publish";
-pub(crate) const ACTIVITY_ARTIFACTS_KEY: &str = "activity-artifacts";
 pub(crate) const ACTIVITY_STYLE_STUDIO_KEY: &str = "activity-style-studio";
 pub(crate) const ACTIVITY_SETTINGS_KEY: &str = "activity-settings";
 
@@ -64,16 +62,6 @@ pub(crate) static ICON_SEARCH: Icon = Icon {
     name: "pica-act-search",
     view: 16.0,
     body: r#"<circle cx="7" cy="7" r="4.2" stroke="currentColor"/><path d="M10.2 10.2L13.5 13.5" stroke="currentColor" stroke-linecap="round"/>"#,
-};
-static ICON_PUBLISH: Icon = Icon {
-    name: "pica-act-publish",
-    view: 16.0,
-    body: r#"<circle cx="8" cy="8" r="5.5" stroke="currentColor"/><path d="M2.5 8H13.5M8 2.5C9.7 4.2 9.7 11.8 8 13.5M8 2.5C6.3 4.2 6.3 11.8 8 13.5" stroke="currentColor"/>"#,
-};
-static ICON_ARTIFACTS: Icon = Icon {
-    name: "pica-act-artifacts",
-    view: 16.0,
-    body: r#"<path d="M8 2.5L13.5 5.5L8 8.5L2.5 5.5L8 2.5Z" stroke="currentColor" stroke-linejoin="round"/><path d="M2.5 8.5L8 11.5L13.5 8.5M2.5 11L8 14L13.5 11" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"/>"#,
 };
 pub(crate) static ICON_SETTINGS: Icon = Icon {
     name: "pica-act-settings",
@@ -129,8 +117,6 @@ pub(crate) fn activity_bar_view(
     let collapsed = !sidebar_visible(window);
     let active_tab = window.sub.sidebar_tab;
     let settings_open = window.settings_panel.is_open();
-    let artifacts_open = effective_surface(window) == ActiveSurface::Artifacts;
-    let has_publish = plugins.enabled(plugin_ids::SITE_PUBLISHING);
 
     let wk = WinKey::new(window_key);
     let top_sig = (
@@ -139,8 +125,6 @@ pub(crate) fn activity_bar_view(
         collapsed,
         active_tab,
         window.search_open,
-        has_publish,
-        artifacts_open,
         window_key,
     );
     let top = rune::region_with(format!("activity-bar-top-{window_key}"), top_sig, || {
@@ -163,35 +147,6 @@ pub(crate) fn activity_bar_view(
             theme,
             &wk,
             |s, key, tx| toggle_or_select_sidebar(s, key, SidebarTab::Search, tx),
-        ));
-
-        if has_publish {
-            top = top.child(el().w(16.0).h(1.0).my(4.0).fill(theme.rule.alpha(0.6)));
-            top = top.child(activity_btn(
-                ACTIVITY_PUBLISH_KEY,
-                &ICON_PUBLISH,
-                tr("publish_center.panel"),
-                !collapsed && active_tab == SidebarTab::Publish,
-                theme,
-                &wk,
-                |s, key, tx| toggle_or_select_sidebar(s, key, SidebarTab::Publish, tx),
-            ));
-        }
-        top = top.child(activity_btn(
-            ACTIVITY_ARTIFACTS_KEY,
-            &ICON_ARTIFACTS,
-            tr("artifacts.title"),
-            artifacts_open,
-            theme,
-            &wk,
-            |s, key, tx| {
-                crate::workbench_host::dispatch_command_effect(
-                    s,
-                    key,
-                    crate::commands::CommandEffect::OpenArtifacts,
-                    tx,
-                );
-            },
         ));
         top
     });
