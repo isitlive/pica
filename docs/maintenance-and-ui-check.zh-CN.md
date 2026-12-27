@@ -140,7 +140,7 @@ Rune 无头环境覆盖不到 OS 外壳和外部真实链路。只有改动碰�
 ## 4. 提交前与发版前门禁
 
 ```bash
-# 提交前全量门禁（包含 fmt、双特性 clippy、全工作区测试、doctests、全部静态检查与 state-graph verify）
+# 提交前全量门禁（包含 fmt、clippy、全工作区测试、highlight fallback 测试、doctests 与全部静态守卫）
 RUST_TEST_THREADS=4 bash scripts/check.sh
 
 # 若改动涉及外部脚本插件或 plugin_approval_ui.rs，补跑 script-plugins 特性检查
@@ -152,5 +152,5 @@ python3 -I -m unittest discover -s scripts -p 'test_*.py' -v
 ```
 
 说明：
-- 本地 Linux 工作站也可按层级使用 `bash scripts/ci-local.sh --tier fast|pr|nightly|all`。
-- 云端 `.github/workflows/ci.yml` 按**每日定时、`v*` 发版 tag 或手动触发**运行（不会每次 push/PR 都跑），`.github/workflows/nightly-fuzz.yml` 仅保留纯核心内容不变量 fuzz、覆盖率棘轮与导出视觉验收。
+- 本地 Linux 工作站也可按层级使用 `bash scripts/ci-local.sh --tier fast|pr|all`（其中 `all` 等价于 `pr`）。
+- 云端 `.github/workflows/ci.yml` 按**每日定时、`v*` 发版 tag 或手动触发**运行（Linux 全量门禁 + Windows 平台检查 + macOS ARM64 优先并在排队超时时回退 `macos-15-intel` 交叉检查）。

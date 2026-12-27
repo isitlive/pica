@@ -281,7 +281,7 @@ class DesktopWorkflowTests(unittest.TestCase):
         self.assertIn("always()", tap_text)
         self.assertIn("needs.publish-release.result == 'success'", tap_text)
 
-    def test_ci_workflow_uses_daily_and_release_triggers_with_issue_report(self):
+    def test_ci_workflow_uses_daily_and_release_triggers_with_macos_fallback(self):
         root = Path(__file__).resolve().parents[1]
         ci_text = (root / ".github/workflows/ci.yml").read_text(encoding="utf-8")
         self.assertNotIn("\n  pull_request:", ci_text)
@@ -289,8 +289,10 @@ class DesktopWorkflowTests(unittest.TestCase):
         self.assertIn("schedule:", ci_text)
         self.assertIn("tags:", ci_text)
         self.assertIn("workflow_dispatch:", ci_text)
-        self.assertIn("scripts/ci_report.py", ci_text)
-        self.assertIn("report-issue:", ci_text)
+        self.assertIn("scripts/macos_arm_dispatch.py", ci_text)
+        self.assertIn("macos-arm-worker.yml", ci_text)
+        self.assertIn("runs-on: macos-15-intel", ci_text)
+        self.assertIn("aarch64-apple-darwin", ci_text)
 
 
 if __name__ == "__main__":

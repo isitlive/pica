@@ -27,7 +27,27 @@ env:
   CARGO_PROFILE_TEST_DEBUG: 0
 
 jobs:
+  preflight:
+    name: Release metadata & script tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          cache-on-failure: "true"
+      - name: Run release metadata, parity, and installer tests
+        run: |
+          cargo test --locked -p pica-github release::
+          python3 -I scripts/check_skill_version.py
+          python3 -I scripts/check_docs_parity.py
+          python3 -I -m unittest discover -s scripts -p 'test_*.py' -v
+          bash scripts/test_linux_install.sh
+          bash scripts/test_install_macos.sh
+
   linux:
+    needs: preflight
     runs-on: ubuntu-22.04
     timeout-minutes: 120
     steps:
@@ -44,17 +64,6 @@ jobs:
             libxcb1-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev \
             libxcb-xkb-dev libxi-dev libxkbcommon-dev libxkbcommon-x11-dev \
             libxrandr-dev libwayland-dev libdbus-1-dev pkg-config dpkg-dev
-      - name: Test release metadata and archive tools
-        run: |
-          cargo test --locked -p pica-github release::
-          python3 -I scripts/check_skill_version.py
-          python3 -I scripts/check_docs_parity.py
-          python3 -I -m unittest discover -s scripts -p 'test_check_skill_version.py'
-          python3 -I -m unittest discover -s scripts -p 'test_check_docs_parity.py'
-          python3 -I -m unittest discover -s scripts -p 'test_release_artifact.py'
-          python3 -I -m unittest discover -s scripts -p 'test_macos_info_plist.py'
-          python3 -I -m unittest discover -s scripts -p 'test_fetch_export_runtime.py'
-          bash scripts/test_linux_install.sh
       - name: Build the portable Linux archive and Debian installer
         run: bash scripts/package-linux.sh --deb
       - name: Verify archive, relative runtime layout and CLI
@@ -108,6 +117,7 @@ jobs:
           if-no-files-found: error
 
   windows:
+    needs: preflight
     runs-on: windows-2025
     timeout-minutes: 120
     steps:
@@ -116,17 +126,6 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           cache-on-failure: "true"
-      - name: Test release metadata and archive tools
-        run: |
-          cargo test --locked -p pica-github release::
-          python3 -I scripts/check_skill_version.py
-          python3 -I scripts/check_docs_parity.py
-          python3 -I -m unittest discover -s scripts -p 'test_check_skill_version.py'
-          python3 -I -m unittest discover -s scripts -p 'test_check_docs_parity.py'
-          python3 -I -m unittest discover -s scripts -p 'test_release_artifact.py'
-          python3 -I -m unittest discover -s scripts -p 'test_macos_info_plist.py'
-      - name: Verify pinned export runtime sources
-        run: python3 -I -m unittest discover -s scripts -p 'test_fetch_export_runtime.py' -k test_repository_source_hashes_match_manifest
       - name: Parse packaging scripts
         run: |
           $files = @("scripts/package-windows.ps1") + (Get-ChildItem scripts/windows/*.ps1).FullName
@@ -201,6 +200,7 @@ jobs:
 
   macos-x86_64:
     name: macOS x86_64 (Intel)
+    needs: preflight
     runs-on: macos-15-intel
     timeout-minutes: 120
     env:
@@ -213,14 +213,6 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           cache-on-failure: "true"
-      - name: Test release metadata and archive tools
-        run: |
-          python3 -I scripts/check_skill_version.py
-          python3 -I scripts/check_docs_parity.py
-          python3 -I -m unittest discover -s scripts -p 'test_check_skill_version.py'
-          python3 -I -m unittest discover -s scripts -p 'test_check_docs_parity.py'
-          python3 -I -m unittest discover -s scripts -p 'test_release_artifact.py'
-          python3 -I -m unittest discover -s scripts -p 'test_macos_info_plist.py'
       - name: Build the macOS x86_64 DMG
         run: bash scripts/package-macos.sh --arch x86_64
       - name: Verify checksum and signed application bundle
@@ -267,6 +259,7 @@ jobs:
 
   macos-arm64-dispatch:
     name: macOS arm64 (native ARM64 dispatch)
+    needs: preflight
     runs-on: ubuntu-latest
     timeout-minutes: 110
     permissions:
@@ -322,14 +315,6 @@ jobs:
         with:
           cache-on-failure: "true"
           key: cross-arm64
-      - name: Test release metadata and archive tools
-        run: |
-          python3 -I scripts/check_skill_version.py
-          python3 -I scripts/check_docs_parity.py
-          python3 -I -m unittest discover -s scripts -p 'test_check_skill_version.py'
-          python3 -I -m unittest discover -s scripts -p 'test_check_docs_parity.py'
-          python3 -I -m unittest discover -s scripts -p 'test_release_artifact.py'
-          python3 -I -m unittest discover -s scripts -p 'test_macos_info_plist.py'
       - name: Cross-compile the macOS arm64 DMG
         run: bash scripts/package-macos.sh --arch arm64
       - name: Verify checksum and signed application bundle

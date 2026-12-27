@@ -2,7 +2,7 @@
 """Mechanical UI-interaction & async-hygiene guards for Pica (#557).
 
 Fast (< 50 ms), deterministic, zero-dependency static checks wired into
-`scripts/check.sh` and `.github/workflows/ci.yml` (`governance` job).
+`scripts/check.sh` and `.github/workflows/ci.yml` (`check-linux` job).
 
 Enforces monotonic ratchets so newly introduced anti-patterns fail CI before
 compilation, while existing tracked sites shrink toward zero as issues close:

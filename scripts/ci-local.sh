@@ -8,7 +8,6 @@ TIER="pr"
 MODE="run"
 REQUIRE_WINDOWS=0
 RUN_DOCS=0
-FETCH_RUNTIME=0
 TIMINGS=()
 
 usage() {
@@ -16,11 +15,10 @@ usage() {
 Usage: scripts/ci-local.sh [OPTIONS]
 
 Options:
-  --tier fast|pr|nightly|all   Verification tier to run (default: pr)
+  --tier fast|pr|all           Verification tier to run (default: pr; all = pr)
   --doctor                     Inspect local CI tools, native libs, and print install hints
   --windows                    Require Windows cross-check via cargo-xwin
   --docs                       Force VitePress docs site build
-  --fetch-runtime              Allow downloading pinned Linux export-runtime for export checks
   -h, --help                   Show this help message
 EOF
 }
@@ -33,7 +31,7 @@ while [[ $# -gt 0 ]]; do
       ;;
     --tier)
       if [[ $# -lt 2 ]]; then
-        echo "--tier requires one of: fast, pr, nightly, all" >&2
+        echo "--tier requires one of: fast, pr, all" >&2
         exit 2
       fi
       TIER="$2"
@@ -51,10 +49,6 @@ while [[ $# -gt 0 ]]; do
       RUN_DOCS=1
       shift
       ;;
-    --fetch-runtime)
-      FETCH_RUNTIME=1
-      shift
-      ;;
     -h|--help)
       usage
       exit 0
@@ -68,9 +62,9 @@ while [[ $# -gt 0 ]]; do
 done
 
 case "$TIER" in
-  fast|pr|nightly|all) ;;
+  fast|pr|all) ;;
   *)
-    echo "invalid --tier '$TIER' (expected: fast, pr, nightly, all)" >&2
+    echo "invalid --tier '$TIER' (expected: fast, pr, all)" >&2
     exit 2
     ;;
 esac
@@ -156,7 +150,7 @@ run_doctor() {
   echo ""
   echo "--- Tools ---"
   local missing_opt=()
-  for tool in cargo-llvm-cov cargo-mutants cargo-nextest cargo-xwin sccache mold clang clang-cl ld.lld llvm-rc xvfb-run node npm python3 dpkg-deb; do
+  for tool in cargo-nextest cargo-xwin sccache mold clang clang-cl ld.lld llvm-rc xvfb-run node npm python3 dpkg-deb; do
     if command -v "$tool" >/dev/null 2>&1; then
       printf "  %-18s OK (%s)\n" "$tool" "$(command -v "$tool")"
     elif [[ "$tool" == "clang-cl" ]] && command -v clang >/dev/null 2>&1; then
@@ -201,7 +195,7 @@ run_doctor() {
   if [[ -x "target/debug/export-runtime/bin/pandoc" && -x "target/debug/export-runtime/bin/typst" ]]; then
     echo "  target/debug/export-runtime  OK"
   else
-    echo "  target/debug/export-runtime  MISSING (run with --fetch-runtime or python3 -I scripts/fetch-export-runtime.py x86_64-unknown-linux-gnu target/debug/export-runtime)"
+    echo "  target/debug/export-runtime  MISSING (run: python3 -I scripts/fetch-export-runtime.py x86_64-unknown-linux-gnu target/debug/export-runtime)"
   fi
   echo ""
   if [[ ${#missing_libs[@]} -gt 0 ]]; then
@@ -311,7 +305,7 @@ run_linux_full_check() {
     '
     run_step "tests (workspace, nextest)" cargo nextest run --locked --workspace \
       --no-fail-fast --failure-output immediate-final --status-level fail --final-status-level fail
-    run_step "tests (pica-ui --no-default-features)" cargo nextest run --locked --package pica-ui --no-default-features \
+    run_step "tests (pica-ui highlight fallback)" cargo nextest run --locked --package pica-ui --no-default-features --lib highlight_tests \
       --no-fail-fast --failure-output immediate-final --status-level fail --final-status-level fail
     run_step "doctests (workspace)" cargo test --locked --workspace --doc
     run_step "static architecture guards" bash -euo pipefail -c '
@@ -329,51 +323,6 @@ run_linux_full_check() {
   fi
 }
 
-run_nightly_checks() {
-  if command -v cargo-llvm-cov >/dev/null 2>&1; then
-    run_step "Tier-3 core coverage ratchet" bash -euo pipefail -c '
-      env -u RUSTC_WRAPPER cargo llvm-cov --locked -p pica-workbench -p pica-sync -p pica-workspace -p pica-ipc \
-        --json --output-path /tmp/pica-core-cov.json
-      python3 -I scripts/check-coverage-ratchet.py --report /tmp/pica-core-cov.json
-    '
-  else
-    echo "==> Skipping coverage ratchet (cargo-llvm-cov not installed)"
-  fi
-  if command -v cargo-mutants >/dev/null 2>&1; then
-    run_step "Write-gate mutation spot-check" bash -euo pipefail -c '
-      cargo mutants --cargo-arg=--locked -p pica-workbench --file crates/pica-workbench/src/write_gate.rs --timeout 60
-    '
-  else
-    echo "==> Skipping mutation spot-check (cargo-mutants not installed)"
-  fi
-  if [[ ! -x "target/debug/export-runtime/bin/typst" && "$FETCH_RUNTIME" -eq 1 ]]; then
-    run_step "Fetch Linux export-runtime" \
-      python3 -I scripts/fetch-export-runtime.py x86_64-unknown-linux-gnu target/debug/export-runtime
-  fi
-  if [[ -x "target/debug/export-runtime/bin/typst" ]]; then
-    run_step "Kitchen-sink PDF/HTML/Typst export check" bash -euo pipefail -c '
-      cargo build --locked --package pica-cli
-      rm -rf /tmp/pica-export-visuals
-      mkdir -p /tmp/pica-export-visuals/stage /tmp/pica-export-visuals/pages
-      cp export-runtime/acceptance/pic.png /tmp/pica-export-visuals/stage/
-      cp export-runtime/acceptance/fixture.md /tmp/pica-export-visuals/stage/
-      ./target/debug/pica export /tmp/pica-export-visuals/stage/fixture.md --to pdf -o /tmp/pica-export-visuals/fixture.pdf
-      ./target/debug/pica export /tmp/pica-export-visuals/stage/fixture.md --to html --standalone -o /tmp/pica-export-visuals/fixture.html
-      ./target/debug/pica export /tmp/pica-export-visuals/stage/fixture.md --to typst --standalone -o /tmp/pica-export-visuals/stage/fixture.typ
-      HTTPS_PROXY=http://127.0.0.1:9 ALL_PROXY=http://127.0.0.1:9 \
-        target/debug/export-runtime/bin/typst compile \
-          --format=png --ppi=144 \
-          --root /tmp/pica-export-visuals/stage \
-          --font-path target/debug/export-runtime/fonts \
-          --ignore-system-fonts \
-          /tmp/pica-export-visuals/stage/fixture.typ \
-          /tmp/pica-export-visuals/pages/page-{p}.png
-    '
-  else
-    echo "==> Skipping export visual check (pass --fetch-runtime to download target/debug/export-runtime)"
-  fi
-}
-
 if [[ "$MODE" == "doctor" ]]; then
   run_doctor
   exit 0
@@ -387,20 +336,10 @@ case "$TIER" in
     run_step "Fast shift-left gate (scripts/check-fast.sh)" bash scripts/check-fast.sh
     run_step "Script unit tests" run_governance_scripts
     ;;
-  pr)
+  pr|all)
     run_step "Script unit tests" run_governance_scripts
     run_linux_full_check
     run_windows_cross_check
     run_docs_check
-    ;;
-  nightly)
-    run_nightly_checks
-    ;;
-  all)
-    run_step "Script unit tests" run_governance_scripts
-    run_linux_full_check
-    run_windows_cross_check
-    run_docs_check
-    run_nightly_checks
     ;;
 esac

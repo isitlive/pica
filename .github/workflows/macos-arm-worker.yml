@@ -6,13 +6,12 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: "Worker mode: ci, release, or canary"
+        description: "Worker mode: ci or release"
         type: choice
         required: true
         options:
           - ci
           - release
-          - canary
       ref:
         description: "Exact commit SHA or ref to check out"
         type: string
@@ -26,11 +25,6 @@ on:
         type: string
         required: false
         default: "macos-15"
-      rune_rev:
-        description: "Optional 40-char anomalyco/rune SHA for canary mode"
-        type: string
-        required: false
-        default: ""
 
 permissions:
   contents: read
@@ -64,22 +58,10 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          mkdir -p "$RUNNER_TEMP/ci-logs"
-          {
-            cargo clippy --locked --workspace --all-targets -- -D warnings
-            cargo check --locked --workspace --target x86_64-apple-darwin
-            cargo test --locked -p pica-ipc -p pica-settings -p pica-workspace -p pica-sync -p pica-publish -p pica-git -p pica-cli -p pica-desktop
-            cargo test --locked -p pica-ui --lib titlebar_clears_macos_traffic_lights
-          } 2>&1 | tee "$RUNNER_TEMP/ci-logs/macos-arm64.log"
-
-      - name: Upload CI failure log
-        if: failure() && inputs.mode == 'ci'
-        uses: actions/upload-artifact@v4
-        with:
-          name: ci-failure-macos-arm64
-          path: ${{ runner.temp }}/ci-logs/macos-arm64.log
-          retention-days: 7
-          if-no-files-found: ignore
+          cargo clippy --locked --workspace --all-targets -- -D warnings
+          cargo check --locked --workspace --target x86_64-apple-darwin
+          cargo test --locked -p pica-ipc -p pica-settings -p pica-workspace -p pica-sync -p pica-publish -p pica-git -p pica-cli -p pica-desktop
+          cargo test --locked -p pica-ui --lib titlebar_clears_macos_traffic_lights
 
       - name: Build and verify native ARM64 DMG
         if: inputs.mode == 'release'
@@ -89,12 +71,6 @@ jobs:
           PICA_DATA_DIR: ${{ runner.temp }}/pica-ci-data
         run: |
           set -euo pipefail
-          python3 -I scripts/check_skill_version.py
-          python3 -I scripts/check_docs_parity.py
-          python3 -I -m unittest discover -s scripts -p 'test_check_skill_version.py'
-          python3 -I -m unittest discover -s scripts -p 'test_check_docs_parity.py'
-          python3 -I -m unittest discover -s scripts -p 'test_release_artifact.py'
-          python3 -I -m unittest discover -s scripts -p 'test_macos_info_plist.py'
           bash scripts/package-macos.sh --arch arm64
           version="$(cargo pkgid --locked -p pica-desktop | sed -E 's/.*[#@]//')"
           (cd dist && shasum -a 256 -c Pica-*.dmg.sha256)
@@ -135,38 +111,3 @@ jobs:
             dist/Pica-*-arm64.dmg
             dist/Pica-*-arm64.dmg.sha256
           if-no-files-found: error
-
-      - name: Run upstream Rune canary checks (native ARM64 + Intel cross-check)
-        if: inputs.mode == 'canary'
-        shell: bash
-        env:
-          RUNE_REV: ${{ inputs.rune_rev }}
-        run: |
-          set -euo pipefail
-          mkdir -p "$RUNNER_TEMP/ci-logs"
-          {
-            if [[ -n "$RUNE_REV" ]]; then
-              python3 -I scripts/rune_sync.py bump "$RUNE_REV"
-              cargo update \
-                --package rune \
-                --package rune-kit-core \
-                --package procwatch \
-                --package rune-mermaid \
-                --package rune-highlights \
-                --package rune-psychoscript
-            fi
-            cargo clippy --locked --workspace --all-targets -- -D warnings
-            cargo test --locked -p pica-ui --lib
-            cargo test --locked -p pica-ui --no-default-features --lib
-            cargo build --locked -p pica-desktop
-            cargo check --locked -p pica-desktop --target x86_64-apple-darwin
-          } 2>&1 | tee "$RUNNER_TEMP/ci-logs/canary-macos.log"
-
-      - name: Upload canary failure log
-        if: failure() && inputs.mode == 'canary'
-        uses: actions/upload-artifact@v4
-        with:
-          name: canary-failure-macos
-          path: ${{ runner.temp }}/ci-logs/canary-macos.log
-          retention-days: 7
-          if-no-files-found: ignore

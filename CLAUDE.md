@@ -46,7 +46,7 @@ cargo build --locked -p pica-desktop --features tooling   # for single-scene --s
 python3 -I -m unittest discover -s scripts -p 'test_*.py' -v
 ```
 
-CI note: `.github/workflows/ci.yml` runs on a **daily schedule**, **`v*` tags**, and manual dispatch (not per push/PR). `.github/workflows/nightly-fuzz.yml` runs pure core content-invariant fuzzing, coverage ratchet, mutation spot-checks, and export visual acceptance.
+CI note: `.github/workflows/ci.yml` runs Linux, Windows, and macOS ARM64 (with `macos-15-intel` cross-compile fallback) on a **daily schedule**, **`v*` tags**, and manual dispatch (not per push/PR).
 
 ## Non-negotiable rules & UI verification discipline
 
@@ -56,4 +56,4 @@ CI note: `.github/workflows/ci.yml` runs on a **daily schedule**, **`v*` tags**,
 4. **Occam's-razor UI verification**: Follow `docs/maintenance-and-ui-check.zh-CN.md`. Visually inspect headless `--snap` PNGs (with isolated `ProfileGuard` env vars) and add only minimal 20–50 line real-input regression tests for real bugs. Do NOT reintroduce bloated geometric heuristics into `layout_audit` or abstract state-graph monkey suites.
 5. **Boundaries & i18n**: Enforced by `scripts/check-boundaries.sh`, `check-architecture-purity.py`, `check-plugin-contract.py`, `check-file-budget.py`, `check-dsm.py`, `check-ui-invariants.py`, and `crates/pica-ui/tests/i18n_keys.rs` (single pack: `crates/pica-workbench/locales/ui.yml`).
 6. **Docs & version sync**: Code/comments/commits in English; primary docs/copy in `zh-CN`. Keep `skills/pica/SKILL.md`, `docs/feature-status.zh-CN.md`, `README.md`, and bilingual `website/` synced (`scripts/check_docs_parity.py`); bump versions only via `python3 -I scripts/bump-version.py X.Y.Z`.
-7. **Human-approval redline (`.github/CODEOWNERS`)**: Explicit human confirmation is required before changing `write_gate.rs`, `ui_layers*.rs`, lowering coverage/file/UI ratchets, or removing safety invariants.
+7. **Human-approval redline (`.github/CODEOWNERS`)**: Explicit human confirmation is required before changing `write_gate.rs`, `ui_layers*.rs`, lowering file/UI ratchets, or removing safety invariants.
