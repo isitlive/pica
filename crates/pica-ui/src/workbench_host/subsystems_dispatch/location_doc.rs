@@ -346,6 +346,5 @@ pub(crate) fn dispatch_comparison_resolution(
                 });
             }
         }
-        ComparisonResolution::Dismiss => {}
     }
 }

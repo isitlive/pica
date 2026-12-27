@@ -146,10 +146,9 @@ class MacosArmDispatchTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             outcome = disp.run_dispatch(
                 client,
-                make_config(failure_artifact="ci-failure-macos-arm64", failure_log_dir=tmp),
+                make_config(failure_log_dir=tmp),
                 clock=clock,
                 sleep_fn=clock.sleep,
-                failure_downloader=lambda *_args: False,
             )
             summary = pathlib.Path(tmp) / "macos-arm64-summary.log"
             self.assertTrue(summary.is_file())
@@ -246,6 +245,45 @@ class MacosArmDispatchTests(unittest.TestCase):
             self.assertIn("fallback=true\n", content)
             self.assertIn("arm_status=queued_timeout\n", content)
             self.assertIn("arm_run_id=77\n", content)
+
+    def test_dispatched_inputs_match_worker_workflow_schema(self) -> None:
+        workflow_path = (
+            pathlib.Path(__file__).resolve().parents[1]
+            / ".github"
+            / "workflows"
+            / "macos-arm-worker.yml"
+        )
+        lines = workflow_path.read_text(encoding="utf-8").splitlines()
+        in_dispatch = False
+        in_inputs = False
+        declared: set[str] = set()
+        for line in lines:
+            if line.startswith("  workflow_dispatch:"):
+                in_dispatch = True
+                continue
+            if in_dispatch and line.startswith("    inputs:"):
+                in_inputs = True
+                continue
+            if in_inputs:
+                if line.strip() == "" or line.lstrip().startswith("#"):
+                    continue
+                indent = len(line) - len(line.lstrip(" "))
+                if indent < 6:
+                    break
+                if indent == 6 and line.strip().endswith(":"):
+                    declared.add(line.strip()[:-1])
+        self.assertTrue(declared, "expected workflow_dispatch inputs in macos-arm-worker.yml")
+        clock = FakeClock()
+        client = FakeClient(
+            list_sequence=[[{"id": 1, "display_title": "[ci-123-1]", "status": "completed", "conclusion": "success"}]]
+        )
+        disp.run_dispatch(client, make_config(), clock=clock, sleep_fn=clock.sleep)
+        self.assertEqual(len(client.dispatch_calls), 1)
+        sent_inputs = set(client.dispatch_calls[0][2].keys())
+        self.assertTrue(
+            sent_inputs.issubset(declared),
+            f"undeclared dispatch inputs: {sorted(sent_inputs - declared)} (declared: {sorted(declared)})",
+        )
 
 
 if __name__ == "__main__":

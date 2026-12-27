@@ -31,7 +31,6 @@ trash.workspace = true
 
 [dev-dependencies]
 criterion.workspace = true
-image.workspace = true
 temp-env.workspace = true
 
 [[bench]]

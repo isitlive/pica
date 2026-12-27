@@ -53,6 +53,7 @@ impl OverlayKind {
         Self::PluginApprovalModal,
         Self::UnsavedPrompt,
         Self::DiscardRecoveryConfirm,
+        Self::SiteVisibility,
         Self::CodeLangPopover,
         Self::LocationSiblings,
         Self::BookmarksPopover,
@@ -70,7 +71,6 @@ impl OverlayKind {
         Self::FeishuModal,
         Self::ComparisonDialog,
         Self::SiteExport,
-        Self::SiteVisibility,
         Self::FilesDialog,
         Self::SyntaxStudioGuard,
         Self::RichBlockEditor,
@@ -267,13 +267,13 @@ pub(crate) fn resolve_overlay_key(
     if first_active(
         overlays,
         &[
+            OverlayKind::SiteVisibility,
             OverlayKind::PublishWizard,
             OverlayKind::PublishRemoveConfirm,
             OverlayKind::GitHubDialog,
             OverlayKind::FeishuModal,
             OverlayKind::ComparisonDialog,
             OverlayKind::SiteExport,
-            OverlayKind::SiteVisibility,
             OverlayKind::FilesDialog,
         ],
     )
@@ -474,5 +474,22 @@ impl WindowState {
             projection_read_only,
             blocking_overlay_active: self.overlay_set(github_dialog_active).blocks_editor_input(),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn site_visibility_outranks_parent_publish_and_export_modals() {
+        let z = |target| {
+            OverlayKind::ALL_BY_Z_DESC
+                .iter()
+                .position(|&k| k == target)
+                .unwrap_or(usize::MAX)
+        };
+        assert!(z(OverlayKind::SiteVisibility) < z(OverlayKind::PublishWizard));
+        assert!(z(OverlayKind::SiteVisibility) < z(OverlayKind::SiteExport));
     }
 }

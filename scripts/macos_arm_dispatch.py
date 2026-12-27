@@ -49,14 +49,12 @@ class DispatchConfig:
     default_branch: str
     runner: str
     correlation_id: str
-    rune_rev: str = ""
     queue_timeout_secs: int = 480
     discovery_timeout_secs: int = 90
     run_timeout_secs: int = 3600
     poll_interval_secs: int = 15
     download_artifact: str = ""
     download_dir: str = ""
-    failure_artifact: str = ""
     failure_log_dir: str = ""
 
 
@@ -195,7 +193,6 @@ def run_dispatch(
     clock: Callable[[], float] = time.monotonic,
     sleep_fn: Callable[[float], None] = time.sleep,
     artifact_downloader: Callable[[str, int, str, str], bool] = download_artifact_via_gh,
-    failure_downloader: Callable[[str, int, str, str], bool] = download_artifact_via_gh,
 ) -> DispatchOutcome:
     """Execute the ARM64 dispatch, queue watchdog, execution monitor, and fallback state machine."""
     inputs = {
@@ -203,7 +200,6 @@ def run_dispatch(
         "ref": config.ref,
         "runner": config.runner,
         "correlation_id": config.correlation_id,
-        "rune_rev": config.rune_rev,
     }
     try:
         client.dispatch_workflow(config.workflow, config.dispatch_ref, inputs)
@@ -288,10 +284,6 @@ def run_dispatch(
                 )
 
             # Genuine code/build/test failure on macOS ARM64: never hide it with Intel fallback.
-            if config.failure_artifact and config.failure_log_dir:
-                failure_downloader(
-                    config.repo, run_id, config.failure_artifact, config.failure_log_dir
-                )
             _write_failure_summary(client, config, run_id, html_url, conclusion or "failure")
             print(f"error: macOS ARM64 run {run_id} failed ({conclusion or 'failure'}): {html_url}", file=sys.stderr)
             return DispatchOutcome(1, False, conclusion or "failure", "", str(run_id), html_url)
@@ -352,20 +344,18 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="Dispatch macOS ARM64 worker with Intel fallback")
     parser.add_argument("--repo", required=True)
     parser.add_argument("--workflow", default="macos-arm-worker.yml")
-    parser.add_argument("--mode", choices=["ci", "release", "canary"], required=True)
+    parser.add_argument("--mode", choices=["ci", "release"], required=True)
     parser.add_argument("--ref", required=True)
     parser.add_argument("--dispatch-ref", required=True)
     parser.add_argument("--default-branch", default="main")
     parser.add_argument("--runner", default="macos-15")
     parser.add_argument("--correlation-id", required=True)
-    parser.add_argument("--rune-rev", default="")
     parser.add_argument("--queue-timeout-secs", type=int, default=480)
     parser.add_argument("--discovery-timeout-secs", type=int, default=90)
     parser.add_argument("--run-timeout-secs", type=int, default=3600)
     parser.add_argument("--poll-interval-secs", type=int, default=15)
     parser.add_argument("--download-artifact", default="")
     parser.add_argument("--download-dir", default="")
-    parser.add_argument("--failure-artifact", default="")
     parser.add_argument("--failure-log-dir", default="")
     parser.add_argument("--github-output", default="")
     return parser
@@ -389,14 +379,12 @@ def main(argv: list[str] | None = None) -> int:
         default_branch=args.default_branch,
         runner=args.runner,
         correlation_id=args.correlation_id,
-        rune_rev=args.rune_rev,
         queue_timeout_secs=args.queue_timeout_secs,
         discovery_timeout_secs=args.discovery_timeout_secs,
         run_timeout_secs=args.run_timeout_secs,
         poll_interval_secs=args.poll_interval_secs,
         download_artifact=args.download_artifact,
         download_dir=args.download_dir,
-        failure_artifact=args.failure_artifact,
         failure_log_dir=args.failure_log_dir,
     )
     client = GitHubApiClient(args.repo, token)

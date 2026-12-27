@@ -6986,4 +6986,12 @@ plugins_runtime:
     en: "Invalid permissions"
     zh-CN: "权限非法"
 
+slash:
+  proof_template_title:
+    en: "Proof (Optional)"
+    zh-CN: "证明（选读）"
+  fold_template_title:
+    en: "Optional Details"
+    zh-CN: "选读详情"
+
 

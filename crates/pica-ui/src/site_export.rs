@@ -71,9 +71,6 @@ pub(crate) enum SiteExportCommand {
 pub(crate) enum SaveAllOutcome {
     /// Every unsaved document was written cleanly.
     Saved,
-    /// The user cancelled saving.
-    #[allow(dead_code)]
-    Cancelled,
     /// One or more documents could not be saved.
     Failed,
 }
@@ -307,10 +304,6 @@ impl SiteExportFlow {
         match outcome {
             SaveAllOutcome::Saved => {
                 self.phase = SiteExportPhase::PickingOutput;
-                None
-            }
-            SaveAllOutcome::Cancelled => {
-                self.phase = SiteExportPhase::Idle;
                 None
             }
             SaveAllOutcome::Failed => {

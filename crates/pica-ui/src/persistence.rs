@@ -678,9 +678,6 @@ pub(crate) struct StagedOpenOutcome {
     pub path: WorkspacePath,
     /// Whether the tab was requested as a preview tab.
     pub preview: bool,
-    /// Task Center token associated with this open operation, if any.
-    #[allow(dead_code)]
-    pub task_id: Option<pica_workbench::tasks::TaskId>,
     /// Loaded document (`Ok(None)` when cancelled), or workspace I/O/decode error.
     pub result: Result<Option<LoadedDocument>, WorkspaceError>,
 }
@@ -786,7 +783,6 @@ impl StagedOpenHost {
                 generation,
                 path,
                 preview,
-                task_id,
                 result,
             });
             if let Some(waker) = waker {
@@ -801,7 +797,6 @@ impl StagedOpenHost {
                 generation,
                 path: err_path,
                 preview,
-                task_id,
                 result,
             });
         }

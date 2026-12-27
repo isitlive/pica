@@ -26,15 +26,39 @@ use pica_workspace::{
     plan_note_handoff, scan_media_vault,
 };
 
-/// Minimal valid 1×1 RGBA PNG (red pixel).
+/// Minimal valid 1×1 RGBA PNG.
 fn png_1x1(rgb: [u8; 3]) -> Vec<u8> {
-    let mut img = image::RgbaImage::new(1, 1);
-    img.put_pixel(0, 0, image::Rgba([rgb[0], rgb[1], rgb[2], 255]));
-    let mut bytes = Vec::new();
-    let mut cursor = std::io::Cursor::new(&mut bytes);
-    img.write_to(&mut cursor, image::ImageFormat::Png)
-        .expect("encode png");
-    bytes
+    fn chunk(out: &mut Vec<u8>, tag: &[u8; 4], data: &[u8]) {
+        out.extend_from_slice(&(data.len() as u32).to_be_bytes());
+        out.extend_from_slice(tag);
+        out.extend_from_slice(data);
+        let mut crc = !0u32;
+        for &byte in tag.iter().chain(data.iter()) {
+            crc ^= u32::from(byte);
+            for _ in 0..8 {
+                crc = if (crc & 1) != 0 {
+                    (crc >> 1) ^ 0xEDB8_8320
+                } else {
+                    crc >> 1
+                };
+            }
+        }
+        out.extend_from_slice(&(!crc).to_be_bytes());
+    }
+    let raw = [0u8, rgb[0], rgb[1], rgb[2], 255];
+    let (mut s1, mut s2) = (1u32, 0u32);
+    for b in raw {
+        s1 = (s1 + u32::from(b)) % 65_521;
+        s2 = (s2 + s1) % 65_521;
+    }
+    let mut out = vec![137, 80, 78, 71, 13, 10, 26, 10];
+    chunk(&mut out, b"IHDR", &[0, 0, 0, 1, 0, 0, 0, 1, 8, 6, 0, 0, 0]);
+    let mut idat = vec![0x78, 0x01, 0x01, 5, 0, 0xFA, 0xFF];
+    idat.extend_from_slice(&raw);
+    idat.extend_from_slice(&((s2 << 16) | s1).to_be_bytes());
+    chunk(&mut out, b"IDAT", &idat);
+    chunk(&mut out, b"IEND", &[]);
+    out
 }
 
 /// Minimal valid WAV audio container recognized by `pica-media`.

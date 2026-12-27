@@ -3,7 +3,6 @@
 //! All translations live in the single shared language pack loaded by
 //! [`pica_workbench::i18n`] (`crates/pica-workbench/locales/ui.yml`).
 
-use pica_markdown::{CodeAction, Diagnostic};
 use pica_settings::Language;
 
 #[allow(unused_imports)]
@@ -141,7 +140,6 @@ impl Default for LocaleHost {
     }
 }
 
-#[allow(dead_code)]
 impl LocaleHost {
     /// Creates a locale host initialized from `language` and system preferences.
     #[must_use]
@@ -175,6 +173,7 @@ impl LocaleHost {
     }
 
     /// Creates a deterministic locale host with explicit system preferences (for tests).
+    #[cfg(test)]
     #[must_use]
     pub(crate) fn with_system_languages(language: Language, preferred: Vec<String>) -> Self {
         let tag = pica_workbench::i18n::install_with(language, &preferred);
@@ -218,20 +217,6 @@ impl LocaleHost {
     #[must_use]
     pub(crate) fn epoch(&self) -> u64 {
         self.epoch
-    }
-
-    /// Helper formatting a diagnostic in the current locale.
-    #[must_use]
-    pub(crate) fn format_diagnostic(&self, diagnostic: &Diagnostic) -> String {
-        let _ = self.active_tag;
-        diagnostic_message(diagnostic)
-    }
-
-    /// Helper formatting a QuickFix action in the current locale.
-    #[must_use]
-    pub(crate) fn format_fix(&self, diagnostic: &Diagnostic, action: &CodeAction) -> String {
-        let _ = self.active_tag;
-        fix_title(diagnostic, action)
     }
 }
 

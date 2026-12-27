@@ -57,9 +57,10 @@ fn task_slot_generation_fences_stale_and_cancelled_results() {
 
 #[test]
 fn progress_task_slot_coalesces_bursty_wakes_and_tracks_latest_progress() {
-    let mut slot: ProgressTaskSlot<u32, &'static str> = ProgressTaskSlot::new();
     let (waker, wakes) = counting_waker();
-    slot.install_waker(waker);
+    let mut slot: ProgressTaskSlot<u32, &'static str> =
+        ProgressTaskSlot::with_waker(WakerSlot::new());
+    slot.task.install_waker(waker);
 
     let burst_done = Arc::new(Barrier::new(2));
     let burst_done_worker = Arc::clone(&burst_done);

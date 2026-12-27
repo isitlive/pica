@@ -101,7 +101,6 @@ impl<Out> TaskSlot<Out> {
     }
 
     /// Installs or replaces the Rune waker notified when background work finishes.
-    #[allow(dead_code)]
     pub(crate) fn install_waker(&self, waker: Waker) {
         self.waker.install(waker);
     }
@@ -142,7 +141,6 @@ impl<Out> TaskSlot<Out> {
 
     /// Injects a synthetic result for the current generation without invoking the waker
     /// (preserves C-9 when surfacing synchronous spawn errors on the next [`Self::poll`]).
-    #[allow(dead_code)]
     pub(crate) fn inject(&mut self, out: Out) {
         let _ = self.tx.send((self.generation, out));
     }
@@ -301,12 +299,6 @@ impl<P, Out> ProgressTaskSlot<P, Out> {
             pending: None,
             latest_progress: None,
         }
-    }
-
-    /// Installs or replaces the Rune waker notified when background progress or completion lands.
-    #[allow(dead_code)]
-    pub(crate) fn install_waker(&self, waker: Waker) {
-        self.task.install_waker(waker);
     }
 
     /// Whether a background task for the current generation is currently running.

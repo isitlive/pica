@@ -96,6 +96,7 @@ html5ever = "0.40"
 # GitHub account (pica-github): the OS credential store and blocking HTTPS with
 # rustls only. Cookies, redirects and gzip are off; see docs/architecture.zh-CN.md §6.
 keyring = { version = "3", features = ["apple-native", "windows-native", "sync-secret-service", "crypto-rust"] }
+security-framework = "3.7"
 secrecy = "0.10"
 markup5ever_rcdom = "0.40"
 chrono = { version = "0.4", default-features = false, features = ["clock"] }

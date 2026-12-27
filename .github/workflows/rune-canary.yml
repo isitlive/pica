@@ -111,6 +111,7 @@ jobs:
             --package rune \
             --package rune-kit-core \
             --package procwatch \
+            --package rune-dbus \
             --package rune-mermaid \
             --package rune-highlights \
             --package rune-psychoscript

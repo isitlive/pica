@@ -81,7 +81,6 @@ pub(crate) fn merge_non_overlapping_ranges(
     merged
 }
 
-#[allow(dead_code)]
 impl AgentDecorationStore {
     /// Records ranges from an [`AgentChange`] scoped to `doc_id` with a 5-second TTL.
     pub(crate) fn record_change_for_doc(
@@ -93,25 +92,6 @@ impl AgentDecorationStore {
         let client = change.client().unwrap_or("pica-cli");
         let ranges: Vec<_> = change.edits.iter().map(|edit| edit.after.clone()).collect();
         self.add_ranges_for_doc(Some(doc_id), document, client, ranges);
-    }
-
-    /// Records ranges from an [`AgentChange`] with a 5-second TTL.
-    pub(crate) fn record_change(&mut self, document: &mut DocumentSession, change: &AgentChange) {
-        let Some(client) = change.client() else {
-            return;
-        };
-        let ranges: Vec<_> = change.edits.iter().map(|edit| edit.after.clone()).collect();
-        self.add_ranges_for_doc(None, document, client, ranges);
-    }
-
-    /// Highlights one review hunk range after jumping from Agent Review Center.
-    pub(crate) fn add_ranges(
-        &mut self,
-        document: &mut DocumentSession,
-        client: &str,
-        ranges: impl IntoIterator<Item = Range<BufferOffset>>,
-    ) {
-        self.add_ranges_for_doc(None, document, client, ranges);
     }
 
     /// Highlights ranges scoped to an optional [`pica_workspace::DocumentId`],
@@ -206,29 +186,6 @@ impl AgentDecorationStore {
         self.entries.len() != before
     }
 
-    /// Removes expired entries and untracks them from `document`. Returns `true`
-    /// if any decoration expired.
-    pub(crate) fn prune_expired(&mut self, document: &mut DocumentSession, now: Instant) -> bool {
-        let before = self.entries.len();
-        let mut remaining = Vec::with_capacity(self.entries.len());
-        for entry in self.entries.drain(..) {
-            if entry.expires_at <= now {
-                document.untrack(entry.track);
-            } else {
-                remaining.push(entry);
-            }
-        }
-        self.entries = remaining;
-        self.entries.len() != before
-    }
-
-    /// Clears all entries and releases their tracks from `document`.
-    pub(crate) fn clear(&mut self, document: &mut DocumentSession) {
-        for entry in self.entries.drain(..) {
-            document.untrack(entry.track);
-        }
-    }
-
     /// Returns currently valid mapped decoration ranges for `doc_id`.
     #[must_use]
     pub(crate) fn snapshots_for_doc(
@@ -250,23 +207,6 @@ impl AgentDecorationStore {
             .collect()
     }
 
-    /// Returns currently valid mapped decoration ranges.
-    #[must_use]
-    pub(crate) fn snapshots(&self, document: &DocumentSession) -> Vec<AgentDecorationSnapshot> {
-        let now = Instant::now();
-        self.entries
-            .iter()
-            .filter(|entry| entry.expires_at > now)
-            .filter_map(|entry| {
-                let range = document.tracked(entry.track)?.primary().range();
-                Some(AgentDecorationSnapshot {
-                    client: entry.client.clone(),
-                    range,
-                })
-            })
-            .collect()
-    }
-
     /// Next expiration deadline for scheduling `tx.wake_at(...)`.
     #[must_use]
     pub(crate) fn next_expiry(&self) -> Option<Instant> {
@@ -274,6 +214,7 @@ impl AgentDecorationStore {
     }
 
     /// Whether there are no active annotations.
+    #[cfg(test)]
     #[must_use]
     pub(crate) fn is_empty(&self) -> bool {
         self.entries.is_empty()
@@ -417,25 +358,29 @@ pub(crate) fn severity_color(severity: DiagnosticSeverity, theme: WorkbenchTheme
 #[cfg(test)]
 mod tests {
     use super::*;
-    use pica_buffer::{BufferMetadata, Rope, TextEdit, Timestamp, Transaction, TransactionOrigin};
+    use pica_buffer::{TextEdit, Timestamp, Transaction, TransactionOrigin};
     use pica_workspace::WorkspaceConfig;
 
     #[test]
     fn agent_decorations_track_subsequent_edits_and_expire_cleanly() {
-        let mut doc = DocumentSession::new(
-            Rope::from("hello world"),
-            BufferMetadata::default(),
-            WorkspaceConfig::default().dialect,
-        );
-        let pane = doc.attach_pane();
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("note.md");
+        std::fs::write(&path, "hello world").expect("write");
+        let mut ws = pica_workspace::WorkspaceSession::open(dir.path(), WorkspaceConfig::default())
+            .expect("open workspace");
+        let rel = ws.resolve("note.md").expect("resolve");
+        let doc_id = ws.open_document(&rel).expect("open doc");
+        let pane = ws.document_mut(doc_id).expect("doc").attach_pane();
         let mut store = AgentDecorationStore::default();
-        store.add_ranges(
-            &mut doc,
+        store.add_ranges_for_doc(
+            Some(doc_id),
+            ws.document_mut(doc_id).expect("doc"),
             "Claude",
             [BufferOffset::new(6)..BufferOffset::new(11)],
         );
 
         // Insert 3 bytes at start; tracked range shifts right by 3 bytes.
+        let doc = ws.document_mut(doc_id).expect("doc");
         let tx = Transaction::new(vec![TextEdit::insert(BufferOffset::ZERO, "hi ")])
             .with_origin(TransactionOrigin::User);
         doc.commit(
@@ -446,14 +391,14 @@ mod tests {
         )
         .expect("commit");
 
-        let snaps = store.snapshots(&doc);
+        let snaps = store.snapshots_for_doc(doc_id, ws.document(doc_id).expect("doc"));
         assert_eq!(snaps.len(), 1);
         assert_eq!(snaps[0].client, "Claude");
         assert_eq!(snaps[0].range, BufferOffset::new(9)..BufferOffset::new(14));
 
         // After TTL expires, pruning removes and untracks.
         let future = Instant::now() + AGENT_DECORATION_TTL + Duration::from_secs(1);
-        assert!(store.prune_expired(&mut doc, future));
+        assert!(store.prune_expired_in_workspace(&mut ws, Some(doc_id), future));
         assert!(store.is_empty());
     }
 }

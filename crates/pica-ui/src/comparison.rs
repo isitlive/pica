@@ -55,9 +55,6 @@ pub(crate) enum ComparisonResolution {
     ReloadDisk(ComparisonKind),
     /// Save local/recovered version to a new copy, keeping disk intact.
     SaveCopy(ComparisonKind),
-    /// Close without changing disk or buffer.
-    #[allow(dead_code)]
-    Dismiss,
 }
 
 /// Stateful read-only comparison dialog hosting a virtualized [`VirtualDiffState`].

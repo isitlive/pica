@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
-# Fast (~10-15s) pre-push local shift-left gate: static architecture/hygiene guards +
-# cross-platform chrome profile (Linux / macOS traffic-light / macOS fullscreen / Retina 2x)
-# and concurrent Toast × Overlay Z-order/occlusion matrix.
+# Fast pre-push local shift-left gate: static architecture/hygiene guards +
+# targeted high-signal core/UI safety tests.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -13,8 +12,7 @@ python3 -I scripts/check-plugin-contract.py --check
 python3 -I scripts/check-ui-invariants.py
 python3 -I scripts/check_skill_version.py
 python3 -I scripts/check_docs_parity.py
-cargo test --locked -p pica-ui --lib cross_platform_profiles_and_concurrent_toast_overlay_collision_matrix
-cargo test --locked -p pica-ui --lib planted_bug_toast_above_popover_caught_by_z_order_oracle
-cargo test --locked -p pica-ui --lib full_ui_overlay_collision_matrix_enforces_single_layer
 cargo test --locked -p pica-ui --lib self_test_succeeds_from_1mib_windows_sized_caller_stack
-cargo test --locked -p pica-ui --lib text_free_svg_skips_system_font_lookup_while_text_svg_requests_fonts
+cargo test --locked -p pica-ui --lib overlay_routing_handles_quick_open_palette_cross_switches_and_escape
+cargo test --locked -p pica-ui --lib site_visibility_outranks_parent_publish_and_export_modals
+cargo test --locked -p pica-workbench --lib write_gate_blocks_non_doc_read_only_and_overlay

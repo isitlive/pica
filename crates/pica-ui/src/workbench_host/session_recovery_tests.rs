@@ -271,7 +271,6 @@ fn session_recovery_deterministic_out_of_order_staged_completion_multi_pane_and_
             generation: gen2,
             path: p_b2.clone(),
             preview: false,
-            task_id: None,
             result: Ok(Some(loaded2)),
         });
     rt.frame(1.0 / 60.0);
@@ -312,7 +311,6 @@ fn session_recovery_deterministic_out_of_order_staged_completion_multi_pane_and_
             generation: gen_cancel,
             path: p_b2,
             preview: false,
-            task_id: None,
             result: Ok(None),
         });
     rt.frame(1.0 / 60.0);
@@ -344,7 +342,6 @@ fn session_recovery_deterministic_out_of_order_staged_completion_multi_pane_and_
             generation: gen1,
             path: p_b1,
             preview: false,
-            task_id: None,
             result: Ok(Some(loaded1)),
         });
     rt.frame(1.0 / 60.0);

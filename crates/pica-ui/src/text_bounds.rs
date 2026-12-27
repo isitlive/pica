@@ -21,7 +21,6 @@ use rune::El;
 
 /// Extension helpers that keep text and flex containers strictly inside their
 /// enclosing UI box.
-#[allow(dead_code)]
 pub(crate) trait BoundedElExt {
     /// Wraps text within a vertical box (`col()`, card, dialog, popover, banner),
     /// breaking normal words at spaces/CJK and breaking unbreakable tokens (paths,
@@ -32,10 +31,6 @@ pub(crate) trait BoundedElExt {
     /// growing into available space and shrinking cleanly without pushing past
     /// the row edge.
     fn wrap_in_row(self) -> El;
-
-    /// Wraps text with `overflow-wrap: anywhere` and flex shrink without forcing
-    /// `w_full()` (for compact pills or intrinsically sized centered blocks).
-    fn wrap_shrink(self) -> El;
 
     /// Clamps wrapped text to at most `lines` lines inside a vertical box while
     /// still preventing long unbreakable tokens from overflowing horizontally.
@@ -56,11 +51,6 @@ impl BoundedElExt for El {
     #[inline]
     fn wrap_in_row(self) -> El {
         self.wrap_anywhere().grow(1.0).shrink().min_w(0.0)
-    }
-
-    #[inline]
-    fn wrap_shrink(self) -> El {
-        self.wrap_anywhere().shrink().min_w(0.0)
     }
 
     #[inline]

@@ -122,21 +122,6 @@ impl FolderEntryKind {
         }
     }
 
-    /// Short uppercase type tag (retained for tests).
-    #[cfg(test)]
-    #[allow(dead_code)]
-    #[must_use]
-    pub(crate) const fn badge(self) -> &'static str {
-        match self {
-            Self::Directory => "DIR",
-            Self::Markdown => "MD",
-            Self::Pdf => "PDF",
-            Self::Image => "IMG",
-            Self::Media => "MEDIA",
-            Self::Other => "FILE",
-        }
-    }
-
     /// Localized human-readable kind name.
     #[must_use]
     pub(crate) fn label(self) -> String {

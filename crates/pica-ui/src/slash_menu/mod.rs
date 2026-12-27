@@ -510,7 +510,7 @@ pub(crate) fn execute_command(state: &mut WindowViewMut<'_>, cmd: SlashCommandId
         }
         let caret = BufferOffset::new(start.get() + caret_delta);
         Some(
-            Transaction::new(vec![TextEdit::replace(start..end, template)])
+            Transaction::new(vec![TextEdit::replace(start..end, template.as_str())])
                 .with_selection(SelectionSet::single(Selection::caret(caret)))
                 .with_undo_policy(UndoPolicy::Boundary),
         )
@@ -608,28 +608,39 @@ fn toggle_bookmark_at_offset(
     state.window.sub.last_bookmark_id.insert(doc_id, id);
 }
 
-fn command_template(cmd: SlashCommandId) -> (&'static str, usize) {
+fn command_template(cmd: SlashCommandId) -> (String, usize) {
     match cmd {
-        SlashCommandId::Heading1 => ("# ", 2),
-        SlashCommandId::Heading2 => ("## ", 3),
-        SlashCommandId::Heading3 => ("### ", 4),
-        SlashCommandId::Table => ("| Column 1 | Column 2 |\n| --- | --- |\n|  |  |\n", 2),
-        SlashCommandId::MathBlock => ("$$\n\n$$\n", 3),
-        SlashCommandId::Mermaid => ("```mermaid\ngraph TD\n    A --> B\n```\n", 11),
-        SlashCommandId::CodeBlock => ("```\n\n```\n", 4),
-        SlashCommandId::TaskList => ("- [ ] ", 6),
-        SlashCommandId::BulletList => ("- ", 2),
-        SlashCommandId::OrderedList => ("1. ", 3),
-        SlashCommandId::Quote => ("> ", 2),
-        SlashCommandId::Callout => ("> [!NOTE]\n> ", 12),
-        SlashCommandId::FoldSection => ("###  <!-- fold -->\n\n", 4),
+        SlashCommandId::Heading1 => ("# ".to_owned(), 2),
+        SlashCommandId::Heading2 => ("## ".to_owned(), 3),
+        SlashCommandId::Heading3 => ("### ".to_owned(), 4),
+        SlashCommandId::Table => (
+            "| Column 1 | Column 2 |\n| --- | --- |\n|  |  |\n".to_owned(),
+            2,
+        ),
+        SlashCommandId::MathBlock => ("$$\n\n$$\n".to_owned(), 3),
+        SlashCommandId::Mermaid => ("```mermaid\ngraph TD\n    A --> B\n```\n".to_owned(), 11),
+        SlashCommandId::CodeBlock => ("```\n\n```\n".to_owned(), 4),
+        SlashCommandId::TaskList => ("- [ ] ".to_owned(), 6),
+        SlashCommandId::BulletList => ("- ".to_owned(), 2),
+        SlashCommandId::OrderedList => ("1. ".to_owned(), 3),
+        SlashCommandId::Quote => ("> ".to_owned(), 2),
+        SlashCommandId::Callout => ("> [!NOTE]\n> ".to_owned(), 12),
+        SlashCommandId::FoldSection => ("###  <!-- fold -->\n\n".to_owned(), 4),
         SlashCommandId::ProofBlock => {
-            let tpl = "> [!PROOF]- 证明（选读）\n> ";
-            (tpl, tpl.len())
+            let tpl = format!(
+                "> [!PROOF]- {}\n> ",
+                crate::i18n::tr("slash.proof_template_title")
+            );
+            let len = tpl.len();
+            (tpl, len)
         }
-        SlashCommandId::FoldBlock => (":::fold 选读详情\n\n:::\n", ":::fold 选读详情\n".len()),
-        SlashCommandId::Bookmark => ("", 0),
-        SlashCommandId::Divider => ("---\n\n", 5),
+        SlashCommandId::FoldBlock => {
+            let title = crate::i18n::tr("slash.fold_template_title");
+            let caret = ":::fold ".len() + title.len() + 1;
+            (format!(":::fold {title}\n\n:::\n"), caret)
+        }
+        SlashCommandId::Bookmark => (String::new(), 0),
+        SlashCommandId::Divider => ("---\n\n".to_owned(), 5),
     }
 }
 
