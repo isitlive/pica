@@ -20,6 +20,7 @@ use super::view_pages::{
 pub(crate) fn view<S: 'static>(
     tab: &PdfTabState,
     theme: WorkbenchTheme,
+    width: f32,
     get: impl for<'a> Fn(&'a S) -> &'a PdfTabState + Clone + 'static,
     get_mut: impl for<'a> Fn(&'a mut S) -> &'a mut PdfTabState + Clone + 'static,
     on_action: impl Fn(&mut S, PdfAction, &mut Tx) + Clone + 'static,
@@ -32,19 +33,24 @@ pub(crate) fn view<S: 'static>(
         .key(tab.el_key("pdf-column"))
         .w_full()
         .h_full()
-        .fill(theme.sunken)
-        .child(toolbar_view(
+        .fill(theme.sunken);
+
+    let ready = tab.page_count() > 0;
+    if ready {
+        column = column.child(toolbar_view(
             tab,
             theme,
+            width,
             &kit,
             get_mut.clone(),
             on_action.clone(),
         ));
-
-    if tab.find.is_open() {
+    }
+    if ready && tab.find.is_open() {
         column = column.child(find_bar_view(
             tab,
             theme,
+            width,
             &kit,
             get_mut.clone(),
             on_action.clone(),
@@ -99,7 +105,7 @@ pub(crate) fn view<S: 'static>(
         })
         .child(column);
 
-    if tab.goto.is_open() {
+    if ready && tab.goto.is_open() {
         root = root.child(goto_dialog_overlay(tab, theme, &kit, get_mut, on_action));
     }
 
@@ -109,18 +115,35 @@ pub(crate) fn view<S: 'static>(
 fn toolbar_view<S: 'static>(
     tab: &PdfTabState,
     theme: WorkbenchTheme,
+    width: f32,
     kit: &rune_kit::Kit,
     get_mut: impl for<'a> Fn(&'a mut S) -> &'a mut PdfTabState + Clone + 'static,
     on_action: impl Fn(&mut S, PdfAction, &mut Tx) + Clone + 'static,
 ) -> El {
-    let ready = tab.document().is_some();
+    let stacked = width < 470.;
+    let toolbar = if stacked {
+        col()
+    } else {
+        row().justify_between()
+    }
+    .key(tab.el_key("pdf-toolbar"))
+    .role("toolbar")
+    .w_full()
+    .px(if stacked { 5. } else { 10. })
+    .py(5.)
+    .gap(if stacked { 3. } else { 6. })
+    .items_center()
+    .fill(theme.paper)
+    .border_sides([0.0, 0.0, 1.0, 0.0], theme.rule);
     let count = tab.page_count();
     let current = tab.current_page();
-    let page_label = if ready {
-        tr_fmt!("pdf.page_status", page => current, count => count)
+    let compact = width < 720.;
+    let page_label = if compact {
+        format!("{current}/{count}")
     } else {
-        tab.path.file_name().to_owned()
+        tr_fmt!("pdf.page_status", page => current, count => count)
     };
+    let gap = if compact { 1. } else { 4. };
 
     let prev_mut = get_mut.clone();
     let prev_act = on_action.clone();
@@ -141,13 +164,13 @@ fn toolbar_view<S: 'static>(
 
     let left = row()
         .items_center()
-        .gap(4.0)
+        .gap(gap)
         .child(
             Button::new("‹")
                 .variant(ButtonVariant::Ghost)
                 .control_size(ControlSize::Small)
-                .disabled(!ready || current <= 1)
-                .help(tr("review.previous"))
+                .disabled(current <= 1)
+                .help(tr("pdf.previous_page"))
                 .on_press(move |state: &mut S, tx: &mut Tx| {
                     let target = prev_mut(state).current_page().saturating_sub(1);
                     if let Some(landed) = prev_mut(state).jump_to_page_tx(target, tx) {
@@ -155,13 +178,13 @@ fn toolbar_view<S: 'static>(
                     }
                 })
                 .build(kit)
+                .label(tr("pdf.previous_page"))
                 .key(tab.el_key("pdf-prev-page")),
         )
         .child(
             Button::new(page_label)
                 .variant(ButtonVariant::Ghost)
                 .control_size(ControlSize::Small)
-                .disabled(!ready)
                 .help(tr("pdf.goto_title"))
                 .on_press(move |state: &mut S, tx: &mut Tx| {
                     goto_mut(state).open_goto(Some(tx));
@@ -173,8 +196,8 @@ fn toolbar_view<S: 'static>(
             Button::new("›")
                 .variant(ButtonVariant::Ghost)
                 .control_size(ControlSize::Small)
-                .disabled(!ready || current >= count)
-                .help(tr("review.next"))
+                .disabled(current >= count)
+                .help(tr("pdf.next_page"))
                 .on_press(move |state: &mut S, tx: &mut Tx| {
                     let target = next_mut(state).current_page().saturating_add(1);
                     if let Some(landed) = next_mut(state).jump_to_page_tx(target, tx) {
@@ -182,29 +205,29 @@ fn toolbar_view<S: 'static>(
                     }
                 })
                 .build(kit)
+                .label(tr("pdf.next_page"))
                 .key(tab.el_key("pdf-next-page")),
         );
 
     let center = row()
         .items_center()
-        .gap(4.0)
+        .gap(gap)
         .child(
             Button::new("−")
                 .variant(ButtonVariant::Ghost)
                 .control_size(ControlSize::Small)
-                .disabled(!ready)
                 .help(tr("menu.zoom_out"))
                 .on_press(move |state: &mut S, tx: &mut Tx| {
                     zoom_out_mut(state).zoom_out(Some(tx));
                 })
                 .build(kit)
+                .label(tr("menu.zoom_out"))
                 .key(tab.el_key("pdf-zoom-out")),
         )
         .child(
             Button::new(zoom_pct)
                 .variant(ButtonVariant::Ghost)
                 .control_size(ControlSize::Small)
-                .disabled(!ready)
                 .help(toggle_fit_tip)
                 .on_press(move |state: &mut S, tx: &mut Tx| {
                     zoom_pct_mut(state).toggle_fit(Some(tx));
@@ -216,47 +239,56 @@ fn toolbar_view<S: 'static>(
             Button::new("+")
                 .variant(ButtonVariant::Ghost)
                 .control_size(ControlSize::Small)
-                .disabled(!ready)
                 .help(tr("menu.zoom_in"))
                 .on_press(move |state: &mut S, tx: &mut Tx| {
                     zoom_in_mut(state).zoom_in(Some(tx));
                 })
                 .build(kit)
+                .label(tr("menu.zoom_in"))
                 .key(tab.el_key("pdf-zoom-in")),
         )
         .child(
-            Button::new(tr("pdf.zoom_fit_width"))
-                .variant(ButtonVariant::GhostMuted)
-                .control_size(ControlSize::Small)
-                .disabled(!ready)
-                .pressed(matches!(tab.zoom, PdfZoomMode::FitWidth))
-                .on_press(move |state: &mut S, tx: &mut Tx| {
-                    fit_w_mut(state).reset_zoom(Some(tx));
-                })
-                .build(kit)
-                .key(tab.el_key("pdf-fit-width")),
+            Button::new(tr(if compact {
+                "pdf.fit_width_short"
+            } else {
+                "pdf.zoom_fit_width"
+            }))
+            .help(tr("pdf.zoom_fit_width"))
+            .variant(ButtonVariant::GhostMuted)
+            .control_size(ControlSize::Small)
+            .pressed(matches!(tab.zoom, PdfZoomMode::FitWidth))
+            .on_press(move |state: &mut S, tx: &mut Tx| {
+                fit_w_mut(state).reset_zoom(Some(tx));
+            })
+            .build(kit)
+            .label(tr("pdf.zoom_fit_width"))
+            .key(tab.el_key("pdf-fit-width")),
         )
         .child(
-            Button::new(tr("pdf.zoom_fit_page"))
-                .variant(ButtonVariant::GhostMuted)
-                .control_size(ControlSize::Small)
-                .disabled(!ready)
-                .pressed(matches!(tab.zoom, PdfZoomMode::FitPage))
-                .on_press(move |state: &mut S, tx: &mut Tx| {
-                    fit_p_mut(state).fit_page(Some(tx));
-                })
-                .build(kit)
-                .key(tab.el_key("pdf-fit-page")),
+            Button::new(tr(if compact {
+                "pdf.fit_page_short"
+            } else {
+                "pdf.zoom_fit_page"
+            }))
+            .help(tr("pdf.zoom_fit_page"))
+            .variant(ButtonVariant::GhostMuted)
+            .control_size(ControlSize::Small)
+            .pressed(matches!(tab.zoom, PdfZoomMode::FitPage))
+            .on_press(move |state: &mut S, tx: &mut Tx| {
+                fit_p_mut(state).fit_page(Some(tx));
+            })
+            .build(kit)
+            .label(tr("pdf.zoom_fit_page"))
+            .key(tab.el_key("pdf-fit-page")),
         );
 
     let right = row()
         .items_center()
-        .gap(4.0)
+        .gap(gap)
         .child(
             Button::new(tr("find.placeholder_find"))
                 .variant(ButtonVariant::GhostMuted)
                 .control_size(ControlSize::Small)
-                .disabled(!ready)
                 .pressed(tab.find.is_open())
                 .on_press(move |state: &mut S, tx: &mut Tx| {
                     let pdf = find_mut(state);
@@ -270,40 +302,47 @@ fn toolbar_view<S: 'static>(
                 .key(tab.el_key("pdf-find-toggle")),
         )
         .child(
-            Button::new(tr("menu.insert_pdf_page_link"))
-                .variant(ButtonVariant::GhostMuted)
-                .control_size(ControlSize::Small)
-                .disabled(!ready)
-                .on_press(move |state: &mut S, tx: &mut Tx| {
-                    let pdf = link_mut(state);
-                    let action = PdfAction::InsertPageLink {
-                        path: pdf.path.clone(),
-                        page: pdf.current_page,
-                    };
-                    link_act(state, action, tx);
-                })
-                .build(kit)
-                .key(tab.el_key("pdf-insert-page-link")),
+            Button::new(tr(if compact {
+                "pdf.link_short"
+            } else {
+                "menu.insert_pdf_page_link"
+            }))
+            .help(tr("menu.insert_pdf_page_link"))
+            .variant(ButtonVariant::GhostMuted)
+            .control_size(ControlSize::Small)
+            .on_press(move |state: &mut S, tx: &mut Tx| {
+                let pdf = link_mut(state);
+                let action = PdfAction::InsertPageLink {
+                    path: pdf.path.clone(),
+                    page: pdf.current_page,
+                };
+                link_act(state, action, tx);
+            })
+            .build(kit)
+            .label(tr("menu.insert_pdf_page_link"))
+            .key(tab.el_key("pdf-insert-page-link")),
         );
 
-    row()
-        .key(tab.el_key("pdf-toolbar"))
-        .w_full()
-        .px(10.0)
-        .py(6.0)
-        .gap(8.0)
-        .items_center()
-        .justify_between()
-        .fill(theme.paper)
-        .border_sides([0.0, 0.0, 1.0, 0.0], theme.rule)
-        .child(left)
-        .child(center)
-        .child(right)
+    if stacked {
+        toolbar
+            .child(
+                row()
+                    .w_full()
+                    .items_center()
+                    .justify_between()
+                    .child(left)
+                    .child(right),
+            )
+            .child(center)
+    } else {
+        toolbar.child(left).child(center).child(right)
+    }
 }
 
 fn find_bar_view<S: 'static>(
     tab: &PdfTabState,
     theme: WorkbenchTheme,
+    width: f32,
     kit: &rune_kit::Kit,
     get_mut: impl for<'a> Fn(&'a mut S) -> &'a mut PdfTabState + Clone + 'static,
     on_action: impl Fn(&mut S, PdfAction, &mut Tx) + Clone + 'static,
@@ -319,6 +358,7 @@ fn find_bar_view<S: 'static>(
     let next_act = on_action;
     let close_mut = get_mut;
 
+    let stacked = width < 460.;
     let field = text_input(&tab.find.query, theme.ui)
         .key(tab.find_input_key())
         .single_line()
@@ -327,7 +367,8 @@ fn find_bar_view<S: 'static>(
         .color(theme.ink)
         .caret(theme.accent, theme.selection)
         .grow(1.0)
-        .min_w(160.0)
+        .min_w(0.0)
+        .label(tr("find.placeholder_find"))
         .px(8.0)
         .py(5.0)
         .radius(5.0)
@@ -354,16 +395,9 @@ fn find_bar_view<S: 'static>(
 
     let status = tab.find.status_label();
 
-    row()
-        .key(tab.el_key("pdf-find-bar"))
-        .w_full()
-        .px(10.0)
-        .py(6.0)
-        .gap(6.0)
+    let controls = row()
+        .gap(if stacked { 3. } else { 6. })
         .items_center()
-        .fill(theme.raised)
-        .border_sides([0.0, 0.0, 1.0, 0.0], theme.rule)
-        .child(field)
         .child(
             Button::new("Aa")
                 .variant(ButtonVariant::GhostMuted)
@@ -378,10 +412,15 @@ fn find_bar_view<S: 'static>(
                 })
                 .build(kit)
                 .preserve_focus_on_press(true)
+                .label(tr("find.case"))
                 .key(tab.el_key("pdf-find-case")),
         )
         .child(
-            text(status)
+            text(status.clone())
+                .help(status)
+                .min_w(0.)
+                .truncate()
+                .shrink()
                 .key(tab.el_key("pdf-find-status"))
                 .font(theme.detail)
                 .color(theme.muted)
@@ -400,6 +439,7 @@ fn find_bar_view<S: 'static>(
                 })
                 .build(kit)
                 .preserve_focus_on_press(true)
+                .label(tr("find.previous"))
                 .key(tab.el_key("pdf-find-prev")),
         )
         .child(
@@ -415,6 +455,7 @@ fn find_bar_view<S: 'static>(
                 })
                 .build(kit)
                 .preserve_focus_on_press(true)
+                .label(tr("find.next"))
                 .key(tab.el_key("pdf-find-next")),
         )
         .child(
@@ -426,6 +467,22 @@ fn find_bar_view<S: 'static>(
                     close_mut(state).close_find(Some(tx));
                 })
                 .build(kit)
+                .label(tr("find.close"))
                 .key(tab.el_key("pdf-find-close")),
-        )
+        );
+
+    let bar = if stacked { col() } else { row().items_center() }
+        .key(tab.el_key("pdf-find-bar"))
+        .w_full()
+        .px(if stacked { 6. } else { 10. })
+        .py(5.)
+        .gap(if stacked { 3. } else { 6. })
+        .fill(theme.raised)
+        .border_sides([0.0, 0.0, 1.0, 0.0], theme.rule);
+    if stacked {
+        bar.child(row().w_full().child(field))
+            .child(controls.w_full().justify_between())
+    } else {
+        bar.child(field).child(controls)
+    }
 }

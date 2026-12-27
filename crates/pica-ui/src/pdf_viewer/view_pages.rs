@@ -272,7 +272,7 @@ fn build_page_row<S: 'static>(
 pub(super) enum PlaceholderKind {
     Loading,
     Cancelled,
-    Failed(String),
+    Failed(pica_pdf::PdfError),
 }
 
 pub(super) fn state_placeholder_view<S: 'static>(
@@ -319,10 +319,21 @@ pub(super) fn state_placeholder_view<S: 'static>(
                 );
         }
         PlaceholderKind::Failed(error) => {
-            let message = tr_fmt!("pdf.load_failed", error => error.clone());
+            use pica_pdf::PdfError;
+            let reason = tr(match error {
+                PdfError::OutsideWorkspace => "pdf.outside_workspace",
+                PdfError::Io(_) => "pdf.unreadable",
+                PdfError::FileTooLarge => "pdf.too_large",
+                PdfError::Encrypted => "pdf.encrypted",
+                PdfError::Empty => "pdf.empty",
+                _ => "pdf.invalid",
+            });
+            let message = tr_fmt!("pdf.load_failed", error => reason);
             box_col = box_col
                 .child(
                     text(message)
+                        .key(tab.el_key("pdf-load-error"))
+                        .help(error.to_string())
                         .font(theme.ui)
                         .color(theme.error)
                         .wrap_anywhere()
@@ -398,7 +409,8 @@ pub(super) fn goto_dialog_overlay<S: 'static>(
 
     let mut card_content = col()
         .key(tab.el_key("pdf-goto-card"))
-        .w(320.0)
+        .w_full()
+        .max_w(320.)
         .px(16.0)
         .py(14.0)
         .gap(10.0)
@@ -415,6 +427,8 @@ pub(super) fn goto_dialog_overlay<S: 'static>(
         card_content = card_content.child(
             text(err.to_owned())
                 .key(tab.el_key("pdf-goto-error"))
+                .w_full()
+                .wrap_anywhere()
                 .font(theme.detail)
                 .color(theme.error),
         );
@@ -454,8 +468,8 @@ pub(super) fn goto_dialog_overlay<S: 'static>(
     col()
         .key(tab.el_key("pdf-goto-overlay"))
         .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-        .items_center()
-        .pt(84.0)
+        .center()
+        .px(8.)
         .child(
             el().key(tab.el_key("pdf-goto-scrim"))
                 .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))

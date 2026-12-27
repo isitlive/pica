@@ -238,6 +238,7 @@ pub(super) fn render_surface(
                 .child(crate::pdf_viewer::view::<WorkbenchState>(
                     pdf,
                     theme,
+                    estimated_pane_width(window, pane_slot),
                     move |s| {
                         s.windows
                             .get(k_get.as_str())

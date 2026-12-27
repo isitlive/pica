@@ -1504,6 +1504,39 @@ status:
     zh-CN: "文件监听"
 
 pdf:
+  outside_workspace:
+    en: "The file is outside this workspace."
+    zh-CN: "文件不在当前工作区内。"
+  unreadable:
+    en: "Check that the file still exists and can be read."
+    zh-CN: "请检查文件是否存在并允许读取。"
+  too_large:
+    en: "The file exceeds the size limit."
+    zh-CN: "文件超过大小限制。"
+  encrypted:
+    en: "Password-protected files are unsupported."
+    zh-CN: "暂不支持受密码保护的文件。"
+  empty:
+    en: "The file contains no pages."
+    zh-CN: "文件中没有页面。"
+  invalid:
+    en: "The file is damaged or uses an unsupported format."
+    zh-CN: "文件已损坏或格式不受支持。"
+  fit_width_short:
+    en: "Width"
+    zh-CN: "适宽"
+  fit_page_short:
+    en: "Page"
+    zh-CN: "整页"
+  link_short:
+    en: "Link"
+    zh-CN: "链接"
+  previous_page:
+    en: "Previous page"
+    zh-CN: "上一页"
+  next_page:
+    en: "Next page"
+    zh-CN: "下一页"
   loading:
     en: "Loading PDF…"
     zh-CN: "正在加载 PDF…"

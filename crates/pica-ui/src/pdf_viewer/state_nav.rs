@@ -24,7 +24,10 @@ impl PdfTabState {
         }
     }
 
-    pub(super) fn apply_load_outcome(&mut self, outcome: Result<Option<PdfDocument>, String>) {
+    pub(super) fn apply_load_outcome(
+        &mut self,
+        outcome: Result<Option<PdfDocument>, pica_pdf::PdfError>,
+    ) {
         self.page_texts.clear();
         self.positioned_texts.clear();
         self.page_links.clear();
