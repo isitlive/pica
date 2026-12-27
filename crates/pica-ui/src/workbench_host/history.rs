@@ -25,20 +25,12 @@ pub(crate) fn open_local_history_dialog(state: &mut WorkbenchState, window_key: 
         );
         let window = &mut *ctx.window;
         let _ = window.sub.local_history.drain_updates();
+        window
+            .sub
+            .local_history
+            .capture_opened(&rel_path, &live_rope);
         if window.sub.local_history.is_disk_backed() {
-            window
-                .sub
-                .local_history
-                .ensure_baseline_rope_async(&rel_path, live_rope.clone());
             window.sub.local_history.request_load_async(&rel_path);
-        } else if live_rope.len() <= crate::local_history::MAX_SNAPSHOT_BYTES
-            && window.sub.local_history.snapshots(&rel_path).is_empty()
-        {
-            let live_text = live_rope.to_string();
-            window
-                .sub
-                .local_history
-                .ensure_baseline(&rel_path, &live_text);
         }
         let selected = window
             .sub
@@ -64,7 +56,7 @@ fn record_history_rope(
     if rope.len() > crate::local_history::MAX_SNAPSHOT_BYTES {
         return false;
     }
-    if window.sub.local_history.is_disk_backed() {
+    if window.sub.local_history.uses_worker() {
         return window
             .sub
             .local_history

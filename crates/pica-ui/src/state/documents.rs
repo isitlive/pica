@@ -25,6 +25,22 @@ impl WindowViewMut<'_> {
         }
     }
 
+    // Both directly opened and asynchronously attached documents need a
+    // baseline before the first edit. Disk stores enqueue the original rope
+    // ahead of save completion in the same FIFO worker.
+    fn capture_opened_version(&mut self, id: DocumentId) {
+        let Some(path) = self.workspace.document_path(id) else {
+            return;
+        };
+        let Some(doc) = self.workspace.document(id) else {
+            return;
+        };
+        self.window
+            .sub
+            .local_history
+            .capture_opened(path.as_str(), doc.text());
+    }
+
     /// Opens and activates a Markdown document inside this window.
     /// Reopening an already open document activates its existing tab.
     ///
@@ -60,24 +76,7 @@ impl WindowViewMut<'_> {
             .sub
             .files_panel
             .sync_open_documents(self.workspace);
-        if let (Some(rel), Some(doc)) = (
-            self.workspace.document_path(id),
-            self.workspace.document(id),
-        ) {
-            let rel_path = rel.as_str().to_owned();
-            if self.window.sub.local_history.is_disk_backed() {
-                self.window
-                    .sub
-                    .local_history
-                    .ensure_baseline_rope_async(&rel_path, doc.text().clone());
-            } else {
-                let content = doc.text().to_string();
-                self.window
-                    .sub
-                    .local_history
-                    .ensure_baseline(&rel_path, &content);
-            }
-        }
+        self.capture_opened_version(id);
         self.sync_table_menu(id);
         Ok(id)
     }
@@ -90,6 +89,7 @@ impl WindowViewMut<'_> {
         self.window.clear_pointer_gesture();
         self.clear_vertical_goal();
         let id = self.window.pane.attach_open_document(self.workspace, id)?;
+        self.capture_opened_version(id);
         self.window.status = None;
         self.window
             .sub

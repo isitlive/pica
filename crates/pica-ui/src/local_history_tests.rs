@@ -658,3 +658,29 @@ fn unchanged_history_shows_the_version_without_redundant_diff_controls() {
     assert!(!rt.has_key("history-diff-mode-group"));
     assert!(!rt.has_key("history-restore-full-btn"));
 }
+
+#[test]
+fn interactive_open_captures_original_before_first_save_even_without_viewing_history() {
+    use crate::state::MAIN_WINDOW_KEY;
+    let mut rt = crate::test_support::TestWorkbench::new()
+        .with_file("before.md", "原始文档\n")
+        .boot((960., 640.), false);
+    rt.update(|s, tx| {
+        crate::workbench_host::open_workspace_path(s, MAIN_WINDOW_KEY, "before.md", false, tx)
+            .unwrap();
+    });
+    let store = &mut rt.main_win_mut().sub.local_history;
+    assert_eq!(store.snapshots("before.md")[0].content, "原始文档\n");
+    assert!(store.record_rope_async(
+        "before.md",
+        Rope::from("after"),
+        HistoryReason::Saved,
+        false
+    ));
+    store.flush_for_test();
+    let entries = store.snapshots("before.md");
+    assert_eq!(entries.len(), 2);
+    assert_eq!(entries[0].content, "after");
+    assert_eq!(entries[1].reason, HistoryReason::Opened);
+    assert_eq!(entries[1].content, "原始文档\n");
+}
