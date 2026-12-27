@@ -569,16 +569,16 @@ fn preview_block_row(
     let gutter_child = if let Some(level) = merged_badge {
         heading_pill(if level == 1 { "H1" } else { "H2" }, theme)
     } else {
-        let alpha = match typo.live_line_numbers {
-            LiveLineNumbersMode::SubtleAlways => 0.45,
-            LiveLineNumbersMode::FocusHover => 0.24,
-            LiveLineNumbersMode::Off => 0.0,
-        };
-        text(line_no.to_string())
+        let number = text(line_no.to_string())
             .font(theme.mono_xs)
-            .color(theme.muted.alpha(alpha))
+            .color(theme.muted)
             .shrink_by(0.0)
-            .a11y_hidden()
+            .a11y_hidden();
+        if typo.live_line_numbers == LiveLineNumbersMode::FocusHover {
+            number.group_opacity(0., 1.)
+        } else {
+            number
+        }
     };
     row()
         .w_full()

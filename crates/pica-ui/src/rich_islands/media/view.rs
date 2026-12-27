@@ -373,7 +373,7 @@ pub(crate) fn media_island_view_scoped<S: 'static>(
                             .w_full()
                             .min_w(0.0)
                             .font(theme.mono_xs)
-                            .color(theme.muted.alpha(0.68))
+                            .color(theme.muted)
                             .truncate()
                             .a11y_hidden(),
                     );

@@ -53,7 +53,7 @@ pub(super) fn render_aligned_block_row(
             .child(left.unwrap_or_else(|| {
                 text(format!("（{}）", crate::i18n::tr("review.block_added")))
                     .font(theme.caption)
-                    .color(theme.muted.alpha(0.75))
+                    .color(theme.muted)
             }));
         let right_slot = col()
             .grow(1.0)
@@ -64,7 +64,7 @@ pub(super) fn render_aligned_block_row(
             .child(right.unwrap_or_else(|| {
                 text(format!("（{}）", crate::i18n::tr("review.block_deleted")))
                     .font(theme.caption)
-                    .color(theme.muted.alpha(0.75))
+                    .color(theme.muted)
             }));
         row()
             .w_full()
@@ -298,7 +298,7 @@ pub(super) fn render_visual_code(
             .child(
                 text(format!("{:>3}", idx + 1))
                     .font(env.theme.mono_xs)
-                    .color(env.theme.muted.alpha(0.70))
+                    .color(env.theme.muted)
                     .shrink_by(0.0),
             )
             .child(

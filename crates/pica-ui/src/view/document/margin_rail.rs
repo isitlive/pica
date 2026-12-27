@@ -152,9 +152,9 @@ pub(in crate::view) fn wrap_block_with_margin_rail(
     };
     let copy_ref = format!("{doc_ref}:{start_line}");
     let range_desc = if end_line > start_line {
-        format!("Lines {start_line}–{end_line}")
+        crate::i18n::tr_fmt!("editor.line_range",first=>start_line,last=>end_line)
     } else {
-        format!("Line {start_line}")
+        crate::i18n::tr_fmt!("editor.line_number",line=>start_line)
     };
     let a11y_label = format!("{range_desc} ({copy_ref})");
 

@@ -80,7 +80,7 @@ impl LauncherCtx<'_> {
                     .label(crate::i18n::tr("welcome.launcher_search_placeholder"))
                     .placeholder(
                         crate::i18n::tr("welcome.launcher_search_placeholder"),
-                        theme.muted.alpha(0.8),
+                        theme.muted,
                     )
                     .single_line()
                     .autofocus()
@@ -310,7 +310,7 @@ impl LauncherCtx<'_> {
                         text(crate::i18n::tr("welcome.workspaces_empty"))
                             .key("welcome-recent-empty")
                             .font(theme.detail)
-                            .color(theme.muted.alpha(0.85))
+                            .color(theme.muted)
                             .wrap_anywhere(),
                     )
             });

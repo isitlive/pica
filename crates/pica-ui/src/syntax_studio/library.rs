@@ -123,7 +123,7 @@ fn style_presets_section<S: 'static>(
         sec = sec.child(
             text(tr("syntax_studio.builtin_global_only_short"))
                 .font(theme.micro)
-                .color(theme.muted.alpha(0.85))
+                .color(theme.muted)
                 .w_full()
                 .min_w(0.0)
                 .wrap_anywhere(),

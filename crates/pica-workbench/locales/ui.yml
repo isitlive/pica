@@ -416,6 +416,12 @@ editor:
   copied_code:
     en: "Copied"
     zh-CN: "已复制"
+  line_number:
+    en: "Line %{line}"
+    zh-CN: "第 %{line} 行"
+  line_range:
+    en: "Lines %{first}–%{last}"
+    zh-CN: "第 %{first} 至 %{last} 行"
   line_ref_copied:
     en: "Copied line reference %{ref}"
     zh-CN: "已复制行锚点 %{ref}"

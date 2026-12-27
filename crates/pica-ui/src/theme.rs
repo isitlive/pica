@@ -1071,12 +1071,14 @@ mod tests {
                             );
                         }
                     }
-                    // Outline secondary text (muted) must also remain comfortably legible over canvas/paper.
+                }
+                // Small labels appear on both document and window surfaces.
+                for surface in [theme.canvas, theme.paper, theme.raised, theme.sunken] {
                     let muted_fg = composite_over(theme.muted, surface);
                     let muted_ratio = wcag_contrast(muted_fg, surface);
                     assert!(
-                        muted_ratio >= 4.2,
-                        "muted ink (dark={dark}, palette={palette:?}) contrast {muted_ratio:.2} < 4.2"
+                        muted_ratio >= 4.5,
+                        "muted ink (dark={dark}, palette={palette:?}) contrast {muted_ratio:.2} < 4.5"
                     );
                 }
             }

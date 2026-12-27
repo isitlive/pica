@@ -45,8 +45,8 @@ impl ResolvedLineRules {
             details_rail_thickness: 2.0,
             details_indent: 14.0,
             details_rail_color: theme.rule.alpha(0.60),
-            rail_line_ink_subtle: theme.muted.alpha(if theme.dark { 0.44 } else { 0.46 }),
-            rail_line_ink_active: theme.ink.alpha(0.78),
+            rail_line_ink_subtle: theme.muted,
+            rail_line_ink_active: theme.ink,
             rail_bookmark_ink: theme.accent,
         }
     }

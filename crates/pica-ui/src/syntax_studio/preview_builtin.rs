@@ -376,7 +376,7 @@ fn code_sample(sheet: &DocumentStyleSheet, theme: WorkbenchTheme) -> El {
                     .child(
                         text("1\n2\n3")
                             .font(cb.font)
-                            .color(theme.muted.alpha(0.60))
+                            .color(theme.muted)
                             .a11y_hidden(),
                     ),
             )

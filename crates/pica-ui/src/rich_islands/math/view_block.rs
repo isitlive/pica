@@ -282,7 +282,7 @@ pub(super) fn build_floating_preview_tag(tag: &str, tag_w: f32, theme: Workbench
                 .max_w(tag_w)
                 .min_w(0.0)
                 .font(rune::TextStyle::new(12.5, 440.0).lh(16.0).mono())
-                .color(theme.muted.alpha(0.88))
+                .color(theme.muted)
                 .truncate()
                 .a11y_hidden(),
         )
@@ -523,7 +523,7 @@ pub(super) fn block_math_element_impl(
                 .child(
                     text(tag.to_owned())
                         .font(rune::TextStyle::new(12.5, 440.0).lh(16.0).mono())
-                        .color(theme.muted.alpha(0.88))
+                        .color(theme.muted)
                         .truncate()
                         .a11y_hidden(),
                 );
