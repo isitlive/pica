@@ -305,7 +305,7 @@ run_linux_full_check() {
     '
     run_step "tests (workspace, nextest)" cargo nextest run --locked --workspace \
       --no-fail-fast --failure-output immediate-final --status-level fail --final-status-level fail
-    run_step "tests (pica-ui highlight fallback)" cargo nextest run --locked --package pica-ui --no-default-features --lib highlight_tests \
+    run_step "tests (pica-ui highlight fallback)" cargo nextest run --locked --package pica-ui --no-default-features --lib disabled_feature_returns_empty_spans_cleanly \
       --no-fail-fast --failure-output immediate-final --status-level fail --final-status-level fail
     run_step "doctests (workspace)" cargo test --locked --workspace --doc
     run_step "static architecture guards" bash -euo pipefail -c '

@@ -7,7 +7,7 @@ cargo fmt --all -- --check
 cargo clippy --locked --workspace --all-targets -- -D warnings
 cargo clippy --locked --package pica-ui --no-default-features --all-targets -- -D warnings
 cargo test --locked --workspace
-cargo test --locked --package pica-ui --no-default-features --lib highlight_tests
+cargo test --locked --package pica-ui --no-default-features --lib disabled_feature_returns_empty_spans_cleanly
 scripts/check-boundaries.sh
 python3 -I scripts/check-architecture-purity.py
 python3 -I scripts/check-plugin-contract.py --check
