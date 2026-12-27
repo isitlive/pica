@@ -149,6 +149,21 @@ Pica 的 20 个 Workspace Crate 保持严格单向依赖。首页只保留最重
 
 架构约束由测试和脚本机械守护：除单一隔离的平台输入源叶子 Crate `pica-input-source` 外，其余 19 个 Crate 均强制禁止 `unsafe`；禁止第二套 Markdown 解析器，增量解析必须与全量解析等价，仅桌面层允许链接 Rune。详细边界、模块所有权与维护流程见[系统架构](docs/architecture.zh-CN.md)和[维护与 UI 自查指南](docs/maintenance-and-ui-check.zh-CN.md)。
 
+## GitHub Actions 与自动发布
+
+当前仓库仅保留 4 个职责清晰的工作流（均遵循第一性原理精简，不在每次 `push` / PR 上空跑）：
+
+| 工作流 | 触发条件 | 作用与关键情况 |
+| --- | --- | --- |
+| [CI](.github/workflows/ci.yml) (`ci.yml`) | 每日定时（UTC `18:00` / 北京时间 `02:00`）、推送 `v*` 标签、手动触发 | 并行执行 Linux 全量门禁（[scripts/check.sh](scripts/check.sh) + 脚本单测）、Windows 平台检查，以及 macOS 检查（ARM64 优先，排队超时或不可用自动回退 Intel 交叉检查） |
+| [Desktop release matrix](.github/workflows/desktop-release.yml) (`desktop-release.yml`) | 推送 `v*` 标签、手动触发 | 先跑一次 `preflight` 校验，再并行构建并验收 6 个三端安装包及 `.sha256`（macOS `arm64` 排队超时自动回退 Intel 交叉编译）；仅 `v*` 标签会公开 GitHub Release 并触发 Homebrew Tap 更新，手动触发只打包验证不发布 |
+| [macOS ARM64 worker](.github/workflows/macos-arm-worker.yml) (`macos-arm-worker.yml`) | 仅 `workflow_dispatch`（由 `ci.yml` / `desktop-release.yml` 通过 [scripts/macos_arm_dispatch.py](scripts/macos_arm_dispatch.py) 自动调用） | 在 Apple Silicon（`macos-15`）上执行 `ci`（原生检查 + Intel 交叉检查）或 `release`（原生打包验收 `arm64` DMG） |
+| [Docs Site](.github/workflows/docs-site.yml) (`docs-site.yml`) | 推送 `main` 且修改 `website/**`、[scripts/install-macos.sh](scripts/install-macos.sh) 或工作流本身、手动触发 | 同步 `install-macos.sh`、构建 VitePress 文档站并部署至 GitHub Pages |
+
+- **为什么不是每次 push/PR 都跑 CI**：日常开发由本地 `RUST_TEST_THREADS=4 bash scripts/check.sh` 兜底，云端仅在每日定时、发版打 tag 或手动触发时跑三端，节省 runner 队列与分钟数。
+- **macOS ARM64 自动降级机制**：`ci.yml`（默认等 480 秒）与 `desktop-release.yml`（默认等 600 秒）优先派发 Apple Silicon runner；若排队超时、配额不可用或基础设施取消，自动取消该 worker 并降级到 `macos-15-intel` 执行 `aarch64-apple-darwin` 交叉检查 / 交叉编译（并用 `lipo -archs` 核验架构）。
+- **发版保护与 Homebrew 同步**：手动触发 `desktop-release.yml` 只做全平台打包与校验，不会改写正式 Release；推 `v*` 标签前需确保与 `Cargo.toml` 版本一致，未配置 `HOMEBREW_TAP_TOKEN` 时不报错失败，由 `isitlive/homebrew-tap` 定时自动同步。
+
 ## 文档导航
 
 | 我想了解… | 文档 |
