@@ -263,6 +263,9 @@ menu:
   format:
     en: "Format"
     zh-CN: "格式"
+  selection_more:
+    en: "More selection actions"
+    zh-CN: "更多选区操作"
   heading:
     en: "Heading"
     zh-CN: "标题"

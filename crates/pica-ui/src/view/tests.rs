@@ -451,6 +451,130 @@ fn selection_actions_share_shortcuts_and_respect_read_only_mode() {
 }
 
 #[test]
+fn selection_bar_stays_inside_the_active_pane_when_selection_or_width_changes() {
+    let mut rt = TestWorkbench::new()
+        .with_file(
+            "note.md",
+            "清晨六点，码头的早餐铺已经亮了灯。\n\n渡船出发。\n",
+        )
+        .open_markdown("note.md")
+        .live()
+        .boot_strict((1200., 800.), true);
+    let id = rt.active_doc();
+    rt.focus_editor();
+    rt.press_key(Key::Home);
+    rt.settle();
+    let check_bar = |rt: &TestRuntime| {
+        let [x, y, w, h] = rt.element_rect(&rt.main_win().active_scroll_key());
+        let [bx, by, bw, bh] = rt.element_rect("selection-formatting-bar");
+        assert!(
+            bx > x && bx + bw < x + w && by > y && by + bh < y + h,
+            "bar {bx} {by} {bw} {bh} outside pane {x} {y} {w} {h}"
+        );
+        assert!((bx + bw / 2. - x - w / 2.).abs() < 1.);
+        assert!(y + h - by - bh < bh);
+        rt.element_rect("selection-bold")
+    };
+    rt.press(shift_key(Key::Right));
+    rt.settle();
+    let first = check_bar(&rt);
+    rt.press(shift_key(Key::Right));
+    rt.settle();
+    assert_eq!(first, check_bar(&rt));
+    rt.press_key(Key::Left);
+    rt.press_cmd('\\');
+    rt.settle();
+    rt.press(shift_key(Key::Right));
+    rt.settle();
+    check_bar(&rt);
+    rt.resize_settled((640., 640.), 1.);
+    let button = check_bar(&rt);
+    assert!(!rt.has_key("selection-code"));
+    rt.pointer_click("selection-headings-toggle");
+    rt.settle();
+    assert_eq!(button, check_bar(&rt));
+    assert!(rt.has_key("selection-code") && rt.has_key("format-h6"));
+    let selected = rt.selection(id);
+    rt.press_key(Key::Escape);
+    rt.settle();
+    assert_eq!(button, check_bar(&rt));
+    assert!(!rt.has_key("format-h6"));
+    assert_eq!(rt.selection(id), selected);
+    rt.pointer_click("selection-headings-toggle");
+    rt.settle();
+    rt.pointer_click("selection-bold");
+    rt.settle();
+    assert!(rt.doc_text(id).contains("**清**晨"));
+    assert!(!rt.has_key("format-h6"));
+}
+
+#[test]
+fn selection_bar_steps_aside_for_inline_ime_composition() {
+    let mut rt = TestWorkbench::new()
+        .with_file("note.md", "渡轮手记")
+        .open_markdown("note.md")
+        .live()
+        .boot_ime_app((920., 640.), false);
+    rt.focus_editor();
+    rt.select_range(0.."渡轮".len());
+    rt.settle();
+    assert!(rt.has_key("selection-formatting-bar"));
+    rt.ime_frame(rune::Ime::Enabled);
+    rt.ime_frame(rune::Ime::Preedit("du".to_owned(), None, Vec::new()));
+    rt.settle();
+    assert!(!rt.has_key("selection-formatting-bar"));
+    rt.ime_frame(rune::Ime::Preedit(String::new(), None, Vec::new()));
+    rt.settle();
+    assert_eq!(rt.active_text(), "渡轮手记");
+}
+
+#[test]
+fn selection_bar_leaves_the_selected_line_visible_including_at_the_end_of_reading() {
+    let tail = "把返程的船票夹进书里。";
+    let md = "清晨六点，码头的早餐铺已经亮了灯。\n\n".repeat(18) + tail;
+    let start = md.len() - tail.len();
+    let end = start + "把返程的船票".len();
+    for reading in [false, true] {
+        let wb = TestWorkbench::new()
+            .with_file("note.md", &md)
+            .open_markdown("note.md");
+        let mut rt = if reading { wb.reading() } else { wb.live() }.boot_strict((930., 620.), true);
+        if !reading {
+            rt.focus_editor();
+        }
+        let id = rt.active_doc();
+        let [_, y, _, h] = rt.element_rect("document-scroll");
+        let [_, ty, _, th] = rt
+            .elements()
+            .iter()
+            .find(|e| e.text.as_deref() == Some(tail))
+            .unwrap()
+            .rect;
+        let offset = ty + th - (y + h - 3.);
+        rt.with_tx(|_, tx| tx.scroll_to_instant("document-scroll", 0., offset));
+        rt.settle();
+        let check = |rt: &TestRuntime| {
+            let [_, by, _, _] = rt.element_rect("selection-formatting-bar");
+            let (_, row_y) = rt.find(SELECTION_MARK).unwrap();
+            assert!(
+                row_y >= y && row_y + th / 2. < by,
+                "reading={reading}, line {row_y} (height {th}), bar {by}"
+            );
+            assert_eq!(rt.selection(id), (start, end));
+        };
+        rt.select_range(start..end);
+        rt.settle();
+        check(&rt);
+        if !reading {
+            rt.pointer_click("selection-headings-toggle");
+            rt.settle();
+            check(&rt);
+        }
+        assert_eq!(rt.doc_text(id), md);
+    }
+}
+
+#[test]
 fn selection_bar_real_mouse_press_hold_and_release_executes_actions() {
     let md = "# Title\n\n第一行背景文字\n\n第二行背景文字\n\n探索率与奖励\n\n第四行背景文字\n";
     let mut rt = TestWorkbench::new()
