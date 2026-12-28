@@ -13,35 +13,81 @@ fn format_relative_age(created_at_secs: u64, now_secs: u64) -> String {
     }
 }
 
-/// Renders the Local History Timeline & Three-View Editorial Diff modal overlay.
+/// Renders the unified Local History Timeline & Published Artifacts (`#425`) modal overlay.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn local_history_overlay_view<S: 'static>(
     doc_title: &str,
-    live: (pica_workspace::DocumentId, &DocumentSession),
+    live: Option<(pica_workspace::DocumentId, &DocumentSession)>,
     timeline: (&LocalHistoryStore, &str),
+    artifacts: &ArtifactHistoryHost,
     viewport_width: f32,
     ui: &LocalHistoryUiState,
     read_only: bool,
     theme: WorkbenchTheme,
+    get_artifacts: impl Fn(&S) -> &ArtifactHistoryHost + Clone + 'static,
     on_dismiss: impl Fn(&mut S, &mut Tx) + 'static,
     on_action: impl Fn(&mut S, HistoryAction, &mut Tx) + Clone + 'static,
+    on_artifact: impl Fn(&mut S, ArtifactCommand, &mut Tx) + Clone + 'static,
 ) -> El {
     let kit = theme.kit();
     let now_secs = now_unix_secs();
     let (store, path) = timeline;
     let rows = store.rows(path);
     let selected_id = ui.selected_id.or_else(|| rows.first().map(|s| s.id));
-    let (id, doc) = live;
-    let prepared = ui
-        .ready(id, doc.revision())
-        .filter(|p| p.target.snapshot == selected_id.unwrap_or_default());
-    let large = doc.text().len() > MAX_SNAPSHOT_BYTES;
+    let prepared = live.and_then(|(id, doc)| {
+        ui.ready(id, doc.revision())
+            .filter(|p| p.target.snapshot == selected_id.unwrap_or_default())
+    });
+    let large = live.is_some_and(|(_, doc)| doc.text().len() > MAX_SNAPSHOT_BYTES);
     let narrow = viewport_width < 770.;
     let rail_width = if narrow { 166. } else { 216. };
+    let has_doc = live.is_some();
+    let active_tab = if has_doc {
+        ui.source_tab
+    } else {
+        HistorySourceTab::Published
+    };
 
     let act_close_btn = on_action.clone();
     let act_esc = on_action.clone();
     let act_manual = on_action.clone();
+
+    let tab_btn = |tab: HistorySourceTab, key: &'static str, label: String, disabled: bool| {
+        let act = on_action.clone();
+        action_chip_tx(
+            key,
+            label,
+            Tone::Neutral,
+            active_tab == tab,
+            disabled,
+            theme,
+            move |s: &mut S, tx| act(s, HistoryAction::SetSourceTab(tab), tx),
+        )
+    };
+    let source_tabs = row()
+        .key("history-source-tabs")
+        .padding(2.0)
+        .gap(2.0)
+        .radius(6.0)
+        .fill(theme.sunken)
+        .child(tab_btn(
+            HistorySourceTab::All,
+            "history-tab-all",
+            tr("history.tab_all"),
+            !has_doc,
+        ))
+        .child(tab_btn(
+            HistorySourceTab::Local,
+            "history-tab-local",
+            tr("history.tab_local"),
+            !has_doc,
+        ))
+        .child(tab_btn(
+            HistorySourceTab::Published,
+            "history-tab-published",
+            tr("history.tab_published"),
+            false,
+        ));
 
     let mode_btn = |mode: HistoryDiffMode, key: &'static str, label: String| {
         let act = on_action.clone();
@@ -106,17 +152,20 @@ pub(crate) fn local_history_overlay_view<S: 'static>(
         title = title.children(modes.take());
     }
     let title = title
-        .children((!large).then(|| {
-            action_chip_tx(
-                "history-save-snapshot-btn",
-                tr("history.save_snapshot"),
-                Tone::Accent,
-                true,
-                false,
-                theme,
-                move |s: &mut S, tx| act_manual(s, HistoryAction::SaveManualSnapshot, tx),
-            )
-        }))
+        .child(source_tabs.shrink_by(0.))
+        .children(
+            (!large && has_doc && active_tab != HistorySourceTab::Published).then(|| {
+                action_chip_tx(
+                    "history-save-snapshot-btn",
+                    tr("history.save_snapshot"),
+                    Tone::Accent,
+                    true,
+                    false,
+                    theme,
+                    move |s: &mut S, tx| act_manual(s, HistoryAction::SaveManualSnapshot, tx),
+                )
+            }),
+        )
         .child(icon_button_tx(
             "history-close-btn",
             "×",
@@ -133,14 +182,21 @@ pub(crate) fn local_history_overlay_view<S: 'static>(
         .py(10.)
         .gap(6.)
         .child(title)
-        .children(modes.map(|m| row().w_full().justify_center().child(m)))
-        .children((large && !rows.is_empty()).then(|| {
-            text(tr("history.too_large"))
-                .w_full()
-                .wrap_anywhere()
-                .font(theme.caption)
-                .color(theme.muted)
-        }));
+        .children(
+            (active_tab != HistorySourceTab::Published)
+                .then_some(modes)
+                .flatten()
+                .map(|m| row().w_full().justify_center().child(m)),
+        )
+        .children(
+            (large && !rows.is_empty() && active_tab != HistorySourceTab::Published).then(|| {
+                text(tr("history.too_large"))
+                    .w_full()
+                    .wrap_anywhere()
+                    .font(theme.caption)
+                    .color(theme.muted)
+            }),
+        );
 
     let mut rail_rows = col().w_full().gap(4.0).padding(8.0);
     for snap in rows.iter() {
@@ -228,6 +284,39 @@ pub(crate) fn local_history_overlay_view<S: 'static>(
                                 .shrink_by(0.)
                         })),
                 ),
+        );
+    }
+
+    if active_tab == HistorySourceTab::All && !artifacts.summaries.is_empty() {
+        let act_pub = on_action.clone();
+        rail_rows = rail_rows.child(
+            col()
+                .w_full()
+                .pt(8.0)
+                .mt(4.0)
+                .gap(4.0)
+                .border_sides([1.0, 0.0, 0.0, 0.0], theme.rule.alpha(0.55))
+                .child(
+                    text(tr("history.tab_published"))
+                        .font(theme.caption)
+                        .color(theme.muted)
+                        .px(4.0),
+                )
+                .child(action_chip_tx(
+                    "history-all-open-published",
+                    format!("{} ({})", tr("artifacts.title"), artifacts.summaries.len()),
+                    Tone::Neutral,
+                    false,
+                    false,
+                    theme,
+                    move |s: &mut S, tx| {
+                        act_pub(
+                            s,
+                            HistoryAction::SetSourceTab(HistorySourceTab::Published),
+                            tx,
+                        );
+                    },
+                )),
         );
     }
 
@@ -391,6 +480,22 @@ pub(crate) fn local_history_overlay_view<S: 'static>(
         .child(stage_scroll)
         .child(restore_footer);
 
+    let body = if active_tab == HistorySourceTab::Published {
+        super::artifact_view::published_artifacts_stage(
+            artifacts,
+            narrow,
+            theme,
+            get_artifacts,
+            on_artifact,
+        )
+    } else {
+        row()
+            .w_full()
+            .grow(1.0)
+            .min_h(0.0)
+            .children((!rows.is_empty()).then_some(left_rail))
+            .child(right_stage)
+    };
     let panel = col()
         .on_key(move |s: &mut S, ev: &KeyEvent, tx| {
             if matches!(ev.key, Key::Escape) {
@@ -401,14 +506,7 @@ pub(crate) fn local_history_overlay_view<S: 'static>(
             }
         })
         .child(header)
-        .child(
-            row()
-                .w_full()
-                .grow(1.0)
-                .min_h(0.0)
-                .children((!rows.is_empty()).then_some(left_rail))
-                .child(right_stage),
-        );
+        .child(body);
 
     let label = tr("history.title");
     let card = crate::theme::frosted_surface(

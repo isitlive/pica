@@ -345,6 +345,7 @@ fn dismiss_overlay_kind(w: &mut WindowState, kind: crate::ui_layers::OverlayKind
         | OverlayKind::LocationSiblings
         | OverlayKind::BookmarksPopover
         | OverlayKind::ImagePropsPopover
+        | OverlayKind::StatsPopover
         | OverlayKind::DefinitionPopover
         | OverlayKind::QuickFixPopover
         | OverlayKind::ReviewChangesList
@@ -359,6 +360,7 @@ fn dismiss_overlay_kind(w: &mut WindowState, kind: crate::ui_layers::OverlayKind
         }
         OverlayKind::HistoryModal => {
             w.sub.history_ui.dismiss();
+            w.sub.artifacts.set_visible(false, None);
         }
         OverlayKind::GlossaryBrowser => {
             w.sub.glossary_browser.close();
@@ -371,6 +373,9 @@ fn dismiss_overlay_kind(w: &mut WindowState, kind: crate::ui_layers::OverlayKind
         }
         OverlayKind::NotificationCenter => {
             w.sub.notifications.set_open(false);
+        }
+        OverlayKind::TaskCenter => {
+            w.sub.tasks.set_open(false);
         }
         OverlayKind::PublishCenter => {
             w.sub.publish_sidebar.close();
@@ -419,6 +424,7 @@ pub(crate) fn action_chord_allowed(
         if tx.text_focused()
             || !w.editor_focused
             || w.has_blocking_overlay()
+            || crate::workbench_chrome::is_primary_overlay_open(w)
             || crate::workbench_chrome::effective_surface(w)
                 != crate::workbench_host::ActiveSurface::Document
         {
@@ -432,11 +438,15 @@ pub(crate) fn action_chord_allowed(
 pub(crate) fn dispatch_insert_pdf_page_link(state: &mut WorkbenchState, key: &str, tx: &mut Tx) {
     let target = state.windows.get(key).and_then(|w| {
         let active_slot = w.sub.dock.active_pane;
-        let active_pdf = match crate::workbench_chrome::effective_surface(w) {
-            crate::workbench_host::ActiveSurface::Pdf(ref path) => {
-                Some((active_slot, path.clone()))
+        let active_pdf = if crate::workbench_chrome::is_primary_overlay_open(w) {
+            None
+        } else {
+            match crate::workbench_chrome::effective_surface(w) {
+                crate::workbench_host::ActiveSurface::Pdf(ref path) => {
+                    Some((active_slot, path.clone()))
+                }
+                _ => None,
             }
-            _ => None,
         };
         let (slot, pdf_path) = active_pdf.or_else(|| {
             w.sub
@@ -480,8 +490,9 @@ pub(crate) fn action_available(state: &WorkbenchState, key: &str, action: &str) 
     }
     if action == actions::TABLE_OPERATIONS_ID {
         return state.view(Some(key)).is_some_and(|view| {
-            crate::workbench_chrome::effective_surface(view.window)
-                == crate::workbench_host::ActiveSurface::Document
+            !crate::workbench_chrome::is_primary_overlay_open(view.window)
+                && crate::workbench_chrome::effective_surface(view.window)
+                    == crate::workbench_host::ActiveSurface::Document
                 && view.active_document().is_some_and(|id| {
                     view.document_path(id)
                         .is_some_and(pica_workspace::WorkspacePath::is_markdown)

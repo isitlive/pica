@@ -266,13 +266,13 @@ fn stale_recorders_and_hidden_filters_do_not_capture_navigation() {
     p.sync_active_section_for_search();
     assert!(!p.is_recording_shortcut());
     assert_eq!(p.effective_section(), Some(SettingsSection::Plugins));
-    p.set_active_section(SettingsSection::Statistics);
-    assert_eq!(p.effective_section(), Some(SettingsSection::Statistics));
+    p.set_active_section(SettingsSection::Files);
+    assert_eq!(p.effective_section(), Some(SettingsSection::Files));
     assert!(p.search_query().is_empty());
     p.search_edit().replace_text("invalid-no-matches");
     p.set_open(false);
     p.set_open(true);
-    assert_eq!(p.effective_section(), Some(SettingsSection::Statistics));
+    assert_eq!(p.effective_section(), Some(SettingsSection::Files));
 }
 
 struct App {
@@ -356,10 +356,10 @@ fn invalid_delay_is_revealed_on_save_and_does_not_block_other_autosave_modes() {
         .auto_save_delay
         .edit_mut()
         .replace_text("1.5");
-    p.search_edit().replace_text("appearance");
+    p.search_edit().replace_text("general");
     let mut rt = runtime(p);
-    assert!(has_live_key(&rt, SETTINGS_SAVE_KEY));
-    rt.click(SETTINGS_SAVE_KEY);
+    assert!(!rt.state.panel.save());
+    rt.state.panel.set_active_section(SettingsSection::Files);
     settle(&mut rt);
     assert!(has_live_key(&rt, "settings-autosave-delay-ms-error"));
     assert!(element(&rt, "settings-autosave-delay-ms/value/input").focused);
@@ -379,7 +379,7 @@ fn view_selects_dark_saves_and_repaints_with_rune_tokens() {
     let mut runtime = runtime(panel("main", &session));
     assert_eq!(
         runtime.state.panel.active_section(),
-        SettingsSection::Appearance
+        SettingsSection::General
     );
     assert_eq!(element(&runtime, THEME_GROUP_KEY).role, "radiogroup");
     assert_eq!(
@@ -397,17 +397,11 @@ fn view_selects_dark_saves_and_repaints_with_rune_tokens() {
         element(&runtime, SETTINGS_PANEL_KEY).fill,
         WorkbenchTheme::new(true).canvas
     );
-    assert_eq!(session.borrow().preview_owner(), Some("main"));
-
-    runtime.click(SETTINGS_SAVE_KEY);
-    settle(&mut runtime);
     assert_eq!(
         session.borrow().settings().appearance.theme,
         ThemeSetting::Dark
     );
     assert_eq!(session.borrow().preview_owner(), None);
-    assert_eq!(runtime.state.panel.status(), Some("Settings saved."));
-    assert_eq!(element(&runtime, SETTINGS_MESSAGE_KEY).role, "status");
 }
 
 #[test]
@@ -464,9 +458,9 @@ fn view_rejects_invalid_short_text_through_rune_events() {
     assert_eq!(session.borrow().applied().typography.font_size, 16.0);
     assert_eq!(session.borrow().preview_owner(), None);
 
-    // Clicking Save with invalid text still focused rejects via pica-settings instead of
+    // Attempting to save invalid text rejects via pica-settings instead of
     // silently clamping and persisting, leaving committed settings uncorrupted.
-    runtime.click(SETTINGS_SAVE_KEY);
+    assert!(!runtime.state.panel.save());
     settle(&mut runtime);
     let message = element(&runtime, SETTINGS_MESSAGE_KEY);
     assert_eq!(message.role, "alert");
@@ -662,13 +656,14 @@ fn unified_setting_items_handle_boolean_segmented_number_field_disabled_reason_a
         rt.state.panel.draft().appearance.theme,
         ThemeSetting::System
     );
-    // Cancel reverts previewed draft without touching committed settings.
-    rt.click(SETTINGS_CANCEL_KEY);
-    settle(&mut rt);
+    // Theme changes instant-apply directly into committed settings.
     assert_eq!(
-        rt.state.panel.draft().appearance.theme,
-        Settings::default().appearance.theme
+        session.borrow().settings().appearance.theme,
+        ThemeSetting::System
     );
+    rt.state
+        .panel
+        .set_theme(Settings::default().appearance.theme);
 
     // 2. Boolean pica_switch + SegmentedControls on General.
     rt.click("settings-nav-general");
@@ -681,10 +676,10 @@ fn unified_setting_items_handle_boolean_segmented_number_field_disabled_reason_a
     assert_eq!(rt.state.panel.draft().general.show_tray_icon, !initial_tray);
     assert_eq!(
         session.borrow().settings().general.show_tray_icon,
-        initial_tray,
-        "draft preview must not mutate committed settings until Save"
+        !initial_tray,
+        "instant-apply switch must persist immediately"
     );
-    rt.click(SETTINGS_CANCEL_KEY);
+    rt.click("settings-show-tray-icon");
     settle(&mut rt);
     assert_eq!(rt.state.panel.draft().general.show_tray_icon, initial_tray);
 
@@ -775,7 +770,7 @@ fn unified_setting_items_handle_boolean_segmented_number_field_disabled_reason_a
     settle(&mut rt);
     assert!(has_live_key(&rt, "settings-font-size-error"));
     assert_eq!(session.borrow().settings().typography.font_size, 16.0);
-    rt.click(SETTINGS_CANCEL_KEY);
+    rt.state.panel.reload();
     settle(&mut rt);
     assert_eq!(rt.state.panel.draft().typography.font_size, 16.0);
     assert!(!has_live_key(&rt, "settings-font-size-error"));
@@ -897,14 +892,16 @@ fn accent_palette_and_syntax_studio_styles_preview_save_and_reset() {
     let session = session_at(&path);
     let mut p = panel("main", &session);
 
-    // Pick non-green Coral accent inside Settings → Appearance and save.
+    // Pick non-green Coral accent inside Settings → General (instant-apply).
     assert!(p.set_accent(AccentPalette::Coral));
     assert_eq!(
         session.borrow().applied().appearance.accent,
         AccentPalette::Coral
     );
-    assert!(p.dirty());
-    assert!(p.save());
+    assert_eq!(
+        session.borrow().settings().appearance.accent,
+        AccentPalette::Coral
+    );
     assert!(!p.dirty());
 
     // Edit built-in Strong + H2 styles in SyntaxStudioState and persist via SettingsSession.

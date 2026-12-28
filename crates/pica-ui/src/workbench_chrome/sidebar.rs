@@ -36,7 +36,8 @@ pub(crate) fn sidebar_view(
                 .iter()
                 .map(|n| (n.rel_path.clone(), n.title.clone()))
                 .collect();
-            let gallery_active_folder = (effective_surface(window) == ActiveSurface::FolderBrowser
+            let gallery_active_folder = (!is_primary_overlay_open(window)
+                && effective_surface(window) == ActiveSurface::FolderBrowser
                 && window.sub.folder_browser.mode == crate::folders::FolderViewMode::Gallery)
                 .then(|| window.sub.folder_browser.folder.clone());
             let files_cfg = FilesViewConfig {

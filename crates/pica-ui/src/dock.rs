@@ -34,7 +34,7 @@ impl PaneSlotId {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub(crate) struct TabHandle(pub u64);
 
-/// Every tab kind supported in a workbench pane (100% parity with GPUI `PaneTab`).
+/// Every tab kind supported in a workbench pane (documents, viewers, and folder gallery).
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub(crate) enum PaneTab {
     /// Open Markdown or plain-source UTF-8 text document.
@@ -43,15 +43,6 @@ pub(crate) enum PaneTab {
     Pdf(WorkspacePath),
     /// Standalone read-only image / audio / video / binary resource (`media_preview` plugin).
     Resource(WorkspacePath),
-    /// Window-level singleton Settings page.
-    Settings,
-    /// Window-level singleton independent Syntax Studio page.
-    SyntaxStudio,
-    Tasks,
-    /// Window-level singleton `#425` Artifact history & diff viewer.
-    Artifacts,
-    /// Window-level singleton Workspace Problems page (`markdown_checks` plugin).
-    Problems,
     /// Window-level singleton Folder Browser page.
     Folders,
 }
@@ -60,7 +51,7 @@ impl PaneTab {
     /// Whether only one tab of this kind may exist across all panes of a window.
     #[must_use]
     pub(crate) fn is_singleton(&self) -> bool {
-        !matches!(self, Self::Document(_) | Self::Pdf(_) | Self::Resource(_))
+        matches!(self, Self::Folders)
     }
 
     /// Stable string ID for `rune_kit::TabStrip` identity.
@@ -70,11 +61,6 @@ impl PaneTab {
             Self::Document(id) => format!("doc:{id:?}"),
             Self::Pdf(path) => format!("pdf:{}", path.as_str()),
             Self::Resource(path) => format!("res:{}", path.as_str()),
-            Self::Settings => "page:settings".to_owned(),
-            Self::SyntaxStudio => "page:syntax-studio".to_owned(),
-            Self::Tasks => "page:tasks".to_owned(),
-            Self::Artifacts => "page:artifacts".to_owned(),
-            Self::Problems => "page:problems".to_owned(),
             Self::Folders => "page:folders".to_owned(),
         }
     }
@@ -455,7 +441,7 @@ mod tests {
     fn invalid_or_duplicate_moves_leave_both_panes_intact() {
         let mut dock = WindowDock::new();
         let source = dock.active_pane;
-        let tab = PaneTab::Tasks;
+        let tab = PaneTab::Folders;
         dock.active_mut()
             .unwrap()
             .open_tab(tab.clone(), false, None);
@@ -479,10 +465,10 @@ mod tests {
         assert_eq!(dock.pane_count(), MAX_PANES);
         assert!(dock.split_pane(p4, DockEdge::Right).is_none());
 
-        dock.open_singleton(PaneTab::Settings);
-        assert_eq!(dock.active_tab(), Some(&PaneTab::Settings));
+        dock.open_singleton(PaneTab::Folders);
+        assert_eq!(dock.active_tab(), Some(&PaneTab::Folders));
         dock.active_pane = p1;
-        dock.open_singleton(PaneTab::Settings);
+        dock.open_singleton(PaneTab::Folders);
         assert_eq!(dock.active_pane, p4);
 
         let dir = tempfile::tempdir().expect("dir");

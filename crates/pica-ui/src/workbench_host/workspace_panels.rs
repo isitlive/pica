@@ -33,7 +33,7 @@ impl WorkbenchState {
         self.show_workspace_search(window_key, None, tx);
     }
 
-    pub(super) fn show_workspace_search(
+    pub(crate) fn show_workspace_search(
         &mut self,
         window_key: &str,
         literal: Option<String>,
@@ -126,20 +126,8 @@ fn open_settings_with_stats(
         );
         ctx.window.settings_panel.set_usage_insights(snap);
         ctx.window.settings_panel.set_active_section(section);
-        ctx.enter_singleton_surface(ActiveSurface::Settings, PaneTab::Settings, true);
+        ctx.enter_settings();
     });
-}
-
-/// Opens Settings directly to the Usage & Workspace Statistics section and
-/// scans only a folder workspace, reusing an existing snapshot.
-pub(crate) fn open_statistics_section(state: &mut WorkbenchState, window_key: &str, tx: &mut Tx) {
-    open_settings_with_stats(
-        state,
-        window_key,
-        crate::settings_sections::SettingsSection::Statistics,
-        "settings-nav-statistics",
-        tx,
-    );
 }
 
 /// Opens Settings directly to Files & Storage (Media Vault, Scattered Media, Empty Folders).

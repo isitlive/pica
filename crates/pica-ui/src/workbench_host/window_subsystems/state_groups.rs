@@ -22,6 +22,7 @@ pub(crate) enum ActivePopover {
     LocationSiblings(LocationSiblingPopover),
     Bookmarks(BookmarksPopoverState),
     ImageProps(Box<crate::image_popover::ImagePropsPopover>),
+    Stats,
     Definition(DefinitionPopover),
     QuickFix(QuickFixPopover),
     ProjectionMenu {
@@ -145,6 +146,10 @@ impl WindowSubsystems {
             Some(ActivePopover::ImageProps(pop)) => Some(pop.as_mut()),
             _ => None,
         }
+    }
+
+    pub(crate) fn stats_popover_open(&self) -> bool {
+        matches!(self.active_popover, Some(ActivePopover::Stats))
     }
 
     pub(crate) fn clear_popover_take(&mut self) -> Option<ActivePopover> {

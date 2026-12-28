@@ -442,7 +442,8 @@ fn handle_editor_escape(state: &mut WindowViewMut<'_>, tx: &mut Tx) -> bool {
     if state.composition_text().is_some() {
         state.ime_cancel();
     } else if state.window.sub.history_ui.open {
-        state.window.sub.history_ui.open = false;
+        state.window.sub.history_ui.dismiss();
+        state.window.sub.artifacts.set_visible(false, None);
     } else if state.window.sub.glossary_browser.open {
         state.window.sub.glossary_browser.close();
     } else if state.window.sub.slash_menu.is_open() {

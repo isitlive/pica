@@ -101,62 +101,101 @@ pub(crate) fn dispatch_problems_command(
     }
 }
 
-/// Dispatches an [`crate::artifact_panel::ArtifactCommand`] against the window's `#425`
-/// Artifact history panel and synchronizes restored buffers or queued re-reviews.
+/// Dispatches an [`crate::local_history::ArtifactCommand`] against the window's `#425`
+/// published artifact history host inside `LocalHistory`. Open documents are restored
+/// through a `Mod+Z`-undoable `DocumentSession` transaction rather than overwritten on disk.
 pub(crate) fn dispatch_artifact_command(
     state: &mut WorkbenchState,
     window_key: &str,
-    command: crate::artifact_panel::ArtifactCommand,
+    command: crate::local_history::ArtifactCommand,
     tx: &mut Tx,
 ) {
     let Some(actions) = state.with_window_ctx(window_key, |ctx| {
-        let live_override = ctx
+        let target_doc = ctx
             .window
             .sub
             .artifacts
             .selected_target_path()
             .and_then(|target| {
                 let rel = ctx.workspace.resolve(target).ok()?;
-                let doc_id = ctx.workspace.find_open(&rel)?;
-                Some(ctx.workspace.document(doc_id)?.text().to_string())
+                ctx.workspace.find_open(&rel)
             });
+        let live_override =
+            target_doc.and_then(|doc_id| Some(ctx.workspace.document(doc_id)?.text().to_string()));
         ctx.window
             .sub
             .artifacts
-            .handle_command(command, live_override)
+            .handle_command(command, live_override, target_doc.is_some())
     }) else {
         return;
     };
     for action in actions {
         match action {
-            crate::artifact_panel::ArtifactAction::OpenDocument(path) => {
-                let _ = open_workspace_path(state, window_key, &path, false, tx);
-            }
-            crate::artifact_panel::ArtifactAction::Restored { path, .. } => {
+            crate::local_history::ArtifactAction::RestoreOpen { plan } => {
                 let open_doc = state
                     .workspace
-                    .resolve(&path)
+                    .resolve(plan.target_path.as_str())
                     .ok()
                     .and_then(|rel| state.workspace.find_open(&rel));
-                if let Some(doc_id) = open_doc {
-                    let _ = state.workspace.reload_document_from_disk(doc_id);
-                    for window in state.windows.values_mut() {
-                        window.snapshot_cache.borrow_mut().clear();
-                        window.sub.autosave.clear_conflict(doc_id);
-                        window.sub.files_panel.sync_open_documents(&state.workspace);
-                        window.sub.problems.recompute_active_rows(&state.workspace);
-                        window
-                            .sub
-                            .problems
-                            .notify_document_changed(Some(doc_id), &state.workspace);
+                let Some(doc_id) = open_doc else {
+                    continue;
+                };
+                let Some((prior, doc_len, pane_id)) = state
+                    .with_window_ctx(window_key, |ctx| {
+                        let doc = ctx.workspace.document(doc_id)?;
+                        let pane_id = ctx.window.active_pane_id(doc_id);
+                        Some((doc.text().clone(), doc.text().len(), pane_id))
+                    })
+                    .flatten()
+                else {
+                    continue;
+                };
+                let Some(doc_mut) = state.workspace.document_mut(doc_id) else {
+                    continue;
+                };
+                let committed = crate::local_history::commit_restore(
+                    doc_mut,
+                    pane_id,
+                    0..doc_len,
+                    &plan.restored_content,
+                );
+                if !committed {
+                    // Content already matches the active buffer; still report notice.
+                    continue;
+                }
+                let path_str = plan.target_path.as_str().to_owned();
+                let next_ver_res = state.with_window_mut(window_key, |w| {
+                    crate::workbench_host::record_history_rope(
+                        w,
+                        &path_str,
+                        prior,
+                        crate::local_history::HistoryReason::BeforeRestore,
+                        false,
+                    );
+                    w.sub.artifacts.record_restored_after_commit(&plan)
+                });
+                crate::workbench_host::sync_windows_after_inline_review(state, &[doc_id]);
+                state.notify_document_mutated(window_key, doc_id);
+                match next_ver_res {
+                    Some(Ok(next_version)) => {
+                        let notice = crate::i18n::tr_fmt!(
+                            "artifacts.restored_notice",
+                            path => path_str,
+                            from => plan.target_version,
+                            to => next_version
+                        );
+                        state.toast_info(window_key, notice, tx);
                     }
-                } else {
-                    for window in state.windows.values_mut() {
-                        window.sub.files_panel.refresh(&state.workspace);
-                    }
+                    Some(Err(err)) => state.toast_error(window_key, err, tx),
+                    None => {}
                 }
             }
-            crate::artifact_panel::ArtifactAction::Notice(msg) => {
+            crate::local_history::ArtifactAction::Restored => {
+                for window in state.windows.values_mut() {
+                    window.sub.files_panel.refresh(&state.workspace);
+                }
+            }
+            crate::local_history::ArtifactAction::Notice(msg) => {
                 state.toast_info(window_key, msg, tx);
             }
         }

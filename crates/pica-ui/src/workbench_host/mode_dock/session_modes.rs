@@ -539,28 +539,29 @@ pub(crate) fn sync_window_title(state: &mut WorkbenchState, window_key: &str, tx
             .unwrap_or("Pica");
         let (mode, item) = state
             .with_window(window_key, |w| {
-                let item = match crate::workbench_chrome::effective_surface(w) {
-                    ActiveSurface::Document => w.active_document_id().and_then(|id| {
-                        let name = state.workspace.document_path(id)?.file_name();
-                        let dirty = state
-                            .workspace
-                            .document(id)
-                            .is_some_and(pica_editor::DocumentSession::is_dirty);
-                        Some(if dirty {
-                            format!("{name} ●")
-                        } else {
-                            name.to_owned()
-                        })
-                    }),
-                    ActiveSurface::Pdf(p) | ActiveSurface::Resource(p) => {
-                        Some(p.file_name().to_owned())
+                let item = if w.syntax_studio.is_open() {
+                    Some(crate::i18n::tr("syntax_studio.title"))
+                } else if w.settings_panel.is_open() {
+                    Some(crate::i18n::tr("settings.title"))
+                } else {
+                    match crate::workbench_chrome::effective_surface(w) {
+                        ActiveSurface::Document => w.active_document_id().and_then(|id| {
+                            let name = state.workspace.document_path(id)?.file_name();
+                            let dirty = state
+                                .workspace
+                                .document(id)
+                                .is_some_and(pica_editor::DocumentSession::is_dirty);
+                            Some(if dirty {
+                                format!("{name} ●")
+                            } else {
+                                name.to_owned()
+                            })
+                        }),
+                        ActiveSurface::Pdf(p) | ActiveSurface::Resource(p) => {
+                            Some(p.file_name().to_owned())
+                        }
+                        ActiveSurface::FolderBrowser => Some(crate::i18n::tr("folders.title")),
                     }
-                    ActiveSurface::FolderBrowser => Some(crate::i18n::tr("folders.title")),
-                    ActiveSurface::Problems => Some(crate::i18n::tr("panels.problems")),
-                    ActiveSurface::Tasks => Some(crate::i18n::tr("tasks.title")),
-                    ActiveSurface::Artifacts => Some(crate::i18n::tr("artifacts.title")),
-                    ActiveSurface::Settings => Some(crate::i18n::tr("settings.title")),
-                    ActiveSurface::SyntaxStudio => Some(crate::i18n::tr("syntax_studio.title")),
                 };
                 (w.sub.session_mode.clone(), item)
             })

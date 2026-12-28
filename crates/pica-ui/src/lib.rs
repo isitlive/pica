@@ -7,7 +7,6 @@
 
 mod agent_inline_review;
 mod app_icon;
-mod artifact_panel;
 mod async_slot;
 #[cfg(feature = "bench-support")]
 #[doc(hidden)]

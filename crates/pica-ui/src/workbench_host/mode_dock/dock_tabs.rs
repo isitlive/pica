@@ -154,15 +154,6 @@ pub(crate) fn close_pane_tab_guarded(
         comparison::end(state, window_key, tx);
         return;
     }
-    if matches!(tab, PaneTab::Settings)
-        && state
-            .windows
-            .get(window_key)
-            .is_some_and(|w| w.settings_panel.is_open())
-    {
-        crate::settings_host::close_settings(state, window_key, tx);
-        return;
-    }
     let action = PendingDirtyAction::ClosePaneTab {
         slot,
         tab: tab.clone(),

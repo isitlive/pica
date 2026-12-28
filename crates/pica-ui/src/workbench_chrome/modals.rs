@@ -545,11 +545,12 @@ fn move_card(content: El, compact: bool, wk: &WinKey, theme: WorkbenchTheme) -> 
 pub(crate) fn scattered_media_banner_view(
     window_view: &WindowView<'_>,
     window_key: &str,
-    active_surface: &ActiveSurface,
+    _active_surface: &ActiveSurface,
     theme: WorkbenchTheme,
 ) -> El {
     if !window_view.window.sub.session_mode.is_workspace()
-        || *active_surface == ActiveSurface::Settings
+        || window_view.window.settings_panel.is_open()
+        || window_view.window.syntax_studio.is_open()
         || window_view.window.sub.scattered_media_banner_dismissed
     {
         return el().key("scattered-media-banner-empty");

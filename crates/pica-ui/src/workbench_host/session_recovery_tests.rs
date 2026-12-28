@@ -887,17 +887,7 @@ fn closing_a_tab_presents_its_previous_position_and_retires_an_empty_split() {
 fn leaving_workspace_tools_and_resource_previews_keeps_the_reading_position() {
     let mut failed = Vec::new();
     for lines in [76, 2700] {
-        for action in [
-            "settings",
-            "studio",
-            "tasks",
-            "resource",
-            "review",
-            "artifacts",
-            "folders",
-            "problems",
-            "tasks-tab",
-        ] {
+        for action in ["resource", "folders"] {
             let mut rt = crate::test_support::TestWorkbench::new()
                 .unwatched()
                 .with_file("source.md", "Source row\n\n".repeat(lines))

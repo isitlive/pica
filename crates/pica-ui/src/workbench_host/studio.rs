@@ -5,7 +5,6 @@
 use rune::Tx;
 
 use super::{ActiveSurface, sync_active_surface_from_dock};
-use crate::dock::PaneTab;
 use crate::state::WorkbenchState;
 use crate::syntax_studio::{
     PendingStudioGuard, StudioHostAction, StudioLaunchTarget, StudioScope,
@@ -35,15 +34,16 @@ pub(crate) fn open_syntax_studio(
     let has_workspace = state.has_workspace && state.is_workspace_session(window_key);
     let committed = state.settings_session().borrow().settings().clone();
     state.with_window_ctx(window_key, |ctx| {
-        ctx.window.settings_panel.set_open(false);
+        if ctx.window.settings_panel.is_open() {
+            ctx.window.syntax_studio_return_to_settings = true;
+            ctx.window.settings_panel.set_open(false);
+        }
         ctx.window.syntax_studio.open_with(
             &committed,
             &ctx.window.sub.workspace_custom_syntax,
             has_workspace,
             target,
         );
-        ctx.transition_surface(ActiveSurface::SyntaxStudio);
-        ctx.window.sub.open_tool(PaneTab::SyntaxStudio);
         ctx.window.sub.sync_visibility(ctx.workspace);
     });
     if state
@@ -371,20 +371,28 @@ pub(super) fn save_active_studio_scope(
 }
 
 fn finish_close_studio(state: &mut WorkbenchState, window_key: &str, tx: Option<&mut Tx>) {
-    state.with_window_ctx(window_key, |ctx| {
-        ctx.window.set_studio_visible(false);
-        ctx.window.syntax_studio.pending_guard = None;
-        ctx.window.sub.dock.close_singleton(&PaneTab::SyntaxStudio);
-        if ctx.window.sub.dock.active_tab().is_none() {
-            ctx.window.set_active_surface(ActiveSurface::Document);
-        } else {
-            sync_active_surface_from_dock(ctx.window);
-        }
-        ctx.window.sub.sync_visibility(ctx.workspace);
-    });
+    let return_to_settings = state
+        .with_window_ctx(window_key, |ctx| {
+            ctx.window.set_studio_visible(false);
+            ctx.window.syntax_studio.pending_guard = None;
+            let back = std::mem::take(&mut ctx.window.syntax_studio_return_to_settings);
+            if back {
+                ctx.window.settings_panel.set_open(true);
+            }
+            if ctx.window.sub.dock.active_tab().is_none() {
+                ctx.window.set_active_surface(ActiveSurface::Document);
+            } else {
+                sync_active_surface_from_dock(ctx.window);
+            }
+            ctx.window.sub.sync_visibility(ctx.workspace);
+            back
+        })
+        .unwrap_or(false);
     invalidate_all_window_caches(state);
     if let Some(tx) = tx {
-        super::restore_after_tool(state, window_key, tx);
+        if !return_to_settings {
+            super::restore_after_tool(state, window_key, tx);
+        }
         crate::window::sync_launcher_window_size(state, window_key, tx);
         state.with_window_mut(window_key, |w| {
             crate::window::shortcuts::restore_surface_focus(w, tx);

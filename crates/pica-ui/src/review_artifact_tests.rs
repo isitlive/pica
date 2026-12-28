@@ -14,12 +14,12 @@ use pica_settings::{Language, McpWriteMode};
 use pica_workspace::{ArtifactRecordInput, ArtifactStore, WorkspaceConfig, WorkspaceSession};
 use serde_json::json;
 
-use crate::artifact_panel::{
-    ARTIFACT_DIFF_KEY, ARTIFACT_PAGE_KEY, ArtifactCommand, ArtifactDiffCompareTarget,
-};
 use crate::commands::CommandEffect;
 use crate::i18n::{ENGLISH, SIMPLIFIED_CHINESE, ScopedTestLocale, with_test_locale};
 use crate::layout_audit::{audit_runtime, settle_math_and_layout};
+use crate::local_history::artifacts::{
+    ARTIFACT_DIFF_KEY, ARTIFACT_PAGE_KEY, ArtifactCommand, ArtifactDiffCompareTarget,
+};
 use crate::state::MAIN_WINDOW_KEY;
 use crate::status_chrome::{STATUS_AGENT_LOCK_KEY, task_actor_label};
 use crate::test_support::{TestRuntime, TestWorkbench};
@@ -217,7 +217,11 @@ fn artifact_panel_lists_diffs_restores_and_queues_rereview() {
         dispatch_command_effect(s, MAIN_WINDOW_KEY, CommandEffect::OpenArtifacts, tx);
     });
     rt.settle();
-    assert_eq!(rt.main_win().sub.active_surface, ActiveSurface::Artifacts);
+    assert!(rt.main_win().sub.history_ui.open);
+    assert_eq!(
+        rt.main_win().sub.history_ui.source_tab,
+        crate::local_history::HistorySourceTab::Published
+    );
     assert!(rt.has_key(ARTIFACT_PAGE_KEY));
     assert!(rt.has_key(ARTIFACT_DIFF_KEY));
 
@@ -239,13 +243,12 @@ fn artifact_panel_lists_diffs_restores_and_queues_rereview() {
     );
     assert!(rt.main_win().sub.artifacts.diff.row_count() > 0);
 
-    // Select v1 and Restore -> monotonic v3, disk + open Rope buffer match v1.
+    // Select v1 and Restore -> monotonic v3, open Rope buffer matches v1 via undoable tx.
+    let prior_live = "# Spec\n\nLive locally edited content.\nStable tail.\n";
     run_artifact(&mut rt, ArtifactCommand::SelectRevision(1));
     run_artifact(&mut rt, ArtifactCommand::RestoreSelected);
     assert_eq!(rt.main_win().sub.artifacts.selected_version, Some(3));
     let expected_v1 = "# Spec\n\nInitial version line one.\nStable tail.\n";
-    let disk_v1 = fs::read_to_string(rt.state.workspace.root().join("docs/spec.md")).unwrap();
-    assert_eq!(disk_v1, expected_v1);
     let rel = rt.state.workspace.resolve("docs/spec.md").unwrap();
     let doc_id = rt.state.workspace.find_open(&rel).unwrap();
     assert_eq!(
@@ -256,6 +259,24 @@ fn artifact_panel_lists_diffs_restores_and_queues_rereview() {
             .text()
             .to_string(),
         expected_v1
+    );
+    // Mod+Z cleanly undoes the open-document artifact restore.
+    assert!(
+        rt.state
+            .workspace
+            .document_mut(doc_id)
+            .unwrap()
+            .undo(None)
+            .is_ok()
+    );
+    assert_eq!(
+        rt.state
+            .workspace
+            .document(doc_id)
+            .unwrap()
+            .text()
+            .to_string(),
+        prior_live
     );
 }
 

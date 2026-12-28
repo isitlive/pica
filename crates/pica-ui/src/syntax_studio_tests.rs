@@ -36,7 +36,7 @@ use crate::state::{MAIN_WINDOW_KEY, WorkbenchState};
 use crate::style_customizer::{StyleColorSlot, SyntaxStyleTarget};
 use crate::test_support::{TestRuntime, TestWorkbench, has_live_key, live_element};
 use crate::workbench_host::{
-    ActiveSurface, dispatch_command_effect, dispatch_menu_command, dispatch_studio_action,
+    dispatch_command_effect, dispatch_menu_command, dispatch_studio_action,
     open_export_for_document, open_syntax_studio,
 };
 
@@ -108,10 +108,6 @@ fn open_from_settings_command_menu_and_activity_bar_replaces_old_inline_editors(
     rt.settle();
     assert!(rt.main_win().syntax_studio.is_open());
     assert!(!rt.main_win().settings_panel.is_open());
-    assert_eq!(
-        rt.main_win().sub.active_surface,
-        ActiveSurface::SyntaxStudio
-    );
     assert!(rt.has_key(STUDIO_ROOT_KEY));
 
     // 2. Settings → Typography hosts both Built-in Styles and Workspace Custom Rules links.

@@ -19,6 +19,7 @@ mod visual_diff;
 mod visual_diff_controls;
 mod visual_diff_islands;
 
+#[cfg(test)]
 pub(crate) use self::callout_image::commit_image_width_resize;
 #[allow(unused_imports)]
 pub(super) use self::cow_conflicts::wrap_block_with_merge_conflicts;

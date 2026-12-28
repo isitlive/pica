@@ -2,7 +2,6 @@
 
 use std::path::Path;
 
-use pica_editor::ProjectionPolicy;
 use pica_settings::{ThemeSetting, ZoomStep, zoomed_font_size};
 use pica_workbench::actions;
 use rune::Tx;
@@ -17,9 +16,8 @@ use crate::pdf_viewer::PdfZoomMode;
 use crate::state::{WindowHost as _, WorkbenchRead as _, WorkbenchState};
 use crate::workbench_host::{
     SidebarTab, close_pane_tab_guarded, close_split_pane_guarded, cycle_active_pane_tab,
-    dispatch_feishu_command, format_active_document_with_feedback, mark_session_dirty,
-    open_recent_path, open_save_as_dialog, open_statistics_section,
-    save_active_document_with_feedback,
+    dispatch_feishu_command, dispatch_status_action, format_active_document_with_feedback,
+    mark_session_dirty, open_recent_path, open_save_as_dialog, save_active_document_with_feedback,
 };
 
 /// Dispatches native macOS / in-window [`MenuCommand`]s into the active window.
@@ -90,7 +88,14 @@ pub(crate) fn dispatch_menu_command(
 
     match command {
         MenuCommand::Action(action_id) => dispatch_action_id(state, window_key, action_id, tx),
-        MenuCommand::OpenStatistics => open_statistics_section(state, window_key, tx),
+        MenuCommand::OpenStatistics => {
+            dispatch_status_action(
+                state,
+                window_key,
+                crate::status_chrome::StatusAction::OpenStatistics,
+                tx,
+            );
+        }
         MenuCommand::About | MenuCommand::CheckUpdates => {
             dispatch_command_effect(state, window_key, CommandEffect::Settings, tx);
             state.with_window_mut(window_key, |window| {
@@ -140,6 +145,27 @@ pub(crate) fn dispatch_menu_command(
             tx.focus_when_shown(crate::files_panel::FILES_DIALOG_INPUT_KEY, false);
         }
         MenuCommand::CloseTab => {
+            if state
+                .windows
+                .get(window_key)
+                .is_some_and(|w| w.settings_panel.is_open())
+            {
+                crate::settings_host::close_settings(state, window_key, tx);
+                return;
+            }
+            if state
+                .windows
+                .get(window_key)
+                .is_some_and(|w| w.syntax_studio.is_open())
+            {
+                crate::workbench_host::dispatch_studio_action(
+                    state,
+                    window_key,
+                    crate::syntax_studio::StudioHostAction::Close,
+                    Some(tx),
+                );
+                return;
+            }
             let target = state
                 .with_window(window_key, |w| {
                     let slot = w.sub.dock.active_pane;
@@ -281,17 +307,6 @@ pub(crate) fn dispatch_action_id(
     match action_id {
         actions::SHOW_COMMAND_PALETTE_ID => {
             crate::workbench_chrome::actions::invoke(state, window_key, tx);
-        }
-        actions::TOGGLE_PROJECTION_ID => {
-            state.route(window_key, |w| {
-                let next = match w.projection() {
-                    Some(ProjectionPolicy::LiveWysiwyg) => ProjectionPolicy::RawSource,
-                    Some(ProjectionPolicy::RawSource) => ProjectionPolicy::Reading,
-                    _ => ProjectionPolicy::LiveWysiwyg,
-                };
-                w.set_projection(next);
-            });
-            mark_session_dirty(state, window_key);
         }
         actions::FORMAT_DOCUMENT_ID => {
             format_active_document_with_feedback(state, window_key, tx);

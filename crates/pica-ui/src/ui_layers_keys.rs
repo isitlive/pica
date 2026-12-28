@@ -55,11 +55,13 @@ pub(crate) enum OverlayKind {
     PublishCenter = 37,
     ImagePropsPopover = 38,
     AgentDraft = 39,
+    TaskCenter = 40,
+    StatsPopover = 41,
 }
 
 impl OverlayKind {
     /// All overlay variants in strict highest-to-lowest z-order.
-    pub(crate) const ALL_BY_Z_DESC: [Self; 40] = [
+    pub(crate) const ALL_BY_Z_DESC: [Self; 42] = [
         Self::TabOverflow,
         Self::TabContextMenu,
         Self::PluginApprovalModal,
@@ -78,6 +80,8 @@ impl OverlayKind {
         Self::QuickFixPopover,
         Self::SlashMenu,
         Self::NotificationCenter,
+        Self::TaskCenter,
+        Self::StatsPopover,
         Self::ReviewChangesList,
         Self::ProjectionMenu,
         Self::TableMenu,
@@ -146,6 +150,8 @@ impl OverlayKind {
             Self::QuickFixPopover => ActivePopoverLayer::QuickFix,
             Self::SlashMenu => ActivePopoverLayer::SlashMenu,
             Self::NotificationCenter => ActivePopoverLayer::NotificationCenter,
+            Self::TaskCenter => ActivePopoverLayer::TaskCenter,
+            Self::StatsPopover => ActivePopoverLayer::StatsPopover,
             Self::ReviewChangesList => ActivePopoverLayer::ReviewChangesList,
             Self::ProjectionMenu => ActivePopoverLayer::ProjectionMenu,
             Self::TableMenu => ActivePopoverLayer::TableMenu,
@@ -305,7 +311,9 @@ pub(crate) fn resolve_overlay_key(
             OverlayKind::CodeLangPopover
             | OverlayKind::BookmarksPopover
             | OverlayKind::ImagePropsPopover
-            | OverlayKind::NotificationCenter => anchored_popover_rule(kind, input, true),
+            | OverlayKind::NotificationCenter
+            | OverlayKind::TaskCenter
+            | OverlayKind::StatsPopover => anchored_popover_rule(kind, input, true),
             OverlayKind::PluginApprovalModal
             | OverlayKind::UnsavedPrompt
             | OverlayKind::DiscardRecoveryConfirm
@@ -446,7 +454,9 @@ impl WindowState {
     ) -> ActiveOverlaySet {
         let sub = &self.sub;
         let plugins = &self.settings_panel.applied_settings().plugins;
-        let doc_surface = !guard_visibility || effective_surface(self) == ActiveSurface::Document;
+        let doc_surface = !guard_visibility
+            || (!crate::workbench_chrome::is_primary_overlay_open(self)
+                && effective_surface(self) == ActiveSurface::Document);
         let active_doc = self.active_document_id();
 
         let mut set = ActiveOverlaySet::empty();
@@ -486,7 +496,11 @@ impl WindowState {
         );
         set.set(
             OverlayKind::HistoryModal,
-            sub.history_ui.open && (!guard_visibility || active_doc.is_some_and(doc_available)),
+            sub.history_ui.open
+                && (!guard_visibility
+                    || sub.history_ui.source_tab
+                        == crate::local_history::HistorySourceTab::Published
+                    || active_doc.is_some_and(doc_available)),
         );
         set.set(OverlayKind::GlossaryBrowser, sub.glossary_browser.open);
         set.set(
@@ -523,6 +537,8 @@ impl WindowState {
             doc_surface && sub.slash_menu.is_open(),
         );
         set.set(OverlayKind::NotificationCenter, sub.notifications.is_open());
+        set.set(OverlayKind::TaskCenter, sub.tasks.is_open());
+        set.set(OverlayKind::StatsPopover, sub.stats_popover_open());
         set.set(
             OverlayKind::ReviewChangesList,
             doc_surface && sub.review_changes_menu_open(),

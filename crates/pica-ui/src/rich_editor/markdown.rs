@@ -126,8 +126,8 @@ pub(super) fn build_draft_at(
     target_offset: BufferOffset,
     math_enabled: bool,
     mermaid_enabled: bool,
-    media_enabled: bool,
-    doc_rel: &str,
+    _media_enabled: bool,
+    _doc_rel: &str,
     eq_numbers: &BTreeMap<usize, String>,
 ) -> Option<RichBlockDraft> {
     let range = node.range();
@@ -217,8 +217,8 @@ pub(super) fn build_draft_at(
             target_offset,
             math_enabled,
             mermaid_enabled,
-            media_enabled,
-            doc_rel,
+            _media_enabled,
+            _doc_rel,
             eq_numbers,
         ) {
             return Some(found);

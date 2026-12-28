@@ -175,16 +175,15 @@ pub(super) fn live_tasks_aggregate_pill_view<S: 'static>(
         .motion(Spring::new(0.26, 0.0))
 }
 
-/// Full pane shared by task shortcuts, progress cards, and dock navigation.
-///
-/// Retains the standalone Tab page morphology: closing is owned exclusively by
-/// the Tab strip `×` and `Escape` (zero redundant in-page close button).
-pub(crate) fn task_center_view<S: 'static>(
+/// Status-bar anchored popover for active and recent background tasks.
+pub(crate) fn task_center_popover_view<S: 'static>(
     tasks: &TaskCenterHost,
+    anchor_key: &str,
     theme: WorkbenchTheme,
     on_action: impl Fn(&mut S, StatusAction, &mut Tx) + Clone + 'static,
 ) -> El {
     let esc_cb = on_action.clone();
+    let close_cb = on_action.clone();
     let (active, history) = (tasks.active(), tasks.history());
     let total_count = active.len() + history.len();
     let current_filter = tasks.filter();
@@ -202,10 +201,23 @@ pub(crate) fn task_center_view<S: 'static>(
                 theme,
                 move |s: &mut S, tx| clear_cb(s, StatusAction::ClearCompletedTasks, tx),
             )
-            .h(24.0)
+            .h(22.0)
             .px(8.0),
         );
     }
+    header_actions = header_actions.child(
+        action_chip_tx(
+            "task-center-close",
+            "×",
+            Tone::Neutral,
+            false,
+            false,
+            theme,
+            move |s: &mut S, tx| close_cb(s, StatusAction::CloseTaskCenter, tx),
+        )
+        .h(22.0)
+        .px(6.0),
+    );
 
     let counter = if !active.is_empty() {
         Some((
@@ -228,9 +240,9 @@ pub(crate) fn task_center_view<S: 'static>(
         tr("tasks.eyebrow"),
         tr("tasks.title"),
         counter,
-        Some(tr("tasks.subtitle")),
+        None,
         header_actions,
-        Some(860.0),
+        None,
         theme,
     );
 
@@ -240,13 +252,12 @@ pub(crate) fn task_center_view<S: 'static>(
     let mut list = col()
         .key("task-center-entries")
         .w_full()
-        .max_w(860.0)
         .min_w(0.0)
         .grow(1.0)
         .min_h(0.0)
-        .px(24.0)
-        .py(18.0)
-        .gap(22.0)
+        .px(12.0)
+        .py(10.0)
+        .gap(12.0)
         .scroll(ScrollSpec {
             stick_bottom: false,
         });
@@ -270,7 +281,7 @@ pub(crate) fn task_center_view<S: 'static>(
                 col()
                     .key("task-center-filter-empty")
                     .w_full()
-                    .py(36.0)
+                    .py(24.0)
                     .gap(10.0)
                     .items_center()
                     .child(
@@ -290,7 +301,7 @@ pub(crate) fn task_center_view<S: 'static>(
                                 reset_cb(s, StatusAction::SetTaskFilter(TaskFilter::All), tx)
                             },
                         )
-                        .h(26.0)
+                        .h(24.0)
                         .px(10.0),
                     ),
             );
@@ -354,20 +365,25 @@ pub(crate) fn task_center_view<S: 'static>(
         }
     }
 
-    col()
+    let body = col()
         .key(TASK_PAGE_KEY)
-        .role("tabpanel")
+        .role("dialog")
         .label(tr("tasks.title"))
-        .w_full()
-        .h_full()
-        .min_w(0.)
-        .min_h(0.)
-        .fill(theme.paper)
-        .items_center()
+        .w(420.0)
+        .h(380.0)
+        .max_w(440.0)
+        .max_h(440.0)
+        .min_w(0.0)
+        .min_h(0.0)
+        .on_press(|_: &mut S, tx: &mut Tx| tx.live_only())
         .on_escape(move |s: &mut S, tx| esc_cb(s, StatusAction::CloseTaskCenter, tx))
         .child(header)
         .child(filter_bar)
-        .child(list.scroll_bar(&theme.kit()))
+        .child(list.scroll_bar(&theme.kit()));
+
+    frosted_surface(body, theme, 10.0)
+        .anchored_fit(anchor_key, rune::Side::Top, rune::Align::End, 6.0)
+        .anchored_margin(8.0)
 }
 
 fn task_filter_bar_view<S: 'static>(

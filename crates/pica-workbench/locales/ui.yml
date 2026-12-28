@@ -574,6 +574,15 @@ history:
   title:
     en: "Local History"
     zh-CN: "本地历史版本"
+  tab_all:
+    en: "All"
+    zh-CN: "全部"
+  tab_local:
+    en: "Local"
+    zh-CN: "本地快照"
+  tab_published:
+    en: "Published"
+    zh-CN: "已发布"
   save_snapshot:
     en: "Save Snapshot"
     zh-CN: "记录快照"
@@ -706,6 +715,12 @@ activity:
   sync:
     en: "Backup & Sync"
     zh-CN: "备份与同步"
+  backup_now:
+    en: "Back up now"
+    zh-CN: "立即备份"
+  sync_now:
+    en: "Sync now"
+    zh-CN: "立即同步"
   folders:
     en: "Folders"
     zh-CN: "文件夹"
@@ -2354,9 +2369,6 @@ settings:
   section_general:
     en: "General"
     zh-CN: "通用"
-  section_appearance:
-    en: "Appearance"
-    zh-CN: "外观"
   section_typography:
     en: "Typography"
     zh-CN: "排版"
@@ -2501,12 +2513,6 @@ settings:
   plugins_status_disabled:
     en: "Disabled · 0 B"
     zh-CN: "已停用 · 0 B"
-  discard_changes:
-    en: "Discard changes"
-    zh-CN: "放弃更改"
-  unsaved_auto_save_hint:
-    en: "Unsaved changes · Closing tab saves automatically"
-    zh-CN: "有未保存更改 · 关闭标签页时自动保存"
   plugin_enable_media_preview:
     en: "Enable Media Preview in Settings → Official Plugins to preview this file."
     zh-CN: "在「设置 → 官方插件」启用媒体预览后即可预览此文件。"
@@ -2876,9 +2882,6 @@ settings:
   number_out_of_range:
     en: "Value must be between %{min} and %{max}."
     zh-CN: "数值必须在 %{min} 到 %{max} 之间。"
-  save_settings:
-    en: "Save settings"
-    zh-CN: "保存设置"
   close_settings:
     en: "Close settings"
     zh-CN: "关闭设置"
@@ -4778,9 +4781,6 @@ tasks:
   eyebrow:
     en: "WORKSPACE · TASKS"
     zh-CN: "工作区 · 任务"
-  subtitle:
-    en: "Background exports, syncs, publishing, and media operations."
-    zh-CN: "导出文档、同步、发布与素材处理等后台任务进度与记录。"
   empty_hint:
     en: "Live progress and completed history appear here whenever you export, publish, sync, or import media."
     zh-CN: "执行导出、发布、同步或批量导入素材时，实时进度与完成记录会展示在这里。"
@@ -5502,75 +5502,24 @@ glossary_browser:
     zh-CN: "工作区"
 
 stats:
-  details:
-    en: "How it’s counted"
-    zh-CN: "统计说明"
-  usage_scope:
-    en: "Usage covers all workspaces on this device, including time spent reading."
-    zh-CN: "使用时长包含本机所有工作区的阅读、编辑等活动。"
   week:
     en: "Last 7 days"
     zh-CN: "近 7 天"
-  duration:
-    en: "Time"
-    zh-CN: "使用时长"
-  opens:
-    en: "Launches"
-    zh-CN: "打开次数"
-  first_launch:
-    en: "1 launch"
-    zh-CN: "1 次"
-  launches:
-    en: "%{n} launches"
-    zh-CN: "%{n} 次"
-  awaiting_activity:
-    en: "Your daily chart will appear as you use Pica."
-    zh-CN: "有使用记录后，这里会显示每天的时长。"
-  lifetime:
-    en: "On this device"
-    zh-CN: "本机累计"
-  today:
-    en: "Today"
-    zh-CN: "今天"
   nav_label:
     en: "Statistics"
     zh-CN: "数据统计"
-  section_title:
-    en: "Statistics"
-    zh-CN: "数据统计"
-  section_description:
-    en: "Stored locally. Document counts include unsaved edits. Characters exclude whitespace. Reading time assumes 300 words per minute."
-    zh-CN: "统计记录仅保存在本机。当前文档包含未保存的修改，阅读时间按每分钟 300 字估算。"
   refresh:
     en: "Refresh"
     zh-CN: "刷新"
   scanning:
     en: "Scanning disk…"
     zh-CN: "正在扫描磁盘…"
-  no_workspace:
-    en: "Open a workspace for note and storage totals."
-    zh-CN: "打开工作区后可查看笔记与存储统计。"
-  unavailable:
-    en: "Cannot read the workspace. Check the folder and refresh."
-    zh-CN: "无法读取工作区，请检查目录后刷新。"
-  workspace_title:
-    en: "Workspace · %{name}"
-    zh-CN: "工作区 · %{name}"
-  partial:
-    en: "Partial totals. Text skipped for %{notes} large or unreadable notes. %{entries} entries inaccessible."
-    zh-CN: "仅显示已统计部分。%{notes} 篇过大或无法读取的笔记未计入正文，另有 %{entries} 个条目无法访问。"
-  truncated:
-    en: "Scan limit reached."
-    zh-CN: "扫描已达到条目上限。"
-  scope:
-    en: "Workspace totals count Markdown source on disk, including ignored files. Skips symlinks, target, node_modules and .pica-cache."
-    zh-CN: "工作区字数按磁盘上的 Markdown 源文统计，包含被忽略的文件。跳过符号链接、target、node_modules 和 .pica-cache。"
-  text_unavailable:
-    en: "Text unavailable"
-    zh-CN: "正文无法统计"
   maintenance:
     en: "Workspace maintenance"
     zh-CN: "工作区维护"
+  manage_storage:
+    en: "Manage storage…"
+    zh-CN: "管理存储…"
   kpi_lines_title:
     en: "Markdown notes"
     zh-CN: "笔记数量"
@@ -5586,33 +5535,15 @@ stats:
   words_exact:
     en: "%{n} words"
     zh-CN: "%{n} 字"
-  kpi_words_sub:
-    en: "%{read} to read"
-    zh-CN: "预计阅读 %{read}"
-  kpi_usage_sub:
-    en: "%{opens} launches in total · %{freq} per recorded day (%{days} days)"
-    zh-CN: "累计打开 %{opens} 次 · 最近有记录的 %{days} 天里平均每天打开 %{freq} 次"
   kpi_size_title:
     en: "Disk usage"
     zh-CN: "磁盘占用"
-  active_doc_title:
-    en: "Current document"
-    zh-CN: "当前文档"
-  doc_words:
-    en: "Words"
-    zh-CN: "字数"
   doc_chars:
     en: "Characters"
     zh-CN: "非空字符"
   doc_lines:
     en: "Lines"
     zh-CN: "行数"
-  doc_reading:
-    en: "Reading Time"
-    zh-CN: "预计阅读"
-  today_summary:
-    en: "Today: %{opens} opens · %{duration}"
-    zh-CN: "今日打开 %{opens} 次 · 已使用 %{duration}"
   media_summary:
     en: "%{count} media files · %{size}"
     zh-CN: "共 %{count} 个媒体文件 · %{size}"
@@ -5628,9 +5559,6 @@ stats:
   media_pdfs:
     en: "PDFs"
     zh-CN: "PDF"
-  total_files_size:
-    en: "%{files} files · %{size}"
-    zh-CN: "共 %{files} 个文件 · %{size}"
   storage_markdown:
     en: "Markdown"
     zh-CN: "Markdown"
@@ -5664,9 +5592,6 @@ stats:
   dir_slice_tooltip:
     en: "%{dir} · %{lines} lines (%{pct}%) · %{notes} notes · %{words} words"
     zh-CN: "%{dir} · %{lines} 行 (%{pct}%) · %{notes} 篇笔记 · %{words} 字"
-  short_minute:
-    en: "<1m"
-    zh-CN: "<1分"
   duration_zero:
     en: "0 min"
     zh-CN: "0 分钟"
@@ -6571,12 +6496,6 @@ artifacts:
   title:
     en: "Artifacts"
     zh-CN: "产物历史"
-  subtitle:
-    en: "Inspect published artifact revisions, compare changes against earlier versions or live files, restore safely, or queue re-review."
-    zh-CN: "选中一个版本，与上一版或当前文件对比。确认差异后可恢复版本或提交重审。"
-  refresh:
-    en: "Refresh"
-    zh-CN: "刷新"
   empty:
     en: "No published artifacts found in this workspace yet."
     zh-CN: "当前工作区还没有发布过的产物。"
@@ -6589,9 +6508,6 @@ artifacts:
   drift_synced:
     en: "Up to date"
     zh-CN: "与最新一致"
-  eyebrow:
-    en: "ARTIFACTS"
-    zh-CN: "文档产物"
   drift_missing:
     en: "File missing"
     zh-CN: "文件缺失"
@@ -6607,9 +6523,6 @@ artifacts:
   restore:
     en: "Restore v%{version}"
     zh-CN: "恢复至 v%{version}"
-  open_file:
-    en: "Open file"
-    zh-CN: "打开文件"
   restored_notice:
     en: "Restored %{path} from v%{from} as v%{to}"
     zh-CN: "已将 %{path} 从 v%{from} 恢复为 v%{to}"

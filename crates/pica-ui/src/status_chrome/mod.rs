@@ -37,7 +37,7 @@ pub(crate) use task_center::{
     TaskCenterHost, TaskEntry, TaskFilter, TaskProgress, TaskRegistry, task_actor_label,
 };
 #[allow(unused_imports)]
-pub(crate) use task_center_view::task_center_view;
+pub(crate) use task_center_view::task_center_popover_view;
 #[allow(unused_imports)]
 pub(crate) use toasts::{ToastHost, ToastItem, ToastPlacement, ToastSeverity};
 

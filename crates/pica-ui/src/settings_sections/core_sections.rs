@@ -144,7 +144,10 @@ pub(crate) fn general_section<S: 'static>(
         },
     );
 
-    section_heading_block(tr("settings.section_general"), theme)
+    col()
+        .w_full()
+        .min_w(0.0)
+        .gap(14.0)
         .child(language_item)
         .child(launch_item)
         .child(inbox_item)
@@ -536,6 +539,9 @@ pub(crate) fn files_section<S: 'static>(
         .child(auto_clean_item);
     if let Some(maintenance_el) = tools {
         section = section.child(maintenance_el);
+    }
+    if let Some(w) = ws {
+        section = section.child(crate::usage_stats::storage_overview(w, theme));
     }
     section
 }

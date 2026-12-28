@@ -35,12 +35,10 @@ pub(crate) use self::plugins::plugins_section;
 /// All Settings sections (core sections + plugin-contributed sections such as Backup & Sync).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) enum SettingsSection {
-    /// Appearance (Light / Dark / System).
-    Appearance,
+    /// General preferences (theme, accent, interface language, startup behavior).
+    General,
     /// Document typography metrics and live preview.
     Typography,
-    /// General preferences (interface language).
-    General,
     /// Default Markdown view mode.
     Editor,
     /// File opening, autosave, and asset directory.
@@ -53,8 +51,6 @@ pub(crate) enum SettingsSection {
     Keybindings,
     /// Official bundled plugins and plugin-specific settings.
     Plugins,
-    /// Usage duration, daily frequency, corpus volume, media, and workspace size insights.
-    Statistics,
     /// App version, control-plane status, and manual release update check.
     About,
 }
@@ -67,15 +63,13 @@ static PLUGIN_ICON: Icon = Icon {
 
 impl SettingsSection {
     /// Keep related destinations together, including when plugins are disabled.
-    pub(crate) const ALL: [Self; 11] = [
+    pub(crate) const ALL: [Self; 9] = [
         Self::General,
-        Self::Appearance,
         Self::Typography,
         Self::Editor,
         Self::Keybindings,
         Self::Files,
         Self::Backup,
-        Self::Statistics,
         Self::AiPrompts,
         Self::Plugins,
         Self::About,
@@ -85,13 +79,11 @@ impl SettingsSection {
         use rune_kit::glyphs;
         match self {
             Self::General => &crate::workbench_chrome::ICON_SETTINGS,
-            Self::Appearance => &glyphs::EYEDROPPER,
             Self::Typography => &glyphs::CURSOR_TEXT,
             Self::Editor => &crate::status_chrome::ICON_PENCIL,
             Self::Keybindings => &glyphs::KEYBOARD,
             Self::Files => &glyphs::FOLDER,
             Self::Backup => &crate::status_chrome::ICON_CLOUD_SYNC,
-            Self::Statistics => &crate::usage_stats::ICON_STATS,
             Self::AiPrompts => &glyphs::FILE_TEXT,
             Self::Plugins => &PLUGIN_ICON,
             Self::About => &glyphs::INFO,
@@ -100,12 +92,10 @@ impl SettingsSection {
 
     const fn group(self) -> &'static str {
         match self {
-            Self::General
-            | Self::Appearance
-            | Self::Typography
-            | Self::Editor
-            | Self::Keybindings => "settings.group_writing",
-            Self::Files | Self::Backup | Self::Statistics => "settings.group_workspace",
+            Self::General | Self::Typography | Self::Editor | Self::Keybindings => {
+                "settings.group_writing"
+            }
+            Self::Files | Self::Backup => "settings.group_workspace",
             Self::AiPrompts | Self::Plugins | Self::About => "settings.group_app",
         }
     }
@@ -125,7 +115,6 @@ impl SettingsSection {
     #[must_use]
     pub(crate) fn label(self) -> String {
         tr(match self {
-            Self::Appearance => "settings.section_appearance",
             Self::Typography => "settings.section_typography",
             Self::General => "settings.section_general",
             Self::Editor => "settings.section_editor",
@@ -134,7 +123,6 @@ impl SettingsSection {
             Self::AiPrompts => "settings.section_ai_prompts",
             Self::Keybindings => "keybindings.section_title",
             Self::Plugins => "settings.section_plugins",
-            Self::Statistics => "stats.nav_label",
             Self::About => "settings.section_about",
         })
     }
@@ -143,7 +131,6 @@ impl SettingsSection {
     #[must_use]
     pub(crate) const fn nav_key(self) -> &'static str {
         match self {
-            Self::Appearance => "settings-nav-appearance",
             Self::Typography => "settings-nav-typography",
             Self::General => "settings-nav-general",
             Self::Editor => "settings-nav-editor",
@@ -152,7 +139,6 @@ impl SettingsSection {
             Self::AiPrompts => "settings-nav-ai-prompts",
             Self::Keybindings => "settings-nav-keybindings",
             Self::Plugins => "settings-nav-plugins",
-            Self::Statistics => "settings-nav-statistics",
             Self::About => "settings-nav-about",
         }
     }
@@ -161,18 +147,17 @@ impl SettingsSection {
     #[must_use]
     const fn keywords(self) -> &'static str {
         match self {
-            Self::Appearance => "appearance theme dark light system 外观 主题 深色 浅色",
             Self::Typography => {
                 "typography font size line height spacing letter custom syntax rules inline block delimiter fold proof 字体 字号 行高 段落 间距 排版 自定义语法 规则 冲突检查 折叠 卡片 排版块"
             }
             Self::General => {
-                "general language locale english chinese launch startup launcher quick note inbox tray menu bar 通用 语言 简体中文 启动 启动台 随手记 收件箱 菜单栏 托盘"
+                "general appearance theme dark light system accent language locale english chinese launch startup launcher quick note inbox tray menu bar 外观 主题 深色 浅色 配色 通用 语言 简体中文 启动 启动台 随手记 收件箱 菜单栏 托盘"
             }
             Self::Editor => {
                 "editor markdown view live source wysiwyg spell grammar dictionary 编辑器 视图 实时预览 只读 阅读 源码 拼写 语法 词典"
             }
             Self::Files => {
-                "files open click preview autosave delay assets folder orphan media cleanup trash storage disk clean empty folders vault 文件 自动保存 延迟 资源目录 双击 单击 预览 自动保存延迟 孤立媒体 清理 废纸篓 存储 磁盘 空目录 媒体库 收纳"
+                "files open click preview autosave delay assets folder orphan media cleanup trash storage disk clean empty folders vault statistics stats usage words lines size workspace repository 文件 自动保存 延迟 资源目录 双击 单击 预览 自动保存延迟 孤立媒体 清理 废纸篓 存储 磁盘 空目录 媒体库 收纳 统计 字数 行数 空间 仓库大小 工作区大小 笔记数量"
             }
             Self::Backup => {
                 "backup sync auto snapshot s3 webdav local encryption 备份 同步 自动备份 快照 加密"
@@ -182,9 +167,6 @@ impl SettingsSection {
             }
             Self::Keybindings => "keybindings shortcut hotkey rebind 快捷键 绑定",
             Self::Plugins => "plugins extensions 插件 扩展",
-            Self::Statistics => {
-                "statistics stats usage words lines reading time frequency media images videos audio pdf size workspace repository 统计 字数 行数 阅读时间 使用时长 频率 媒体 图片 视频 音频 仓库大小 工作区大小 存储 磁盘 空间 清理 空目录 统计数据 笔记数量 收纳 storage disk clean empty folders vault"
-            }
             Self::About => {
                 "about version update release github download automatic cli skill pandoc typst export runtime 关于 版本 更新 下载 升级 自动检查 命令行 导出 运行时 健康检查"
             }

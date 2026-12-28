@@ -430,42 +430,9 @@ impl SettingsPanel {
         self.preview_draft()
     }
 
-    /// Parses the short-text fields, sets them on the draft and validates and
-    /// applies the result as a preview without writing the settings file.
-    ///
-    /// A non-numeric field or a value rejected by `pica-settings` leaves the
-    /// applied preview and the committed settings untouched and records the
-    /// error on this panel.
-    pub(crate) fn preview_draft(&mut self) -> bool {
-        let next = match self.draft_from_fields() {
-            Ok(next) => next,
-            Err(error) => {
-                self.reject(error);
-                return false;
-            }
-        };
-        let owner = self.owner.clone();
-        let merged = self.merge_with_committed(&next);
-        let result = self.session.borrow_mut().preview(owner, merged);
-        match result {
-            Ok(()) => {
-                self.draft = Rc::new(next);
-                self.error = None;
-                self.status = None;
-                true
-            }
-            Err(error) => {
-                self.reject(error.to_string());
-                false
-            }
-        }
-    }
-
-    /// Validates and atomically persists the draft through the shared store.
-    ///
-    /// Returns `true` only when the file and the committed value now hold the
-    /// draft. A rejection keeps the committed value and the applied preview.
-    pub(crate) fn save(&mut self) -> bool {
+    /// Validates and commits the draft atomically without rebuilding text/number
+    /// fields mid-keystroke (`refresh_fields == false` for live `on_edit`).
+    pub(crate) fn commit_settings(&mut self, refresh_fields: bool) -> bool {
         let next = match self.draft_from_fields() {
             Ok(next) => next,
             Err(error) => {
@@ -475,8 +442,6 @@ impl SettingsPanel {
         };
         let next = self.merge_with_committed(&next);
         let previous_plugins = self.session.borrow().settings().plugins.clone();
-        // A save is a new baseline: rebuild the short-text models from the
-        // persisted values rather than from stale intermediate text.
         let result = self.session.borrow_mut().save(next);
         match result {
             Ok(change) => {
@@ -488,9 +453,11 @@ impl SettingsPanel {
                 self.preview_plugins.clear();
                 self.accept_baseline(change.current);
                 self.ensure_visible_section();
-                self.refresh_fields();
+                if refresh_fields {
+                    self.refresh_fields();
+                }
                 self.error = None;
-                self.status = Some(crate::i18n::tr("settings.settings_saved"));
+                self.status = None;
                 true
             }
             Err(error) => {
@@ -500,8 +467,29 @@ impl SettingsPanel {
         }
     }
 
+    /// Commits live draft edits immediately without rebuilding text/number inputs
+    /// mid-keystroke. Invalid intermediate input records `self.error` and leaves
+    /// committed settings untouched.
+    pub(crate) fn preview_draft(&mut self) -> bool {
+        self.commit_settings(false)
+    }
+
+    /// Validates and atomically persists the draft through the shared store.
+    ///
+    /// Returns `true` only when the file and the committed value now hold the
+    /// draft. A rejection keeps the committed value untouched.
+    pub(crate) fn save(&mut self) -> bool {
+        if self.commit_settings(true) {
+            self.status = Some(crate::i18n::tr("settings.settings_saved"));
+            true
+        } else {
+            false
+        }
+    }
+
     /// Restores this panel's draft from the committed settings and releases
     /// only this panel's preview.
+    #[cfg(test)]
     pub(crate) fn reload(&mut self) {
         self.session.borrow_mut().cancel_preview(&self.owner);
         self.sync_from_session();

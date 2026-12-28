@@ -442,6 +442,7 @@ pub(crate) fn print_active_surface(state: &mut WorkbenchState, window_key: &str,
     let Some(surface) = state
         .windows
         .get(window_key)
+        .filter(|w| !crate::workbench_chrome::is_primary_overlay_open(w))
         .map(crate::workbench_chrome::effective_surface)
     else {
         return;

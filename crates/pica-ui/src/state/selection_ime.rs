@@ -276,6 +276,7 @@ impl WindowViewMut<'_> {
             || self.active_document().is_none()
             || tx.text_focused()
             || self.window.has_blocking_overlay()
+            || crate::workbench_chrome::is_primary_overlay_open(self.window)
             || crate::workbench_chrome::effective_surface(self.window)
                 != crate::workbench_host::ActiveSurface::Document
         {
@@ -298,8 +299,9 @@ impl WindowViewMut<'_> {
     }
 
     fn ime_write_blocked(&self) -> bool {
-        let surface_is_doc = crate::workbench_chrome::effective_surface(self.window)
-            == crate::workbench_host::ActiveSurface::Document;
+        let surface_is_doc = !crate::workbench_chrome::is_primary_overlay_open(self.window)
+            && crate::workbench_chrome::effective_surface(self.window)
+                == crate::workbench_host::ActiveSurface::Document;
         let ctx = self
             .window
             .host_write_context(surface_is_doc, self.is_read_only(), false);

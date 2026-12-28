@@ -81,7 +81,15 @@ fn activity_bar_switches_all_sidebars_and_surfaces_end_to_end() {
     rt.click_frame(ACTIVITY_FILES_KEY);
     assert_eq!(rt.main_win().sub.sidebar_tab, SidebarTab::Files);
 
-    rt.click_frame("location-crumb-root");
+    rt.with_tx(|s, tx| {
+        crate::workbench_host::dispatch_command_effect(
+            s,
+            MAIN_WINDOW_KEY,
+            crate::commands::CommandEffect::OpenFolders,
+            tx,
+        );
+    });
+    rt.settle();
     assert_eq!(
         rt.main_win().sub.active_surface,
         ActiveSurface::FolderBrowser
@@ -96,7 +104,8 @@ fn activity_bar_switches_all_sidebars_and_surfaces_end_to_end() {
         );
     });
     rt.settle();
-    assert_eq!(rt.main_win().sub.active_surface, ActiveSurface::Problems);
+    assert!(rt.main_win().sub.problems_drawer_open);
+    assert!(rt.has_key("problems-drawer"));
 
     rt.click_frame(ACTIVITY_SETTINGS_KEY);
     assert!(rt.main_win().settings_panel.is_open());
@@ -992,12 +1001,11 @@ fn m3_non_markdown_tabs_route_close_digits_prev_next_and_close_pane() {
             tx,
         );
     });
-    assert_eq!(rt.main_win().sub.active_surface, ActiveSurface::Problems);
+    assert!(rt.main_win().sub.problems_drawer_open);
 
     rt.with_tx(|s, tx| crate::workbench_host::activate_pane_digit(s, MAIN_WINDOW_KEY, 1, tx));
     assert_eq!(rt.main_win().sub.active_surface, ActiveSurface::Document);
-    rt.with_tx(|s, tx| crate::workbench_host::activate_pane_digit(s, MAIN_WINDOW_KEY, 9, tx));
-    assert_eq!(rt.main_win().sub.active_surface, ActiveSurface::Problems);
+    assert!(rt.main_win().sub.problems_drawer_open);
 
     rt.with_tx(|s, tx| {
         crate::workbench_host::dispatch_menu_command(
@@ -1145,7 +1153,7 @@ fn m3_tab_reorder_split_overflow_forward_and_rename_rebasing() {
 #[test]
 fn m4_user_keybinding_chord_precedence_and_native_menu_sync() {
     let mut rt = boot_parity((1280.0, 800.0));
-    let chord = pica_workbench::keybindings::KeyChord::parse("ctrl-k ctrl-p").unwrap();
+    let chord = pica_workbench::keybindings::KeyChord::parse("ctrl-j ctrl-p").unwrap();
     rt.state
         .app
         .keybindings
@@ -1161,7 +1169,7 @@ fn m4_user_keybinding_chord_precedence_and_native_menu_sync() {
     };
     let m1 = rt.state.app.keybindings.borrow_mut().match_key_event(
         &KeyEvent {
-            key: Key::Command('k'),
+            key: Key::Command('j'),
             mods: ctrl_mods,
         },
         now,
@@ -1507,12 +1515,12 @@ fn save_uses_compact_corner_badge_without_bottom_bar_and_non_save_pill_is_dismis
     rt.settle_all();
     assert!(rt.has_key(crate::status_chrome::NOTICE_POPOVER_KEY));
     assert!(rt.has_key("notice-empty-state"));
-    // Status bar stays mounted on tool tabs even when sidebar is collapsed.
+    // Status bar stays mounted with Problems drawer open even when sidebar is collapsed.
     rt.with_tx(|s, tx| {
         s.with_window_mut(MAIN_WINDOW_KEY, |w| {
             w.sub.notifications.set_open(false);
             w.sub.sidebar_collapsed = true;
-            w.set_active_surface(crate::workbench_host::ActiveSurface::Problems);
+            w.sub.problems_drawer_open = true;
         });
         let _ = tx;
     });
@@ -1583,7 +1591,7 @@ fn workspace_launcher_single_file_quick_note_move_and_drill_down_navigation_work
         assert!(rt_single.has_key(key));
     }
     assert!(!solo_dir.path().join(".pica-assets").exists());
-    assert!(!rt_single.has_key("location-move-workspace"));
+    assert!(rt_single.has_key("location-move-workspace"));
     rt_single.click_frame("location-mode-single-file");
     assert!(rt_single.has_key("location-move-workspace"));
     rt_single.click_frame("location-promote-workspace");
@@ -1863,7 +1871,7 @@ fn sidebar_click_on_already_open_file_switches_to_existing_tab_and_pane() {
             tx,
         );
     });
-    assert_eq!(rt.main_win().sub.active_surface, ActiveSurface::Settings);
+    assert!(rt.main_win().settings_panel.is_open());
     rt.with_tx(|s, tx| {
         crate::workbench_host::dispatch_files_action(
             s,

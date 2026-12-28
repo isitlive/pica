@@ -35,8 +35,6 @@ pub(crate) struct SettingsPanel {
     pub(crate) show_files: bool,
     pub(crate) show_media_first: bool,
     pub(crate) stats_maintenance: bool,
-    pub(crate) stats_scope: bool,
-    pub(crate) stats_time: bool,
     pub(crate) typography_preview_guides: bool,
     // Shared until the first edit. A save in another window is not a local edit.
     pub(super) baseline: Rc<Settings>,
@@ -107,9 +105,7 @@ impl SettingsPanel {
             open: false,
             show_files: false,
             show_media_first: false,
-            stats_maintenance: false,
-            stats_scope: false,
-            stats_time: true,
+            stats_maintenance: true,
             typography_preview_guides: true,
             baseline: Rc::clone(&committed),
             seen_revision,
@@ -118,7 +114,7 @@ impl SettingsPanel {
             core_form,
             prompt_form,
             search: TextEdit::default(),
-            active_section: SettingsSection::Appearance,
+            active_section: SettingsSection::General,
             keybindings,
             recorders,
             recorders_generation,
@@ -272,7 +268,6 @@ impl SettingsPanel {
             self.show_files = false;
             self.show_media_first = false;
             self.stats_maintenance = false;
-            self.stats_scope = false;
         }
         if was_open && !open && self.dirty() && self.error.is_none() && self.save() {
             self.status = None;

@@ -7,22 +7,21 @@ use super::bookmarks_fold::{
     step_bookmark, toggle_bookmarks_popover, toggle_current_section_fold, toggle_line_bookmark,
 };
 use super::menu_dispatch::dispatch_menu_command;
-use super::navigation::{
-    open_code_lang_popover_at_caret, open_folder_browser_mode, open_singleton_surface,
-};
+use super::navigation::{open_code_lang_popover_at_caret, open_folder_browser_mode};
 use crate::commands::CommandEffect;
 use crate::dock::PaneTab;
 use crate::ipc_mcp_host::map_write_mode;
 use crate::menus::MenuCommand;
-use crate::state::WorkbenchState;
+use crate::state::{WindowHost as _, WorkbenchRead as _, WorkbenchState};
 use crate::status_chrome::StatusAction;
 use crate::workbench_host::{
-    ActiveSurface, PendingDirtyAction, create_quick_blank_note_in_workspace,
-    dispatch_feishu_command, dispatch_status_action, open_backup_section, open_export_for_active,
+    PendingDirtyAction, create_quick_blank_note_in_workspace, dispatch_feishu_command,
+    dispatch_status_action, open_backup_section, open_export_for_active,
     open_files_storage_section, open_github_manager, open_insert_media_dialog,
-    open_local_history_dialog, open_publish_wizard, open_syntax_studio, pane_tabs,
-    reopen_closed_tab, request_dirty_guarded_action, split_tab_right, start_github_docs_publish,
-    start_new_comment_from_selection, start_site_export, toggle_comments_inspector,
+    open_local_history_dialog, open_publish_wizard, open_published_artifacts_dialog,
+    open_syntax_studio, pane_tabs, reopen_closed_tab, request_dirty_guarded_action,
+    split_tab_right, start_github_docs_publish, start_new_comment_from_selection,
+    start_site_export, toggle_comments_inspector,
 };
 
 /// Dispatches any [`CommandEffect`] emitted by the Command Palette or shortcuts.
@@ -40,13 +39,9 @@ pub(crate) fn dispatch_command_effect(
         CommandEffect::Quit => crate::window::request_workspace_quit(state, tx),
         CommandEffect::WorkspaceSearch => state.open_workspace_search(window_key, tx),
         CommandEffect::Settings => {
-            open_singleton_surface(
-                state,
-                window_key,
-                ActiveSurface::Settings,
-                PaneTab::Settings,
-                true,
-            );
+            state.with_window_ctx(window_key, |ctx| {
+                ctx.enter_settings();
+            });
             crate::window::sync_launcher_window_size(state, window_key, tx);
             tx.focus_when_shown("settings-search", false);
         }
@@ -187,12 +182,19 @@ pub(crate) fn dispatch_command_effect(
             crate::workbench_host::promote_single_file_to_workspace(state, window_key, tx);
         }
         CommandEffect::ToggleProjection => {
-            dispatch_menu_command(
-                state,
-                window_key,
-                MenuCommand::Action(pica_workbench::actions::TOGGLE_PROJECTION_ID),
-                tx,
-            );
+            state.route(window_key, |w| {
+                let next = match w.projection() {
+                    Some(pica_editor::ProjectionPolicy::LiveWysiwyg) => {
+                        pica_editor::ProjectionPolicy::RawSource
+                    }
+                    Some(pica_editor::ProjectionPolicy::RawSource) => {
+                        pica_editor::ProjectionPolicy::Reading
+                    }
+                    _ => pica_editor::ProjectionPolicy::LiveWysiwyg,
+                };
+                w.set_projection(next);
+            });
+            crate::workbench_host::mark_session_dirty(state, window_key);
         }
         CommandEffect::OpenFile => {
             dispatch_menu_command(state, window_key, MenuCommand::OpenFile, tx);
@@ -294,13 +296,10 @@ pub(crate) fn dispatch_command_effect(
             open_folder_browser_mode(state, window_key, None, None, None, true, tx);
         }
         CommandEffect::OpenProblems if state.is_workspace_session(window_key) => {
-            open_singleton_surface(
-                state,
-                window_key,
-                ActiveSurface::Problems,
-                PaneTab::Problems,
-                false,
-            );
+            state.with_window_ctx(window_key, |ctx| {
+                ctx.window.sub.problems_drawer_open = true;
+                ctx.window.sub.sync_visibility(ctx.workspace);
+            });
             tx.focus_when_shown(crate::problems::PROBLEMS_PAGE_KEY, false);
         }
         CommandEffect::OpenGlossaryBrowser if state.is_workspace_session(window_key) => {
@@ -350,17 +349,31 @@ pub(crate) fn dispatch_command_effect(
             }
         }
         CommandEffect::OpenArtifacts if state.is_workspace_session(window_key) => {
-            open_singleton_surface(
-                state,
-                window_key,
-                ActiveSurface::Artifacts,
-                PaneTab::Artifacts,
-                false,
-            );
+            open_published_artifacts_dialog(state, window_key, tx);
         }
         CommandEffect::ToggleAgentReadOnly => toggle_agent_read_only(state, window_key, tx),
         CommandEffect::OpenSync if state.is_workspace_session(window_key) => {
             open_backup_section(state, window_key, tx);
+        }
+        CommandEffect::BackupNow if state.is_workspace_session(window_key) => {
+            let configured = state
+                .with_window(window_key, |w| w.sub.sync_panel.is_configured())
+                .unwrap_or(false);
+            if configured {
+                state.with_window_mut(window_key, |w| w.sub.sync_panel.request_backup());
+            } else {
+                open_backup_section(state, window_key, tx);
+            }
+        }
+        CommandEffect::SyncNow if state.is_workspace_session(window_key) => {
+            let configured = state
+                .with_window(window_key, |w| w.sub.sync_panel.is_configured())
+                .unwrap_or(false);
+            if configured {
+                state.with_window_mut(window_key, |w| w.sub.sync_panel.request_sync());
+            } else {
+                open_backup_section(state, window_key, tx);
+            }
         }
         CommandEffect::OpenPublish if state.is_workspace_session(window_key) => {
             state.with_window_ctx(window_key, |ctx| {
@@ -457,6 +470,8 @@ pub(crate) fn dispatch_command_effect(
         | CommandEffect::OpenReview
         | CommandEffect::OpenArtifacts
         | CommandEffect::OpenSync
+        | CommandEffect::BackupNow
+        | CommandEffect::SyncNow
         | CommandEffect::OpenPublish
         | CommandEffect::CollectMedia
         | CommandEffect::CleanEmptyFolders

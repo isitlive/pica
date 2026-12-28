@@ -60,6 +60,8 @@ pub(crate) enum ActivePopoverLayer {
     QuickFix,
     SlashMenu,
     NotificationCenter,
+    TaskCenter,
+    StatsPopover,
     ReviewChangesList,
     ProjectionMenu,
     TableMenu,
@@ -153,6 +155,7 @@ impl WindowState {
         }
         if keep != Some(ActiveModalLayer::LocalHistory) {
             self.sub.history_ui.dismiss();
+            self.sub.artifacts.set_visible(false, None);
         }
         if keep != Some(ActiveModalLayer::MoveToWorkspace) {
             self.sub.move_to_workspace_modal = None;

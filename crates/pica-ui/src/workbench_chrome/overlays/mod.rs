@@ -550,33 +550,48 @@ pub(crate) fn mount_overlays(
         ));
     }
 
-    // 10a2. Local History Timeline & Three-View Editorial Diff
-    if active_modal == Some(ActiveModalLayer::LocalHistory)
-        && let Some(doc_id) = window.active_document_id()
-        && let Some(rel_path) = state.workspace.document_path(doc_id)
-        && let Some(doc) = state.workspace.document(doc_id)
-    {
-        let doc_title = rel_path.file_name().to_owned();
-        let read_only = window
-            .active_pane_id(doc_id)
-            .and_then(|pid| doc.pane(pid))
-            .is_some_and(|p| p.projection() == pica_editor::ProjectionPolicy::Reading);
-        overlays.push(crate::local_history::local_history_overlay_view::<
-            WorkbenchState,
-        >(
-            &doc_title,
-            (doc_id, doc),
-            (&window.sub.local_history, rel_path.as_str()),
-            window.sub.viewport_width,
-            &window.sub.history_ui,
-            read_only,
-            theme,
-            wk.on_win_tx(|w, tx| {
-                w.sub.history_ui.dismiss();
-                crate::window::shortcuts::restore_surface_focus(w, tx);
-            }),
-            wk.on_action_tx(crate::workbench_host::handle_history_action),
-        ));
+    // 10a2. Unified Local History Timeline & Published Artifacts (`#425`)
+    if active_modal == Some(ActiveModalLayer::LocalHistory) {
+        let active_live = window.active_document_id().and_then(|doc_id| {
+            let rel_path = state.workspace.document_path(doc_id)?;
+            let doc = state.workspace.document(doc_id)?;
+            Some((doc_id, rel_path, doc))
+        });
+        let can_mount = active_live.is_some()
+            || window.sub.history_ui.source_tab
+                == crate::local_history::HistorySourceTab::Published;
+        if can_mount {
+            let doc_title = active_live
+                .map(|(_, p, _)| p.file_name().to_owned())
+                .unwrap_or_else(|| tr("artifacts.title"));
+            let rel_str = active_live.map_or("", |(_, p, _)| p.as_str());
+            let read_only = active_live.is_some_and(|(doc_id, _, doc)| {
+                window
+                    .active_pane_id(doc_id)
+                    .and_then(|pid| doc.pane(pid))
+                    .is_some_and(|p| p.projection() == pica_editor::ProjectionPolicy::Reading)
+            });
+            overlays.push(crate::local_history::local_history_overlay_view::<
+                WorkbenchState,
+            >(
+                &doc_title,
+                active_live.map(|(id, _, doc)| (id, doc)),
+                (&window.sub.local_history, rel_str),
+                &window.sub.artifacts,
+                window.sub.viewport_width,
+                &window.sub.history_ui,
+                read_only,
+                theme,
+                wk.read(|w| &w.sub.artifacts),
+                wk.on_win_tx(|w, tx| {
+                    w.sub.history_ui.dismiss();
+                    w.sub.artifacts.set_visible(false, None);
+                    crate::window::shortcuts::restore_surface_focus(w, tx);
+                }),
+                wk.on_action_tx(crate::workbench_host::handle_history_action),
+                wk.on_action_tx(crate::workbench_host::dispatch_artifact_command),
+            ));
+        }
     }
 
     // 10b. Move Quick Note / Single File to Workspace Modal

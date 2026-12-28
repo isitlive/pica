@@ -1,5 +1,4 @@
-//! Rune-native presentation for the `#425` Artifact history, virtualized diff,
-//! safe restore, and re-review panel (`artifact_panel`).
+//! Published Artifacts (`#425`) stage rendered inside the unified `LocalHistory` modal.
 
 use std::rc::Rc;
 
@@ -7,17 +6,15 @@ use pica_workbench::review_engine::ArtifactSummary;
 use rune::{El, ScrollSpec, Tx, col, row, spacer, text};
 use rune_kit::{Button, ButtonVariant, ControlSize, Kit, Loader, ScrollBar as _, SegmentedControl};
 
-use super::{
+use super::artifacts::{
     ARTIFACT_DIFF_KEY, ARTIFACT_LIST_KEY, ARTIFACT_PAGE_KEY, ArtifactCommand,
-    ArtifactDiffCompareTarget, ArtifactPanelState,
+    ArtifactDiffCompareTarget, ArtifactHistoryHost,
 };
 use crate::diff_ui::{diff_mode_toggle, diff_stat_badges, virtual_diff_view};
 use crate::i18n::{SIMPLIFIED_CHINESE, current_locale, tr, tr_fmt};
 use crate::theme::{TNUM, WorkbenchTheme};
-use crate::ui_kit::button_base;
-use crate::workbench_editorial::{
-    editorial_empty_state, editorial_page_header, editorial_status_dot,
-};
+use crate::ui_kit::{button_base, empty_state};
+use crate::workbench_editorial::editorial_status_dot;
 
 fn drift_status(summary: &ArtifactSummary, theme: WorkbenchTheme) -> El {
     let (label, color) = if !summary.live_file_exists {
@@ -56,27 +53,6 @@ fn small_btn<S: 'static>(
         .key(key.into())
 }
 
-fn wrap_row(gap: f32) -> El {
-    row()
-        .w_full()
-        .min_w(0.0)
-        .flex_wrap()
-        .items_center()
-        .gap(gap)
-}
-
-fn bar_box(key: &'static str, borders: [f32; 4], theme: WorkbenchTheme) -> El {
-    col()
-        .key(key)
-        .w_full()
-        .min_w(0.0)
-        .px(16.0)
-        .py(10.0)
-        .gap(6.0)
-        .fill(theme.paper)
-        .border_sides(borders, theme.rule)
-}
-
 fn wrap_label() -> &'static str {
     if current_locale() == SIMPLIFIED_CHINESE {
         "自动换行"
@@ -85,55 +61,25 @@ fn wrap_label() -> &'static str {
     }
 }
 
-/// Builds the Rune-native `#425` Artifact History, Diff & Restore surface.
-pub(crate) fn view<S: 'static>(
-    state: &S,
+/// Renders the Published Artifacts rail + diff detail pane inside the `LocalHistory` modal.
+pub(super) fn published_artifacts_stage<S: 'static>(
+    panel: &ArtifactHistoryHost,
+    narrow: bool,
     theme: WorkbenchTheme,
-    get: impl Fn(&S) -> &ArtifactPanelState + Clone + 'static,
+    get: impl Fn(&S) -> &ArtifactHistoryHost + Clone + 'static,
     on_command: impl Fn(&mut S, ArtifactCommand, &mut Tx) + Clone + 'static,
 ) -> El {
     let kit = Rc::new(theme.kit());
-    let panel = get(state);
-    let refresh_cmd = on_command.clone();
-    let refresh_btn = small_btn(
-        tr("artifacts.refresh"),
-        ButtonVariant::Ghost,
-        "artifact-refresh",
-        &kit,
-        move |s: &mut S, tx| refresh_cmd(s, ArtifactCommand::Refresh, tx),
-    );
-    let header = editorial_page_header(
-        "artifact-header",
-        tr("artifacts.eyebrow"),
-        tr("artifacts.title"),
-        (!panel.summaries.is_empty()).then(|| {
-            (
-                panel.summaries.len().to_string(),
-                Some("artifact-count-badge"),
-                theme.accent,
-            )
-        }),
-        (!panel.summaries.is_empty()).then(|| tr("artifacts.subtitle")),
-        refresh_btn,
-        panel.summaries.is_empty().then_some(860.0),
-        theme,
-    );
-
-    let mut page = col()
+    let mut stage = col()
         .key(ARTIFACT_PAGE_KEY)
         .w_full()
-        .h_full()
+        .grow(1.0)
         .min_w(0.0)
-        .min_h(0.0)
-        .fill(if panel.summaries.is_empty() {
-            theme.paper
-        } else {
-            theme.canvas
-        })
-        .child(header);
+        .min_h(0.0);
+
     if let Some(error) = panel.error.as_deref() {
         let (_, err_bg) = theme.callout_colors(crate::theme::CalloutFamily::Danger);
-        page = page.child(
+        stage = stage.child(
             row()
                 .key("artifact-error")
                 .w_full()
@@ -150,8 +96,9 @@ pub(crate) fn view<S: 'static>(
                 ),
         );
     }
+
     if panel.is_loading() && panel.summaries.is_empty() {
-        return page.child(
+        return stage.child(
             row()
                 .key("artifact-loading")
                 .w_full()
@@ -166,31 +113,21 @@ pub(crate) fn view<S: 'static>(
                 ),
         );
     }
+
     if panel.summaries.is_empty() {
-        return page.child(
-            col()
-                .w_full()
-                .grow(1.0)
-                .min_h(0.0)
-                .items_center()
-                .px(24.0)
-                .child(
-                    col()
-                        .w_full()
-                        .max_w(860.0)
-                        .min_w(0.0)
-                        .child(editorial_empty_state(
-                            "artifact-empty",
-                            tr("artifacts.title"),
-                            tr("artifacts.empty"),
-                            theme,
-                        )),
-                ),
-        );
+        return stage.child(col().w_full().grow(1.0).min_h(0.0).center().px(20.0).child(
+            empty_state(
+                "artifact-empty",
+                tr("artifacts.title"),
+                Some(tr("artifacts.empty")),
+                theme,
+            ),
+        ));
     }
-    let list_col = render_artifact_list(panel, theme, &kit, on_command.clone());
-    let detail_col = render_artifact_detail(panel, theme, &kit, get, on_command);
-    page.child(
+
+    let list_col = render_list(panel, narrow, theme, &kit, on_command.clone());
+    let detail_col = render_detail(panel, theme, &kit, get, on_command);
+    stage.child(
         row()
             .key("artifact-body")
             .w_full()
@@ -202,23 +139,24 @@ pub(crate) fn view<S: 'static>(
     )
 }
 
-fn render_artifact_list<S: 'static>(
-    panel: &ArtifactPanelState,
+fn render_list<S: 'static>(
+    panel: &ArtifactHistoryHost,
+    narrow: bool,
     theme: WorkbenchTheme,
     kit: &Kit,
     on_command: impl Fn(&mut S, ArtifactCommand, &mut Tx) + Clone + 'static,
 ) -> El {
     let mut list = col()
         .key(ARTIFACT_LIST_KEY)
-        .w(240.0)
+        .w(if narrow { 176.0 } else { 228.0 })
         .shrink_by(0.0)
         .h_full()
         .min_h(0.0)
-        .pl(10.0)
-        .pr(12.0)
-        .py(10.0)
-        .gap(8.0)
-        .fill(theme.canvas)
+        .pl(8.0)
+        .pr(10.0)
+        .py(8.0)
+        .gap(6.0)
+        .fill(theme.sunken.alpha(0.56))
         .border_sides([0.0, 1.0, 0.0, 0.0], theme.rule)
         .scroll(ScrollSpec {
             stick_bottom: false,
@@ -227,83 +165,82 @@ fn render_artifact_list<S: 'static>(
         let active = panel.selected_id.as_deref() == Some(summary.id.as_str());
         let id_select = summary.id.clone();
         let cmd = on_command.clone();
-        let ver_text = text(format!("v{}", summary.latest_version))
-            .font(theme.mono_xs.features(TNUM))
-            .color(if active { theme.accent } else { theme.muted })
-            .shrink_by(0.0);
-        let top = row()
-            .w_full()
-            .min_w(0.0)
-            .items_center()
-            .justify_between()
-            .gap(6.0)
-            .child(
-                text(summary.title.clone())
-                    .font(theme.ui_strong)
-                    .color(theme.ink)
-                    .truncate()
-                    .min_w(0.0)
-                    .shrink(),
-            )
-            .child(ver_text);
         let body = col()
             .w_full()
             .min_w(0.0)
-            .gap(4.0)
-            .child(top)
+            .gap(3.0)
+            .child(
+                row()
+                    .w_full()
+                    .min_w(0.0)
+                    .items_center()
+                    .justify_between()
+                    .gap(6.0)
+                    .child(
+                        text(summary.title.clone())
+                            .font(theme.ui_strong)
+                            .color(theme.ink)
+                            .truncate()
+                            .min_w(0.0)
+                            .shrink(),
+                    )
+                    .child(
+                        text(format!("v{}", summary.latest_version))
+                            .font(theme.mono_xs.features(TNUM))
+                            .color(if active { theme.accent } else { theme.muted })
+                            .shrink_by(0.0),
+                    ),
+            )
             .child(
                 text(summary.path.clone())
-                    .font(theme.detail)
+                    .font(theme.caption)
                     .color(theme.muted)
                     .wrap_anywhere(),
             )
             .child(drift_status(summary, theme));
-        let fill = if active {
-            theme.active_tab
-        } else {
-            rune::Color::TRANSPARENT
-        };
-        let hover = if active {
-            theme.active_tab
-        } else {
-            theme.hover
-        };
-        let mut row_btn = button_base(
+        let mut btn = button_base(
             format!("artifact-item-{}", summary.id),
             summary.title.clone(),
             theme,
         )
         .w_full()
-        .px(10.0)
-        .py(9.0)
-        .fill(fill)
-        .hover_fill(hover)
-        .border_sides([0.0, 0.0, 1.0, 0.0], theme.rule.alpha(0.55))
+        .px(9.0)
+        .py(7.0)
+        .radius(6.0)
+        .fill(if active {
+            theme.accent.alpha(if theme.dark { 0.16 } else { 0.11 })
+        } else {
+            rune::Color::TRANSPARENT
+        })
+        .hover_fill(if active {
+            theme.accent.alpha(if theme.dark { 0.20 } else { 0.14 })
+        } else {
+            theme.hover
+        })
         .on_press(move |s: &mut S, tx: &mut Tx| {
-            cmd(s, ArtifactCommand::SelectArtifact(id_select.clone()), tx)
+            cmd(s, ArtifactCommand::SelectArtifact(id_select.clone()), tx);
         })
         .child(body.a11y_hidden());
         if active {
-            row_btn = row_btn.border_sides([0.0, 0.0, 0.0, 2.0], theme.accent);
+            btn = btn.border_sides([0.0, 0.0, 0.0, 2.0], theme.accent);
         }
-        list = list.child(row_btn);
+        list = list.child(btn);
     }
     list.scroll_bar(kit)
 }
 
-fn render_artifact_detail<S: 'static>(
-    panel: &ArtifactPanelState,
+fn render_detail<S: 'static>(
+    panel: &ArtifactHistoryHost,
     theme: WorkbenchTheme,
     kit: &Rc<Kit>,
-    get: impl Fn(&S) -> &ArtifactPanelState + Clone + 'static,
+    get: impl Fn(&S) -> &ArtifactHistoryHost + Clone + 'static,
     on_command: impl Fn(&mut S, ArtifactCommand, &mut Tx) + Clone + 'static,
 ) -> El {
     let Some(history) = &panel.history else {
         return col().grow(1.0).min_w(0.0).min_h(0.0);
     };
     let selected_ver = panel.selected_version.unwrap_or(history.record.version);
-    let (cmp_cmd, mode_cmd, wrap_cmd, open_cmd, restore_cmd) = (
-        on_command.clone(),
+    let (cmp_cmd, mode_cmd, wrap_cmd, restore_cmd) = (
         on_command.clone(),
         on_command.clone(),
         on_command.clone(),
@@ -315,11 +252,18 @@ fn render_artifact_detail<S: 'static>(
     ];
     let cmp_idx = usize::from(panel.compare_target == ArtifactDiffCompareTarget::LiveFile);
 
-    let mut rev_chips = wrap_row(6.0).key("artifact-revision-strip").child(
-        text(tr("artifacts.revisions"))
-            .font(theme.caption)
-            .color(theme.muted),
-    );
+    let mut rev_chips = row()
+        .key("artifact-revision-strip")
+        .w_full()
+        .min_w(0.0)
+        .flex_wrap()
+        .items_center()
+        .gap(6.0)
+        .child(
+            text(tr("artifacts.revisions"))
+                .font(theme.caption)
+                .color(theme.muted),
+        );
     for rev in &history.revisions_newest_first {
         let ver = rev.version;
         let pick_cmd = on_command.clone();
@@ -344,14 +288,20 @@ fn render_artifact_detail<S: 'static>(
         .files()
         .first()
         .map_or((0, 0), |f| (f.additions(), f.deletions()));
-    let mut toolbar = wrap_row(8.0).child(
-        text(history.record.path.clone())
-            .font(theme.ui_strong)
-            .color(theme.ink)
-            .truncate()
-            .min_w(0.0)
-            .shrink(),
-    );
+    let mut toolbar = row()
+        .w_full()
+        .min_w(0.0)
+        .flex_wrap()
+        .items_center()
+        .gap(8.0)
+        .child(
+            text(history.record.path.clone())
+                .font(theme.ui_strong)
+                .color(theme.ink)
+                .truncate()
+                .min_w(0.0)
+                .shrink(),
+        );
     for stat in diff_stat_badges(adds, dels, theme) {
         toolbar = toolbar.child(stat);
     }
@@ -373,14 +323,13 @@ fn render_artifact_detail<S: 'static>(
         kit,
         move |s: &mut S, mode, tx| mode_cmd(s, ArtifactCommand::SetDiffMode(mode), tx),
     );
-    let wrap_var = if panel.diff.wrap() {
-        ButtonVariant::Neutral
-    } else {
-        ButtonVariant::Ghost
-    };
     let wrap_btn = small_btn(
         wrap_label(),
-        wrap_var,
+        if panel.diff.wrap() {
+            ButtonVariant::Neutral
+        } else {
+            ButtonVariant::Ghost
+        },
         "artifact-diff-wrap",
         kit,
         move |s: &mut S, tx| wrap_cmd(s, ArtifactCommand::ToggleDiffWrap, tx),
@@ -391,9 +340,17 @@ fn render_artifact_detail<S: 'static>(
         .child(mode_seg)
         .child(wrap_btn);
 
-    let detail_header = bar_box("artifact-detail-header", [0.0, 0.0, 1.0, 0.0], theme)
+    let detail_header = col()
+        .key("artifact-detail-header")
+        .w_full()
+        .min_w(0.0)
+        .px(14.0)
+        .py(8.0)
+        .gap(6.0)
+        .border_sides([0.0, 0.0, 1.0, 0.0], theme.rule)
         .child(toolbar)
         .child(rev_chips);
+
     let diff_area = if panel.diff.files().is_empty() {
         col()
             .key("artifact-diff-empty")
@@ -420,32 +377,43 @@ fn render_artifact_detail<S: 'static>(
         )
     };
 
-    let open_btn = small_btn(
-        tr("artifacts.open_file"),
-        ButtonVariant::Ghost,
-        "artifact-open-file",
-        kit,
-        move |s: &mut S, tx| open_cmd(s, ArtifactCommand::OpenTargetFile, tx),
-    );
     let restore_btn = small_btn(
-        tr_fmt!("artifacts.restore", version => selected_ver),
+        tr("artifacts.restore"),
         ButtonVariant::Contrast,
-        "artifact-restore-revision",
+        "artifact-restore-btn",
         kit,
         move |s: &mut S, tx| restore_cmd(s, ArtifactCommand::RestoreSelected, tx),
     );
-    let footer = bar_box("artifact-detail-footer", [1.0, 0.0, 0.0, 0.0], theme).child(
-        wrap_row(8.0)
-            .child(open_btn)
-            .child(spacer())
-            .child(restore_btn),
-    );
+    let footer = row()
+        .w_full()
+        .px(14.0)
+        .py(9.0)
+        .items_center()
+        .justify_between()
+        .border_sides([1.0, 0.0, 0.0, 0.0], theme.rule)
+        .child(
+            text(tr_fmt!(
+                "artifacts.version_meta",
+                version => selected_ver,
+                author => history
+                    .revisions_newest_first
+                    .iter()
+                    .find(|r| r.version == selected_ver)
+                    .map_or("", |r| r.template.as_str())
+                    .to_owned()
+            ))
+            .font(theme.caption)
+            .color(theme.muted)
+            .min_w(0.0)
+            .truncate(),
+        )
+        .child(restore_btn);
+
     col()
-        .key("artifact-detail")
         .grow(1.0)
         .min_w(0.0)
-        .min_h(0.0)
         .h_full()
+        .min_h(0.0)
         .child(detail_header)
         .child(diff_area)
         .child(footer)

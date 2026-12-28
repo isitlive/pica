@@ -25,13 +25,7 @@ pub(crate) fn focused(w: &WindowState) -> bool {
 
 /// These workbench tabs own their commands and share the compact task-page chrome.
 pub(crate) fn tool_tab(surface: &ActiveSurface) -> bool {
-    matches!(
-        surface,
-        ActiveSurface::Tasks
-            | ActiveSurface::Artifacts
-            | ActiveSurface::Problems
-            | ActiveSurface::FolderBrowser
-    )
+    matches!(surface, ActiveSurface::FolderBrowser)
 }
 
 pub(crate) fn activity_visible(w: &WindowState) -> bool {

@@ -6,8 +6,6 @@ use pica_editor::{ListMarker, RunStyle};
 use pica_media::is_raster_extension;
 use pica_workspace::{EntryKind, TreeEntry, is_importable_media_path};
 
-use crate::i18n::tr;
-
 /// Visual layout mode of the Folder Browser (Gallery-only; tree lives in left sidebar).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub(crate) enum FolderViewMode {
@@ -17,6 +15,7 @@ pub(crate) enum FolderViewMode {
 
 impl FolderViewMode {
     /// All view modes in order.
+    #[cfg(test)]
     pub(crate) const ALL: [Self; 1] = [Self::Gallery];
 
     /// Converts a zero-based segment index back to a view mode.

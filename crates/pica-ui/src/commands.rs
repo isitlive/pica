@@ -145,6 +145,10 @@ pub enum CommandEffect {
     ToggleAgentReadOnly,
     /// Focus the Backup & Sync sidebar (`pica-sync`).
     OpenSync,
+    /// Trigger an immediate workspace backup (`backup_sync` plugin).
+    BackupNow,
+    /// Trigger an immediate workspace sync (`backup_sync` plugin).
+    SyncNow,
     /// Focus the Static Site Publish sidebar.
     OpenPublish,
     /// Open OS file picker to import and insert media into the active Markdown note.
@@ -359,6 +363,8 @@ registry![
     OpenArtifacts: "workbench.artifacts", "Artifacts & history", "产物 制品 历史 版本 对比 恢复 artifacts history diff restore", ("", ""), Some("menu.artifacts"), WS_ONLY | NO_DOC, None, Some(CommandEffect::OpenArtifacts);
     ToggleAgentReadOnly: "workbench.toggle_agent_read_only", "Toggle Agent read-only lock", "只读 安全锁 锁定 agent read only lock safety mcp", ("", ""), Some("menu.agent_read_only"), NO_WS | NO_DOC, None, Some(CommandEffect::ToggleAgentReadOnly);
     OpenSync: "workbench.sync", "Backup & Sync", "备份 同步 快照 backup sync snapshot", ("", ""), Some("activity.sync"), WS_ONLY | NO_DOC, None, Some(CommandEffect::OpenSync);
+    BackupNow: "workbench.backup_now", "Back up now", "立即备份 备份 快照 backup now snapshot", ("", ""), Some("activity.backup_now"), WS_ONLY | NO_DOC, Some(plugin_ids::BACKUP_SYNC), Some(CommandEffect::BackupNow);
+    SyncNow: "workbench.sync_now", "Sync now", "立即同步 同步 sync now", ("", ""), Some("activity.sync_now"), WS_ONLY | NO_DOC, Some(plugin_ids::BACKUP_SYNC), Some(CommandEffect::SyncNow);
     OpenPublish: "workbench.publish", "Publish panel", "发布面板 publish targets", ("", ""), Some("activity.publish"), WS_ONLY | NO_DOC, Some(plugin_ids::SITE_PUBLISHING), Some(CommandEffect::OpenPublish);
     FormatDocument: wb_actions::FORMAT_DOCUMENT_ID, "Format document", "格式化 排版 format", ("⌥⇧F", "Alt+Shift+F"), None, MD_ONLY | NO_RO, None, None;
     ToggleDraft: wb_actions::TOGGLE_DRAFT_ID, "Toggle draft status", "草稿 状态 draft frontmatter", ("", ""), None, MD_ONLY | NO_RO, None, None;
@@ -507,10 +513,11 @@ pub fn availability(state: &impl WorkbenchRead, command: CommandId) -> Result<()
 
     // Utility tabs and resource viewers can retain a document behind them.
     // Only the document surface should expose that buffer's editing commands.
-    let active_id = matches!(
-        crate::workbench_chrome::effective_surface(state.window()),
-        crate::workbench_host::ActiveSurface::Document
-    )
+    let active_id = (!crate::workbench_chrome::is_primary_overlay_open(state.window())
+        && matches!(
+            crate::workbench_chrome::effective_surface(state.window()),
+            crate::workbench_host::ActiveSurface::Document
+        ))
     .then(|| state.active_document())
     .flatten();
     let is_markdown = active_id
@@ -524,10 +531,11 @@ pub fn availability(state: &impl WorkbenchRead, command: CommandId) -> Result<()
         }
         return match command {
             CommandId::PrintDocument | CommandId::Find
-                if matches!(
-                    crate::workbench_chrome::effective_surface(state.window()),
-                    crate::workbench_host::ActiveSurface::Pdf(_)
-                ) =>
+                if !crate::workbench_chrome::is_primary_overlay_open(state.window())
+                    && matches!(
+                        crate::workbench_chrome::effective_surface(state.window()),
+                        crate::workbench_host::ActiveSurface::Pdf(_)
+                    ) =>
             {
                 Ok(())
             }

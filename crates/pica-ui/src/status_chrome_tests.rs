@@ -450,7 +450,7 @@ fn status_bar_renders_compact_wide_popovers_and_clipboard_details_in_headless_ru
             dispatch,
         );
         let content = if s.tasks.is_open() {
-            task_center_view(&s.tasks, theme, dispatch)
+            task_center_popover_view(&s.tasks, STATUS_TASKS_KEY, theme, dispatch)
         } else {
             el()
         };
@@ -719,7 +719,7 @@ fn task_center_page_dismiss_and_clear_buttons_work_in_headless_runtime() {
             dispatch,
         );
         let content = if s.tasks.is_open() {
-            task_center_view(&s.tasks, theme, dispatch)
+            task_center_popover_view(&s.tasks, STATUS_TASKS_KEY, theme, dispatch)
         } else {
             el()
         };
@@ -769,8 +769,8 @@ fn task_center_page_dismiss_and_clear_buttons_work_in_headless_runtime() {
     assert!(rt.find(&format!("task-dismiss-{}", t1.id.0)).is_none());
     assert!(rt.find(&format!("task-dismiss-{}", t2.id.0)).is_some());
 
-    // Task Center Tab has zero in-page close button (D1); Escape / tab bar closes it.
-    assert!(rt.find("task-center-close").is_none());
+    // Task Center popover provides an explicit × close button and Escape closes it.
+    assert!(rt.find("task-center-close").is_some());
     rt.key(rune::KeyEvent::from(rune::Key::Escape));
     settle(&mut rt);
     assert!(!rt.state.tasks.is_open());

@@ -374,8 +374,22 @@ pub(crate) fn status_bar_view<S: 'static>(
         &kit,
         on_action.clone(),
     ));
-    if !tasks.is_open() {
-        bar = bar.child(task_center_trigger(tasks, theme, &kit, on_action.clone()));
+    bar = bar.child(task_center_trigger(tasks, theme, &kit, on_action.clone()));
+
+    if tasks.is_open() {
+        let close_cb = on_action.clone();
+        overlays.push(
+            scrim_tx("task-center-scrim", move |s: &mut S, tx| {
+                close_cb(s, StatusAction::CloseTaskCenter, tx);
+            })
+            .anchored_backdrop(STATUS_TASKS_KEY),
+        );
+        overlays.push(super::task_center_popover_view(
+            tasks,
+            STATUS_TASKS_KEY,
+            theme,
+            on_action.clone(),
+        ));
     }
 
     if notices.is_open() {

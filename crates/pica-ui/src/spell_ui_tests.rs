@@ -359,7 +359,6 @@ fn editor_settings_and_quickfix_pass_bilingual_light_dark_layout_audit() {
             w.settings_panel.set_theme(theme_setting);
             s.app.locale.apply(lang);
             w.settings_panel.set_open(true);
-            w.sub.active_surface = crate::workbench_host::ActiveSurface::Settings;
             w.settings_panel.set_active_section(SettingsSection::Editor);
         });
         poll_workbench(&mut rt);

@@ -1,20 +1,18 @@
 use std::rc::Rc;
 
-use rune::{Cx, El, InputMode, LiveRegion, ScrollSpec, col, el, icon, row, text, text_input};
-use rune_kit::{Button, ButtonVariant, ControlSize, glyphs};
-
 use crate::i18n::tr;
 use crate::setting_item::{self, SettingItemMeta};
 use crate::settings_sections::SettingsSection;
 use crate::theme::WorkbenchTheme;
 use crate::ui_kit::button_base;
+use rune::{Cx, El, InputMode, LiveRegion, ScrollSpec, col, el, icon, row, text, text_input};
+use rune_kit::glyphs;
 
 use super::forms::TypographyField;
 use super::panel::SettingsPanel;
 use super::{
-    SETTINGS_BODY_KEY, SETTINGS_CANCEL_KEY, SETTINGS_CLOSE_KEY, SETTINGS_LOAD_NOTICE_KEY,
-    SETTINGS_MESSAGE_KEY, SETTINGS_PANEL_KEY, SETTINGS_PREVIEW_NOTE_KEY, SETTINGS_SAVE_KEY,
-    THEME_CHOICES, THEME_GROUP_KEY,
+    SETTINGS_BODY_KEY, SETTINGS_CLOSE_KEY, SETTINGS_LOAD_NOTICE_KEY, SETTINGS_MESSAGE_KEY,
+    SETTINGS_PANEL_KEY, SETTINGS_PREVIEW_NOTE_KEY, THEME_CHOICES, THEME_GROUP_KEY,
 };
 
 /// Lens into one window's [`SettingsPanel`], shared with [`crate::settings_sections`].
@@ -108,7 +106,17 @@ pub(crate) fn view_with_plugin_cards<S: 'static>(
         .scroll(ScrollSpec::default());
 
     match visible_section {
-        Some(SettingsSection::Appearance) => {
+        Some(SettingsSection::Typography) => {
+            if !typography_wide {
+                body = body.child(super::typography_view::typography_compact_view(
+                    panel,
+                    &applied,
+                    theme,
+                    Rc::clone(&lens),
+                ));
+            }
+        }
+        Some(SettingsSection::General) => {
             let theme_labels: Vec<String> = THEME_CHOICES
                 .iter()
                 .map(|(_, key)| crate::i18n::tr(key))
@@ -146,9 +154,9 @@ pub(crate) fn view_with_plugin_cards<S: 'static>(
                     col()
                         .w_full()
                         .min_w(0.0)
-                        .gap(14.0)
+                        .gap(16.0)
                         .child(section_heading(
-                            crate::i18n::tr("settings.section_appearance"),
+                            crate::i18n::tr("settings.section_general"),
                             theme,
                         ))
                         .child(theme_item)
@@ -156,28 +164,13 @@ pub(crate) fn view_with_plugin_cards<S: 'static>(
                             panel,
                             theme,
                             Rc::clone(&lens),
+                        ))
+                        .child(crate::settings_sections::general_section(
+                            panel,
+                            theme,
+                            Rc::clone(&lens),
                         )),
                 )
-                .key("settings-card-appearance"),
-            );
-        }
-        Some(SettingsSection::Typography) => {
-            if !typography_wide {
-                body = body.child(super::typography_view::typography_compact_view(
-                    panel,
-                    &applied,
-                    theme,
-                    Rc::clone(&lens),
-                ));
-            }
-        }
-        Some(SettingsSection::General) => {
-            body = body.child(
-                card(crate::settings_sections::general_section(
-                    panel,
-                    theme,
-                    Rc::clone(&lens),
-                ))
                 .key("settings-card-general"),
             );
         }
@@ -231,14 +224,6 @@ pub(crate) fn view_with_plugin_cards<S: 'static>(
                 crate::settings_sections::plugins_section(panel, theme, Rc::clone(&lens))
                     .key("settings-card-plugins"),
             );
-        }
-        Some(SettingsSection::Statistics) => {
-            body = body.child(crate::usage_stats::statistics_section_view(
-                panel,
-                short,
-                theme,
-                Rc::clone(&lens),
-            ));
         }
         Some(SettingsSection::About) => {
             body = body.child(
@@ -363,24 +348,6 @@ pub(crate) fn view_with_plugin_cards<S: 'static>(
         );
     }
 
-    let save_lens = Rc::clone(&lens);
-    let save = Button::new(crate::i18n::tr("settings.save_settings"))
-        .variant(ButtonVariant::Submit)
-        .control_size(ControlSize::Regular)
-        .on_press(move |host: &mut S, tx: &mut rune::Tx| {
-            save_lens(host).save_interactive(tx);
-        })
-        .build(&kit)
-        .key(SETTINGS_SAVE_KEY)
-        .preserve_focus_on_press(true)
-        .default_button();
-    let cancel_lens = Rc::clone(&lens);
-    let cancel = Button::new(crate::i18n::tr("settings.discard_changes"))
-        .variant(ButtonVariant::Neutral)
-        .control_size(ControlSize::Regular)
-        .on_press(move |host: &mut S, _tx: &mut rune::Tx| cancel_lens(host).reload())
-        .build(&kit)
-        .key(SETTINGS_CANCEL_KEY);
     let close = show_close_button.then(|| {
         button_base(SETTINGS_CLOSE_KEY, tr("settings.close_settings"), theme)
             .help(tr("settings.close_settings"))
@@ -421,7 +388,8 @@ pub(crate) fn view_with_plugin_cards<S: 'static>(
         .child(search_box)
         .child(rail);
 
-    let show_actions = panel.has_pending_changes();
+    let show_footer =
+        panel.error().is_some() || panel.preview_note().is_some() || panel.status().is_some();
     let mut page = col()
         .grow(1.0)
         .min_w(0.0)
@@ -431,27 +399,7 @@ pub(crate) fn view_with_plugin_cards<S: 'static>(
         .clip_rounded(14.0)
         .fill(theme.paper)
         .child(main_content);
-    if show_actions {
-        footer = footer.child(
-            row()
-                .w_full()
-                .min_w(0.0)
-                .flex_wrap()
-                .items_center()
-                .gap(8.0)
-                .child(save)
-                .child(cancel)
-                .child(
-                    text(tr("settings.unsaved_auto_save_hint"))
-                        .font(theme.detail)
-                        .color(theme.muted)
-                        .min_w(0.0)
-                        .shrink()
-                        .wrap_anywhere(),
-                ),
-        );
-    }
-    if show_actions || panel.preview_note().is_some() || panel.status().is_some() {
+    if show_footer {
         let footer = if typography_wide {
             footer
                 .border_sides([1.0, 0.0, 0.0, 0.0], theme.rule.alpha(0.45))

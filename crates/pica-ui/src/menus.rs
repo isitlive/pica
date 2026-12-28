@@ -462,7 +462,6 @@ fn build_menu_specs(snapshot: &MenuSnapshot) -> Vec<MenuSpec> {
                 item "native-view-projection", tr("menu.toggle_projection"), S::Action(actions::TOGGLE_PROJECTION_ID), snapshot.target.is_markdown() => C::Action(actions::TOGGLE_PROJECTION_ID);
                 item "native-view-theme", tr("menu.toggle_theme"), S::None, true => C::ToggleTheme;
                 cmd "native-view-syntax-studio", tr("syntax_studio.title"), true => Cmd::OpenSyntaxStudio;
-                cmd "native-view-artifacts", tr("menu.artifacts"), snapshot.is_workspace => Cmd::OpenArtifacts;
                 cmd_check "native-view-agent-ro", tr("menu.agent_read_only"), true, snapshot.agent_read_only => Cmd::ToggleAgentReadOnly;
                 sep;
                 item "native-view-zoom-in", tr("menu.zoom_in"), S::Platform { disp_mac: "⌘+", disp_other: "Ctrl++", native_mac: "Cmd+=", native_other: "Ctrl+=" }, true => C::ZoomIn;

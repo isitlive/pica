@@ -109,10 +109,7 @@ pub(super) fn poll_backup_and_workspace_stats(
     let stats_visible = ctx.window.settings_panel.is_open()
         && matches!(
             ctx.window.settings_panel.effective_section(),
-            Some(
-                crate::settings_sections::SettingsSection::Statistics
-                    | crate::settings_sections::SettingsSection::Files
-            )
+            Some(crate::settings_sections::SettingsSection::Files)
         );
     if std::mem::take(&mut ctx.window.settings_panel.requests_mut().stats_refresh)
         && ctx.window.sub.session_mode.is_workspace()
@@ -422,7 +419,8 @@ pub(super) fn poll_visible_media_and_math(
         && ctx.window.syntax_studio.preview_source
             == crate::syntax_studio::StudioPreviewSource::ActiveNote;
     let doc_surface_visible = preview
-        || crate::workbench_chrome::effective_surface(ctx.window) == ActiveSurface::Document;
+        || (!crate::workbench_chrome::is_primary_overlay_open(ctx.window)
+            && crate::workbench_chrome::effective_surface(ctx.window) == ActiveSurface::Document);
     let mut visible_doc_panes: Vec<(DocumentId, pica_editor::PaneId)> = Vec::new();
     if doc_surface_visible {
         for dock_pane in ctx.window.sub.dock.panes.values() {

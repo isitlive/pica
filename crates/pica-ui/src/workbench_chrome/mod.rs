@@ -25,11 +25,11 @@ use crate::status_chrome::{
 use crate::theme::WorkbenchTheme;
 use crate::ui_kit::{button_base, icon_button, icon_button_tx, labeled_input};
 use crate::workbench_host::{
-    ActiveSurface, SidebarTab, dispatch_artifact_command, dispatch_comparison_resolution,
-    dispatch_feishu_action, dispatch_files_action, dispatch_folder_action, dispatch_inbox_action,
-    dispatch_location_action, dispatch_pdf_action, dispatch_problems_command,
-    dispatch_quick_open_action, dispatch_resource_action, dispatch_result_action,
-    dispatch_status_action, format_active_document_with_feedback, select_sidebar_tab,
+    ActiveSurface, SidebarTab, dispatch_comparison_resolution, dispatch_feishu_action,
+    dispatch_files_action, dispatch_folder_action, dispatch_inbox_action, dispatch_location_action,
+    dispatch_pdf_action, dispatch_quick_open_action, dispatch_resource_action,
+    dispatch_result_action, dispatch_status_action, format_active_document_with_feedback,
+    select_sidebar_tab,
 };
 
 pub(crate) mod actions;
@@ -341,22 +341,17 @@ pub(crate) use width::{
 };
 mod inspector;
 pub(crate) use inspector::outline_inspector_view;
-/// Resolves the visible primary surface, treating a closed Settings panel as
-/// returning to `ActiveSurface::Document` even when closed from its own button.
+/// Whether a full-stage overlay (`Settings` or `Syntax Studio`) currently covers the dock.
+#[must_use]
+pub(crate) fn is_primary_overlay_open(window: &crate::state::WindowState) -> bool {
+    window.settings_panel.is_open() || window.syntax_studio.is_open()
+}
+
+/// Returns the active dock pane surface. Callers that must treat full-stage
+/// overlays (`Settings` / `Syntax Studio`) as non-document check [`is_primary_overlay_open`].
 #[must_use]
 pub(crate) fn effective_surface(window: &crate::state::WindowState) -> ActiveSurface {
-    if window.syntax_studio.is_open() {
-        ActiveSurface::SyntaxStudio
-    } else if window.settings_panel.is_open() {
-        ActiveSurface::Settings
-    } else if matches!(
-        window.sub.active_surface,
-        ActiveSurface::Settings | ActiveSurface::SyntaxStudio
-    ) {
-        ActiveSurface::Document
-    } else {
-        window.sub.active_surface.clone()
-    }
+    window.sub.active_surface.clone()
 }
 
 /// Only the visible file browser should request the media reminder.
@@ -366,6 +361,7 @@ pub(crate) fn can_show_media_reminder(window: &crate::state::WindowState) -> boo
         && !window.is_search_open()
         && !window.sub.scattered_media_banner_dismissed
         && !actions::focused(window)
+        && !is_primary_overlay_open(window)
         && effective_surface(window) == ActiveSurface::Document
 }
 
@@ -450,12 +446,7 @@ pub(crate) fn status_bar_section(
     let props = StatusBarProps {
         viewport_width: window.sub.viewport_width,
         actions_visible: false,
-        tasks_reachable: window
-            .sub
-            .dock
-            .panes
-            .values()
-            .any(|p| p.contains(&crate::dock::PaneTab::Tasks)),
+        tasks_reachable: false,
         document_save: save_kind,
         saved_elapsed,
         compact_writing: active.is_some_and(|id| crate::view::tab_is_title(window_view, id)),
@@ -470,9 +461,17 @@ pub(crate) fn status_bar_section(
 
     let wk = WinKey::new(window_key);
     let perf_pill = crate::perf_monitor::perf_hud_pill(&state.app.perf_monitor, theme);
-    let allow_notice_popover = crate::ui_layers::resolve_active_popover(state, window, window_key)
-        == Some(crate::ui_layers::ActivePopoverLayer::NotificationCenter);
-    let popovers_open = allow_notice_popover || !window.sub.tasks.active().is_empty();
+    let active_popover = crate::ui_layers::resolve_active_popover(state, window, window_key);
+    let allow_notice_popover =
+        active_popover == Some(crate::ui_layers::ActivePopoverLayer::NotificationCenter);
+    let allow_task_popover =
+        active_popover == Some(crate::ui_layers::ActivePopoverLayer::TaskCenter);
+    let allow_stats_popover =
+        active_popover == Some(crate::ui_layers::ActivePopoverLayer::StatsPopover);
+    let popovers_open = allow_notice_popover
+        || allow_task_popover
+        || allow_stats_popover
+        || !window.sub.tasks.active().is_empty();
     let rich_bar = if !popovers_open && perf_pill.is_none() {
         let status_sig = {
             use std::hash::{Hash as _, Hasher as _};
@@ -559,8 +558,8 @@ pub(crate) fn status_bar_section(
         )
     } else {
         let mut suppressed_ov = Vec::new();
-        let notice_ov = if allow_notice_popover {
-            overlays
+        let notice_ov: &mut Vec<El> = if allow_notice_popover || allow_task_popover {
+            &mut *overlays
         } else {
             &mut suppressed_ov
         };
@@ -572,6 +571,47 @@ pub(crate) fn status_bar_section(
             notice_ov,
             wk.on_action_tx(dispatch_status_action),
         );
+        if allow_stats_popover {
+            let active_doc_name = active
+                .and_then(|id| window_view.document_path(id))
+                .map(|p| p.file_name().to_owned());
+            let active_doc_stats = active.and_then(|id| {
+                let doc = window_view.workspace.document(id)?;
+                window.sub.doc_word_stats.peek(id, doc)
+            });
+            let snap = state.app.usage_tracker.snapshot(
+                window.sub.workspace_stats.latest().cloned(),
+                window.sub.workspace_stats.is_scanning(),
+                window.sub.workspace_stats.is_gc_running(),
+                window.sub.workspace_stats.is_collect_running(),
+                window.sub.workspace_stats.is_empty_clean_running(),
+                window.sub.workspace_stats.collect_progress().cloned(),
+                window.settings_panel.media_collect_keep_originals(),
+                active_doc_name,
+                active_doc_stats,
+            );
+            let k_close = wk.clone();
+            overlays.push(
+                rune_kit::scrim_tx("stats-popover-scrim", move |s: &mut WorkbenchState, tx| {
+                    s.with_window_mut(&k_close, |w| {
+                        w.sub.clear_popover();
+                        crate::window::shortcuts::restore_surface_focus(w, tx);
+                    });
+                })
+                .anchored_backdrop(crate::status_chrome::STATUS_WORD_COUNT_KEY),
+            );
+            let k_manage = wk.clone();
+            overlays.push(crate::usage_stats::stats_popover_view(
+                &snap,
+                window.sub.session_mode.is_workspace(),
+                crate::status_chrome::STATUS_WORD_COUNT_KEY,
+                theme,
+                move |s: &mut WorkbenchState, tx: &mut Tx| {
+                    s.with_window_mut(&k_manage, |w| w.sub.clear_popover());
+                    crate::workbench_host::open_files_storage_section(s, k_manage.as_str(), tx);
+                },
+            ));
+        }
         if let Some(pill) = perf_pill {
             row()
                 .w_full()

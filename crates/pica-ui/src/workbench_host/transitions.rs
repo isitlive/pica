@@ -12,7 +12,6 @@ use pica_workspace::DocumentId;
 use rune::Tx;
 
 use super::{ActiveSurface, WindowCtx};
-use crate::dock::PaneTab;
 
 impl WindowCtx<'_> {
     #[must_use]
@@ -53,36 +52,22 @@ impl WindowCtx<'_> {
     }
 
     /// Switches the active `G1` main surface, automatically enforcing `G3` `OnExit` cleanup
-    /// whenever leaving [`ActiveSurface::Document`], and recording the canonical `G1` trace.
+    /// whenever leaving [`ActiveSurface::Document`], and closing full-stage Settings / Studio overlays.
     pub(crate) fn transition_surface(&mut self, surface: ActiveSurface) {
         if surface != ActiveSurface::Document {
             self.window.abort_editor_gestures(self.workspace);
         }
-        if surface != ActiveSurface::Settings {
-            self.window.settings_panel.set_open(false);
-            self.window.sub.dock.close_singleton(&PaneTab::Settings);
-        }
-        self.window
-            .set_studio_visible(surface == ActiveSurface::SyntaxStudio);
-        if surface != ActiveSurface::SyntaxStudio {
-            self.window.sub.dock.close_singleton(&PaneTab::SyntaxStudio);
-        }
+        self.window.settings_panel.set_open(false);
+        self.window.set_studio_visible(false);
         self.window.set_active_surface(surface);
     }
 
-    /// Transitions to a singleton tool surface (Settings, Tasks, Problems, FolderBrowser, etc.),
-    /// dismissing stale overlays/popovers and synchronizing `settings_panel`, `syntax_studio`,
-    /// dock tool tab, and panel visibility.
-    pub(crate) fn enter_singleton_surface(
-        &mut self,
-        surface: ActiveSurface,
-        tab: PaneTab,
-        settings_open: bool,
-    ) {
+    /// Opens the full-stage Settings surface without modifying open dock tabs or splits.
+    pub(crate) fn enter_settings(&mut self) {
         self.window.dismiss_competing_transient_modals(None);
-        self.window.settings_panel.set_open(settings_open);
-        self.transition_surface(surface);
-        self.window.sub.open_tool(tab);
+        self.window.abort_editor_gestures(self.workspace);
+        self.window.set_studio_visible(false);
+        self.window.settings_panel.set_open(true);
         self.window.sub.sync_visibility(self.workspace);
     }
 }

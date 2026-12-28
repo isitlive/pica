@@ -15,6 +15,7 @@ mod dashboard;
 mod dir_chart;
 mod host;
 mod media_vault;
+mod popover;
 mod text_stats;
 
 #[cfg(test)]
@@ -32,7 +33,7 @@ pub(crate) static ICON_STATS: Icon = Icon {
 };
 
 #[allow(unused_imports)]
-pub(crate) use dashboard::{statistics_section_view, status_word_count_chip};
+pub(crate) use dashboard::{status_word_count_chip, storage_overview};
 #[allow(unused_imports)]
 pub(crate) use host::{
     AppUsageTracker, DailyChartBar, DailyUsage, MediaGcOutcome, UsageInsightsSnapshot,
@@ -40,6 +41,8 @@ pub(crate) use host::{
 };
 #[allow(unused_imports)]
 pub(crate) use media_vault::{collect_progress_bar, format_collect_progress, maintenance};
+#[allow(unused_imports)]
+pub(crate) use popover::stats_popover_view;
 #[allow(unused_imports)]
 pub(crate) use text_stats::{
     ActiveDocWordCount, DirectoryNoteStats, DocWordStatsCache, DocumentTextStats, MediaBucket,

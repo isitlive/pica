@@ -40,8 +40,6 @@ pub(crate) const SETTINGS_BODY_KEY: &str = "settings-body";
 const SETTINGS_MESSAGE_KEY: &str = "settings-message";
 const SETTINGS_PREVIEW_NOTE_KEY: &str = "settings-preview-note";
 const SETTINGS_LOAD_NOTICE_KEY: &str = "settings-load-notice";
-const SETTINGS_SAVE_KEY: &str = "settings-save";
-const SETTINGS_CANCEL_KEY: &str = "settings-cancel";
 const SETTINGS_CLOSE_KEY: &str = "settings-close";
 const THEME_GROUP_KEY: &str = "settings-theme-group";
 const TYPOGRAPHY_SAMPLE_KEY: &str = "settings-typography-sample";
@@ -93,15 +91,6 @@ pub(crate) use self::view::{PanelLens, view_with_plugin_cards};
 /// Stable keys of the page's controls, shared with the host's tests.
 #[cfg(test)]
 pub(crate) const PANEL_KEY: &str = SETTINGS_PANEL_KEY;
-/// The Save control's stable key, shared with the host's tests.
-#[cfg(test)]
-pub(crate) const SAVE_KEY: &str = SETTINGS_SAVE_KEY;
-/// The Cancel control's stable key, shared with the host's tests.
-#[cfg(test)]
-pub(crate) const CANCEL_KEY: &str = SETTINGS_CANCEL_KEY;
-/// The preview note's stable key, shared with the host's tests.
-#[cfg(test)]
-pub(crate) const PREVIEW_NOTE_KEY: &str = SETTINGS_PREVIEW_NOTE_KEY;
 /// The dark theme segment's stable path key inside `settings-theme-group`, shared with tests.
 #[cfg(test)]
 pub(crate) const THEME_DARK_KEY: &str = "settings-theme-group/segment2";

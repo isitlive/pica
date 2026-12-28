@@ -6,16 +6,14 @@ use rune::Tx;
 use super::media_and_startup::open_disk_comparison_for_active;
 use super::panels::dispatch_feishu_command;
 use crate::commands::CommandEffect;
-use crate::dock::PaneTab;
 use crate::feishu_panel::FeishuCommand;
 use crate::menus::MenuCommand;
 use crate::state::{WindowHost as _, WorkbenchState};
 use crate::status_chrome::{ResultAction, StatusAction};
-use crate::workbench_host::commands_nav::open_singleton_surface;
 use crate::workbench_host::mode_dock::take_tracked_task;
 use crate::workbench_host::{
-    ActiveSurface, close_pane_tab_guarded, dispatch_command_effect, dispatch_menu_command,
-    mark_session_dirty, open_statistics_section, open_workspace_path,
+    ActivePopover, ActiveSurface, dispatch_command_effect, dispatch_menu_command,
+    mark_session_dirty, open_workspace_path,
 };
 
 /// Dispatches an action emitted by [`crate::status_chrome::status_bar_view`].
@@ -36,7 +34,10 @@ pub(crate) fn dispatch_status_action(
             dispatch_command_effect(state, window_key, CommandEffect::ToggleSidebar, tx);
         }
         StatusAction::ShowProblems => {
-            dispatch_command_effect(state, window_key, CommandEffect::OpenProblems, tx);
+            state.with_window_ctx(window_key, |ctx| {
+                ctx.window.sub.problems_drawer_open = !ctx.window.sub.problems_drawer_open;
+                ctx.window.sub.sync_visibility(ctx.workspace);
+            });
         }
         StatusAction::ShowReview => {
             dispatch_command_effect(state, window_key, CommandEffect::OpenReview, tx);
@@ -44,7 +45,21 @@ pub(crate) fn dispatch_status_action(
         StatusAction::ToggleAgentReadOnly => {
             dispatch_command_effect(state, window_key, CommandEffect::ToggleAgentReadOnly, tx);
         }
-        StatusAction::OpenStatistics => open_statistics_section(state, window_key, tx),
+        StatusAction::OpenStatistics => {
+            state.with_window_ctx(window_key, |ctx| {
+                let was_open = ctx.window.sub.stats_popover_open();
+                if was_open {
+                    ctx.window.sub.clear_popover();
+                    crate::window::shortcuts::restore_surface_focus(ctx.window, tx);
+                } else {
+                    ctx.prepare_overlay_mount(false, Some(tx));
+                    if ctx.window.sub.session_mode.is_workspace() {
+                        ctx.window.sub.workspace_stats.ensure_scanned();
+                    }
+                    ctx.window.sub.set_popover(ActivePopover::Stats);
+                }
+            });
+        }
         StatusAction::SyncFeishu => {
             dispatch_feishu_command(state, window_key, FeishuCommand::Sync, None, tx);
         }
@@ -79,6 +94,7 @@ pub(crate) fn dispatch_status_action(
                 let was_open = ctx.window.sub.notifications.is_open();
                 if !was_open {
                     ctx.prepare_overlay_mount(false, Some(tx));
+                    ctx.window.sub.tasks.set_open(false);
                 }
                 let w = &mut *ctx.window;
                 if !w.sub.notifications.toggle() && was_open {
@@ -109,21 +125,23 @@ pub(crate) fn dispatch_status_action(
             });
         }
         StatusAction::ToggleTaskCenter => {
-            open_singleton_surface(
-                state,
-                window_key,
-                ActiveSurface::Tasks,
-                PaneTab::Tasks,
-                false,
-            );
+            state.with_window_ctx(window_key, |ctx| {
+                let was_open = ctx.window.sub.tasks.is_open();
+                if was_open {
+                    ctx.window.sub.tasks.set_open(false);
+                    crate::window::shortcuts::restore_surface_focus(ctx.window, tx);
+                } else {
+                    ctx.prepare_overlay_mount(false, Some(tx));
+                    ctx.window.sub.notifications.set_open(false);
+                    ctx.window.sub.tasks.set_open(true);
+                }
+            });
         }
         StatusAction::CloseTaskCenter => {
-            if let Some(slot) = state.with_window(window_key, |w| w.sub.dock.active_pane) {
-                close_pane_tab_guarded(state, window_key, slot, &PaneTab::Tasks, tx);
-                state.with_window_ctx(window_key, |ctx| {
-                    ctx.window.sub.sync_visibility(ctx.workspace)
-                });
-            }
+            state.with_window_mut(window_key, |w| {
+                w.sub.tasks.set_open(false);
+                crate::window::shortcuts::restore_surface_focus(w, tx);
+            });
         }
         StatusAction::CancelTask(task_id) => {
             state.with_window_mut(window_key, |window| {

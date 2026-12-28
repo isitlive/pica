@@ -338,12 +338,7 @@ pub(super) fn capture_tab(
                 .map(|d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX));
             make_tab_session(path.as_str().to_owned(), resource_tab_position(pos_ms))
         }),
-        PaneTab::Folders
-        | PaneTab::Problems
-        | PaneTab::Tasks
-        | PaneTab::Artifacts
-        | PaneTab::Settings
-        | PaneTab::SyntaxStudio => None,
+        PaneTab::Folders => None,
     }
 }
 

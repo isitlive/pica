@@ -326,6 +326,7 @@ impl WindowViewMut<'_> {
     fn find_target(&self) -> Option<Target> {
         let doc = self.window.active_document_id()?;
         if self.active_document() != Some(doc)
+            || crate::workbench_chrome::is_primary_overlay_open(self.window)
             || crate::workbench_chrome::effective_surface(self.window)
                 != crate::workbench_host::ActiveSurface::Document
         {

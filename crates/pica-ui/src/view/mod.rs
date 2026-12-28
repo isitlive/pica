@@ -67,6 +67,7 @@ mod tests;
 mod titlebar;
 pub(crate) use titlebar::{note_label, tab_is_title, tab_parent_label, tab_parents};
 
+#[cfg(test)]
 pub(crate) use self::blocks::commit_image_width_resize;
 pub(crate) use self::blocks::range_anchor_block;
 pub(crate) use self::blocks::{footnote_ref_node_ranges, group_footnote_ref_runs};
@@ -231,11 +232,7 @@ pub(crate) fn view(state: &WorkbenchState, cx: &mut Cx<WorkbenchState>) -> El {
                             | (crate::dock::PaneTab::Resource(a), ActiveSurface::Resource(b)) => {
                                 a == b
                             }
-                            (crate::dock::PaneTab::Folders, ActiveSurface::FolderBrowser)
-                            | (crate::dock::PaneTab::Problems, ActiveSurface::Problems)
-                            | (crate::dock::PaneTab::Tasks, ActiveSurface::Tasks)
-                            | (crate::dock::PaneTab::Artifacts, ActiveSurface::Artifacts)
-                            | (crate::dock::PaneTab::Settings, ActiveSurface::Settings) => true,
+                            (crate::dock::PaneTab::Folders, ActiveSurface::FolderBrowser) => true,
                             _ => false,
                         };
                         strip = strip.child(surface_tab_view(
@@ -467,13 +464,96 @@ pub(crate) fn view(state: &WorkbenchState, cx: &mut Cx<WorkbenchState>) -> El {
                 .min_h(0.0)
                 .child(activity)
                 .child(sidebar)
-                .child(crate::workbench_chrome::document_stage_frame(
-                    window,
-                    theme,
-                    recovery_banner,
-                    scattered_media_banner,
-                    surface,
-                ))
+                .child(
+                    col()
+                        .grow(1.0)
+                        .min_w(0.0)
+                        .min_h(0.0)
+                        .child(crate::workbench_chrome::document_stage_frame(
+                            window,
+                            theme,
+                            recovery_banner,
+                            scattered_media_banner,
+                            surface,
+                        ))
+                        .children(
+                            (window.sub.problems_drawer_open
+                                && !crate::workbench_chrome::is_primary_overlay_open(window)
+                                && !crate::workbench_chrome::actions::focused(window))
+                            .then(|| {
+                                let k_close = window_key.clone();
+                                let k_esc = window_key.clone();
+                                let k_get = window_key.clone();
+                                col()
+                                    .key("problems-drawer")
+                                    .w_full()
+                                    .h(210.0)
+                                    .shrink_by(0.0)
+                                    .min_w(0.0)
+                                    .border_sides([1.0, 0.0, 0.0, 0.0], theme.rule)
+                                    .fill(theme.canvas)
+                                    .on_key(move |s: &mut WorkbenchState, ev: &rune::KeyEvent, tx| {
+                                        if matches!(ev.key, rune::Key::Escape) {
+                                            s.with_window_ctx(&k_esc, |ctx| {
+                                                ctx.window.sub.problems_drawer_open = false;
+                                                ctx.window.sub.sync_visibility(ctx.workspace);
+                                                crate::window::shortcuts::restore_surface_focus(
+                                                    ctx.window,
+                                                    tx,
+                                                );
+                                            });
+                                            true
+                                        } else {
+                                            false
+                                        }
+                                    })
+                                    .child(
+                                        row()
+                                            .w_full()
+                                            .h(28.0)
+                                            .px(10.0)
+                                            .items_center()
+                                            .justify_between()
+                                            .border_sides([0.0, 0.0, 1.0, 0.0], theme.rule)
+                                            .child(
+                                                text(crate::i18n::tr("panels.problems"))
+                                                    .font(theme.caption_strong)
+                                                    .color(theme.ink),
+                                            )
+                                            .child(crate::ui_kit::icon_button_tx(
+                                                "problems-drawer-close",
+                                                "×",
+                                                crate::i18n::tr("definitions.close"),
+                                                20.0,
+                                                theme,
+                                                move |s: &mut WorkbenchState, tx| {
+                                                    s.with_window_ctx(&k_close, |ctx| {
+                                                        ctx.window.sub.problems_drawer_open = false;
+                                                        ctx.window
+                                                            .sub
+                                                            .sync_visibility(ctx.workspace);
+                                                        crate::window::shortcuts::restore_surface_focus(
+                                                            ctx.window,
+                                                            tx,
+                                                        );
+                                                    });
+                                                },
+                                            )),
+                                    )
+                                    .child(el().w_full().grow(1.0).min_h(0.0).child(
+                                        crate::problems::view::<WorkbenchState>(
+                                            state,
+                                            theme,
+                                            window.sub.viewport_width,
+                                            move |s| &s.windows[k_get.as_str()].sub.problems,
+                                            window_key.on_action_tx(
+                                                crate::workbench_host::dispatch_problems_command,
+                                            ),
+                                        ),
+                                    ))
+                            }),
+                        ),
+                )
                 .child(inspector),
         )
         .children(status_bar);

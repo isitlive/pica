@@ -49,21 +49,12 @@ pub(crate) enum ActiveSurface {
     /// Active Markdown or plain-text editor document (default).
     #[default]
     Document,
-    /// Gallery / List Folder Browser (`folders`).
+    /// Gallery Folder Browser (`folders`).
     FolderBrowser,
     /// Virtualized read-only PDF viewer (`pdf_viewer`).
     Pdf(WorkspacePath),
     /// Standalone image / audio / video / binary resource viewer (`resource_viewer`).
     Resource(WorkspacePath),
-    /// Workspace Problems & QuickFix page (`problems`).
-    Problems,
-    Tasks,
-    /// `#425` Artifact revision history, diff & restore viewer (`artifact_panel`).
-    Artifacts,
-    /// 10-section Settings page (`settings`).
-    Settings,
-    /// Independent Syntax Studio surface (`syntax_studio`).
-    SyntaxStudio,
 }
 
 /// Operating mode of a workbench window.

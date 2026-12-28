@@ -10,7 +10,6 @@ use pica_workbench::review_engine::AgentAttribution;
 use pica_workbench::tasks::{Completion, Scope as TaskScope, TaskKind};
 use rune::Tx;
 
-use crate::dock::PaneTab;
 use crate::state::{WindowHost as _, WorkbenchState};
 use crate::status_chrome::{TaskActionPayload, ToastItem, ToastSeverity};
 use crate::workbench_host::{ActiveSurface, open_workspace_path_for_reveal};
@@ -349,7 +348,7 @@ pub(crate) fn open_backup_section(state: &mut WorkbenchState, window_key: &str, 
                 .settings_panel
                 .set_active_section(crate::settings_sections::SettingsSection::Plugins);
         }
-        ctx.enter_singleton_surface(ActiveSurface::Settings, PaneTab::Settings, true);
+        ctx.enter_settings();
     });
 }
 

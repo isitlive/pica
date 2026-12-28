@@ -310,7 +310,6 @@ pub(crate) fn dispatch_comparison_resolution(
         ComparisonResolution::ReloadDisk(ComparisonKind::CrashRecovery { path }) => {
             if let Ok(rel) = state.workspace.resolve(&path) {
                 request_discard_recovery_draft(state, window_key, rel);
-                crate::workbench_host::confirm_discard_recovery_draft(state, window_key, tx);
             }
         }
         ComparisonResolution::SaveCopy(ComparisonKind::CrashRecovery { path }) => {

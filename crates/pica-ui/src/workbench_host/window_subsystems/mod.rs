@@ -21,7 +21,6 @@ use super::{
     pending_open,
 };
 use crate::agent_inline_review::CollisionUiState;
-use crate::artifact_panel::ArtifactPanelState;
 use crate::async_slot::{TaskSlot, WakerSlot};
 use crate::comments_panel::CommentsPanelState;
 use crate::comparison::ComparisonDialog;
@@ -33,7 +32,7 @@ use crate::files_panel::FilesPanel;
 use crate::folders::FolderBrowserState;
 use crate::glossary_panel::GlossaryBrowserState;
 use crate::inbox_panel::InboxPanel;
-use crate::local_history::{LocalHistoryStore, LocalHistoryUiState};
+use crate::local_history::{ArtifactHistoryHost, LocalHistoryStore, LocalHistoryUiState};
 use crate::media_import::MediaImportHost;
 use crate::pdf_viewer::PdfTabState;
 use crate::persistence::{
@@ -95,7 +94,8 @@ pub(crate) struct WindowSubsystems {
     /// Workspace Problems & QuickFix page.
     pub(crate) problems: ProblemsState,
     /// `#425` Artifact revision history, diff & restore panel.
-    pub(crate) artifacts: ArtifactPanelState,
+    pub(crate) artifacts: ArtifactHistoryHost,
+    pub(crate) problems_drawer_open: bool,
     /// Content-addressed Backup & Sync sidebar panel (`pica-sync`).
     pub(crate) sync_panel: SyncPanelState,
     /// Static Site Publish sidebar panel.

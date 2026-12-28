@@ -159,6 +159,7 @@ impl WindowViewMut<'_> {
             .retain(|&(_, doc), _| doc != id);
         if self.window.pane.tabs().active() == Some(id) {
             sub.history_ui.dismiss();
+            sub.artifacts.set_visible(false, None);
             sub.local_history.dismiss_timeline();
         }
         self.window.sub.mermaid_zoom.remove_document(id);

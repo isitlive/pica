@@ -86,6 +86,7 @@ pub(super) fn matches_rope(mut text: &str, live: &Rope) -> bool {
 #[derive(Default)]
 pub(crate) struct LocalHistoryUiState {
     pub open: bool,
+    pub source_tab: HistorySourceTab,
     pub selected_id: Option<u64>,
     pub diff_mode: HistoryDiffMode,
     document: Option<DocumentId>,
@@ -105,11 +106,19 @@ impl LocalHistoryUiState {
         }
     }
 
-    pub(crate) fn open_for(&mut self, id: DocumentId, path: String, selected_id: Option<u64>) {
+    pub(crate) fn open_for_tab(
+        &mut self,
+        target: Option<(DocumentId, String)>,
+        selected_id: Option<u64>,
+        source_tab: HistorySourceTab,
+    ) {
         self.dismiss();
         self.open = true;
-        self.document = Some(id);
-        self.path = path;
+        self.source_tab = source_tab;
+        if let Some((id, path)) = target {
+            self.document = Some(id);
+            self.path = path;
+        }
         self.selected_id = selected_id;
     }
 

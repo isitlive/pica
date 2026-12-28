@@ -1,22 +1,36 @@
 //! Local versions and restore operations bound to the reviewed revision.
 use super::*;
-use crate::local_history::{HistoryAction, HistoryReason, commit_restore};
+use crate::local_history::{HistoryAction, HistoryReason, HistorySourceTab, commit_restore};
 
 /// Opens the Local History Timeline & Three-View Editorial Diff modal for the active document.
 pub(crate) fn open_local_history_dialog(state: &mut WorkbenchState, window_key: &str, tx: &mut Tx) {
-    let Some(doc_id) = state.active_doc_id(window_key) else {
+    open_local_history_dialog_tab(state, window_key, HistorySourceTab::Local, tx);
+}
+
+/// Opens the unified History modal pre-filtered to `Published` artifacts (`#425`).
+pub(crate) fn open_published_artifacts_dialog(
+    state: &mut WorkbenchState,
+    window_key: &str,
+    tx: &mut Tx,
+) {
+    open_local_history_dialog_tab(state, window_key, HistorySourceTab::Published, tx);
+}
+
+/// Opens the unified Local History + Published Artifacts modal on `initial_tab`.
+pub(crate) fn open_local_history_dialog_tab(
+    state: &mut WorkbenchState,
+    window_key: &str,
+    initial_tab: HistorySourceTab,
+    tx: &mut Tx,
+) {
+    let active_target = state.active_doc_id(window_key).and_then(|doc_id| {
+        let rel_path = state.workspace.document_path(doc_id)?.as_str().to_owned();
+        let live_rope = state.workspace.document(doc_id)?.text().clone();
+        Some((doc_id, rel_path, live_rope))
+    });
+    if active_target.is_none() && initial_tab != HistorySourceTab::Published {
         return;
-    };
-    let Some(rel_path) = state
-        .workspace
-        .document_path(doc_id)
-        .map(|p| p.as_str().to_owned())
-    else {
-        return;
-    };
-    let Some(live_rope) = state.workspace.document(doc_id).map(|d| d.text().clone()) else {
-        return;
-    };
+    }
     state.with_window_ctx(window_key, |ctx| {
         ctx.prepare_modal_mount(
             crate::ui_layers::ActiveModalLayer::LocalHistory,
@@ -25,28 +39,54 @@ pub(crate) fn open_local_history_dialog(state: &mut WorkbenchState, window_key: 
         );
         let window = &mut *ctx.window;
         let _ = window.sub.local_history.drain_updates();
-        window
-            .sub
-            .local_history
-            .capture_opened(&rel_path, &live_rope);
-        if window.sub.local_history.is_disk_backed() {
-            window.sub.local_history.request_load_async(&rel_path);
-        }
-        let selected = window
-            .sub
-            .local_history
-            .initial_selection(&rel_path, &live_rope);
-        window.sub.history_ui.open_for(doc_id, rel_path, selected);
-        if let Some(doc) = ctx.workspace.document(doc_id) {
+        if let Some((doc_id, rel_path, live_rope)) = active_target {
+            window
+                .sub
+                .local_history
+                .capture_opened(&rel_path, &live_rope);
+            if window.sub.local_history.is_disk_backed() {
+                window.sub.local_history.request_load_async(&rel_path);
+            }
+            let selected = window
+                .sub
+                .local_history
+                .initial_selection(&rel_path, &live_rope);
+            window.sub.history_ui.open_for_tab(
+                Some((doc_id, rel_path.clone())),
+                selected,
+                initial_tab,
+            );
+            if let Some(doc) = ctx.workspace.document(doc_id) {
+                window
+                    .sub
+                    .history_ui
+                    .refresh(&window.sub.local_history, doc_id, doc);
+            }
+            let live_str = Some(live_rope.to_string());
+            let show_art = matches!(
+                initial_tab,
+                HistorySourceTab::All | HistorySourceTab::Published
+            );
+            window.sub.artifacts.set_visible(show_art, live_str.clone());
+            if show_art {
+                window.sub.artifacts.focus_path(&rel_path, live_str);
+            }
+        } else {
             window
                 .sub
                 .history_ui
-                .refresh(&window.sub.local_history, doc_id, doc);
+                .open_for_tab(None, None, HistorySourceTab::Published);
+            let live_override = window.sub.artifacts.selected_target_path().and_then(|t| {
+                let rel = ctx.workspace.resolve(t).ok()?;
+                let id = ctx.workspace.find_open(&rel)?;
+                Some(ctx.workspace.document(id)?.text().to_string())
+            });
+            window.sub.artifacts.set_visible(true, live_override);
         }
     });
 }
 
-fn record_history_rope(
+pub(in crate::workbench_host) fn record_history_rope(
     window: &mut crate::state::WindowState,
     rel_path: &str,
     rope: pica_buffer::Rope,
@@ -134,7 +174,26 @@ pub(crate) fn handle_history_action(
         HistoryAction::Close => {
             state.with_window_mut(window_key, |w| {
                 w.sub.history_ui.dismiss();
+                w.sub.artifacts.set_visible(false, None);
                 crate::window::shortcuts::restore_surface_focus(w, tx);
+            });
+        }
+        HistoryAction::SetSourceTab(tab) => {
+            state.with_window_ctx(window_key, |ctx| {
+                ctx.window.sub.history_ui.source_tab = tab;
+                let show_art = matches!(tab, HistorySourceTab::All | HistorySourceTab::Published);
+                let live_override = show_art
+                    .then(|| {
+                        let target = ctx.window.sub.artifacts.selected_target_path()?;
+                        let rel = ctx.workspace.resolve(target).ok()?;
+                        let id = ctx.workspace.find_open(&rel)?;
+                        Some(ctx.workspace.document(id)?.text().to_string())
+                    })
+                    .flatten();
+                ctx.window
+                    .sub
+                    .artifacts
+                    .set_visible(show_art, live_override);
             });
         }
         HistoryAction::Select(id) => {

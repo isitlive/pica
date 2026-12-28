@@ -13,7 +13,6 @@ use rune::Waker;
 
 use super::WindowSubsystems;
 use crate::agent_inline_review::CollisionUiState;
-use crate::artifact_panel::ArtifactPanelState;
 use crate::async_slot::{TaskSlot, WakerSlot};
 use crate::comments_panel::CommentsPanelState;
 use crate::comparison::ComparisonDialog;
@@ -26,7 +25,7 @@ use crate::folders::FolderBrowserState;
 use crate::glossary_panel::GlossaryBrowserState;
 use crate::inbox_panel::{INBOX_SIDEBAR_DEFAULT_W, InboxPanel};
 use crate::ipc_mcp_host::LiveWorkspace;
-use crate::local_history::{LocalHistoryStore, LocalHistoryUiState};
+use crate::local_history::{ArtifactHistoryHost, LocalHistoryStore, LocalHistoryUiState};
 use crate::media_import::MediaImportHost;
 use crate::persistence::{
     AutosaveController, RecoveryController, SessionPersistence, StagedOpenHost,
@@ -128,7 +127,7 @@ impl WindowSubsystems {
 
         let sidecar = SidecarHost::new(&root, &session_mode, isolated);
         let artifacts =
-            ArtifactPanelState::new(root.clone(), isolated || cfg!(test) || rune::is_headless());
+            ArtifactHistoryHost::new(root.clone(), isolated || cfg!(test) || rune::is_headless());
         let external_plugins = if isolated || cfg!(test) {
             ExternalPluginRuntime::new_in_memory()
         } else {
@@ -171,6 +170,7 @@ impl WindowSubsystems {
             resource_tabs: BTreeMap::new(),
             problems,
             artifacts,
+            problems_drawer_open: false,
             sync_panel,
             publish_sidebar,
             publish_wizard: PublishWizardState::new(),
@@ -383,11 +383,9 @@ impl WindowSubsystems {
     pub(crate) fn sync_visibility(&mut self, workspace: &mut LiveWorkspace) {
         let folder_visible = self.active_surface == ActiveSurface::FolderBrowser;
         self.folder_browser.set_visible(folder_visible);
-        let problems_visible = self.active_surface == ActiveSurface::Problems;
+        let problems_visible = self.problems_drawer_open;
         self.problems.set_visible(problems_visible, workspace);
-        self.tasks
-            .set_page_visible(self.active_surface == ActiveSurface::Tasks);
-        let artifacts_visible = self.active_surface == ActiveSurface::Artifacts;
+        let artifacts_visible = self.history_ui.open;
         let artifact_live = artifacts_visible
             .then(|| {
                 let target = self.artifacts.selected_target_path()?;
@@ -397,10 +395,7 @@ impl WindowSubsystems {
             })
             .flatten();
         self.artifacts.set_visible(artifacts_visible, artifact_live);
-        let settings_open = matches!(
-            self.active_surface,
-            ActiveSurface::Settings | ActiveSurface::SyntaxStudio
-        );
+        let settings_open = false;
         for ((slot, path), pdf) in &mut self.pdf_tabs {
             let mounted = !settings_open
                 && self

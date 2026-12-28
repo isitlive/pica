@@ -255,6 +255,12 @@ impl SyncPanelState {
         self.config.as_ref()
     }
 
+    /// Returns `true` when a Backup & Sync repository is configured for this workspace.
+    #[must_use]
+    pub(crate) fn is_configured(&self) -> bool {
+        self.config.is_some()
+    }
+
     /// Returns cached remote snapshot summaries (newest first).
     #[cfg(test)]
     #[must_use]

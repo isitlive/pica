@@ -376,9 +376,12 @@ pub(super) fn poll_panels_exports_and_tasks(
             .is_for(id, path.as_str())
             .then_some(id)
     });
-    if active.is_none() {
+    if active.is_none()
+        && ctx.window.sub.history_ui.source_tab != crate::local_history::HistorySourceTab::Published
+    {
         ctx.window.sub.local_history.dismiss_timeline();
         ctx.window.sub.history_ui.dismiss();
+        ctx.window.sub.artifacts.set_visible(false, None);
     }
     let history_updates = ctx.window.sub.local_history.drain_updates();
     if let Some(message) = ctx.window.sub.local_history.take_warning() {

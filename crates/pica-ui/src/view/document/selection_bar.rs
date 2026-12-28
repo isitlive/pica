@@ -2,6 +2,7 @@
 //! Replaces the permanent right-rail `Actions` formatting tab without stealing focus
 //! or disturbing layout; stays hidden during active CJK IME composition.
 
+use pica_buffer::TextSource as _;
 use rune::{Color, El, Icon, Tx, col, el, icon, row, text};
 
 use crate::commands::CommandId as Cmd;
@@ -77,11 +78,11 @@ pub(crate) fn mount_selection_bar(
     if !window_view
         .document_path(doc_id)
         .is_some_and(|p| p.is_markdown())
-        || pane.projection().is_read_only()
         || pane.marked_range().is_some()
     {
         return;
     }
+    let is_read_only = pane.projection().is_read_only();
     let selection = pane.selections().primary();
     if selection.is_empty() {
         return;
@@ -129,6 +130,7 @@ pub(crate) fn mount_selection_bar(
         );
 
     let wk_agent = wk.clone();
+    let agent_range = sel_range.clone();
     let agent_btn = button_base("selection-agent-prepare", tr("desk.prepare"), theme)
         .help(tr("desk.handoff"))
         .h(26.0)
@@ -144,7 +146,7 @@ pub(crate) fn mount_selection_bar(
                     doc_id,
                     revision,
                     selection,
-                    Excerpt::Range(sel_range.clone()),
+                    Excerpt::Range(agent_range.clone()),
                     tx,
                 );
             }),
@@ -156,56 +158,88 @@ pub(crate) fn mount_selection_bar(
                 .a11y_hidden(),
         );
 
-    let main_row = row()
-        .items_center()
-        .gap(2.0)
-        .px(5.0)
-        .py(4.0)
-        .child(cmd_btn(
-            "selection-bold",
-            &ICON_BOLD,
-            tr("menu.bold"),
-            Cmd::ToggleBold,
-        ))
-        .child(cmd_btn(
-            "selection-italic",
-            &ICON_ITALIC,
-            tr("menu.italic"),
-            Cmd::ToggleItalic,
-        ))
-        .child(cmd_btn(
-            "selection-code",
-            &ICON_CODE,
-            tr("menu.inline_code"),
-            Cmd::ToggleCode,
-        ))
-        .child(cmd_btn(
-            "selection-highlight",
-            &ICON_HIGHLIGHT,
-            tr("menu.highlight"),
-            Cmd::ToggleHighlight,
-        ))
-        .child(cmd_btn(
-            "selection-strike",
-            &ICON_STRIKE,
-            tr("menu.strikethrough"),
-            Cmd::ToggleStrikethrough,
-        ))
-        .child(cmd_btn(
-            "selection-link",
-            &ICON_LINK,
-            tr("menu.insert_link"),
-            Cmd::InsertLink,
-        ))
-        .child(heading_btn)
-        .child(el().w(1.0).h(16.0).mx(2.0).fill(theme.rule.alpha(0.6)))
+    let wk_search = wk.clone();
+    let search_range = sel_range.clone();
+    let search_btn = button_base("selection-search", tr("menu.find"), theme)
+        .help(tr("menu.find"))
+        .preserve_focus_on_press(true)
+        .size(26.0, 26.0)
+        .center()
+        .radius(5.0)
+        .hover(theme.hover)
+        .on_press(
+            wk_search.on_tx(move |s: &mut WorkbenchState, k: &str, tx: &mut Tx| {
+                let query = s
+                    .workspace
+                    .document(doc_id)
+                    .map(|d| {
+                        d.text()
+                            .slice(search_range.start..search_range.end)
+                            .into_owned()
+                    })
+                    .unwrap_or_default();
+                if !query.is_empty() {
+                    s.show_workspace_search(k, Some(query), tx);
+                }
+            }),
+        )
+        .child(
+            icon(&crate::workbench_chrome::ICON_SEARCH, 13.5)
+                .color(theme.ink)
+                .a11y_hidden(),
+        );
+
+    let mut main_row = row().items_center().gap(2.0).px(5.0).py(4.0);
+    if !is_read_only {
+        main_row = main_row
+            .child(cmd_btn(
+                "selection-bold",
+                &ICON_BOLD,
+                tr("menu.bold"),
+                Cmd::ToggleBold,
+            ))
+            .child(cmd_btn(
+                "selection-italic",
+                &ICON_ITALIC,
+                tr("menu.italic"),
+                Cmd::ToggleItalic,
+            ))
+            .child(cmd_btn(
+                "selection-code",
+                &ICON_CODE,
+                tr("menu.inline_code"),
+                Cmd::ToggleCode,
+            ))
+            .child(cmd_btn(
+                "selection-highlight",
+                &ICON_HIGHLIGHT,
+                tr("menu.highlight"),
+                Cmd::ToggleHighlight,
+            ))
+            .child(cmd_btn(
+                "selection-strike",
+                &ICON_STRIKE,
+                tr("menu.strikethrough"),
+                Cmd::ToggleStrikethrough,
+            ))
+            .child(cmd_btn(
+                "selection-link",
+                &ICON_LINK,
+                tr("menu.insert_link"),
+                Cmd::InsertLink,
+            ))
+            .child(heading_btn)
+            .child(el().w(1.0).h(16.0).mx(2.0).fill(theme.rule.alpha(0.6)));
+    }
+    main_row = main_row
         .child(cmd_btn(
             "selection-comment",
             &ICON_COMMENT,
             tr("menu.add_comment"),
             Cmd::AddComment,
         ))
-        .child(agent_btn);
+        .child(search_btn)
+        .children((!is_read_only).then_some(agent_btn));
 
     let mut content = col().gap(2.0).child(main_row);
     if headings_open {
@@ -249,13 +283,13 @@ pub(crate) fn mount_selection_bar(
         content = content.child(h_row);
     }
 
+    let anchor = if is_read_only {
+        crate::view::EDITOR_KEY
+    } else {
+        crate::view::EDITOR_CARET
+    };
     let card = frosted_surface(content.key("selection-formatting-bar"), theme, 8.0)
-        .anchored_fit(
-            crate::view::EDITOR_CARET,
-            rune::Side::Top,
-            rune::Align::Center,
-            8.0,
-        )
+        .anchored_fit(anchor, rune::Side::Top, rune::Align::Center, 8.0)
         .anchored_margin(8.0);
     overlays.push(card);
 }

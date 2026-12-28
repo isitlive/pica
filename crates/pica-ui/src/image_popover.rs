@@ -246,10 +246,8 @@ pub(crate) fn mount_image_props_popover(
                     &mut s
                         .windows
                         .get_mut(wk_alt.as_str())
-                        .unwrap()
-                        .sub
-                        .image_props_popover_mut()
-                        .unwrap()
+                        .and_then(|w| w.sub.image_props_popover_mut())
+                        .unwrap_or_else(|| unreachable!("image props popover open"))
                         .alt
                 })
                 .on_submit(move |s: &mut WorkbenchState, tx: &mut Tx| {
@@ -267,10 +265,8 @@ pub(crate) fn mount_image_props_popover(
                     &mut s
                         .windows
                         .get_mut(wk_dest.as_str())
-                        .unwrap()
-                        .sub
-                        .image_props_popover_mut()
-                        .unwrap()
+                        .and_then(|w| w.sub.image_props_popover_mut())
+                        .unwrap_or_else(|| unreachable!("image props popover open"))
                         .destination
                 })
                 .on_submit(move |s: &mut WorkbenchState, tx: &mut Tx| {
@@ -289,10 +285,8 @@ pub(crate) fn mount_image_props_popover(
                     &mut s
                         .windows
                         .get_mut(wk_px.as_str())
-                        .unwrap()
-                        .sub
-                        .image_props_popover_mut()
-                        .unwrap()
+                        .and_then(|w| w.sub.image_props_popover_mut())
+                        .unwrap_or_else(|| unreachable!("image props popover open"))
                         .custom_px
                 })
                 .on_submit(move |s: &mut WorkbenchState, tx: &mut Tx| {

@@ -222,18 +222,6 @@ pub(in crate::workbench_host) fn open_workspace_path_inner(
     Ok(())
 }
 
-pub(in crate::workbench_host) fn open_singleton_surface(
-    state: &mut WorkbenchState,
-    window_key: &str,
-    surface: ActiveSurface,
-    tab: PaneTab,
-    settings_open: bool,
-) {
-    state.with_window_ctx(window_key, |ctx| {
-        ctx.enter_singleton_surface(surface, tab, settings_open);
-    });
-}
-
 /// Updates the current [`NavPlace`] entry in `dock.history` with the live caret
 /// offset / PDF page / Folder Browser place before navigating away so
 /// Back/Forward restores exact reading & editing state (#544).
@@ -269,7 +257,6 @@ pub(crate) fn record_current_nav_place(state: &mut WorkbenchState, window_key: &
                     folder: ctx.window.sub.folder_browser.folder.clone(),
                 })
             }
-            _ => None,
         };
         if let Some(place) = place {
             let matches_current = match (ctx.window.sub.dock.history.current(), &place) {

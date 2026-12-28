@@ -121,11 +121,6 @@ pub(crate) fn pane_tab_title(window_view: &WindowView<'_>, tab: &crate::dock::Pa
             p.file_name().to_owned()
         }
         crate::dock::PaneTab::Folders => tr("folders.title"),
-        crate::dock::PaneTab::Problems => tr("panels.problems"),
-        crate::dock::PaneTab::Tasks => tr("tasks.title"),
-        crate::dock::PaneTab::Artifacts => tr("artifacts.title"),
-        crate::dock::PaneTab::Settings => tr("settings.title"),
-        crate::dock::PaneTab::SyntaxStudio => tr("syntax_studio.title"),
     }
 }
 
@@ -295,29 +290,7 @@ pub(super) fn render_surface(
             );
             col().w_full().grow(1.0).min_h(0.0).child(loc).child(viewer)
         }
-        ActiveSurface::Problems => crate::problems::view::<WorkbenchState>(
-            state,
-            theme,
-            estimated_pane_width(window, pane_slot),
-            wk.read(|w| &w.sub.problems),
-            wk.on_action_tx(dispatch_problems_command),
-        ),
-        ActiveSurface::Tasks => crate::status_chrome::task_center_view(
-            &window.sub.tasks,
-            theme,
-            wk.on_action_tx(dispatch_status_action),
-        ),
-        ActiveSurface::Artifacts => crate::artifact_panel::view::<WorkbenchState>(
-            state,
-            theme,
-            wk.read(|w| &w.sub.artifacts),
-            wk.on_action_tx(dispatch_artifact_command),
-        ),
-        ActiveSurface::SyntaxStudio => {
-            let avail_width = estimated_pane_width(window, pane_slot);
-            render_syntax_studio_surface(state, window_view, wk, avail_width, theme, overlays)
-        }
-        ActiveSurface::Document | ActiveSurface::Settings => {
+        ActiveSurface::Document => {
             let active = doc_override.or_else(|| window_view.active_document());
             let Some(doc_id) = active else {
                 return empty_with_drop();
@@ -353,48 +326,45 @@ pub(super) fn render_surface(
                     theme,
                     wk.on_tx(crate::workbench_host::open_local_history_dialog),
                 );
+                let is_read_only = window_view
+                    .document_and_pane(doc_id)
+                    .is_some_and(|(_, p)| p.projection().is_read_only());
+                let format_btn = (!is_read_only
+                    && is_focused
+                    && !window.sub.session_mode.is_quick_note()
+                    && !window.is_search_open())
+                .then(|| {
+                    let fmt_label = tr("shell.format_short");
+                    let fmt_shortcut = if cfg!(target_os = "macos") {
+                        "⌥⇧F"
+                    } else {
+                        "Alt+Shift+F"
+                    };
+                    location_tool_btn(
+                        "format-doc-btn",
+                        &crate::status_chrome::ICON_PENCIL,
+                        fmt_label.clone(),
+                        format!("{fmt_label} ({fmt_shortcut})"),
+                        compact_actions,
+                        theme,
+                        wk.on_tx(|s, k, tx| {
+                            format_active_document_with_feedback(s, k, tx);
+                        }),
+                    )
+                });
+                let right_tools = row()
+                    .shrink_by(0.0)
+                    .items_center()
+                    .gap(4.0)
+                    .children(format_btn)
+                    .child(hist_btn);
                 if !actions::writing(window) {
                     let target = (doc_id, pane_slot);
-                    let (proj, proj_ctrl) =
+                    let (_, proj_ctrl) =
                         crate::view::projection_control(wk, window_view, target, theme, overlays);
-                    if is_focused
-                        && !window.sub.session_mode.is_quick_note()
-                        && !window.is_search_open()
-                    {
-                        let is_read_only = matches!(proj, pica_editor::ProjectionPolicy::Reading);
-                        let mut right_tools = row().shrink_by(0.0).items_center().gap(4.0);
-                        if !is_read_only {
-                            let fmt_label = tr("shell.format_short");
-                            let fmt_shortcut = if cfg!(target_os = "macos") {
-                                "⌥⇧F"
-                            } else {
-                                "Alt+Shift+F"
-                            };
-                            right_tools = right_tools.child(location_tool_btn(
-                                "format-doc-btn",
-                                &crate::status_chrome::ICON_PENCIL,
-                                fmt_label.clone(),
-                                format!("{fmt_label} ({fmt_shortcut})"),
-                                compact_actions,
-                                theme,
-                                wk.on_tx(|s, k, tx| {
-                                    format_active_document_with_feedback(s, k, tx);
-                                }),
-                            ));
-                        }
-                        Some(right_tools.child(hist_btn).child(proj_ctrl))
-                    } else {
-                        Some(
-                            row()
-                                .shrink_by(0.0)
-                                .items_center()
-                                .gap(4.0)
-                                .child(hist_btn)
-                                .child(proj_ctrl),
-                        )
-                    }
+                    Some(right_tools.child(proj_ctrl))
                 } else {
-                    Some(hist_btn)
+                    Some(right_tools)
                 }
             } else {
                 None

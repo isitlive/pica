@@ -229,26 +229,14 @@ pub(crate) fn cycle_embedded_media_player(
 /// Synchronizes `window.sub.active_surface` and `window.pane` active tab from
 /// `window.sub.dock`'s active pane & active tab.
 pub(crate) fn sync_active_surface_from_dock(window: &mut crate::state::WindowState) {
+    window.settings_panel.set_open(false);
+    window.set_studio_visible(false);
     let Some(tab) = window.sub.dock.active_tab().cloned() else {
         // The last resource tab can disappear without a document to activate.
         // Return to the empty editor and release the old title and actions.
-        window.settings_panel.set_open(false);
-        window.set_studio_visible(false);
-        window.sub.dock.close_singleton(&PaneTab::Settings);
-        window.sub.dock.close_singleton(&PaneTab::SyntaxStudio);
         window.set_active_surface(ActiveSurface::Document);
         return;
     };
-    window
-        .settings_panel
-        .set_open(matches!(tab, PaneTab::Settings));
-    window.set_studio_visible(matches!(tab, PaneTab::SyntaxStudio));
-    if !matches!(tab, PaneTab::Settings) {
-        window.sub.dock.close_singleton(&PaneTab::Settings);
-    }
-    if !matches!(tab, PaneTab::SyntaxStudio) {
-        window.sub.dock.close_singleton(&PaneTab::SyntaxStudio);
-    }
     let next_surface = match tab {
         PaneTab::Document(id) => {
             let _ = window.pane.activate(id);
@@ -263,11 +251,6 @@ pub(crate) fn sync_active_surface_from_dock(window: &mut crate::state::WindowSta
         PaneTab::Pdf(path) => ActiveSurface::Pdf(path),
         PaneTab::Resource(path) => ActiveSurface::Resource(path),
         PaneTab::Folders => ActiveSurface::FolderBrowser,
-        PaneTab::Problems => ActiveSurface::Problems,
-        PaneTab::Tasks => ActiveSurface::Tasks,
-        PaneTab::Artifacts => ActiveSurface::Artifacts,
-        PaneTab::Settings => ActiveSurface::Settings,
-        PaneTab::SyntaxStudio => ActiveSurface::SyntaxStudio,
     };
     window.set_active_surface(next_surface);
 }
@@ -656,31 +639,11 @@ pub(crate) fn close_pane_tab(
                 sync_active_surface_from_dock(w);
             });
         }
-        PaneTab::Settings
-        | PaneTab::SyntaxStudio
-        | PaneTab::Problems
-        | PaneTab::Tasks
-        | PaneTab::Artifacts
-        | PaneTab::Folders => {
-            if matches!(tab, PaneTab::SyntaxStudio) {
-                super::super::dispatch_studio_action(
-                    state,
-                    window_key,
-                    crate::syntax_studio::StudioHostAction::Close,
-                    None,
-                );
-            } else {
-                state.with_window_mut(window_key, |w| {
-                    if matches!(tab, PaneTab::Settings) {
-                        w.settings_panel.set_open(false);
-                    }
-                    if matches!(tab, PaneTab::Tasks) {
-                        w.sub.tasks.set_open(false);
-                    }
-                    w.sub.dock.close_singleton(tab);
-                    sync_active_surface_from_dock(w);
-                });
-            }
+        PaneTab::Folders => {
+            state.with_window_mut(window_key, |w| {
+                w.sub.dock.close_singleton(tab);
+                sync_active_surface_from_dock(w);
+            });
         }
     }
     mark_session_dirty(state, window_key);

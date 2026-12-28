@@ -58,9 +58,7 @@ pub(crate) fn guard_drafts(
         if local_only && owner != key {
             continue;
         }
-        if w.syntax_studio.is_dirty()
-            && (!local_tabs || closes_tab(w, action, &PaneTab::SyntaxStudio))
-        {
+        if w.syntax_studio.is_dirty() && !local_tabs {
             studio = Some(owner.clone());
             break;
         }

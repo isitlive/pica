@@ -221,7 +221,6 @@ pub(super) fn focus_next_pane(state: &mut WorkbenchState, window_key: &str, tx: 
                     crate::resource_viewer::RESOURCE_VIEWER_KEY
                 )),
                 ActiveSurface::FolderBrowser => Some(crate::folders::FOLDER_BROWSER_KEY.to_owned()),
-                _ => None,
             }
         })
         .flatten();

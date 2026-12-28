@@ -87,8 +87,9 @@ impl WorkbenchState {
                 .github
                 .owns_window(window_key, |k| self.windows.contains_key(k));
         let outcome = self.with_window_ctx(window_key, |ctx| {
-            let surface_is_doc =
-                crate::workbench_chrome::effective_surface(ctx.window) == ActiveSurface::Document;
+            let surface_is_doc = !crate::workbench_chrome::is_primary_overlay_open(ctx.window)
+                && crate::workbench_chrome::effective_surface(ctx.window)
+                    == ActiveSurface::Document;
             let read_only = active_doc.is_some_and(|id| {
                 ctx.window.active_pane_id(id).is_some_and(|pane_id| {
                     ctx.workspace

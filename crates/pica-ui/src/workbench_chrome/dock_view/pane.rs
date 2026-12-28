@@ -311,21 +311,13 @@ pub(super) fn render_dock_pane(
         ));
 
     let body = match active_tab {
-        Some(crate::dock::PaneTab::Settings | crate::dock::PaneTab::SyntaxStudio) | None => {
-            crate::view::workspace_empty_stage_view(state, window_view, wk, theme)
-        }
+        None => crate::view::workspace_empty_stage_view(state, window_view, wk, theme),
         Some(tab) => {
             let (surface, doc_override) = match tab {
                 crate::dock::PaneTab::Document(doc_id) => (ActiveSurface::Document, Some(doc_id)),
                 crate::dock::PaneTab::Pdf(path) => (ActiveSurface::Pdf(path), None),
                 crate::dock::PaneTab::Resource(path) => (ActiveSurface::Resource(path), None),
                 crate::dock::PaneTab::Folders => (ActiveSurface::FolderBrowser, None),
-                crate::dock::PaneTab::Problems => (ActiveSurface::Problems, None),
-                crate::dock::PaneTab::Tasks => (ActiveSurface::Tasks, None),
-                crate::dock::PaneTab::Artifacts => (ActiveSurface::Artifacts, None),
-                crate::dock::PaneTab::Settings | crate::dock::PaneTab::SyntaxStudio => {
-                    unreachable!("handled above")
-                }
             };
             render_surface(
                 state,

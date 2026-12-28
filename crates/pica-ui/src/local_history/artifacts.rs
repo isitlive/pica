@@ -1,77 +1,63 @@
-//! Desktop `#425` Artifact revision history, virtualized diff, safe restore, and
-//! re-review assignment panel for `pica-ui`.
-//!
-//! Backed directly by [`pica_workbench::review_engine::ArtifactHistoryService`]
-//! reading `<workspace>/.pica-cache/artifacts/` (`ledger.json` + snapshots) and
-//! rendered with [`crate::diff_ui::VirtualDiffState`] (`similar` + `El::virtual_rows`,
-//! zero `rune_kit::diff::FileDiff::between`, zero `.backdrop_blur`).
-
-#[path = "artifact_panel_view.rs"]
-mod view_impl;
+//! Unified Published Artifact (`#425`) revision history and virtual diff state
+//! folded directly inside the `LocalHistory` modal.
 
 use std::path::PathBuf;
 
-use pica_workbench::review_engine::{ArtifactHistoryService, ArtifactHistoryView, ArtifactSummary};
+use pica_workbench::review_engine::{
+    ArtifactHistoryService, ArtifactHistoryView, ArtifactRestorePlan, ArtifactSummary,
+};
 use rune::Waker;
 
 use crate::async_slot::{TaskSlot, WakerSlot};
 use crate::diff_ui::{DiffLayoutMode, VirtualDiffFile, VirtualDiffState};
 use crate::i18n::tr_fmt;
 
-pub(crate) use self::view_impl::view;
-
-/// Root element key for the `#425` Artifact history & diff surface.
+/// Element key for the Published Artifacts pane inside `LocalHistory`.
 pub(crate) const ARTIFACT_PAGE_KEY: &str = "artifact-history-page";
-/// Element key for the published artifact list column.
-pub(crate) const ARTIFACT_LIST_KEY: &str = "artifact-list";
-/// Element key for the virtualized diff viewport inside the Artifact detail pane.
-pub(crate) const ARTIFACT_DIFF_KEY: &str = "artifact-diff-view";
+/// Element key for the Published Artifacts list rail.
+pub(crate) const ARTIFACT_LIST_KEY: &str = "artifact-history-list";
+/// Element key for the virtual diff viewport inside Published Artifacts.
+pub(crate) const ARTIFACT_DIFF_KEY: &str = "artifact-history-diff";
 
-/// Comparison target for the selected artifact revision diff.
+/// Filter tabs inside the unified `LocalHistory` modal.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub(crate) enum HistorySourceTab {
+    #[default]
+    All,
+    Local,
+    Published,
+}
+
+/// Comparison target for the selected published artifact revision diff.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) enum ArtifactDiffCompareTarget {
-    /// Diff the selected revision against its immediate predecessor (`v(K-1) -> vK`).
     #[default]
     PreviousRevision,
-    /// Diff the selected revision against the current live file/buffer (`vK -> live`).
     LiveFile,
 }
 
-/// Interactive UI commands dispatched from [`view`] into [`ArtifactPanelState::handle_command`].
+/// Interactive UI commands dispatched for published artifacts inside `LocalHistory`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum ArtifactCommand {
-    /// Reload the artifact ledger and active diff snapshot from disk.
-    Refresh,
-    /// Select a published artifact by ID.
     SelectArtifact(String),
-    /// Select a historical revision number (`v1`, `v2`, ...) for the active artifact.
     SelectRevision(u32),
-    /// Switch diff comparison target (`vs Previous` vs `vs Live file`).
     SetCompareTarget(ArtifactDiffCompareTarget),
-    /// Switch virtual diff layout (`Unified` vs `Split`).
     SetDiffMode(DiffLayoutMode),
-    /// Toggle soft line wrapping in the virtual diff viewer.
     ToggleDiffWrap,
-    /// Restore the selected revision onto disk as a new monotonic `v(N+1)` revision.
     RestoreSelected,
-    /// Open the artifact's target Markdown file in the workbench editor.
-    OpenTargetFile,
 }
 
-/// Host effects emitted by [`ArtifactPanelState`].
-#[derive(Clone, Debug, PartialEq, Eq)]
+/// Host effects emitted when restoring or inspecting a published artifact revision.
+#[derive(Clone, Debug)]
 pub(crate) enum ArtifactAction {
-    /// Open the artifact's workspace-relative Markdown path in the editor.
-    OpenDocument(String),
-    /// A prior revision was restored to disk as monotonic `next_version`.
-    Restored {
-        id: String,
-        path: String,
-        from_version: u32,
-        next_version: u32,
-        content: String,
+    /// Selected revision prepared without touching disk; host commits
+    /// `plan.restored_content` through a `Mod+Z`-undoable `DocumentSession`
+    /// transaction and then calls [`ArtifactHistoryHost::record_restored_after_commit`].
+    RestoreOpen {
+        plan: Box<ArtifactRestorePlan>,
     },
-    /// Informational or error toast notice.
+    /// Closed target file restored to disk and recorded in the ledger.
+    Restored,
     Notice(String),
 }
 
@@ -86,13 +72,11 @@ struct ArtifactLoadOutput {
     error: Option<String>,
 }
 
-/// Stateful desktop panel for browsing, diffing, restoring, and queuing re-review
-/// of `#425` published artifacts.
-pub(crate) struct ArtifactPanelState {
+/// Stateful host for `#425` published artifact revisions owned by `WindowSubsystems`.
+pub(crate) struct ArtifactHistoryHost {
     workspace_root: PathBuf,
     prefer_sync: bool,
     visible: bool,
-    loaded_once: bool,
     pub(crate) summaries: Vec<ArtifactSummary>,
     pub(crate) history: Option<ArtifactHistoryView>,
     pub(crate) selected_id: Option<String>,
@@ -100,13 +84,12 @@ pub(crate) struct ArtifactPanelState {
     pub(crate) compare_target: ArtifactDiffCompareTarget,
     selected_content: Option<String>,
     pub(crate) diff: VirtualDiffState,
-    pub(super) error: Option<String>,
+    pub(crate) error: Option<String>,
     waker: WakerSlot,
     load_slot: TaskSlot<ArtifactLoadOutput>,
 }
 
-impl ArtifactPanelState {
-    /// Creates an artifact history panel bound to `workspace_root`.
+impl ArtifactHistoryHost {
     #[must_use]
     pub(crate) fn new(workspace_root: PathBuf, prefer_sync: bool) -> Self {
         let waker = WakerSlot::new();
@@ -117,7 +100,6 @@ impl ArtifactPanelState {
             workspace_root,
             prefer_sync,
             visible: false,
-            loaded_once: false,
             summaries: Vec::new(),
             history: None,
             selected_id: None,
@@ -131,28 +113,42 @@ impl ArtifactPanelState {
         }
     }
 
-    /// Installs the Rune runtime waker for C-9-safe off-thread artifact loading.
     pub(crate) fn install_waker(&mut self, waker: Waker) {
-        self.waker.install(waker.clone());
-        self.diff.install_waker(waker);
+        self.waker.install(waker);
     }
 
-    /// Updates panel visibility and kicks off an initial refresh when shown.
-    pub(crate) fn set_visible(&mut self, visible: bool, live_override: Option<String>) {
-        let becoming_visible = visible && !self.visible;
-        self.visible = visible;
-        if becoming_visible || (visible && !self.loaded_once) {
-            self.trigger_load(live_override);
-        }
-    }
-
-    /// Whether an asynchronous ledger/diff load is currently in flight.
     #[must_use]
     pub(crate) fn is_loading(&self) -> bool {
         self.load_slot.is_running()
     }
 
-    /// Workspace-relative Markdown target path of the currently selected artifact, if any.
+    pub(crate) fn set_visible(&mut self, visible: bool, live_override: Option<String>) {
+        if self.visible == visible {
+            return;
+        }
+        self.visible = visible;
+        if visible {
+            self.trigger_load(live_override);
+        } else {
+            self.load_slot.cancel();
+            self.diff.set_files(Vec::new());
+            self.selected_content = None;
+        }
+    }
+
+    pub(crate) fn focus_path(&mut self, rel_path: &str, live_override: Option<String>) {
+        if let Some(id) = self
+            .summaries
+            .iter()
+            .find(|s| s.path == rel_path)
+            .map(|s| s.id.clone())
+        {
+            self.selected_id = Some(id);
+            self.selected_version = None;
+        }
+        self.trigger_load(live_override);
+    }
+
     #[must_use]
     pub(crate) fn selected_target_path(&self) -> Option<&str> {
         self.history
@@ -167,7 +163,6 @@ impl ArtifactPanelState {
             })
     }
 
-    /// Polls any completed off-thread artifact load without invoking wakers (Invariant C-9).
     pub(crate) fn poll(&mut self) -> bool {
         let mut changed = self.diff.poll_background();
         if let Some(output) = self.load_slot.poll() {
@@ -177,14 +172,13 @@ impl ArtifactPanelState {
         changed
     }
 
-    /// Executes an interactive [`ArtifactCommand`] and returns host actions.
     pub(crate) fn handle_command(
         &mut self,
         command: ArtifactCommand,
         live_override: Option<String>,
+        target_is_open: bool,
     ) -> Vec<ArtifactAction> {
         match command {
-            ArtifactCommand::Refresh => self.trigger_load(live_override),
             ArtifactCommand::SelectArtifact(id) => {
                 if self.selected_id.as_deref() != Some(id.as_str()) {
                     self.selected_id = Some(id);
@@ -206,47 +200,68 @@ impl ArtifactPanelState {
             }
             ArtifactCommand::SetDiffMode(mode) => self.diff.set_mode(mode),
             ArtifactCommand::ToggleDiffWrap => self.diff.toggle_wrap(),
-            ArtifactCommand::RestoreSelected => return self.restore_selected(),
-            ArtifactCommand::OpenTargetFile => {
-                return self
-                    .selected_target_path()
-                    .map(|p| ArtifactAction::OpenDocument(p.to_owned()))
-                    .into_iter()
-                    .collect();
+            ArtifactCommand::RestoreSelected => {
+                return self.restore_selected(live_override, target_is_open);
             }
         }
         Vec::new()
     }
 
-    fn restore_selected(&mut self) -> Vec<ArtifactAction> {
+    /// Records a prepared restore plan in the ledger after the host commits
+    /// an undoable `DocumentSession` transaction for an open document.
+    pub(crate) fn record_restored_after_commit(
+        &mut self,
+        plan: &ArtifactRestorePlan,
+    ) -> Result<u32, String> {
+        let service = ArtifactHistoryService::new(&self.workspace_root);
+        let record = service
+            .record_restored_revision(plan)
+            .map_err(|err| err.to_string())?;
+        self.selected_version = Some(record.version);
+        self.error = None;
+        self.trigger_load(Some(plan.restored_content.clone()));
+        Ok(record.version)
+    }
+
+    /// Restores the selected published revision. When `target_is_open` is `true`,
+    /// prepares a verified restore plan without touching disk so the host commits
+    /// it through a `Mod+Z`-undoable `DocumentSession` transaction.
+    fn restore_selected(
+        &mut self,
+        live_override: Option<String>,
+        target_is_open: bool,
+    ) -> Vec<ArtifactAction> {
         let (Some(id), Some(version)) = (self.selected_id.clone(), self.selected_version) else {
             return Vec::new();
         };
         let service = ArtifactHistoryService::new(&self.workspace_root);
+        if target_is_open {
+            return match service.prepare_restore(&id, version, live_override.as_deref()) {
+                Ok(plan) => vec![ArtifactAction::RestoreOpen {
+                    plan: Box::new(plan),
+                }],
+                Err(err) => {
+                    let msg = err.to_string();
+                    self.error = Some(msg.clone());
+                    vec![ArtifactAction::Notice(msg)]
+                }
+            };
+        }
         match service.restore_revision_to_disk(&id, version) {
-            Ok(result) => {
-                let path = result.plan.target_path.as_str().to_owned();
-                let next_version = result.updated_record.version;
-                let content = result.plan.restored_content;
+            Ok(res) => {
+                let path = res.plan.target_path.as_str().to_owned();
+                let next_version = res.updated_record.version;
+                let content = res.plan.restored_content;
                 self.selected_version = Some(next_version);
                 self.error = None;
-                self.trigger_load(Some(content.clone()));
+                self.trigger_load(Some(content));
                 let notice = tr_fmt!(
                     "artifacts.restored_notice",
                     path => path.clone(),
                     from => version,
                     to => next_version
                 );
-                vec![
-                    ArtifactAction::Restored {
-                        id,
-                        path,
-                        from_version: version,
-                        next_version,
-                        content,
-                    },
-                    ArtifactAction::Notice(notice),
-                ]
+                vec![ArtifactAction::Restored, ArtifactAction::Notice(notice)]
             }
             Err(err) => {
                 let msg = err.to_string();
@@ -274,7 +289,6 @@ impl ArtifactPanelState {
     }
 
     fn apply_load_output(&mut self, output: ArtifactLoadOutput) {
-        self.loaded_once = true;
         self.summaries = output.summaries;
         self.history = output.history;
         self.selected_id = output.selected_id;

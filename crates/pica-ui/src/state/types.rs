@@ -217,6 +217,7 @@ pub(crate) struct WindowState {
     pub(crate) launcher_digits: bool,
     pub(crate) menu_expanded: bool,
     pub(crate) focus_writing: bool,
+    pub(crate) syntax_studio_return_to_settings: bool,
     pub(crate) vertical_goal: Option<crate::editor_motion::VerticalGoalState>,
     /// The remembered visual column of consecutive Up/Down presses, scoped by
     /// document, pane, projection, revision, layout geometry, and primary head
@@ -486,6 +487,7 @@ impl WindowState {
             launcher_digits: false,
             menu_expanded: false,
             focus_writing: false,
+            syntax_studio_return_to_settings: false,
             selection_format_open: false,
             outline_inspector_width: crate::workbench_chrome::OUTLINE_INSPECTOR_DEFAULT_W,
             sidebar_width_live: rune::Live::new(applied.layout.sidebar_width.clamp(

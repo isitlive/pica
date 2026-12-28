@@ -91,11 +91,6 @@ pub(super) fn active_surface_slug(surface: &ActiveSurface) -> String {
         ActiveSurface::FolderBrowser => "folders".to_owned(),
         ActiveSurface::Pdf(p) => format!("pdf:{p}"),
         ActiveSurface::Resource(p) => format!("resource:{p}"),
-        ActiveSurface::Problems => "problems".to_owned(),
-        ActiveSurface::Tasks => "tasks".to_owned(),
-        ActiveSurface::Artifacts => "artifacts".to_owned(),
-        ActiveSurface::Settings => "settings".to_owned(),
-        ActiveSurface::SyntaxStudio => "syntax_studio".to_owned(),
     }
 }
 

@@ -461,10 +461,9 @@ fn single_file_statistics_never_scan_sibling_notes() {
     };
     rt.click_frame("status-word-count");
     rt.settle();
-    assert!(rt.has_key("stats-active-doc-card"));
-    assert!(rt.has_key("stats-unavailable"));
-    assert!(!rt.has_key("settings-save"));
-    assert!(!rt.has_key("stats-refresh-btn"));
+    assert!(rt.has_key("stats-popover"));
+    assert!(rt.has_key("stats-popover-7d"));
+    assert!(!rt.has_key("stats-manage-storage"));
     let scanner = &rt.main_win().sub.workspace_stats;
     assert!(!scanner.is_scanning() && scanner.latest().is_none());
 }
@@ -472,9 +471,9 @@ fn single_file_statistics_never_scan_sibling_notes() {
 #[test]
 fn settings_search_matches_terms_across_languages_in_one_section() {
     use crate::settings_sections::SettingsSection;
-    assert!(SettingsSection::Statistics.matches_query("  STORAGE  字数 "));
+    assert!(SettingsSection::Files.matches_query("  STORAGE  字数 "));
     assert!(SettingsSection::Editor.matches_query("只读 Markdown"));
-    assert!(!SettingsSection::Statistics.matches_query("storage 语法"));
+    assert!(!SettingsSection::Files.matches_query("storage 语法"));
 }
 
 #[test]
@@ -688,11 +687,10 @@ fn settings_commands_and_escape_stay_in_the_active_tab() {
     assert!(rt.has_key("settings-plugin-card-feishu"));
     rt.press_key(Key::Escape);
     rt.settle();
-    assert!(rt.has_key("settings-nav-appearance"));
+    assert!(rt.has_key("settings-nav-general"));
     assert!(rt.element("settings-search").focused);
-    rt.click_settle("settings-nav-appearance");
+    rt.click_settle("settings-nav-general");
     rt.click_settle(crate::settings::THEME_DARK_KEY);
-    rt.press(command('s'));
     rt.settle();
     assert!(!rt.has_key("settings-save"));
     assert_eq!(
@@ -707,9 +705,9 @@ fn settings_commands_and_escape_stay_in_the_active_tab() {
     rt.press(command('f'));
     rt.settle();
     assert!(rt.element("settings-search").focused);
-    rt.press_key(Key::Text("statistics".into()));
+    rt.press_key(Key::Text("storage".into()));
     rt.settle();
-    assert!(rt.has_key("stats-active-doc-card"));
+    assert!(rt.has_key("settings-card-files"));
     rt.click_settle("settings-clear-search");
     assert!(rt.element("settings-search").focused);
     rt.click_settle("settings-nav-keybindings");
@@ -732,7 +730,7 @@ fn settings_commands_and_escape_stay_in_the_active_tab() {
     rt.click_settle("settings-nav-files");
     assert!(!rt.main_win().settings_panel.is_recording_shortcut());
     assert!(!rt.has_key("settings-close"));
-    rt.click_settle("close-surface-tab-page:settings");
+    rt.click_settle(&format!("tab-{id:?}"));
     assert!(rt.element(EDITOR_KEY).focused);
     assert_eq!(
         rt.main_win().sub.dock.active_tab(),
@@ -752,7 +750,13 @@ fn settings_commands_and_escape_stay_in_the_active_tab() {
     rt.press(command('w'));
     rt.settle();
     assert!(rt.element("settings-autosave-delay-ms/value/input").focused);
-    rt.click_settle("settings-cancel");
+    rt.with_tx(|s, _| {
+        s.windows
+            .get_mut(MAIN_WINDOW_KEY)
+            .unwrap()
+            .settings_panel
+            .reload();
+    });
     rt.press(command('w'));
     rt.settle();
     assert!(rt.element(EDITOR_KEY).focused);
@@ -780,23 +784,6 @@ fn settings_preview_repaints_every_surface_and_save_persists() {
     );
     assert_eq!(
         rt.element(crate::settings::PANEL_KEY).fill,
-        crate::theme::WorkbenchTheme::new(true).canvas
-    );
-    assert!(
-        !settings_path.exists(),
-        "a preview never writes the settings file"
-    );
-
-    rt.click_settle(crate::settings::CANCEL_KEY);
-    assert_eq!(
-        rt.element("workbench").fill,
-        crate::theme::WorkbenchTheme::new(false).canvas
-    );
-
-    rt.click_settle(crate::settings::THEME_DARK_KEY);
-    rt.click_settle(crate::settings::SAVE_KEY);
-    assert_eq!(
-        rt.element("workbench").fill,
         crate::theme::WorkbenchTheme::new(true).canvas
     );
     let committed = crate::settings::session_at(&settings_path)
@@ -833,15 +820,11 @@ fn settings_preview_is_shared_and_noted_in_the_other_window() {
             live_element(window, crate::settings::PANEL_KEY).fill,
             crate::theme::WorkbenchTheme::new(true).canvas
         );
-        assert_eq!(
-            live_element(window, crate::settings::PREVIEW_NOTE_KEY)
-                .text
-                .as_deref(),
-            Some("Another window is previewing unsaved settings. Save here to replace it.")
-        );
     });
 
-    rt.main_win_mut().settings_panel.reload();
+    rt.main_win_mut()
+        .settings_panel
+        .set_theme(pica_settings::ThemeSetting::Light);
     let mut light = false;
     rt.with_window(&key, |window| {
         window.frame(FRAME_DT);
@@ -850,7 +833,10 @@ fn settings_preview_is_shared_and_noted_in_the_other_window() {
         light = live_element(window, crate::settings::PANEL_KEY).fill
             == crate::theme::WorkbenchTheme::new(false).canvas;
     });
-    assert!(light, "releasing the owner's preview repaints the page");
+    assert!(
+        light,
+        "instant-apply theme change repaints the other window"
+    );
 }
 
 #[test]
@@ -1535,7 +1521,6 @@ fn issue_466_live_to_reading_invalidates_table_memo_and_hides_ops() {
         }
 
         rt.place_caret_at("值1");
-        assert!(rt.find_key_suffix("-corner-ops").is_none());
         let more = rt
             .find_key_suffix("-actions-trigger")
             .expect("table inspector");
@@ -1582,7 +1567,7 @@ fn issue_466_live_to_reading_invalidates_table_memo_and_hides_ops() {
 
         rt.set_projection(ProjectionPolicy::LiveWysiwyg);
         rt.settle();
-        assert!(rt.has_key("inspector-table"));
+        assert!(rt.find_key_suffix("-corner-ops").is_some());
         assert!(rt.find_key_suffix("-actions-trigger").is_some());
     }
 }
@@ -2319,8 +2304,7 @@ fn issue_487_nested_list_keyboard_flow_tab_focus_retention_and_left_right_motion
 
 #[test]
 fn issue_487_code_block_tab_and_ime_tab_preserve_editor_focus() {
-    // 1. LiveWysiwyg: closed code blocks are locked atomic objects — Tab / Shift+Tab
-    //    keep editor focus without mutating code, while Enter enters the floating editor.
+    // 1. LiveWysiwyg: direct in-place code indentation preserves editor focus.
     let mut live_rt = TestWorkbench::new()
         .with_file("code.md", "```rust\nlet x = 1;\n```\n")
         .open_markdown("code.md")
@@ -2330,7 +2314,7 @@ fn issue_487_code_block_tab_and_ime_tab_preserve_editor_focus() {
     live_rt.place_caret(8);
     live_rt.focus_editor();
     live_rt.press_key(Key::Tab);
-    assert_eq!(live_rt.doc_text(live_doc), "```rust\nlet x = 1;\n```\n");
+    assert_eq!(live_rt.doc_text(live_doc), "```rust\n  let x = 1;\n```\n");
     assert!(live_rt.main_win().editor_focused);
     live_rt.press(shift_key(Key::Tab));
     assert_eq!(live_rt.doc_text(live_doc), "```rust\nlet x = 1;\n```\n");
