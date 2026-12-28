@@ -16,6 +16,10 @@ Pica lets you switch between three views on the exact same `.md` buffer without 
 - **Input language and Caps Lock**  Look above the caret for EN or ZH. The status bar identifies the engine and modifiers when available. A question mark means the system did not report the mode. EN? or ZH? indicates only the last input. In **Settings → Editor**, choose Off, On switch or Always and a position near the caret or in the corner. Tight line spacing uses the corner. Switch indicators hide after about 2.5 seconds. The editor indicator hides on blur.
 - **Large document virtualization**: Documents over 64 blocks switch automatically to viewport-windowed virtual rows; over 2,048 blocks use sampled off-screen height estimates for instant jumping.
 
+On Linux without a system tray, Fcitx5 may switch engines through an external command without sending a notification. If the label looks stale, refocus the window or tap Ctrl.
+
+If your Pinyin input method uses `Ctrl+Shift+F` to switch between simplified and traditional Chinese, click the magnifying glass in the sidebar to search the workspace. You can also press `Ctrl+P`, type the query, and press `Shift+Enter`, or remap **Search in Workspace** under **Settings → Keyboard Shortcuts**.
+
 ---
 
 ## RaTeX Math & Native GPU Mermaid Live Split
