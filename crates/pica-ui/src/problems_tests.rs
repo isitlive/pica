@@ -408,6 +408,54 @@ fn issue_443_workspace_problems_command_skips_read_only_open_doc() {
 }
 
 #[test]
+fn markdown_diagnostics_never_attach_to_plain_text_or_follow_a_tab_switch() {
+    let small = "# Same\n\n# Same\n\n";
+    let big = small.repeat(350);
+    let (_dir, mut ws) = workspace(&[
+        ("log.txt", small),
+        ("notes.txt", &big),
+        ("note.MD", small),
+        ("large.md", &big),
+    ]);
+    let [log, notes, md, large] = ["log.txt", "notes.txt", "note.MD", "large.md"]
+        .map(|path| ws.open_document(&ws.resolve(path).unwrap()).unwrap());
+    let mut state = ProblemsState::new();
+    state.set_active_document(Some(md), &ws);
+    assert!(!state.active_rows().is_empty());
+    state.set_active_document(Some(log), &ws);
+    assert!(state.active_rows().is_empty());
+    assert_eq!(state.badge_count(), 0);
+    state.set_active_document(Some(large), &ws);
+    assert!(state.active_scan_cancel.is_some());
+    state.set_active_document(Some(notes), &ws);
+    state.notify_document_changed(Some(notes), &ws);
+    assert_eq!(state.active_document(), Some(notes));
+    assert!(state.active_scan_cancel.is_none());
+    assert!(state.active_rows().is_empty());
+    state.set_active_document(Some(md), &ws);
+    assert!(!state.active_rows().is_empty());
+}
+
+#[test]
+fn a_late_markdown_scan_is_discarded_after_renaming_a_note_to_text() {
+    let (_dir, mut ws) = workspace(&[("note.md", &"# Title\n\n".repeat(400))]);
+    let source = ws.resolve("note.md").unwrap();
+    let id = ws.open_document(&source).unwrap();
+    let mut state = ProblemsState::new();
+    state.set_active_document(Some(id), &ws);
+    wait_until(5, 3, "diagnostics before rename", || {
+        state.active_scan.has_ready()
+    });
+    let revision = ws.document(id).unwrap().revision();
+    ws.rename(&source, &ws.resolve("note.txt").unwrap())
+        .unwrap();
+    assert_eq!(ws.document(id).unwrap().revision(), revision);
+    assert!(state.poll(&ws));
+    assert!(state.active_rows().is_empty());
+    assert!(state.active_scan_cancel.is_none());
+}
+
+#[test]
 fn losing_or_closing_the_active_document_cancels_its_diagnostic_job() {
     let (_dir, mut session) = workspace(&[("large.md", &"正文\n\n".repeat(200))]);
     let id = session
