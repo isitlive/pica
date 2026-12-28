@@ -3,8 +3,8 @@ use std::ops::Range;
 
 use pica_pdf::{LinkTarget, PageInfo, PageText};
 use rune::{
-    Color, Cursor, El, GrowthSpec, InputMode, Key, KeyEvent, MagnifyEvent, ScrollPos, Spring,
-    SpringPair, SurfaceFit, Transition, Tx, WheelEvent, canvas, col, el, row, text, text_input,
+    Color, Cursor, El, InputMode, Key, KeyEvent, MagnifyEvent, ScrollPos, Spring, SpringPair,
+    SurfaceFit, Transition, Tx, WheelEvent, canvas, col, el, row, text, text_input,
 };
 use rune_kit::{Button, ButtonVariant, ControlSize, ScrollBar as _, Spinner};
 
@@ -50,7 +50,6 @@ pub(super) fn pages_viewport_view<S: 'static>(
         .selection_group(true)
         .w(list_width)
         .pt(PAGE_GAP)
-        .growth(GrowthSpec::default())
         .virtual_rows(
             page_count,
             est_h,

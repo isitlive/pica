@@ -2832,10 +2832,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "pica-input-source"
-version = "1.2.3"
-
-[[package]]
 name = "pica-ipc"
 version = "1.2.3"
 dependencies = [
@@ -2988,7 +2984,6 @@ dependencies = [
  "pica-export",
  "pica-git",
  "pica-github",
- "pica-input-source",
  "pica-ipc",
  "pica-lark",
  "pica-markdown",
@@ -3008,7 +3003,6 @@ dependencies = [
  "ratex-parser",
  "ratex-types",
  "rune",
- "rune-dbus",
  "rune-highlights",
  "rune-kit-core",
  "rune-mermaid",

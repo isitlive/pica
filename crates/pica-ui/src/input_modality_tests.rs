@@ -5,14 +5,14 @@
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
-use rune::{Clause, Ime, Key, KeyEvent, KeyModifierState, Mods, PhysicalInput};
+use rune::{
+    Clause, Ime, InputConversionMode, InputSource, Key, KeyEvent, KeyModifierState, Mods,
+    PhysicalInput,
+};
 
 use crate::input_modality::{
-    CaseState, InputModalityTracker, PreeditDisplay, clamp_preedit_cursor, resolve_preedit_caret,
-};
-use crate::input_modality_probe::{
-    ConversionMode, InputMethodKind, InputSourceSnapshot, classify_engine_id, linux_dbus,
-    parse_macos_hitoolbox_sources,
+    CaseState, InputMethodKind, InputModalityTracker, PreeditDisplay, clamp_preedit_cursor,
+    classify_engine_id, classify_input_source, resolve_preedit_caret,
 };
 use crate::state::WorkbenchRead as _;
 use crate::test_support::TestWorkbench;
@@ -87,7 +87,7 @@ fn modality_tracker_models_input_methods_shift_caps_lock_and_macos_plist() {
     tracker.sync_modifiers(KeyModifierState::default(), Mods::default());
     assert_eq!(tracker.modality(None).tag_label(), Some("en"));
 
-    // Engine ID classification across macOS / Linux / Windows IMEs.
+    // Engine ID classification across macOS / Linux / Windows (16-bit LANGID & 32-bit HKL).
     assert_eq!(
         classify_engine_id("com.apple.inputmethod.SCIM.ITABC"),
         InputMethodKind::Pinyin
@@ -104,64 +104,68 @@ fn modality_tracker_models_input_methods_shift_caps_lock_and_macos_plist() {
         classify_engine_id("im.rime.inputmethod.Squirrel"),
         InputMethodKind::Rime
     );
+    assert_eq!(classify_engine_id("0x0804"), InputMethodKind::Pinyin);
+    assert_eq!(classify_engine_id("0x08040804"), InputMethodKind::Pinyin);
+    assert_eq!(classify_engine_id("0xe0010804"), InputMethodKind::Pinyin);
+    assert_eq!(classify_engine_id("0x04090409"), InputMethodKind::English);
+    assert_eq!(classify_engine_id("0x04110411"), InputMethodKind::Japanese);
+    assert_eq!(classify_engine_id("0x04120412"), InputMethodKind::Korean);
     assert_eq!(classify_engine_id("keyboard-us"), InputMethodKind::English);
     assert_eq!(classify_engine_id("xkb:us::eng"), InputMethodKind::English);
     assert_eq!(classify_engine_id("mozc"), InputMethodKind::Japanese);
     assert_eq!(classify_engine_id("hangul"), InputMethodKind::Korean);
 
     // Native-mode toggle on Rime/Fcitx5 flips cleanly between `Rime` and `en`.
-    assert!(tracker.apply_os_source(&InputSourceSnapshot {
-        source_id: "rime".to_owned(),
-        language: None,
-        ascii_capable: false,
-        uses_ime: true,
-        conversion_mode: ConversionMode::Native,
-    }));
+    assert!(
+        tracker.apply_os_source(
+            &InputSource::new()
+                .with_source_id("rime")
+                .with_ascii_capable(false)
+                .with_uses_ime(true)
+                .with_conversion_mode(InputConversionMode::Native)
+        )
+    );
     assert_eq!(tracker.modality(None).tag_label(), Some("Rime"));
-    assert!(tracker.apply_os_source(&InputSourceSnapshot {
-        source_id: "rime".to_owned(),
-        language: None,
-        ascii_capable: true,
-        uses_ime: true,
-        conversion_mode: ConversionMode::Direct,
-    }));
+    assert!(
+        tracker.apply_os_source(
+            &InputSource::new()
+                .with_source_id("rime")
+                .with_ascii_capable(true)
+                .with_uses_ime(true)
+                .with_conversion_mode(InputConversionMode::Alphanumeric)
+        )
+    );
     assert_eq!(tracker.modality(None).tag_label(), Some("en"));
 
-    // macOS `defaults read com.apple.HIToolbox AppleSelectedInputSources` parser
-    // (including real macOS 2-entry array where underlying ABC layout precedes SCIM Input Mode).
-    let mac_pinyin = r#"(
-        {
-            InputSourceKind = "Keyboard Layout";
-            "KeyboardLayout ID" = 252;
-            "KeyboardLayout Name" = ABC;
-        },
-        {
-            "Bundle ID" = "com.apple.inputmethod.SCIM";
-            "Input Mode" = "com.apple.inputmethod.SCIM.ITABC";
-            InputSourceKind = "Input Mode";
-        }
-    )"#;
-    let parsed_py = parse_macos_hitoolbox_sources(mac_pinyin).expect("macos pinyin");
-    assert_eq!(parsed_py.kind(), InputMethodKind::Pinyin);
+    // Third-party macOS CJK IMEs (Squirrel/Rime, Sogou, WeType) declare `IsASCIICapable = true`.
+    let squirrel = InputSource::new()
+        .with_source_id("im.rime.inputmethod.Squirrel")
+        .with_ascii_capable(true)
+        .with_uses_ime(true)
+        .with_conversion_mode(InputConversionMode::Alphanumeric);
+    assert_eq!(classify_input_source(&squirrel), InputMethodKind::Rime);
 
-    let mac_abc = r#"(
-        {
-            InputSourceKind = "Keyboard Layout";
-            "KeyboardLayout ID" = 252;
-            "KeyboardLayout Name" = ABC;
-        }
-    )"#;
-    let parsed_abc = parse_macos_hitoolbox_sources(mac_abc).expect("macos abc");
-    assert_eq!(parsed_abc.kind(), InputMethodKind::English);
+    // Apple SCIM reporting Alphanumeric stays English.
+    let scim_en = InputSource::new()
+        .with_source_id("com.apple.inputmethod.SCIM.ITABC")
+        .with_ascii_capable(true)
+        .with_uses_ime(true)
+        .with_conversion_mode(InputConversionMode::Alphanumeric);
+    assert_eq!(classify_input_source(&scim_en), InputMethodKind::English);
 
-    let mac_rime = r#"(
-        {
-            "Bundle ID" = "im.rime.inputmethod.Squirrel";
-            InputSourceKind = "Keyboard Input Method";
-        }
-    )"#;
-    let parsed_rime = parse_macos_hitoolbox_sources(mac_rime).expect("macos rime");
-    assert_eq!(parsed_rime.kind(), InputMethodKind::Rime);
+    // Windows IMM32 Alphanumeric / Native on 32-bit HKL.
+    let win_en = InputSource::new()
+        .with_source_id("0x08040804")
+        .with_language("zh-CN")
+        .with_uses_ime(true)
+        .with_conversion_mode(InputConversionMode::Alphanumeric);
+    assert_eq!(classify_input_source(&win_en), InputMethodKind::English);
+    let win_zh = InputSource::new()
+        .with_source_id("0x08040804")
+        .with_language("zh-CN")
+        .with_uses_ime(true)
+        .with_conversion_mode(InputConversionMode::Native);
+    assert_eq!(classify_input_source(&win_zh), InputMethodKind::Pinyin);
 }
 
 #[test]
@@ -603,47 +607,18 @@ fn ime_indicator_preferences_control_off_on_switch_always_caret_corner_and_blur(
 }
 
 #[test]
-fn event_driven_push_handles_rapid_switches_blur_and_post_idle_updates() {
+fn rune_input_source_hook_handles_rapid_switches_blur_and_post_idle_updates() {
     use pica_settings::{ImeIndicatorMode, ImeIndicatorPosition};
 
-    let mut tracker = InputModalityTracker::new();
-    tracker.mark_event_driven_for_test();
-    assert!(tracker.has_event_driven_watcher());
-    let push = tracker.test_push_handle();
-
-    let snap = |id: &str, mode: ConversionMode| InputSourceSnapshot {
-        source_id: id.to_owned(),
-        language: None,
-        ascii_capable: mode == ConversionMode::Direct,
-        uses_ime: id != "keyboard-us",
-        conversion_mode: mode,
+    let src = |id: &str, mode: InputConversionMode| {
+        InputSource::new()
+            .with_source_id(id)
+            .with_ascii_capable(mode == InputConversionMode::Alphanumeric)
+            .with_uses_ime(id != "keyboard-us")
+            .with_conversion_mode(mode)
     };
 
-    // 5x consecutive rapid switches preserve the exact final edge without loss.
-    for (id, mode) in [
-        ("pinyin", ConversionMode::Native),
-        ("rime", ConversionMode::Native),
-        ("keyboard-us", ConversionMode::Direct),
-        ("mozc", ConversionMode::Native),
-        ("pinyin", ConversionMode::Native),
-    ] {
-        push.push(snap(id, mode));
-    }
-    assert!(tracker.poll_os_probe());
-    assert_eq!(tracker.modality(None).tag_label(), Some("拼"));
-    // Duplicate push is deduplicated and does not re-trigger `poll_os_probe`.
-    push.push(snap("pinyin", ConversionMode::Native));
-    assert!(!tracker.poll_os_probe());
-
-    // While unfocused, pushes do not drain immediately; refocus reconciles latest state.
-    assert!(!tracker.on_window_focus(false));
-    push.push(snap("rime", ConversionMode::Native));
-    assert!(tracker.on_window_focus(true));
-    assert_eq!(tracker.modality(None).tag_label(), Some("Rime"));
-    assert!(!tracker.poll_os_probe());
-
-    // Live runtime check: sitting idle past BLINK_IDLE_LIMIT_SECS (>60s) still reflects
-    // an OS push switch immediately across status bar and OnSwitch corner badge.
+    // Live runtime check via Rune `#11131` `Runtime::set_input_source(...)`.
     let mut rt = TestWorkbench::new()
         .unwatched()
         .with_file("idle.md", "# Idle Test\n")
@@ -654,7 +629,6 @@ fn event_driven_push_handles_rapid_switches_blur_and_post_idle_updates() {
     rt.settle();
     rt.with_tx(|s, _| {
         let w = s.windows.get_mut(crate::state::MAIN_WINDOW_KEY).unwrap();
-        w.input_modality.mark_event_driven_for_test();
         w.settings_panel
             .set_ime_indicator_mode(ImeIndicatorMode::OnSwitch);
         w.settings_panel
@@ -667,14 +641,16 @@ fn event_driven_push_handles_rapid_switches_blur_and_post_idle_updates() {
     rt.settle();
     assert!(!rt.has_key(EDITOR_IME_CORNER_KEY));
 
-    let rt_push = rt.main_win().input_modality.test_push_handle();
-    rt_push.push(snap("pinyin", ConversionMode::Native));
-    rt.with_tx(|s, _| {
-        let w = s.windows.get_mut(crate::state::MAIN_WINDOW_KEY).unwrap();
-        assert!(w.input_modality.poll_os_probe());
-        w.sub.last_clock_secs = 90.1;
-        assert!(w.sync_ime_indicator_transient(90.1, None));
-    });
+    // Rapid switches deliver the final state cleanly via `on_input_source_change`.
+    for (id, mode) in [
+        ("pinyin", InputConversionMode::Native),
+        ("rime", InputConversionMode::Native),
+        ("keyboard-us", InputConversionMode::Alphanumeric),
+        ("mozc", InputConversionMode::Native),
+        ("pinyin", InputConversionMode::Native),
+    ] {
+        rt.set_input_source(src(id, mode));
+    }
     rt.settle();
     assert!(rt.has_key(EDITOR_IME_CORNER_KEY));
     assert_eq!(
@@ -685,38 +661,35 @@ fn event_driven_push_handles_rapid_switches_blur_and_post_idle_updates() {
         rt.element("status-input-modality").text.as_deref(),
         Some("拼")
     );
-}
 
-#[test]
-fn linux_dbus_pure_parsers_decode_fcitx_ibus_and_address_file() {
-    let fcitx_active = linux_dbus::fcitx_state_to_snapshot("pinyin".to_owned(), Some(2));
-    assert!(fcitx_active.uses_ime);
-    assert_eq!(fcitx_active.conversion_mode, ConversionMode::Native);
-    assert_eq!(fcitx_active.kind(), InputMethodKind::Pinyin);
+    // Duplicate input source is a no-op in Rune.
+    assert!(!rt.set_input_source(src("pinyin", InputConversionMode::Native)));
 
-    let fcitx_inactive = linux_dbus::fcitx_state_to_snapshot("pinyin".to_owned(), Some(1));
-    assert_eq!(fcitx_inactive.conversion_mode, ConversionMode::Direct);
-    assert_eq!(fcitx_inactive.kind(), InputMethodKind::English);
-
-    let ibus_py = linux_dbus::ibus_engine_to_snapshot("libpinyin".to_owned());
-    assert!(ibus_py.uses_ime);
-    assert_eq!(ibus_py.kind(), InputMethodKind::Pinyin);
-
-    let ibus_en = linux_dbus::ibus_engine_to_snapshot("xkb:us::eng".to_owned());
-    assert!(!ibus_en.uses_ime);
-    assert_eq!(ibus_en.kind(), InputMethodKind::English);
-
-    let sample_bus = "\
-# This file is created by ibus-daemon
-IBUS_ADDRESS=unix:path=/run/user/1000/ibus/socket
-IBUS_DAEMON_PID=12345
-";
+    // Switching to Linux Fcitx5 ASCII mode, IBus English, and XKB layout falls back cleanly.
+    rt.set_input_source(src("pinyin", InputConversionMode::Alphanumeric));
+    rt.settle();
     assert_eq!(
-        linux_dbus::parse_ibus_address_file(sample_bus).as_deref(),
-        Some("unix:path=/run/user/1000/ibus/socket")
+        rt.element("status-input-modality").text.as_deref(),
+        Some("en")
     );
+    rt.set_input_source(
+        InputSource::new()
+            .with_source_id("libpinyin")
+            .with_uses_ime(true),
+    );
+    rt.settle();
     assert_eq!(
-        linux_dbus::parse_ibus_address_file("# empty\nFOO=bar\n"),
-        None
+        rt.element("status-input-modality").text.as_deref(),
+        Some("拼")
+    );
+    rt.set_input_source(
+        InputSource::new()
+            .with_source_id("xkb:us::eng")
+            .with_uses_ime(false),
+    );
+    rt.settle();
+    assert_eq!(
+        rt.element("status-input-modality").text.as_deref(),
+        Some("en")
     );
 }

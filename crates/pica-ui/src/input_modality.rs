@@ -2,30 +2,288 @@
 //! `拼·A` / `五` / `双` / `Rime` / composing) and IME preedit cursor/clause
 //! projection helpers.
 //!
-//! Strictly pure safe Rust (`unsafe_code = "forbid"`):
-//! - Tracks real-time `Caps Lock` (`KeyModifierState::caps_lock`), `Shift`
-//!   (`Mods::shift`), and uppercase Pinyin letters during composition.
-//! - Tracks OS input-source engines via off-thread [`TaskSlot`] probing on
-//!   Linux (Fcitx5/Fcitx4/IBus) and macOS (HIToolbox `defaults`), plus
-//!   cross-platform `Ime::Preedit` / `Ime::Commit` / `Key::Text` transitions.
-//! - Resolves live Pinyin preedit caret positions robustly across macOS,
-//!   Windows, Wayland, and X11 — advancing with Pinyin growth even when an OS
-//!   IME sends a default `cursor = Some((0, 0))` while typing.
+//! Strictly pure safe Rust (`unsafe_code = "forbid"`), driven natively by Rune's
+//! `App::on_input_source_change` / `SharedWindowSpec::on_input_source_change`
+//! (`#11131`), `KeyModifierState::caps_lock()`, `Mods::shift`, and
+//! `Ime::Preedit` / `Ime::Commit` / `Key::Text` transitions.
 
 use std::ops::Range;
-use std::sync::Arc;
 
-use rune::{Color, KeyModifierState, Span, Waker};
+use rune::{Color, InputConversionMode, InputSource, KeyModifierState, Span};
 
-use crate::async_slot::TaskSlot;
-pub(crate) use crate::input_modality_probe::{
-    InputMethodKind, InputSourceSnapshot, ProbeResult, probe_os_input_source,
-};
-use crate::input_modality_probe::{
-    PlatformWatcher, SharedInputSourcePush, is_cjk_or_fullwidth_char, is_japanese_kana,
-    is_korean_hangul, is_unambiguous_ascii_input,
-};
 use crate::theme::WorkbenchTheme;
+
+/// Specific input method family shown on the editor caret and status bar.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub(crate) enum InputMethodKind {
+    /// No input method signal observed yet.
+    #[default]
+    Unknown,
+    /// Direct Latin / ASCII keyboard layout.
+    English,
+    /// Chinese Pinyin IME (Apple SCIM Pinyin, Fcitx5/IBus Pinyin, Sogou, WeType, MS Pinyin).
+    Pinyin,
+    /// Chinese Shuangpin (Double Pinyin) IME.
+    Shuangpin,
+    /// Chinese Wubi IME.
+    Wubi,
+    /// Rime / Squirrel / Weasel IME engine.
+    Rime,
+    /// Traditional Chinese Zhuyin / Bopomofo IME.
+    Zhuyin,
+    /// Traditional Chinese Cangjie / Sucheng IME.
+    Cangjie,
+    /// Other Chinese IME engine.
+    ChineseOther,
+    /// Japanese IME (Kotoeri, Mozc, Anthy, KKC, SKK).
+    Japanese,
+    /// Korean Hangul IME.
+    Korean,
+}
+
+impl InputMethodKind {
+    /// Returns `true` when this input method is a CJK / IME layout rather than
+    /// direct Latin keyboard input.
+    #[must_use]
+    pub(crate) const fn is_cjk(self) -> bool {
+        !matches!(self, Self::Unknown | Self::English)
+    }
+
+    /// Compact typographic label for the caret badge in lowercase / normal mode.
+    #[must_use]
+    pub(crate) const fn lower_tag(self) -> &'static str {
+        match self {
+            Self::Unknown | Self::English => "en",
+            Self::Pinyin => "拼",
+            Self::Shuangpin => "双",
+            Self::Wubi => "五",
+            Self::Rime => "Rime",
+            Self::Zhuyin => "注",
+            Self::Cangjie => "仓",
+            Self::ChineseOther => "中",
+            Self::Japanese => "あ",
+            Self::Korean => "한",
+        }
+    }
+
+    /// Compact typographic label when Shift is held in this input method.
+    #[must_use]
+    pub(crate) const fn shift_tag(self) -> &'static str {
+        match self {
+            Self::Unknown | Self::English => "EN",
+            Self::Pinyin => "拼⇧",
+            Self::Shuangpin => "双⇧",
+            Self::Wubi => "五⇧",
+            Self::Rime => "Rime⇧",
+            Self::Zhuyin => "注⇧",
+            Self::Cangjie => "仓⇧",
+            Self::ChineseOther => "中⇧",
+            Self::Japanese => "あ⇧",
+            Self::Korean => "한⇧",
+        }
+    }
+
+    /// Compact typographic label when Caps Lock is toggled on.
+    #[must_use]
+    pub(crate) const fn caps_tag(self) -> &'static str {
+        match self {
+            Self::Unknown | Self::English => "CAPS",
+            Self::Pinyin => "拼·A",
+            Self::Shuangpin => "双·A",
+            Self::Wubi => "五·A",
+            Self::Rime => "Rime·A",
+            Self::Zhuyin => "注·A",
+            Self::Cangjie => "仓·A",
+            Self::ChineseOther => "中·A",
+            Self::Japanese => "あ·A",
+            Self::Korean => "한·A",
+        }
+    }
+}
+
+/// Classifies a platform keyboard layout, IME engine identifier, 16-bit Windows
+/// LANGID (`"0x0804"`), or 32-bit Windows HKL (`"0x08040804"`, `"0xe0010804"`).
+#[must_use]
+pub(crate) fn classify_engine_id(raw: &str) -> InputMethodKind {
+    let id = raw.trim().to_ascii_lowercase();
+    if id.is_empty() {
+        return InputMethodKind::Unknown;
+    }
+    if let Some(hex) = id.strip_prefix("0x")
+        && let Ok(val) = u32::from_str_radix(hex, 16)
+    {
+        let lang_id = (val & 0xFFFF) as u16;
+        match lang_id {
+            0x0804 | 0x1004 => return InputMethodKind::Pinyin,
+            0x0404 | 0x0C04 => return InputMethodKind::Zhuyin,
+            0x0411 => return InputMethodKind::Japanese,
+            0x0412 => return InputMethodKind::Korean,
+            0x0409 | 0x0809 | 0x0C09 | 0x1009 => return InputMethodKind::English,
+            _ => {}
+        }
+    }
+    if id.starts_with("keyboard-")
+        || id.starts_with("xkb:")
+        || id.contains(".keylayout.")
+        || id.ends_with(".roman")
+        || matches!(
+            id.as_str(),
+            "abc"
+                | "us"
+                | "u.s."
+                | "en"
+                | "eng"
+                | "english"
+                | "british"
+                | "roman"
+                | "dvorak"
+                | "colemak"
+        )
+    {
+        return InputMethodKind::English;
+    }
+    if id.contains("shuangpin") {
+        return InputMethodKind::Shuangpin;
+    }
+    if id.contains("wubi") || id.contains("wbx") || id.contains("wbpy") {
+        return InputMethodKind::Wubi;
+    }
+    if id.contains("rime") || id.contains("squirrel") || id.contains("weasel") {
+        return InputMethodKind::Rime;
+    }
+    if id.contains("zhuyin") || id.contains("bopomofo") || id.contains("chewing") {
+        return InputMethodKind::Zhuyin;
+    }
+    if id.contains("cangjie") || id.contains("sucheng") {
+        return InputMethodKind::Cangjie;
+    }
+    if id.contains("kotoeri")
+        || id.contains("mozc")
+        || id.contains("anthy")
+        || id.contains("japanese")
+        || id.contains(".kkc")
+        || id.contains("skk")
+    {
+        return InputMethodKind::Japanese;
+    }
+    if id.contains("hangul") || id.contains("korean") {
+        return InputMethodKind::Korean;
+    }
+    const PINYIN_MARKERS: [&str; 9] = [
+        "pinyin", "itabc", "sogou", "wetype", "baidu", "scim", "mspy", "sunpy", "chinese",
+    ];
+    if PINYIN_MARKERS.iter().any(|marker| id.contains(marker)) {
+        return InputMethodKind::Pinyin;
+    }
+    if id.contains("tcim") || id.contains("cjk") {
+        return InputMethodKind::ChineseOther;
+    }
+    InputMethodKind::Unknown
+}
+
+/// Classifies a Rune `#11131` [`InputSource`] snapshot into [`InputMethodKind`].
+#[must_use]
+pub(crate) fn classify_input_source(source: &InputSource) -> InputMethodKind {
+    let raw_id = source.source_id.as_deref().unwrap_or("");
+    let classified = classify_engine_id(raw_id);
+    if source.uses_ime && source.conversion_mode == InputConversionMode::Alphanumeric {
+        let lower_id = raw_id.to_ascii_lowercase();
+        let is_third_party_macos_cjk = source.ascii_capable == Some(true)
+            && classified.is_cjk()
+            && lower_id.contains(".inputmethod.")
+            && !lower_id.contains(".scim.")
+            && !lower_id.contains(".tcim.")
+            && !lower_id.contains(".kotoeri.");
+        if is_third_party_macos_cjk {
+            return classified;
+        }
+        return InputMethodKind::English;
+    }
+    if classified != InputMethodKind::Unknown {
+        return classified;
+    }
+    if let Some(lang) = source.language.as_deref() {
+        let lower = lang.trim().to_ascii_lowercase();
+        if lower.starts_with("ja") {
+            return InputMethodKind::Japanese;
+        }
+        if lower.starts_with("ko") {
+            return InputMethodKind::Korean;
+        }
+        if lower.starts_with("zh") {
+            return InputMethodKind::ChineseOther;
+        }
+        if lower.starts_with("en") {
+            return InputMethodKind::English;
+        }
+    }
+    if source.uses_ime && source.conversion_mode == InputConversionMode::Native {
+        InputMethodKind::ChineseOther
+    } else if !source.uses_ime && source.ascii_capable == Some(true) {
+        InputMethodKind::English
+    } else {
+        InputMethodKind::Unknown
+    }
+}
+
+fn is_cjk_or_fullwidth_char(ch: char) -> bool {
+    matches!(
+        ch,
+        '\u{3000}'..='\u{30FF}'
+            | '\u{3400}'..='\u{4DBF}'
+            | '\u{4E00}'..='\u{9FFF}'
+            | '\u{AC00}'..='\u{D7AF}'
+            | '\u{F900}'..='\u{FAFF}'
+            | '\u{FE10}'..='\u{FE6F}'
+            | '\u{FF01}'..='\u{FF60}'
+    )
+}
+
+fn is_japanese_kana(ch: char) -> bool {
+    matches!(ch, '\u{3040}'..='\u{30FF}')
+}
+
+fn is_korean_hangul(ch: char) -> bool {
+    matches!(ch, '\u{AC00}'..='\u{D7AF}' | '\u{1100}'..='\u{11FF}')
+}
+
+fn is_unambiguous_ascii_input(ch: char) -> bool {
+    ch.is_ascii_alphabetic()
+        || matches!(
+            ch,
+            '!' | '"'
+                | '#'
+                | '$'
+                | '%'
+                | '&'
+                | '\''
+                | '('
+                | ')'
+                | '*'
+                | '+'
+                | ','
+                | '-'
+                | '.'
+                | '/'
+                | ':'
+                | ';'
+                | '<'
+                | '='
+                | '>'
+                | '?'
+                | '@'
+                | '['
+                | '\\'
+                | ']'
+                | '^'
+                | '_'
+                | '`'
+                | '{'
+                | '|'
+                | '}'
+                | '~'
+        )
+}
 
 /// Live letter-case modifier state shown on the editor caret.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -264,14 +522,6 @@ pub(crate) fn clamp_preedit_cursor(
 
 /// Resolves the visible caret byte offset inside `text` across macOS, Windows,
 /// Wayland, and X11 IME conventions.
-///
-/// Many CJK IMEs (macOS Apple Pinyin/Sogou/WeType, Wayland/X11 Fcitx5/IBus,
-/// Windows MS Pinyin) emit `cursor = Some((0, 0))` as an unset/default cursor
-/// while Pinyin grows (`"n"` -> `"ni"` -> `"ni'hao"`). Keeping the caret at
-/// byte `0` freezes the caret on the left while Pinyin piles up behind it.
-/// We therefore treat `Some((0, 0))` as byte `0` ONLY when the user explicitly
-/// moved left inside the exact same unchanged `text`; otherwise we advance to
-/// the active target clause end (or `text.len()`).
 #[must_use]
 pub(crate) fn resolve_preedit_caret(
     text: &str,
@@ -289,8 +539,6 @@ pub(crate) fn resolve_preedit_caret(
     if end > 0 {
         return end;
     }
-    // `cursor == Some((0, 0))`: honor byte 0 only on explicit leftward motion
-    // within the exact same preedit string.
     if prev_text == Some(text) && prev_caret.is_some_and(|p| p > 0) {
         return 0;
     }
@@ -305,81 +553,26 @@ pub(crate) fn resolve_preedit_caret(
     text.len()
 }
 
-const DELAYED_REPROBE_SECS: f64 = 0.16;
-const ACTIVE_OS_POLL_SECS: f64 = 0.55;
-
-/// Per-window input-method modality state machine and event-driven OS input-source watcher.
+/// Per-window input-method modality state machine backed by Rune `#11131`
+/// (`App::on_input_source_change`) and modifier/IME callbacks.
 #[derive(Default)]
 pub(crate) struct InputModalityTracker {
     method: InputMethodKind,
     caps_lock: bool,
     shift_held: bool,
-    probe_slot: TaskSlot<ProbeResult>,
-    push: Arc<SharedInputSourcePush>,
-    watcher: Option<PlatformWatcher>,
-    watcher_attempted: bool,
-    #[cfg(test)]
-    force_event_driven_for_test: bool,
-    probe_unavailable: bool,
-    reprobe_at: Option<f64>,
-    next_active_poll_at: Option<f64>,
 }
 
 impl InputModalityTracker {
-    /// Creates a fresh tracker ready to subscribe to the OS input source.
+    /// Creates a fresh tracker defaulting to unknown input source (displayed as `en`).
     #[must_use]
     pub(crate) fn new() -> Self {
         Self::default()
     }
 
-    /// Installs the Rune host waker and starts the platform event-driven watcher.
-    pub(crate) fn install_waker(&mut self, waker: Waker) {
-        self.probe_slot.install_waker(waker.clone());
-        self.push.set_waker(waker);
-        self.ensure_watcher_started();
-    }
-
-    fn ensure_watcher_started(&mut self) {
-        if self.watcher_attempted || rune::is_headless() || cfg!(test) {
-            return;
-        }
-        self.watcher_attempted = true;
-        let push = Arc::clone(&self.push);
-        self.watcher = PlatformWatcher::start(Arc::new(move |snap| push.push(snap)));
-        if let Some(snap) = pica_input_source::current_snapshot() {
-            let _ = self.apply_os_source(&snap);
-        }
-    }
-
-    /// Returns `true` when a zero-timer event-driven watcher is active.
-    #[must_use]
-    pub(crate) fn has_event_driven_watcher(&self) -> bool {
-        #[cfg(test)]
-        if self.force_event_driven_for_test {
-            return true;
-        }
-        self.watcher.as_ref().is_some_and(PlatformWatcher::is_alive)
-    }
-
-    /// Updates focus gating for push wakeups and immediately reconciles input
-    /// source state on refocus (or clears transient Shift on blur).
+    /// Clears transient Shift state when the window loses focus.
     pub(crate) fn on_window_focus(&mut self, focused: bool) -> bool {
-        self.push.set_focused(focused);
         if focused {
-            self.ensure_watcher_started();
-            let mut changed = false;
-            if let Some(snap) = self.push.latest_snapshot() {
-                changed |= self.apply_os_source(&snap);
-            }
-            if !rune::is_headless()
-                && !cfg!(test)
-                && let Some(snap) = pica_input_source::current_snapshot()
-            {
-                changed |= self.apply_os_source(&snap);
-            } else {
-                self.request_os_probe();
-            }
-            changed
+            false
         } else {
             self.sync_shift(false)
         }
@@ -428,59 +621,28 @@ impl InputModalityTracker {
         a || b
     }
 
-    /// Synchronizes modifier state for a logical key event and schedules an OS
-    /// probe on layout/mode toggle keys.
-    pub(crate) fn on_key_event(&mut self, mods: KeyModifierState, key: &rune::Key, now: f64) {
+    /// Synchronizes modifier state for a logical key event.
+    pub(crate) fn on_key_event(&mut self, mods: KeyModifierState) {
         self.sync_modifier_state(mods);
-        if matches!(
-            key,
-            rune::Key::CapsLock | rune::Key::ModeChange | rune::Key::GroupNext
-        ) {
-            self.schedule_os_probe(now);
-        }
     }
 
     /// Observes a physical input event on the editor surface so standalone
-    /// `Caps Lock`, `Shift`, and OS input-source switch chords update the caret
-    /// immediately (even when `App::on_modifiers` does not fire).
-    /// Returns `true` when visible modifier/case state changed immediately.
+    /// `Caps Lock` and `Shift` changes update the caret immediately.
     pub(crate) fn on_physical_input(
         &mut self,
         event: &rune::PhysicalInput,
         state: KeyModifierState,
         mods: rune::Mods,
-        now: f64,
     ) -> bool {
-        use rune::{PhysicalInput, PhysicalKeyCode as Code};
         let mut changed = self.sync_modifiers(state, mods);
         match event {
-            PhysicalInput::Key { key, .. } => {
-                let is_switch_key = matches!(
-                    key,
-                    Code::CapsLock
-                        | Code::ShiftLeft
-                        | Code::ShiftRight
-                        | Code::Lang1
-                        | Code::Lang2
-                        | Code::Lang3
-                        | Code::Lang4
-                        | Code::Lang5
-                        | Code::Convert
-                        | Code::NonConvert
-                        | Code::KanaMode
-                ) || (matches!(key, Code::Space)
-                    && (mods.ctrl || mods.cmd || mods.logo || mods.alt));
-                if is_switch_key {
-                    self.schedule_os_probe(now);
-                }
-            }
-            PhysicalInput::Modifiers(m) => {
+            rune::PhysicalInput::Modifiers(m) => {
                 changed |= self.sync_shift(m.shift);
-                self.schedule_os_probe(now);
             }
-            PhysicalInput::FocusLost => {
+            rune::PhysicalInput::FocusLost => {
                 changed |= self.sync_shift(false);
             }
+            rune::PhysicalInput::Key { .. } => {}
         }
         changed
     }
@@ -538,125 +700,13 @@ impl InputModalityTracker {
         self.method != before
     }
 
-    /// Applies an authoritative OS input-source snapshot (from native TIS/IMM32,
-    /// Linux `rune-dbus`, CLI fallback, or future Rune `#11131` `InputSourceState`).
-    pub(crate) fn apply_os_source(&mut self, source: &InputSourceSnapshot) -> bool {
+    /// Applies an authoritative OS input-source snapshot delivered by Rune `#11131`.
+    pub(crate) fn apply_os_source(&mut self, source: &InputSource) -> bool {
         let before = self.method;
-        let kind = source.kind();
+        let kind = classify_input_source(source);
         if kind != InputMethodKind::Unknown {
             self.method = kind;
         }
         self.method != before
-    }
-
-    /// Triggers an immediate OS refresh (synchronous on macOS/Windows, persistent
-    /// D-Bus RPC on Linux, off-thread CLI fallback when no watcher is active).
-    pub(crate) fn schedule_os_probe(&mut self, now: f64) {
-        self.request_os_probe();
-        if !self.has_event_driven_watcher()
-            && !self.probe_unavailable
-            && cfg!(any(target_os = "linux", target_os = "macos"))
-            && !rune::is_headless()
-            && !cfg!(test)
-            && now.is_finite()
-        {
-            self.reprobe_at = Some(now + DELAYED_REPROBE_SECS);
-        }
-    }
-
-    /// Requests an immediate OS input-source refresh without forking when a native
-    /// reader or event-driven watcher is available.
-    pub(crate) fn request_os_probe(&mut self) {
-        if rune::is_headless() || cfg!(test) {
-            return;
-        }
-        if let Some(snap) = pica_input_source::current_snapshot() {
-            let _ = self.apply_os_source(&snap);
-            return;
-        }
-        if let Some(watcher) = &self.watcher {
-            watcher.request_refresh();
-            return;
-        }
-        if !cfg!(any(target_os = "linux", target_os = "macos")) || self.probe_unavailable {
-            return;
-        }
-        let _ = self
-            .probe_slot
-            .start_if_idle("pica-ime-probe", probe_os_input_source);
-    }
-
-    /// Fires any armed one-shot delayed OS re-probe or schedules a wake at its deadline.
-    pub(crate) fn poll_delayed_probe(&mut self, now: f64, tx: &mut rune::Tx) {
-        let Some(deadline) = self.reprobe_at else {
-            return;
-        };
-        if self.has_event_driven_watcher() {
-            self.reprobe_at = None;
-            return;
-        }
-        if now >= deadline {
-            self.reprobe_at = None;
-            self.request_os_probe();
-        } else {
-            tx.wake_at(deadline);
-        }
-    }
-
-    /// Refreshes OS input-source state while the window is focused and no
-    /// event-driven watcher is active; zero timers and 0% idle CPU when event-driven.
-    pub(crate) fn poll_active_os_probe(&mut self, active: bool, now: f64, tx: &mut rune::Tx) {
-        if self.has_event_driven_watcher()
-            || !active
-            || self.probe_unavailable
-            || !cfg!(any(target_os = "linux", target_os = "macos"))
-            || rune::is_headless()
-            || cfg!(test)
-            || !now.is_finite()
-        {
-            self.next_active_poll_at = None;
-            return;
-        }
-        match self.next_active_poll_at {
-            Some(deadline) if now >= deadline => {
-                self.next_active_poll_at = Some(now + ACTIVE_OS_POLL_SECS);
-                self.request_os_probe();
-                tx.wake_at(now + ACTIVE_OS_POLL_SECS);
-            }
-            Some(deadline) => tx.wake_at(deadline),
-            None => {
-                let next = now + ACTIVE_OS_POLL_SECS;
-                self.next_active_poll_at = Some(next);
-                tx.wake_at(next);
-            }
-        }
-    }
-
-    /// Drains any pushed OS snapshot and completed fallback probe on the UI thread.
-    /// Returns `true` when the active input method changed.
-    pub(crate) fn poll_os_probe(&mut self) -> bool {
-        let mut changed = false;
-        if let Some(source) = self.push.take_pending() {
-            changed |= self.apply_os_source(&source);
-        }
-        if let Some(result) = self.probe_slot.poll() {
-            if result.backend_missing {
-                self.probe_unavailable = true;
-                self.reprobe_at = None;
-            } else if let Some(source) = result.source {
-                changed |= self.apply_os_source(&source);
-            }
-        }
-        changed
-    }
-
-    #[cfg(test)]
-    pub(crate) fn test_push_handle(&self) -> Arc<SharedInputSourcePush> {
-        Arc::clone(&self.push)
-    }
-
-    #[cfg(test)]
-    pub(crate) fn mark_event_driven_for_test(&mut self) {
-        self.force_event_driven_for_test = true;
     }
 }

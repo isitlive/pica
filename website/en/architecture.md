@@ -4,17 +4,17 @@ Pica is engineered around **strict one-way layering, pure Sans-IO cores, isolate
 
 ---
 
-## 1. One-Way Layering Across 20 Workspace Crates
+## 1. One-Way Layering Across 19 Workspace Crates
 
 | Layer | Core Crates | Responsibilities & Boundaries |
 |---|---|---|
 | **Text & Syntax Foundation** | `pica-buffer`, `pica-markdown` | Immutable CoW `Rope` (line/column/UTF-8 offsets) and lossless incremental Green/Red CST (CommonMark 652/652) |
 | **Editing & State Machines** | `pica-editor`, `pica-workspace`, `pica-workbench` | Selections, transactional undo stack, three-mode projection, workspace index, state-graph write guards (pure Sans-IO, zero UI dependency) |
-| **Domain Capabilities** | `pica-export`, `pica-sync`, `pica-publish`, `pica-media`, `pica-input-source`, `pica-pdf`, `pica-git`, `pica-github`, `pica-lark` | Offline export, deduplicated backup/sync, static site publishing, media probing, low-latency input-source sensing, pure-Rust PDF, Git/GitHub/Feishu protocols |
+| **Domain Capabilities** | `pica-export`, `pica-sync`, `pica-publish`, `pica-media`, `pica-pdf`, `pica-git`, `pica-github`, `pica-lark` | Offline export, deduplicated backup/sync, static site publishing, media probing, pure-Rust PDF, Git/GitHub/Feishu protocols |
 | **Protocols & Settings** | `pica-settings`, `pica-ipc`, `pica-mcp` | Settings persistence, local Unix IPC, agent protocol & revision-conflict guards |
 | **Interactive Hosts** | `pica-ui`, `pica-desktop`, `pica-cli` | Rune native GPU workbench, desktop host, and CLI control plane |
 
-The root `Cargo.toml` enforces `unsafe_code = "forbid"` globally (with only one isolated zero-dependency platform leaf crate, `pica-input-source`, wrapping minimal public macOS/Windows OS APIs), and CI governance scripts enforce dependency boundaries (zero GPUI, zero viral MPL-2.0 licenses, and zero core-to-UI back-edges).
+The root `Cargo.toml` enforces `unsafe_code = "forbid"` across all 19 workspace crates (OS input-source sensing uses Rune's native `#11131` API), and CI governance scripts enforce dependency boundaries (zero GPUI, zero viral MPL-2.0 licenses, and zero core-to-UI back-edges).
 
 ---
 

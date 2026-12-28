@@ -43,7 +43,7 @@ Pica 直接打开本地文件夹，不要求把笔记导入私有数据库。文
 - **三种视图，一份文档**：在 `源码`、`实时预览`、`只读` 之间切换，Live 与 Reading 垂直排版 1:1 零跳变且只读保留折叠，配合统一纯排版引擎、零抖动左侧源行号轨（`关闭 / 静谧跟随 / 极淡常驻`，点击复制 `file:line`）与标题徽标模式、可配置输入法与大写锁定指示器（`关闭 / 切换时 / 始终`，`光标旁 / 角落`）、查找替换、智能成对输入、IME 保护、本地历史与外部修改冲突对比。
 - **完整而开放的 Markdown**：CommonMark 652/652、GFM、Frontmatter、2D 表格、RaTeX 数学、Mermaid、代码高亮、脚注、词库、本地媒体与 PDF 阅读；Syntax Studio 可视化管理内置 `:::fold` / `:::proof` 覆写与重置、`.pica-syntax.toml` 规则；内置多核并行缓存诊断（22 条规则）与 Level 1 / Level 2 建设性格式化。
 - **零侵入批注与版面状态**：评论锚点和表格布局分别存入 `.pica-comments/` 与 `.pica-meta/`，不向 `.md` 原文插入私有标记；W3C `TextQuoteSelector` 帮助评论在正文修改后重新定位。
-- **可扩展，但不引入浏览器**：6 个官方可选/外部插件可按需启停并支持 `pica plugins doctor` 健康体检（核心写作/阅读能力全部内建常开）；独立重构后的任务中心 Tab 支持快捷筛选、安静分组与多任务聚合胶囊；第三方扩展支持声明式 TOML 包和沙箱 JS/TS 插件，原生渲染、三态高危权限审批、资源限制、超时熔断与热重载一应俱全。
+- **可扩展，但不引入浏览器**：5 个官方可选/外部插件可按需启停并支持 `pica plugins doctor` 健康体检（核心写作/阅读能力全部内建常开）；独立重构后的任务中心 Tab 支持快捷筛选、安静分组与多任务聚合胶囊；第三方扩展支持声明式 TOML 包和沙箱 JS/TS 插件，原生渲染、三态高危权限审批、资源限制、超时熔断与热重载一应俱全。
 - **从整理到发布**：统一媒体库 `.pica-assets/`、内容寻址去重备份、本地/S3/WebDAV 同步、便携 Markdown、多格式文档导出、静态站点发布与可选飞书同步。
 
 完整功能边界和尚未覆盖的场景见[能力状态清单](docs/feature-status.zh-CN.md)，不把规划中的能力写成既成事实。
@@ -137,7 +137,7 @@ cargo build --locked --release -p pica-desktop -p pica-cli
 
 ## 一套引擎，而不是五套实现
 
-Pica 的 20 个 Workspace Crate 保持严格单向依赖。首页只保留最重要的边界：
+Pica 的 19 个 Workspace Crate 保持严格单向依赖。首页只保留最重要的边界：
 
 | 层 | 模块 | 职责 |
 | --- | --- | --- |
@@ -147,7 +147,7 @@ Pica 的 20 个 Workspace Crate 保持严格单向依赖。首页只保留最重
 | Agent 控制面 | `pica-cli` · `pica-ipc` · `pica-mcp` | CLI、进程间通信与语义事务；`pica-mcp` 不是对外 MCP JSON-RPC 服务端 |
 | 原生桌面 | `pica-ui` · `pica-desktop` | 唯一的 Rune GPU 宿主，直接渲染文档与异步富媒体组件 |
 
-架构约束由测试和脚本机械守护：除单一隔离的平台输入源叶子 Crate `pica-input-source` 外，其余 19 个 Crate 均强制禁止 `unsafe`；禁止第二套 Markdown 解析器，增量解析必须与全量解析等价，仅桌面层允许链接 Rune。详细边界、模块所有权与维护流程见[系统架构](docs/architecture.zh-CN.md)和[维护与 UI 自查指南](docs/maintenance-and-ui-check.zh-CN.md)。
+架构约束由测试和脚本机械守护：全部 19 个 Workspace Crate 均强制 `unsafe_code = "forbid"`（输入法感知复用 Rune 原生 `#11131` 接口）；禁止第二套 Markdown 解析器，增量解析必须与全量解析等价，仅桌面层允许链接 Rune。详细边界、模块所有权与维护流程见[系统架构](docs/architecture.zh-CN.md)和[维护与 UI 自查指南](docs/maintenance-and-ui-check.zh-CN.md)。
 
 ## GitHub Actions 与自动发布
 
@@ -170,7 +170,7 @@ Pica 的 20 个 Workspace Crate 保持严格单向依赖。首页只保留最重
 | 我想了解… | 文档 |
 | --- | --- |
 | 当前有哪些能力、哪些仍有限制 | [能力状态清单](docs/feature-status.zh-CN.md) · [v1.2.3 发布说明](docs/releases/v1.2.3.md) |
-| 整体设计与 20-Crate 依赖边界 | [技术设计索引](docs/README.md) · [系统架构](docs/architecture.zh-CN.md) |
+| 整体设计与 19-Crate 依赖边界 | [技术设计索引](docs/README.md) · [系统架构](docs/architecture.zh-CN.md) |
 | 维护流程与改完 UI 后怎么自查 | [维护与 UI 自查指南](docs/maintenance-and-ui-check.zh-CN.md) · [用户意图与交互规范](docs/user-intent-ux.zh-CN.md) |
 | 导出运行时 | [随包导出运行时](docs/export-runtime.zh-CN.md) |
 | 如何接入终端 Agent 与 CLI 控制面 | [Pica Skill](skills/pica/SKILL.md) · [CLI 与语义内核](docs/mcp-server.zh-CN.md) |

@@ -100,10 +100,6 @@ impl<S: 'static> TableRows<S> {
                 .key(format!("{key}-body-{start}"))
                 .w_full()
                 .motion(rune::Spring::NONE)
-                .growth(rune::GrowthSpec {
-                    spring: rune::Spring::NONE,
-                    ..rune::GrowthSpec::default()
-                })
                 .whole_rows()
                 .virtual_overscan(0.45, 0.2)
                 .virtual_rows_version((&key, start))

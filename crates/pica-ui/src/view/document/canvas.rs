@@ -418,7 +418,6 @@ fn document_view_inner(
                     w.window
                         .input_modality
                         .sync_modifiers(tx.key_modifier_state(), tx.mods());
-                    w.window.input_modality.request_os_probe();
                     w.touch_caret(clock);
                 } else {
                     // Only clear focus & cancel in-flight pointer hits when blur was NOT caused
@@ -452,12 +451,8 @@ fn document_view_inner(
         .on_physical_input(|s: &mut WorkbenchState, event, tx| {
             let key = WorkbenchState::event_key(tx).to_owned();
             let changed = s.windows.get_mut(&key).is_some_and(|w| {
-                w.input_modality.on_physical_input(
-                    event,
-                    tx.key_modifier_state(),
-                    tx.mods(),
-                    tx.clock(),
-                )
+                w.input_modality
+                    .on_physical_input(event, tx.key_modifier_state(), tx.mods())
             });
             let commit = changed
                 && matches!(

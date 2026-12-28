@@ -53,7 +53,7 @@ use {
         WorkspaceFixError, WorkspaceFixOutcome, WorkspaceFixReport, WorkspacePath,
         WorkspaceSession, safe_workspace_fix_edits,
     },
-    rune::{El, GrowthSpec, Latest, ScrollSpec, Tx, Waker, col, el, row, spacer, text},
+    rune::{El, Latest, ScrollSpec, Tx, Waker, col, el, row, spacer, text},
     rune_kit::{
         Badge, BadgeVariant, Button, ButtonVariant, ControlSize, Kit, Loader, ScrollBar as _,
         SegmentedControl,

@@ -23,7 +23,9 @@ pub(crate) use self::lifecycle::{
     app, open_workspace_window, open_workspace_window_with_path, quit_app, request_workspace_quit,
 };
 #[cfg(test)]
-pub(crate) use self::lifecycle::{parse_file_url_or_path, primary_window_closed, reopen_request};
+pub(crate) use self::lifecycle::{
+    input_source_changed, parse_file_url_or_path, primary_window_closed, reopen_request,
+};
 pub(crate) use self::shortcuts::open_command_palette;
 #[cfg(test)]
 pub(crate) use self::titlebar::COMMENTS_TOGGLE_KEY;

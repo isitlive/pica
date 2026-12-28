@@ -13,7 +13,6 @@ repository = "https://github.com/isitlive/pica"
 [workspace.dependencies]
 # Internal crates (strict one-way DAG, see docs/architecture.zh-CN.md §12).
 pica-buffer = { path = "crates/pica-buffer" }
-pica-input-source = { path = "crates/pica-input-source" }
 pica-markdown = { path = "crates/pica-markdown" }
 pica-editor = { path = "crates/pica-editor" }
 pica-workspace = { path = "crates/pica-workspace" }
@@ -87,7 +86,6 @@ rune = { git = "https://github.com/anomalyco/rune.git", rev = "f2825b95eecbb05ac
 ] }
 rune-kit = { package = "rune-kit-core", git = "https://github.com/anomalyco/rune.git", rev = "f2825b95eecbb05acb5a167ea7f88352b65151f1", default-features = false, features = ["code-editor", "extra-widgets", "menu", "serde", "shell-layout", "zoom-pan"] }
 procwatch = { git = "https://github.com/anomalyco/rune.git", rev = "f2825b95eecbb05acb5a167ea7f88352b65151f1" }
-rune-dbus = { git = "https://github.com/anomalyco/rune.git", rev = "f2825b95eecbb05acb5a167ea7f88352b65151f1" }
 rune-mermaid = { git = "https://github.com/anomalyco/rune.git", rev = "f2825b95eecbb05acb5a167ea7f88352b65151f1" }
 rune-highlights = { git = "https://github.com/anomalyco/rune.git", rev = "f2825b95eecbb05acb5a167ea7f88352b65151f1" }
 rune-psychoscript = { git = "https://github.com/anomalyco/rune.git", rev = "f2825b95eecbb05acb5a167ea7f88352b65151f1", features = ["runtime", "compiler", "watch", "serde"] }

@@ -269,7 +269,6 @@ pub(in crate::files_panel) fn build_tree_region<S: 'static, E: EditHook<S>, A: A
             .w_full()
             .px(4.0)
             .py(4.0)
-            .growth(GrowthSpec::default())
             .virtual_rows(
                 row_count,
                 ROW_HEIGHT,

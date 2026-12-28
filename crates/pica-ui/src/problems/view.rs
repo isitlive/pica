@@ -1,7 +1,7 @@
 use std::borrow::Cow;
 use std::rc::Rc;
 
-use rune::{El, GrowthSpec, Key, ScrollSpec, Tx, col, el, row, text};
+use rune::{El, Key, ScrollSpec, Tx, col, el, row, text};
 use rune_kit::{Button, ButtonVariant, ControlSize, Kit, Loader, ScrollBar as _, SegmentedControl};
 
 use crate::i18n::{tr, tr_fmt};
@@ -308,7 +308,6 @@ pub(crate) fn view<S: 'static>(
             .key(PROBLEMS_LIST_KEY)
             .role("list")
             .w_full()
-            .growth(GrowthSpec::default())
             .virtual_rows(
                 row_count,
                 44.0,

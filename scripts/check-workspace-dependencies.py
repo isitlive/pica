@@ -21,7 +21,6 @@ PRODUCTION = {
     "pica-export": {"pica-buffer", "pica-markdown", "pica-media", "pica-workspace"},
     "pica-git": set(),
     "pica-github": set(),
-    "pica-input-source": set(),
     "pica-ipc": set(),
     "pica-lark": {"pica-buffer", "pica-editor", "pica-markdown"},
     "pica-markdown": {"pica-buffer"},
@@ -35,7 +34,7 @@ PRODUCTION = {
     "pica-publish": {"pica-export", "pica-git", "pica-settings", "pica-workspace"},
     "pica-ui": {
         "pica-buffer", "pica-editor", "pica-export", "pica-git", "pica-github",
-        "pica-input-source", "pica-ipc", "pica-lark", "pica-markdown", "pica-mcp",
+        "pica-ipc", "pica-lark", "pica-markdown", "pica-mcp",
         "pica-media", "pica-pdf", "pica-publish", "pica-settings", "pica-sync",
         "pica-workbench", "pica-workspace",
     },

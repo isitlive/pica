@@ -138,10 +138,6 @@ where
                 .key("outline-virtual-rows")
                 .motion(rune::Spring::NONE)
                 .w_full()
-                .growth(rune::GrowthSpec {
-                    spring: rune::Spring::NONE,
-                    ..rune::GrowthSpec::default()
-                })
                 .virtual_rows_version((path, count, entries_sig))
                 .virtual_rows(
                     count,

@@ -204,7 +204,7 @@ fn key_window(state: &mut WindowViewMut<'_>, event: &KeyEvent, tx: &mut Tx) -> b
     state
         .window
         .input_modality
-        .on_key_event(tx.key_modifier_state(), &event.key, tx.clock());
+        .on_key_event(tx.key_modifier_state());
     if !state.editor_accepts_input(tx) {
         return false;
     }
@@ -475,7 +475,6 @@ fn ime_window(state: &mut WindowViewMut<'_>, event: &Ime, tx: &mut Tx) -> bool {
         state.window.ime_cancelled_waiting_reset = false;
         state.ime_cancel();
         state.window.sub.slash_menu.close();
-        state.window.input_modality.schedule_os_probe(tx.clock());
         return composing;
     }
     if !state.editor_accepts_input(tx) || state.is_read_only() {
@@ -515,7 +514,6 @@ fn ime_window(state: &mut WindowViewMut<'_>, event: &Ime, tx: &mut Tx) -> bool {
         }
         Ime::Enabled => {
             state.window.ime_cancelled_waiting_reset = false;
-            state.window.input_modality.schedule_os_probe(tx.clock());
             true
         }
         Ime::Disabled | Ime::Select(_) => false,

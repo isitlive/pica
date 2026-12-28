@@ -100,6 +100,7 @@ pub(crate) fn app(mut state: WorkbenchState) -> App<WorkbenchState> {
             perf_obs.record_observation(obs);
         })
         .on_ime(input::ime)
+        .on_input_source_change(input_source_changed)
         .on_modifiers(launcher_modifiers)
         .on_focus(launcher_focus)
         .on_key_capture(command_key_capture)
@@ -268,6 +269,16 @@ fn percent_decode_utf8(input: &str) -> Option<String> {
     String::from_utf8(out).ok()
 }
 
+pub(crate) fn input_source_changed(s: &mut WorkbenchState, source: rune::InputSource, tx: &mut Tx) {
+    let key = WorkbenchState::event_key(tx).to_owned();
+    let now = tx.clock();
+    if let Some(w) = s.windows.get_mut(&key)
+        && w.input_modality.apply_os_source(&source)
+    {
+        let _ = w.sync_ime_indicator_transient(now, Some(tx));
+    }
+}
+
 fn launcher_modifiers(s: &mut WorkbenchState, mods: rune::Mods, tx: &mut Tx) {
     if let Some(w) = s.windows.get_mut(WorkbenchState::event_key(tx)) {
         w.launcher_digits = if cfg!(target_os = "macos") {
@@ -277,7 +288,6 @@ fn launcher_modifiers(s: &mut WorkbenchState, mods: rune::Mods, tx: &mut Tx) {
         };
         w.input_modality
             .sync_modifiers(tx.key_modifier_state(), mods);
-        w.input_modality.schedule_os_probe(tx.clock());
     }
 }
 
@@ -302,6 +312,7 @@ fn shared_window(key: String) -> SharedWindowSpec<WorkbenchState> {
     .centered()
     .titlebar(rune::Titlebar::new(TITLEBAR_HEIGHT))
     .on_ime(input::ime)
+    .on_input_source_change(input_source_changed)
     .on_mods(launcher_modifiers)
     .on_focus(launcher_focus)
     .on_key_capture(command_key_capture)

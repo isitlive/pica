@@ -1,6 +1,6 @@
 # Pica 系统架构与核心契约
 
-> 核对基线：`main`（`v1.2.3`，2026-12-27，20 个严格单向分层 Crate，6 个官方内置插件）。
+> 核对基线：`main`（`v1.2.3`，2026-12-28，19 个严格单向分层 Crate，5 个官方内置插件）。
 > 本文合并原系统架构、核心契约与架构治理文档，作为 Pica 端到端结构、模块所有权、核心不变量与安全边界的唯一规范文档。
 
 ---
@@ -30,7 +30,7 @@
 pica-workbench               pica-export / pica-publish     pica-sync / pica-lark
   (零 UI 依赖应用核心)          - CST → Pandoc JSON AST        - 内容寻址去重备份/同步
   - 标签/分屏/历史/审阅           → 随包 Pandoc / Typst          (Local / S3 / WebDAV)
-  - 6 个官方插件门控            - 免 Pandoc 便携 Markdown      - 飞书 .md / Docx 三方合并
+  - 5 个官方插件门控            - 免 Pandoc 便携 Markdown      - 飞书 .md / Docx 三方合并
   - 任务注册表与 TaskActor      - 静态站构建与内部 Git 发布
   - ActionRegistry & i18n
         │
@@ -54,10 +54,9 @@ pica-ui + apps/pica-desktop（唯一 Rune GPU 桌面宿主）
 | | `pica-ipc` | 本机当前用户 Unix Socket 单实例与 CLI 控制面协议（v2，长度前缀 JSON） |
 | | `pica-pdf` | 纯 Rust `hayro` 只读 PDF 解析、页面几何、文本提取与光栅化（永不进入 `Rope`） |
 | | `pica-media` | 魔数探测图片/SVG/音视频类型与尺寸、大小上限校验（冲突报 `VMD203`） |
-| | `pica-input-source` | 唯一允许隔离 FFI `unsafe`（`unsafe_code = "deny"`）的零依赖平台输入源叶子 Crate（macOS TIS / Windows IMM32） |
 | **控制面与无 UI 核心** | `pica-mcp` | 嵌入式语义文档/工作区操作内核（多模态按原序读取、章节/表格/Frontmatter 原子编辑、审阅提案队列与乐观锁） |
 | | `pica-cli` | 统一 `pica` CLI（Live-first IPC、离线无头 CST 回退、`pica daemon` / `pica verify` 等） |
-| | `pica-workbench` | 零 UI 依赖工作台状态（标签、历史、**6 个官方插件**门控、任务注册表与 `TaskActor`、封闭 `ActionRegistry`、`write_gate`、`locales/ui.yml`） |
+| | `pica-workbench` | 零 UI 依赖工作台状态（标签、历史、**5 个官方插件**门控、任务注册表与 `TaskActor`、封闭 `ActionRegistry`、`write_gate`、`locales/ui.yml`） |
 | **桌面宿主** | `pica-ui` | 唯一 Rune GPU 桌面界面（启动器、三层壳层、排版引擎与样式工坊、直接块渲染、`El::virtual_rows`、异步 Islands、三层通知） |
 | | `apps/pica-desktop` | 轻量桌面可执行入口（支持按需 `--features tooling` 开启 Rune 无头调试工具） |
 
@@ -74,9 +73,9 @@ pica-ui + apps/pica-desktop（唯一 Rune GPU 桌面宿主）
 | C-5 | 强类型坐标不越层 | 核心与渲染统一使用 `BufferOffset` 配合按视口懒加载的 `ViewportProjection`；UTF-16 仅出现在系统 IME 边界。 |
 | C-6 | 全操作可撤销 | 所有用户编辑、格式化、本地历史恢复与已打开笔记的媒体链接改写均走 `Transaction` 支持 `Mod+Z`。 |
 | C-7 | IME 安全 | 围栏/公式自动配对与成对符号输入在 IME 组合态下完全冻结。 |
-| C-8 | 内建核心 vs 插件解耦 | 格式化、高亮（`rune-highlights`）、Mermaid、数学公式、表格、诊断、PDF、媒体预览、笔记媒体、工作区工具、单篇导出、行内审阅已内建常开；**6 个官方插件**（`backup_sync`、`github`、`github_manager` 默认开启；`site_publishing`、`feishu`、`ai_prompts` 默认关闭）停用后不得影响正文编辑、撤销与保存。 |
+| C-8 | 内建核心 vs 插件解耦 | 格式化、高亮（`rune-highlights`）、Mermaid、数学公式、表格、诊断、PDF、媒体预览、笔记媒体、工作区工具、单篇导出、行内审阅已内建常开；**5 个官方插件**（`backup_sync` 默认开启；`github`、`site_publishing`、`feishu`、`ai_prompts` 默认关闭）停用后不得影响正文编辑、撤销与保存。 |
 | C-9 | 零主线程自旋 | 后台任务与异步富媒体解码仅在完成时唤醒 UI；严禁在 `poll()` 内同步调用 Rune `Waker`，静止态保持零空闲重绘。 |
-| C-10 | 严格依赖与安全边界 | 仅 `{pica-desktop, pica-ui}` 链接 Rune（零 GPUI、零 MPL-2.0）；除 `pica-input-source` 外其余 19 个 Crate 强制 `unsafe_code = "forbid"`；保持 `pica-ui --no-default-features` 绿灯。 |
+| C-10 | 严格依赖与安全边界 | 仅 `{pica-desktop, pica-ui}` 链接 Rune（零 GPUI、零 MPL-2.0）；全部 19 个 Workspace Crate 强制 `unsafe_code = "forbid"`；保持 `pica-ui --no-default-features` 绿灯。 |
 
 ---
 
@@ -87,7 +86,7 @@ pica-ui + apps/pica-desktop（唯一 Rune GPU 桌面宿主）
 - **三层通知**：顶部中上方单槽胶囊承接瞬时完成提示；右下角仅展示运行中长耗时进度（超过 1 项折叠为聚合胶囊）与警告/错误；独立任务中心 Tab 带 `TaskActor` 来源与阅后自动清理。
 - **媒体库、历史与备份**：图片/音频/视频统一收纳于隐藏 `.pica-assets/{images,audio,video}/` 并由 `ledger.json` 按 SHA-256 溯源；本地历史快照隔离存放在用户数据目录；`pica-sync` 提供本地/S3/WebDAV 去重备份。
 - **导出运行时安全**：非 Markdown 导出只调用随包固定的 Pandoc / Typst / Noto Sans SC（见 [随包导出运行时](export-runtime.zh-CN.md)），参数数组 + 清空环境 + 死代理运行，绝不联网或扫描用户 `PATH`。
-- **Rune 固定策略**：整组 Rune Crate 锁定于单一 rev（当前 `3a8cc530`，`default-features = false`，零 `[patch.crates-io]`，零 MPL-2.0）；`rune-kit` 指向 `rune-kit-core`（禁用 `markdown` 与 `studio`）；无头 `--snap`/`--script`/`--tree` 通过按需特性 `--features tooling` 开启（仅额外引入一方 `rune-preview`，零发版体积开销）。
+- **Rune 固定策略**：整组 Rune Crate 锁定于单一 rev（当前 `f2825b95`，`default-features = false`，零 `[patch.crates-io]`，零 MPL-2.0）；`rune-kit` 指向 `rune-kit-core`（禁用 `markdown` 与 `studio`）；无头 `--snap`/`--script`/`--tree` 通过按需特性 `--features tooling` 开启（仅额外引入一方 `rune-preview`，零发版体积开销）。
 
 ---
 

@@ -4,12 +4,12 @@ Concise working instructions for AI coding assistants in this repository.
 
 ## Overview
 
-Pica is a local-first native Markdown knowledge workbench written in Rust on **Rune** (`3a8cc530`, `default-features = false`, zero GPUI, zero MPL-2.0, zero `[patch.crates-io]`). Workspace has **20 crates** in a strict one-way DAG and **5 official bundled plugins** (`backup_sync` default-on; `github`, `site_publishing`, `feishu`, `ai_prompts` opt-in).
+Pica is a local-first native Markdown knowledge workbench written in Rust on **Rune** (`f2825b95`, `default-features = false`, zero GPUI, zero MPL-2.0, zero `[patch.crates-io]`). Workspace has **19 crates** in a strict one-way DAG and **5 official bundled plugins** (`backup_sync` default-on; `github`, `site_publishing`, `feishu`, `ai_prompts` opt-in).
 
 - **Buffer-First core**: `pica-buffer` (CoW `Rope`) → `pica-markdown` (single lossless incremental Green/Red CST, CommonMark 652/652) → `pica-editor` (`DocumentSession` / `PaneState`) → `pica-workspace` (`DocumentRegistry`, `.pica-assets`, search) → `pica-workbench` (UI-free app state, actions, tasks, `write_gate`, `locales/ui.yml`).
 - **Desktop UI**: `pica-ui` + `apps/pica-desktop` (sole Rune hosts; direct block rendering + `El::virtual_rows` + async math/mermaid/media/highlights islands; opt-in `--features tooling` enables headless `--snap` / `--script` / `--tree` with zero release-binary bloat).
 - **CLI-First control plane**: `pica-cli` → `pica-ipc` (live Unix socket with headless CST fallback) → embedded `pica-mcp` (`inline-review` default, `--revision` optimistic locking, `skills/pica/SKILL.md`).
-- **Safety boundaries**: Only `pica-input-source` allows isolated FFI `unsafe` (`unsafe_code = "deny"`); all other 19 crates forbid `unsafe`. `pica-pdf` never enters `Rope`; `pica-export` uses only bundled Pandoc/Typst; `pica-git` is internal-only for site publishing.
+- **Safety boundaries**: All 19 workspace crates enforce `unsafe_code = "forbid"` (OS input-source sensing uses Rune's native `#11131` `Cx::input_source` / `on_input_source_change`). `pica-pdf` never enters `Rope`; `pica-export` uses only bundled Pandoc/Typst; `pica-git` is internal-only for site publishing.
 
 ## Docs (8 living files in `docs/`)
 
@@ -17,7 +17,7 @@ Read only what you need — do not recreate archived/duplicate design docs:
 
 - `docs/maintenance-and-ui-check.zh-CN.md` — **Primary playbook for maintenance & post-UI-change verification** (isolated `--features tooling` `--snap`/`--script`/`--tree`, 6-point visual checklist, real-input regression rule, OS manual boundaries, per-area tool table).
 - `docs/user-intent-ux.zh-CN.md` — First-principles UX spec (3 interaction invariants, 5 core human intent flows, phased UI consolidation roadmap).
-- `docs/architecture.zh-CN.md` — 20-crate architecture, core invariants (`C-1`–`C-10`), 5 official plugins, security contracts, and "where to change what" table.
+- `docs/architecture.zh-CN.md` — 19-crate architecture, core invariants (`C-1`–`C-10`), 5 official plugins, security contracts, and "where to change what" table.
 - `docs/mcp-server.zh-CN.md` — CLI-first IPC, `inline-review` vs `review-required` approval protocol, multimodal reads, command map.
 - `docs/feature-status.zh-CN.md` — User-facing capability ledger (update on user-visible changes).
 - `docs/export-runtime.zh-CN.md` — Bundled Pandoc/Typst/Noto Sans SC runtime manifest and acceptance.

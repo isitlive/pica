@@ -631,8 +631,7 @@ fn view<S: 'static>(
         }
         return body;
     }
-    body.growth(rune::GrowthSpec::default())
-        .virtual_rows_version(version)
+    body.virtual_rows_version(version)
         .virtual_row_estimates_version(version)
         .virtual_row_estimates(move |_: &S, index| {
             estimates.items.get(index).copied().map(Item::estimate)

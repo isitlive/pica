@@ -25,7 +25,6 @@ pica-editor.workspace = true
 pica-export.workspace = true
 pica-git.workspace = true
 pica-github.workspace = true
-pica-input-source.workspace = true
 pica-ipc.workspace = true
 pica-lark.workspace = true
 pica-markdown.workspace = true
@@ -56,9 +55,6 @@ thiserror.workspace = true
 unicode-segmentation.workspace = true
 ureq = { workspace = true, optional = true }
 url.workspace = true
-
-[target.'cfg(target_os = "linux")'.dependencies]
-rune-dbus.workspace = true
 
 [dev-dependencies]
 criterion.workspace = true

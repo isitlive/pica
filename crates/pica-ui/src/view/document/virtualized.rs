@@ -289,10 +289,6 @@ pub(in crate::view) fn virtualized_document(
     let rows = col()
         .key(format!("{key_prefix}document-virtual-blocks"))
         .w_full()
-        .growth(rune::GrowthSpec {
-            spring: rune::Spring::NONE,
-            ..rune::GrowthSpec::default()
-        })
         .motion(rune::Spring::NONE)
         .instant_changes()
         .whole_rows()

@@ -1,6 +1,6 @@
 //! Caret-anchored floating view for the inline `/` slash command menu.
 
-use rune::{Align, Color, Cursor, El, GrowthSpec, ScrollSpec, Side, col, row, text};
+use rune::{Align, Color, Cursor, El, ScrollSpec, Side, col, row, text};
 use rune_kit::ScrollBar as _;
 
 use super::{SLASH_MENU_KEY, active_query_for, execute_command, filter_commands};
@@ -84,11 +84,7 @@ pub(crate) fn mount_slash_menu_popover(
     } else {
         // The same complete collection drives keyboard selection and rendering.
         // Rune reveals the selected key without taking focus away from the editor.
-        list = list
-            .key("slash-rows")
-            .growth(GrowthSpec::default())
-            .virtualize(28.)
-            .reveal_selected(true);
+        list = list.key("slash-rows").virtualize(28.).reveal_selected(true);
         for (idx, spec) in items.iter().enumerate() {
             let active = idx == selected_idx;
             let title = if is_zh { spec.title_zh } else { spec.title_en };

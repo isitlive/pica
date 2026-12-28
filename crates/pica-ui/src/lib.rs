@@ -43,7 +43,6 @@ mod image_popover;
 mod inbox_panel;
 mod input;
 mod input_modality;
-mod input_modality_probe;
 #[cfg(test)]
 mod input_modality_tests;
 #[cfg(test)]

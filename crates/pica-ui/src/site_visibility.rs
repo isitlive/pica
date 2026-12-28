@@ -9,7 +9,7 @@ use std::rc::Rc;
 
 use pica_workbench::site_visibility::{Check, Lock, ManageRow, ManageTree};
 use pica_workspace::{SiteConfigSnapshot, WorkspaceConfig, WorkspaceError, WorkspaceSession};
-use rune::{El, GrowthSpec, ScrollSpec, Tx, col, el, row, text};
+use rune::{El, ScrollSpec, Tx, col, el, row, text};
 use rune_kit::{Badge, BadgeVariant, Button, ButtonVariant, Checkbox, ControlSize, Dialog, Kit};
 
 use crate::i18n;
@@ -377,7 +377,6 @@ pub(crate) fn view<S: 'static>(
             col()
                 .key(SITE_VISIBILITY_ROWS_KEY)
                 .w_full()
-                .growth(GrowthSpec::default())
                 .virtual_rows_version(version)
                 .virtual_rows(
                     row_count,

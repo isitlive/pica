@@ -586,6 +586,7 @@ impl TestRuntime {
             ))
             .init(move || state)
             .on_ime(crate::input::ime)
+            .on_input_source_change(crate::window::input_source_changed)
             .args(Vec::<String>::new())
             .headless_runtime(size, Env::new(dark, 1.0)),
         );
@@ -619,6 +620,10 @@ impl TestRuntime {
 
     pub(crate) fn doc_text(&self, id: DocumentId) -> String {
         self.rt.state.document_text(id).unwrap()
+    }
+
+    pub(crate) fn set_input_source(&mut self, source: rune::InputSource) -> bool {
+        self.rt.set_input_source(source)
     }
 
     pub(crate) fn active_text(&self) -> String {

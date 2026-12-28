@@ -19,8 +19,7 @@ pub(super) fn command_key_capture(
     let key = WorkbenchState::event_key(tx).to_owned();
     if let Some(w) = state.windows.get_mut(&key) {
         w.input_modality.sync_shift(event.mods.shift);
-        w.input_modality
-            .on_key_event(tx.key_modifier_state(), &event.key, tx.clock());
+        w.input_modality.on_key_event(tx.key_modifier_state());
     }
 
     // Never intercept chords or Escape while a ShortcutRecorder in Settings is recording.

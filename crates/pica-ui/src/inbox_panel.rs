@@ -15,7 +15,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use chrono::{DateTime, Datelike as _, Local};
 use pica_workspace::{InboxNoteEntry, ScanCancel, WorkspaceError};
-use rune::{Color, El, GrowthSpec, ScrollSpec, Tx, Waker, col, el, row, text};
+use rune::{Color, El, ScrollSpec, Tx, Waker, col, el, row, text};
 use rune_kit::ScrollBar as _;
 
 use crate::async_slot::TaskSlot;
@@ -540,7 +540,6 @@ pub(crate) fn view<S: 'static>(
             .min_w(0.0)
             .px(4.0)
             .py(4.0)
-            .growth(GrowthSpec::default())
             .virtual_rows(
                 count,
                 INBOX_ROW_HEIGHT,

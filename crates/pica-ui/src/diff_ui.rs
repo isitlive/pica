@@ -14,10 +14,7 @@ use crate::agent_inline_review::{DiffOp, diff_editorial_tokens};
 use crate::async_slot::TaskSlot;
 use crate::i18n::tr;
 use crate::theme::WorkbenchTheme;
-use rune::{
-    Color, El, GrowthSpec, ScrollSpec, Span, TextHighlight, TextStyle, Tx, Waker, col, el, row,
-    text,
-};
+use rune::{Color, El, ScrollSpec, Span, TextHighlight, TextStyle, Tx, Waker, col, el, row, text};
 use rune_kit::{Kit, ScrollBar as _, SegmentedControl};
 use similar::{ChangeTag, TextDiff};
 use std::borrow::Cow;
@@ -314,7 +311,6 @@ pub(crate) fn virtual_diff_list_tracked<S: 'static>(
         .w_full()
         .min_w(0.0)
         .padding(pad)
-        .growth(GrowthSpec::default())
         .virtual_rows_version(version)
         .virtual_rows(row_count, est_row_h, key_for, render_row);
     if let Some(handler) = on_visible_rows {

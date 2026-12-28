@@ -21,8 +21,8 @@ use pica_workspace::{
     WorkspacePath, WorkspaceSession, markdown_name_parts,
 };
 use rune::{
-    Color, Cursor, DragPayload, El, GrowthSpec, Icon, InputMode, Key, KeyEvent, PayloadHover,
-    PointerPress, ScrollSpec, Spring, TextEdit, Tx, WakeKey, col, el, icon, row, text,
+    Color, Cursor, DragPayload, El, Icon, InputMode, Key, KeyEvent, PayloadHover, PointerPress,
+    ScrollSpec, Spring, TextEdit, Tx, WakeKey, col, el, icon, row, text,
 };
 use rune_kit::ScrollBar as _;
 use rune_kit::{

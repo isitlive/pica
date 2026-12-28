@@ -114,7 +114,7 @@ target/debug/pica-desktop "$WS" note.md -- --window <WINDOW_KEY> --snap "$OUT/au
 ### 第 4 步：真机人工复验边界
 
 Rune 无头环境覆盖不到 OS 外壳和外部真实链路。只有改动碰到下面 **5 类边界** 时，才需要你在真机上点一遍：
-1. macOS 原生输入法（候选框位置、切换灵敏度、`pica-input-source`）；
+1. macOS 原生输入法（候选框位置、切换灵敏度、Rune `#11131` `on_input_source_change`）；
 2. 真实操作系统多窗口焦点切换与系统原生菜单栏；
 3. macOS TCC 权限提示、系统文件选择器、`.dmg` 签名与覆盖升级；
 4. 触控板惯性滚动与真实 Metal/GPU 合成器手感；

@@ -54,10 +54,6 @@ pub(super) fn poll_caret_blink_and_surface_sync(
     {
         changed = true;
     }
-    ctx.window.input_modality.poll_delayed_probe(now, tx);
-    if ctx.window.input_modality.poll_os_probe() {
-        changed = true;
-    }
     if ctx.window.sync_ime_indicator_transient(now, Some(tx)) {
         changed = true;
     }
@@ -79,10 +75,6 @@ pub(super) fn poll_caret_blink_and_surface_sync(
         && ctx.window.sub.active_surface == ActiveSurface::Document
         && active_id.is_some()
         && elapsed < BLINK_IDLE_LIMIT_SECS;
-    let ime_probe_active = ctx.window.window_focused && !composing && !rune::is_headless();
-    ctx.window
-        .input_modality
-        .poll_active_os_probe(ime_probe_active, now, tx);
     if caret_active {
         let step = (elapsed / BLINK_PERIOD).floor();
         let visible = (step as u64).is_multiple_of(2);

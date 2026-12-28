@@ -93,8 +93,8 @@ use {
         WorkspaceSession,
     },
     rune::{
-        Color, Cursor, El, GrowthSpec, Key, KeyEvent, Live, ScrollSpec, Shadow, Spring, Tx, Waker,
-        col, el, icon, oklch, row, text,
+        Color, Cursor, El, Key, KeyEvent, Live, ScrollSpec, Shadow, Spring, Tx, Waker, col, el,
+        icon, oklch, row, text,
     },
     rune_kit::{Button, ButtonVariant, ControlSize, Kit, glyphs},
     std::borrow::Cow,

@@ -18,7 +18,7 @@
 3. 合并后及时清理临时分支（长期保留 `main` 与归档分支 `archive/main-gpui`）。
 4. 不提交 `target/`、`dist/`、个人配置、凭据、崩溃日志或未授权的私有文档。
 
-## 3. Workspace 边界红线（20 个 Crate）
+## 3. Workspace 边界红线（19 个 Crate）
 
 依赖方向由 [`scripts/check-boundaries.sh`](scripts/check-boundaries.sh) 机械校验（详规见 [系统架构与核心契约](docs/architecture.zh-CN.md)）：
 
@@ -26,7 +26,7 @@
 - `pica-workbench` 保持零 UI 框架依赖，持有纯应用状态、**5 个官方插件**门控、任务注册表与 `TaskActor`、动作注册表与唯一双语包 `crates/pica-workbench/locales/ui.yml`。
 - `rune-kit` 保持 `default-features = false`；文档正文由 `DocumentSession` 与 `pica-markdown` CST 直接驱动，禁止 `rune::TextEdit` 正文镜像与第二套 Markdown 解析器。
 - 跨层统一使用 `BufferOffset` / `DisplayOffset`，禁止裸 `usize`。
-- 除单一隔离的零依赖平台输入源叶子 Crate `pica-input-source`（`unsafe_code = "deny"`）外，其余 19 个 Crate 强制 `unsafe_code = "forbid"`，并保持 `pica-ui --no-default-features` 编译通过。
+- 全部 19 个 Workspace Crate 强制 `unsafe_code = "forbid"`（OS 输入法感知直接复用 Rune `#11131`），并保持 `pica-ui --no-default-features` 编译通过。
 - 严禁在 `poll()` 内同步调用 Rune `Waker`。
 
 ## 4. 验证与质量门禁
