@@ -50,12 +50,7 @@ impl CaretDisplay {
                 .filter(|a| a.affinity == crate::state::CaretAffinity::Upstream)
                 .map(|a| a.upstream_right_dx);
             let show_caret_badges = window.ime_indicator_visible(window.sub.last_clock_secs)
-                && window
-                    .settings_panel
-                    .applied_settings()
-                    .editor
-                    .ime_indicator_position
-                    == pica_settings::ImeIndicatorPosition::Caret;
+                && !ime_uses_corner(window, theme);
             Self::Visible {
                 blink_on,
                 live_fill: window.caret_fill.clone(),
@@ -70,46 +65,42 @@ impl CaretDisplay {
     }
 }
 
-/// Renders a calm, non-focus-stealing editor-corner IME & Caps Lock badge (#582)
-/// when `ImeIndicatorPosition::Corner` is selected and the editor is focused.
-pub(crate) fn editor_ime_corner_badge(
-    is_focused_pane: bool,
-    window: &crate::state::WindowState,
-    theme: WorkbenchTheme,
-) -> Option<El> {
-    if !is_focused_pane
+/// An 11pt tag fits the default 10pt leading with the caret's shoulder and
+/// glyph side bearings. Tighter lines use the existing non-interactive corner.
+fn ime_uses_corner(window: &crate::state::WindowState, theme: WorkbenchTheme) -> bool {
+    theme.body.line_px() - theme.body.size < 10.0
         || window
             .settings_panel
             .applied_settings()
             .editor
             .ime_indicator_position
-            != pica_settings::ImeIndicatorPosition::Corner
+            == pica_settings::ImeIndicatorPosition::Corner
+}
+
+/// Shows the current input mode without moving the text or taking focus.
+pub(crate) fn editor_ime_corner_badge(
+    is_focused_pane: bool,
+    window: &crate::state::WindowState,
+    theme: WorkbenchTheme,
+    pane_width: f32,
+) -> Option<El> {
+    if !is_focused_pane
+        || !ime_uses_corner(window, theme)
         || !window.ime_indicator_visible(window.sub.last_clock_secs)
     {
         return None;
     }
     let modality = window.caret_modality();
     let label = modality.status_label();
-    let is_accent = modality.is_cjk() || modality.composing;
-    let (bg, fg) = if is_accent {
-        let ink = if theme.dark {
-            theme.sunken
-        } else {
-            Color::WHITE
-        };
-        (theme.accent, ink)
-    } else if modality.is_caps_lock() {
-        (theme.strong, theme.paper)
-    } else {
-        (theme.sunken, theme.ink.alpha(0.86))
-    };
+    let (bg, fg, _) = modality_colors(modality, theme);
     Some(
         row()
             .key(EDITOR_IME_CORNER_KEY)
             .role("status")
-            .label(label)
+            .label(label.clone())
             .inert()
             .motion(rune::Spring::NONE)
+            .max_w((pane_width - 28.0).max(0.0))
             .px(7.0)
             .py(3.0)
             .radius(5.0)
@@ -118,24 +109,38 @@ pub(crate) fn editor_ime_corner_badge(
             .pin(None, None, Some(18.0), Some(14.0))
             .child(
                 text(label)
-                    .font(theme.mono_xs)
+                    .font(theme.ui_strong)
                     .color(fg)
-                    .single_line()
+                    .min_w(0.0)
+                    .truncate()
                     .a11y_hidden(),
             ),
     )
 }
 
-/// Builds a zero-advance keyed inline slot containing a thickened vertical caret
-/// bar with a single unified **above-caret** modality/case badge
-/// (`EDITOR_CARET_MODALITY`):
-/// - Idle: displays both input method and case (`en`, `EN`, `CAPS`, `拼`, `拼⇧`,
-///   `拼·A`, `双`, `五`, `Rime`, ...).
-/// - Composing: collapses to a slim accent cap above the caret during lowercase
-///   Pinyin, or shows `⇧A` / `A` when uppercase Pinyin / Caps Lock is active.
-///
-/// The space beneath the caret stays completely clear so it never collides with
-/// macOS 14+ native below-caret input-source pills or IME candidate popups.
+/// Background, text and inset edge. Direct input has an outlined key,
+/// native input a solid face. Both carry a readable language label.
+fn modality_colors(modality: CaretModality, theme: WorkbenchTheme) -> (Color, Color, Color) {
+    if modality.is_caps_lock() || modality.is_shift_or_upper_preedit() {
+        (theme.strong, theme.paper, Color::TRANSPARENT)
+    } else if modality.is_cjk() || modality.composing {
+        (
+            theme.accent,
+            if theme.dark {
+                theme.sunken
+            } else {
+                Color::WHITE
+            },
+            Color::TRANSPARENT,
+        )
+    } else {
+        (theme.sunken, theme.ink, theme.muted)
+    }
+}
+
+/// The zero-advance slot keeps both the caret and its language badge out of line layout.
+/// Inline preedit retains the short cap above the caret, clear of the candidate window.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn caret_slot(
     theme: WorkbenchTheme,
     font: TextStyle,
@@ -209,28 +214,8 @@ pub(super) fn caret_slot_with_offset(
     let badge_x = offset_xy[0] - (badge_w - caret_w) * 0.5;
     let badge_y = top_offset - badge_h + 1.0;
     let badge = if let Some(badge_label) = modality.tag_label() {
-        let uppercase_state = modality.is_caps_lock() || modality.is_shift_or_upper_preedit();
-        let (badge_fill, badge_ink, badge_font) = if uppercase_state {
-            let font = if modality.is_cjk() && !modality.composing {
-                TextStyle::new(8.0, 700.0).lh(10.0)
-            } else {
-                TextStyle::new(8.0, 700.0).lh(10.0).mono()
-            };
-            (theme.strong, theme.paper, font)
-        } else if modality.is_cjk() {
-            let fg = if theme.dark {
-                theme.sunken
-            } else {
-                Color::WHITE
-            };
-            (theme.accent, fg, TextStyle::new(8.5, 700.0).lh(10.0))
-        } else {
-            (
-                theme.sunken,
-                theme.ink.alpha(0.84),
-                TextStyle::new(7.5, 650.0).lh(9.5).mono(),
-            )
-        };
+        let (badge_fill, badge_ink, frame) = modality_colors(modality, theme);
+        let badge_font = TextStyle::new(11.0, 600.0).lh(11.0);
         row()
             .key(EDITOR_CARET_MODALITY)
             .label(modality.status_label())
@@ -241,6 +226,7 @@ pub(super) fn caret_slot_with_offset(
             .center()
             .radius(2.5)
             .fill(badge_fill)
+            .outline(1.0, -1.0, frame)
             .child(
                 text(badge_label)
                     .font(badge_font)

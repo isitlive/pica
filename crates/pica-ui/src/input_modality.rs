@@ -1,6 +1,5 @@
-//! Editor caret input-method modality tracking (`en` / `EN` / `CAPS` / `拼` /
-//! `拼·A` / `五` / `双` / `Rime` / composing) and IME preedit cursor/clause
-//! projection helpers.
+//! Editor input language, IME engine, letter case and preedit projection.
+//! A keyboard layout or engine name alone does not identify an IME's active mode.
 //!
 //! Strictly pure safe Rust (`unsafe_code = "forbid"`), driven natively by Rune's
 //! `App::on_input_source_change` / `SharedWindowSpec::on_input_source_change`
@@ -11,6 +10,7 @@ use std::ops::Range;
 
 use rune::{Color, InputConversionMode, InputSource, KeyModifierState, Span};
 
+use crate::i18n::{tr, tr_fmt};
 use crate::theme::WorkbenchTheme;
 
 /// Specific input method family shown on the editor caret and status bar.
@@ -21,7 +21,7 @@ pub(crate) enum InputMethodKind {
     Unknown,
     /// Direct Latin / ASCII keyboard layout.
     English,
-    /// Chinese Pinyin IME (Apple SCIM Pinyin, Fcitx5/IBus Pinyin, Sogou, WeType, MS Pinyin).
+    /// Chinese Pinyin IME (Apple SCIM Pinyin, Fcitx5/IBus Pinyin, MS Pinyin).
     Pinyin,
     /// Chinese Shuangpin (Double Pinyin) IME.
     Shuangpin,
@@ -33,6 +33,10 @@ pub(crate) enum InputMethodKind {
     Zhuyin,
     /// Traditional Chinese Cangjie / Sucheng IME.
     Cangjie,
+    /// Named input engines whose IDs do not imply a particular spelling scheme.
+    Sogou,
+    Baidu,
+    WeType,
     /// Other Chinese IME engine.
     ChineseOther,
     /// Japanese IME (Kotoeri, Mozc, Anthy, KKC, SKK).
@@ -41,63 +45,41 @@ pub(crate) enum InputMethodKind {
     Korean,
 }
 
+/// The language typed by the next key, independently of which IME is selected.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub(crate) enum InputLanguage {
+    #[default]
+    Unknown,
+    English,
+    Chinese,
+    Japanese,
+    Korean,
+}
+
 impl InputMethodKind {
-    /// Returns `true` when this input method is a CJK / IME layout rather than
-    /// direct Latin keyboard input.
-    #[must_use]
-    pub(crate) const fn is_cjk(self) -> bool {
-        !matches!(self, Self::Unknown | Self::English)
-    }
-
-    /// Compact typographic label for the caret badge in lowercase / normal mode.
-    #[must_use]
-    pub(crate) const fn lower_tag(self) -> &'static str {
+    fn language(self) -> InputLanguage {
         match self {
-            Self::Unknown | Self::English => "en",
-            Self::Pinyin => "拼",
-            Self::Shuangpin => "双",
-            Self::Wubi => "五",
-            Self::Rime => "Rime",
-            Self::Zhuyin => "注",
-            Self::Cangjie => "仓",
-            Self::ChineseOther => "中",
-            Self::Japanese => "あ",
-            Self::Korean => "한",
+            Self::Unknown => InputLanguage::Unknown,
+            Self::English => InputLanguage::English,
+            Self::Japanese => InputLanguage::Japanese,
+            Self::Korean => InputLanguage::Korean,
+            _ => InputLanguage::Chinese,
         }
     }
 
-    /// Compact typographic label when Shift is held in this input method.
-    #[must_use]
-    pub(crate) const fn shift_tag(self) -> &'static str {
-        match self {
-            Self::Unknown | Self::English => "EN",
-            Self::Pinyin => "拼⇧",
-            Self::Shuangpin => "双⇧",
-            Self::Wubi => "五⇧",
-            Self::Rime => "Rime⇧",
-            Self::Zhuyin => "注⇧",
-            Self::Cangjie => "仓⇧",
-            Self::ChineseOther => "中⇧",
-            Self::Japanese => "あ⇧",
-            Self::Korean => "한⇧",
-        }
-    }
-
-    /// Compact typographic label when Caps Lock is toggled on.
-    #[must_use]
-    pub(crate) const fn caps_tag(self) -> &'static str {
-        match self {
-            Self::Unknown | Self::English => "CAPS",
-            Self::Pinyin => "拼·A",
-            Self::Shuangpin => "双·A",
-            Self::Wubi => "五·A",
-            Self::Rime => "Rime·A",
-            Self::Zhuyin => "注·A",
-            Self::Cangjie => "仓·A",
-            Self::ChineseOther => "中·A",
-            Self::Japanese => "あ·A",
-            Self::Korean => "한·A",
-        }
+    fn engine_label(self) -> Option<String> {
+        Some(match self {
+            Self::Pinyin => tr("ime.pinyin"),
+            Self::Sogou => tr("ime.sogou"),
+            Self::Baidu => tr("ime.baidu"),
+            Self::WeType => tr("ime.wetype"),
+            Self::Shuangpin => tr("ime.shuangpin"),
+            Self::Wubi => tr("ime.wubi"),
+            Self::Rime => "Rime".to_owned(),
+            Self::Zhuyin => tr("ime.zhuyin"),
+            Self::Cangjie => tr("ime.cangjie"),
+            _ => return None,
+        })
     }
 }
 
@@ -114,17 +96,23 @@ pub(crate) fn classify_engine_id(raw: &str) -> InputMethodKind {
     {
         let lang_id = (val & 0xFFFF) as u16;
         match lang_id {
-            0x0804 | 0x1004 => return InputMethodKind::Pinyin,
-            0x0404 | 0x0C04 => return InputMethodKind::Zhuyin,
+            // A LANGID identifies a language, not a specific input engine.
+            0x0804 | 0x1004 | 0x0404 | 0x0C04 | 0x1404 => return InputMethodKind::ChineseOther,
             0x0411 => return InputMethodKind::Japanese,
             0x0412 => return InputMethodKind::Korean,
             0x0409 | 0x0809 | 0x0C09 | 0x1009 => return InputMethodKind::English,
             _ => {}
         }
     }
-    if id.starts_with("keyboard-")
-        || id.starts_with("xkb:")
-        || id.contains(".keylayout.")
+    if ["keyboard-us", "keyboard-gb", "xkb:us:", "xkb:gb:"]
+        .iter()
+        .any(|prefix| id.starts_with(prefix))
+        || id.rsplit_once(".keylayout.").is_some_and(|(_, name)| {
+            matches!(
+                name,
+                "abc" | "us" | "british" | "dvorak" | "usinternational-pc"
+            )
+        })
         || id.ends_with(".roman")
         || matches!(
             id.as_str(),
@@ -169,120 +157,62 @@ pub(crate) fn classify_engine_id(raw: &str) -> InputMethodKind {
     if id.contains("hangul") || id.contains("korean") {
         return InputMethodKind::Korean;
     }
-    const PINYIN_MARKERS: [&str; 9] = [
-        "pinyin", "itabc", "sogou", "wetype", "baidu", "scim", "mspy", "sunpy", "chinese",
-    ];
+    if id.contains("sogou") {
+        return InputMethodKind::Sogou;
+    }
+    if id.contains("baidu") {
+        return InputMethodKind::Baidu;
+    }
+    if id.contains("wetype") {
+        return InputMethodKind::WeType;
+    }
+    const PINYIN_MARKERS: [&str; 4] = ["pinyin", "itabc", "mspy", "sunpy"];
     if PINYIN_MARKERS.iter().any(|marker| id.contains(marker)) {
         return InputMethodKind::Pinyin;
     }
-    if id.contains("tcim") || id.contains("cjk") {
+    if ["tcim", "scim", "chinese"].iter().any(|m| id.contains(m)) {
         return InputMethodKind::ChineseOther;
     }
     InputMethodKind::Unknown
 }
 
-/// Classifies a Rune `#11131` [`InputSource`] snapshot into [`InputMethodKind`].
-#[must_use]
-pub(crate) fn classify_input_source(source: &InputSource) -> InputMethodKind {
-    let raw_id = source.source_id.as_deref().unwrap_or("");
-    let classified = classify_engine_id(raw_id);
-    if source.uses_ime && source.conversion_mode == InputConversionMode::Alphanumeric {
-        let lower_id = raw_id.to_ascii_lowercase();
-        let is_third_party_macos_cjk = source.ascii_capable == Some(true)
-            && classified.is_cjk()
-            && lower_id.contains(".inputmethod.")
-            && !lower_id.contains(".scim.")
-            && !lower_id.contains(".tcim.")
-            && !lower_id.contains(".kotoeri.");
-        if is_third_party_macos_cjk {
-            return classified;
-        }
-        return InputMethodKind::English;
-    }
-    if classified != InputMethodKind::Unknown {
-        return classified;
-    }
-    if let Some(lang) = source.language.as_deref() {
-        let lower = lang.trim().to_ascii_lowercase();
-        if lower.starts_with("ja") {
-            return InputMethodKind::Japanese;
-        }
-        if lower.starts_with("ko") {
-            return InputMethodKind::Korean;
-        }
-        if lower.starts_with("zh") {
-            return InputMethodKind::ChineseOther;
-        }
-        if lower.starts_with("en") {
-            return InputMethodKind::English;
-        }
-    }
-    if source.uses_ime && source.conversion_mode == InputConversionMode::Native {
-        InputMethodKind::ChineseOther
-    } else if !source.uses_ime && source.ascii_capable == Some(true) {
-        InputMethodKind::English
+/// Normalize one Rune snapshot. Keep an engine name even in its Latin sub-mode.
+pub(crate) fn classify_input_source(source: &InputSource) -> (InputMethodKind, InputLanguage) {
+    use InputLanguage as Lang;
+    let id = source.source_id.as_deref().unwrap_or("");
+    let engine = classify_engine_id(id);
+    let language = match source
+        .language
+        .as_deref()
+        .unwrap_or("")
+        .split(['-', '_'])
+        .next()
+    {
+        Some(lang) if lang.eq_ignore_ascii_case("ja") => Lang::Japanese,
+        Some(lang) if lang.eq_ignore_ascii_case("ko") => Lang::Korean,
+        Some(lang) if lang.eq_ignore_ascii_case("zh") => Lang::Chinese,
+        Some(lang) if lang.eq_ignore_ascii_case("en") => Lang::English,
+        _ => Lang::Unknown,
+    };
+    let native = if engine == InputMethodKind::Unknown {
+        language
     } else {
-        InputMethodKind::Unknown
-    }
-}
-
-fn is_cjk_or_fullwidth_char(ch: char) -> bool {
-    matches!(
-        ch,
-        '\u{3000}'..='\u{30FF}'
-            | '\u{3400}'..='\u{4DBF}'
-            | '\u{4E00}'..='\u{9FFF}'
-            | '\u{AC00}'..='\u{D7AF}'
-            | '\u{F900}'..='\u{FAFF}'
-            | '\u{FE10}'..='\u{FE6F}'
-            | '\u{FF01}'..='\u{FF60}'
-    )
-}
-
-fn is_japanese_kana(ch: char) -> bool {
-    matches!(ch, '\u{3040}'..='\u{30FF}')
-}
-
-fn is_korean_hangul(ch: char) -> bool {
-    matches!(ch, '\u{AC00}'..='\u{D7AF}' | '\u{1100}'..='\u{11FF}')
-}
-
-fn is_unambiguous_ascii_input(ch: char) -> bool {
-    ch.is_ascii_alphabetic()
-        || matches!(
-            ch,
-            '!' | '"'
-                | '#'
-                | '$'
-                | '%'
-                | '&'
-                | '\''
-                | '('
-                | ')'
-                | '*'
-                | '+'
-                | ','
-                | '-'
-                | '.'
-                | '/'
-                | ':'
-                | ';'
-                | '<'
-                | '='
-                | '>'
-                | '?'
-                | '@'
-                | '['
-                | '\\'
-                | ']'
-                | '^'
-                | '_'
-                | '`'
-                | '{'
-                | '|'
-                | '}'
-                | '~'
-        )
+        engine.language()
+    };
+    let mac_ime_capability = source.ascii_capable == Some(true)
+        && source.uses_ime
+        && id.to_ascii_lowercase().contains(".inputmethod.")
+        && !id.starts_with("com.apple.");
+    let mode = match source.conversion_mode {
+        // Rune's macOS TIS adapter derives this flag from ASCII *capability*.
+        // Squirrel and other third-party engines keep that flag in both modes.
+        InputConversionMode::Alphanumeric if mac_ime_capability => Lang::Unknown,
+        InputConversionMode::Alphanumeric if source.uses_ime => Lang::English,
+        InputConversionMode::Native => native,
+        _ if !source.uses_ime => native,
+        _ => Lang::Unknown,
+    };
+    (engine, mode)
 }
 
 /// Live letter-case modifier state shown on the editor caret.
@@ -302,6 +232,10 @@ pub(crate) enum CaseState {
 pub(crate) struct CaretModality {
     /// Detected input method family (`English`, `Pinyin`, `Wubi`, `Rime`, ...).
     pub(crate) method: InputMethodKind,
+    /// Current mode, which can be English even for a Chinese IME.
+    pub(crate) language: InputLanguage,
+    /// Only the last input, not the system, identified the language.
+    inferred: bool,
     /// Live case state (`Lower`, `ShiftUpper`, `CapsLock`).
     pub(crate) case: CaseState,
     /// Whether an OS IME composition (`Ime::Preedit`) is currently active.
@@ -311,20 +245,12 @@ pub(crate) struct CaretModality {
 }
 
 impl CaretModality {
-    /// Resolved input method, defaulting to `English` before any CJK signal arrives
-    /// so the caret immediately communicates its active state on focus.
-    #[must_use]
-    pub(crate) const fn effective_method(self) -> InputMethodKind {
-        match self.method {
-            InputMethodKind::Unknown => InputMethodKind::English,
-            other => other,
-        }
-    }
-
-    /// Returns `true` when the active input method is a CJK / IME layout.
     #[must_use]
     pub(crate) const fn is_cjk(self) -> bool {
-        self.effective_method().is_cjk()
+        matches!(
+            self.language,
+            InputLanguage::Chinese | InputLanguage::Japanese | InputLanguage::Korean
+        )
     }
 
     /// Returns `true` when Caps Lock is engaged.
@@ -339,39 +265,68 @@ impl CaretModality {
         matches!(self.case, CaseState::ShiftUpper) || (self.composing && self.preedit_uppercase)
     }
 
-    /// Compact typographic badge label shown above the caret shoulder.
-    ///
-    /// - Idle: always indicates both active input method AND case (`en`, `EN`,
-    ///   `CAPS`, `拼`, `拼⇧`, `拼·A`, `五`, `双`, `Rime`, `中`, ...).
-    /// - Composing: hidden during normal lowercase Pinyin so it never crowds
-    ///   typing or the OS candidate popup; displays `A` / `⇧A` when uppercase
-    ///   Pinyin or Caps Lock is active.
+    /// At the caret, language comes first. A modifier must never replace it.
+    /// A live inline preedit already occupies the line, so keep its slim cap.
     #[must_use]
-    pub(crate) const fn tag_label(self) -> Option<&'static str> {
+    pub(crate) fn tag_label(self) -> Option<String> {
         if self.composing {
             return match self.case {
-                CaseState::CapsLock => Some("A"),
-                CaseState::ShiftUpper => Some("⇧A"),
-                CaseState::Lower if self.preedit_uppercase => Some("⇧A"),
+                CaseState::CapsLock => Some("A".into()),
+                CaseState::ShiftUpper => Some("⇧A".into()),
+                CaseState::Lower if self.preedit_uppercase => Some("⇧A".into()),
                 CaseState::Lower => None,
             };
         }
-        let method = self.effective_method();
-        Some(match self.case {
-            CaseState::CapsLock => method.caps_tag(),
-            CaseState::ShiftUpper => method.shift_tag(),
-            CaseState::Lower => method.lower_tag(),
-        })
+        let mut tag = match self.language {
+            InputLanguage::Unknown => "?".to_owned(),
+            InputLanguage::English => tr("ime.short_english"),
+            InputLanguage::Chinese => tr("ime.short_chinese"),
+            InputLanguage::Japanese => tr("ime.short_japanese"),
+            InputLanguage::Korean => tr("ime.short_korean"),
+        };
+        if self.inferred {
+            tag.push('?');
+        }
+        match self.case {
+            CaseState::CapsLock => tag.push('A'),
+            CaseState::ShiftUpper => tag.push('⇧'),
+            CaseState::Lower => {}
+        }
+        Some(tag)
     }
 
-    /// Semantic modality label used for accessibility metadata and state
-    /// inspection (e.g. `en`, `EN`, `CAPS`, `拼`, `拼⇧`, `拼·A`, `拼·输入`).
+    /// The editor corner, status bar and accessible label all use the same wording.
     #[must_use]
-    pub(crate) const fn status_label(self) -> &'static str {
-        match self.tag_label() {
-            Some(tag) => tag,
-            None => "拼·输入",
+    pub(crate) fn status_label(self) -> String {
+        let mut label = match self.language {
+            InputLanguage::Unknown if self.composing => String::new(),
+            InputLanguage::Unknown => tr("ime.unknown"),
+            InputLanguage::English => tr("ime.english"),
+            InputLanguage::Chinese => tr("ime.chinese"),
+            InputLanguage::Japanese => tr("ime.japanese"),
+            InputLanguage::Korean => tr("ime.korean"),
+        };
+        if self.inferred {
+            label = tr_fmt!("ime.last_input", language => label);
         }
+        let mut add = |part: &str| {
+            if !label.is_empty() {
+                label.push_str(" · ");
+            }
+            label.push_str(part);
+        };
+        if let Some(engine) = self.method.engine_label() {
+            add(&engine);
+        }
+        if self.composing {
+            add(&tr("ime.composing"));
+        }
+        if self.is_caps_lock() {
+            add(&tr("ime.caps_lock"));
+        } else if self.case == CaseState::ShiftUpper {
+            add("Shift");
+        }
+        label
     }
 
     /// Thickened vertical caret shaft width calibrated to input method and case state.
@@ -386,27 +341,33 @@ impl CaretModality {
         }
     }
 
-    /// Unified above-caret indicator badge dimensions `(width, height)` for the
-    /// active input method and letter-case state (`None` composing -> slim accent
-    /// cap; idle/uppercase -> non-clipping readable pill above the caret).
+    /// Fit the language and optional modifier without occupying the previous line.
     #[must_use]
     pub(crate) fn above_badge_size(self) -> (f32, f32) {
-        match self.tag_label() {
-            None => (10.0, 3.0),
-            Some("A") => (14.0, 12.0),
-            Some("拼" | "双" | "五" | "注" | "仓" | "中" | "あ" | "한") => (16.0, 12.0),
-            Some("en" | "EN") => (19.0, 12.0),
-            Some("⇧A") => (22.0, 12.0),
-            Some("拼⇧" | "双⇧" | "五⇧" | "注⇧" | "仓⇧" | "中⇧" | "あ⇧" | "한⇧") => {
-                (24.0, 12.0)
-            }
-            Some("CAPS" | "Rime") => (28.0, 12.0),
-            Some("拼·A" | "双·A" | "五·A" | "注·A" | "仓·A" | "中·A" | "あ·A" | "한·A") => {
-                (30.0, 12.0)
-            }
-            Some("Rime⇧" | "Rime·A") => (38.0, 12.0),
-            Some(_) => (28.0, 12.0),
+        if self.composing {
+            return if self.is_caps_lock() {
+                (14.0, 12.0)
+            } else if self.is_shift_or_upper_preedit() {
+                (22.0, 12.0)
+            } else {
+                (10.0, 3.0)
+            };
         }
+        let width = if crate::i18n::current_locale() == crate::i18n::ENGLISH {
+            22.0
+        } else {
+            18.0
+        };
+        let width = if self.inferred { width + 6.0 } else { width };
+        (
+            width
+                + if self.case == CaseState::Lower {
+                    0.0
+                } else {
+                    10.0
+                },
+            11.0,
+        )
     }
 
     /// Caret vertical bar color calibrated to Pica's monochrome-ink + single-accent
@@ -558,12 +519,14 @@ pub(crate) fn resolve_preedit_caret(
 #[derive(Default)]
 pub(crate) struct InputModalityTracker {
     method: InputMethodKind,
+    reported: InputLanguage,
+    last_input: InputLanguage,
     caps_lock: bool,
     shift_held: bool,
 }
 
 impl InputModalityTracker {
-    /// Creates a fresh tracker defaulting to unknown input source (displayed as `en`).
+    /// Creates a fresh tracker without assuming a keyboard layout.
     #[must_use]
     pub(crate) fn new() -> Self {
         Self::default()
@@ -574,7 +537,9 @@ impl InputModalityTracker {
         if focused {
             false
         } else {
-            self.sync_shift(false)
+            let changed = self.last_input != InputLanguage::Unknown;
+            self.last_input = InputLanguage::Unknown;
+            self.sync_shift(false) || changed
         }
     }
 
@@ -591,8 +556,16 @@ impl InputModalityTracker {
         } else {
             CaseState::Lower
         };
+        let inferred =
+            self.reported == InputLanguage::Unknown && self.last_input != InputLanguage::Unknown;
         CaretModality {
             method: self.method,
+            language: if inferred {
+                self.last_input
+            } else {
+                self.reported
+            },
+            inferred,
             case,
             composing,
             preedit_uppercase,
@@ -647,66 +620,62 @@ impl InputModalityTracker {
         changed
     }
 
-    /// Records a non-empty IME preedit update, latching the matching CJK family
-    /// while preserving a more specific engine detected from the OS (e.g. Rime/Wubi).
+    /// Use actual input only on hosts that cannot report a conversion mode.
+    /// Digits, punctuation and romanized preedit do not identify a language.
+    fn observe(&mut self, text: &str, direct: bool) -> bool {
+        use InputLanguage as Lang;
+        if self.reported != Lang::Unknown || text.is_empty() {
+            return false;
+        }
+        let mut observed = Lang::Unknown;
+        for ch in text.chars() {
+            match ch {
+                '\u{3041}'..='\u{3096}' | '\u{30A1}'..='\u{30FA}' => {
+                    observed = Lang::Japanese;
+                    break;
+                }
+                '\u{AC00}'..='\u{D7AF}' | '\u{1100}'..='\u{11FF}' => {
+                    observed = Lang::Korean;
+                    break;
+                }
+                '\u{3400}'..='\u{4DBF}' | '\u{4E00}'..='\u{9FFF}' | '\u{F900}'..='\u{FAFF}' => {
+                    observed = if self.method == InputMethodKind::Japanese {
+                        Lang::Japanese
+                    } else {
+                        Lang::Chinese
+                    };
+                }
+                _ if direct && ch.is_ascii_alphabetic() && observed == Lang::Unknown => {
+                    observed = Lang::English;
+                }
+                _ => {}
+            }
+        }
+        if observed == Lang::Unknown || self.last_input == observed {
+            return false;
+        }
+        self.last_input = observed;
+        true
+    }
+
     pub(crate) fn on_ime_preedit(&mut self, text: &str) -> bool {
-        let before = self.method;
-        if !text.is_empty() {
-            if text.chars().any(is_japanese_kana) {
-                self.method = InputMethodKind::Japanese;
-            } else if text.chars().any(is_korean_hangul) {
-                self.method = InputMethodKind::Korean;
-            } else if !self.method.is_cjk()
-                && (text.chars().any(is_cjk_or_fullwidth_char)
-                    || text.chars().any(|c| c.is_ascii_alphabetic()))
-            {
-                self.method = InputMethodKind::Pinyin;
-            }
-        }
-        self.method != before
+        self.observe(text, false)
     }
 
-    /// Records an IME commit event, updating CJK vs English heuristics.
     pub(crate) fn on_ime_commit(&mut self, text: &str, was_composing: bool) -> bool {
-        let before = self.method;
-        if text.chars().any(is_japanese_kana) {
-            self.method = InputMethodKind::Japanese;
-        } else if text.chars().any(is_korean_hangul) {
-            self.method = InputMethodKind::Korean;
-        } else if text.chars().any(is_cjk_or_fullwidth_char) {
-            if !self.method.is_cjk() {
-                self.method = InputMethodKind::Pinyin;
-            }
-        } else if !was_composing && text.chars().any(is_unambiguous_ascii_input) {
-            self.method = InputMethodKind::English;
-        }
-        self.method != before
+        self.observe(text, !was_composing)
     }
 
-    /// Records a direct non-IME `Key::Text` character press.
     pub(crate) fn on_key_text(&mut self, text: &str) -> bool {
-        let before = self.method;
-        if text.chars().any(is_japanese_kana) {
-            self.method = InputMethodKind::Japanese;
-        } else if text.chars().any(is_korean_hangul) {
-            self.method = InputMethodKind::Korean;
-        } else if text.chars().any(is_cjk_or_fullwidth_char) {
-            if !self.method.is_cjk() {
-                self.method = InputMethodKind::Pinyin;
-            }
-        } else if text.chars().any(is_unambiguous_ascii_input) {
-            self.method = InputMethodKind::English;
-        }
-        self.method != before
+        self.observe(text, true)
     }
 
-    /// Applies an authoritative OS input-source snapshot delivered by Rune `#11131`.
+    /// Every source change supersedes previous per-window evidence, even if
+    /// the new source does not expose its internal English/native toggle.
     pub(crate) fn apply_os_source(&mut self, source: &InputSource) -> bool {
-        let before = self.method;
-        let kind = classify_input_source(source);
-        if kind != InputMethodKind::Unknown {
-            self.method = kind;
-        }
-        self.method != before
+        let before = self.modality(None);
+        (self.method, self.reported) = classify_input_source(source);
+        self.last_input = InputLanguage::Unknown;
+        self.modality(None) != before
     }
 }

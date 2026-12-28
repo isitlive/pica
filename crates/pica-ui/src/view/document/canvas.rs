@@ -599,8 +599,12 @@ fn document_view_inner(
         .min_w(0.0)
         .min_h(0.0);
     doc_col = doc_col.child(scroll_pane_el);
-    if let Some(badge) = crate::view::editor_ime_corner_badge(is_focused_pane, state.window, theme)
-    {
+    if let Some(badge) = crate::view::editor_ime_corner_badge(
+        is_focused_pane && !projection.is_read_only(),
+        state.window,
+        theme,
+        editor_pane_w,
+    ) {
         doc_col = doc_col.child(badge);
     }
     doc_col

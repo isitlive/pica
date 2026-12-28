@@ -145,7 +145,7 @@ pub(crate) struct StatusBarProps {
     pub feishu_status: Option<FeishuSyncBadge>,
     /// Active target readout (editor cursor/projection, PDF page/zoom, or Media kind).
     pub target: Option<ActiveTargetStatus>,
-    /// Active editor input-method & case modality (`EN` / `CAPS` / `拼` / `拼·A` / `Rime`).
+    /// Active input language, engine and modifiers.
     pub input_modality: Option<crate::input_modality::CaretModality>,
 }
 
@@ -308,22 +308,23 @@ pub(crate) fn status_bar_view<S: 'static>(
     if let Some(modality) = props.input_modality {
         let color = if modality.is_cjk() || modality.composing {
             theme.accent
-        } else if modality.is_caps_lock() {
-            theme.strong
         } else {
-            theme.muted
+            theme.strong
         };
+        let label = modality.status_label();
         bar = bar.child(
-            text(modality.status_label())
+            text(label.clone())
                 .key(STATUS_INPUT_MODALITY_KEY)
-                .font(if modality.is_cjk() || modality.is_caps_lock() {
+                .label(label.clone())
+                .help(label)
+                .font(if compact {
                     theme.caption_strong
                 } else {
-                    theme.mono_xs
+                    theme.ui_strong
                 })
                 .color(color)
-                .single_line()
-                .shrink_by(0.0),
+                .min_w(0.0)
+                .truncate(),
         );
     }
 

@@ -13,7 +13,7 @@ Pica lets you switch between three views on the exact same `.md` buffer without 
 - **Spec-faithful Markdown**: CommonMark **652/652** compliant, with GFM task lists, strikethrough, autolinks, collapsible YAML/TOML Frontmatter, `==highlight==`, super/subscript, callouts, and footnotes.
 - **Smart pairing & IME protection**: Selecting text and pressing `*`, `~`, `=`, `$`, `` ` ``, or paired Latin/CJK quotes wraps the selection cleanly; auto-pairing freezes during active CJK IME composition (Preedit) so pinyin segmentation is never interrupted.
 - **Zero-jitter left-margin source line rail & heading badges**: Live and Reading modes offer `Off / FocusHover / SubtleAlways` read-only source line numbers (exact `0px` horizontal jitter, narrow-split backoff, click-to-copy `file:line`) plus configurable heading badge placement (`Trailing / MergedMargin / Hidden`).
-- **Configurable IME & Caps Lock indicator**: Choose display mode (`Off / OnSwitch / Always`) and placement (`Caret / Corner`) in **Settings → Editor**; hides immediately on window/editor blur, and `OnSwitch` auto-hides after ~2.5s.
+- **Input language and Caps Lock**  Look above the caret for EN or ZH. The status bar identifies the engine and modifiers when available. A question mark means the system did not report the mode. EN? or ZH? indicates only the last input. In **Settings → Editor**, choose Off, On switch or Always and a position near the caret or in the corner. Tight line spacing uses the corner. Switch indicators hide after about 2.5 seconds. The editor indicator hides on blur.
 - **Large document virtualization**: Documents over 64 blocks switch automatically to viewport-windowed virtual rows; over 2,048 blocks use sampled off-screen height estimates for instant jumping.
 
 ---

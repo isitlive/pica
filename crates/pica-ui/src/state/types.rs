@@ -232,11 +232,8 @@ pub(crate) struct WindowState {
     pub(super) composition: Option<Composition>,
     /// Observed keyboard / IME modality (`En` / `中` / `A` / composing) for the caret.
     pub(crate) input_modality: crate::input_modality::InputModalityTracker,
-    /// Last observed `(method, case)` pair used to arm `OnSwitch` transient visibility (#582).
-    pub(crate) last_observed_modality: Option<(
-        crate::input_modality::InputMethodKind,
-        crate::input_modality::CaseState,
-    )>,
+    /// Last input mode without preedit, used to arm the switch indicator.
+    pub(crate) last_observed_modality: Option<crate::input_modality::CaretModality>,
     /// Rune clock deadline until which `ImeIndicatorMode::OnSwitch` remains visible (#582).
     pub(crate) ime_indicator_visible_until: Option<f64>,
     /// Set when Pica cancels an active IME composition internally (blur, tab/split switch, Esc)
@@ -573,7 +570,7 @@ impl WindowState {
         }
     }
 
-    /// Tracks `(method, case)` transitions for `ImeIndicatorMode::OnSwitch` (~2.5s window)
+    /// Tracks input source, language and case transitions for `ImeIndicatorMode::OnSwitch` (~2.5s window)
     /// and schedules wakeups for clean auto-hide (#582).
     pub(crate) fn sync_ime_indicator_transient(
         &mut self,
@@ -581,8 +578,9 @@ impl WindowState {
         tx: Option<&mut rune::Tx>,
     ) -> bool {
         const ON_SWITCH_VISIBLE_SECS: f64 = 2.5;
-        let modality = self.caret_modality();
-        let sig = (modality.effective_method(), modality.case);
+        // Beginning or updating a preedit is not a mode switch. A host
+        // confirming a previously inferred mode is meaningful to the user.
+        let sig = self.input_modality.modality(None);
         let mut changed = false;
         match self.last_observed_modality {
             Some(prev) if prev != sig => {

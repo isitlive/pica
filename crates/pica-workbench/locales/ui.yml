@@ -1335,6 +1335,68 @@ review:
     en: "No Agent changes are waiting for review."
     zh-CN: "没有等待审阅的 Agent 更改。"
 
+ime:
+  short_english:
+    en: "EN"
+    zh-CN: "英"
+  short_chinese:
+    en: "ZH"
+    zh-CN: "中"
+  short_japanese:
+    en: "JA"
+    zh-CN: "日"
+  short_korean:
+    en: "KO"
+    zh-CN: "韩"
+  english:
+    en: "English"
+    zh-CN: "英文"
+  chinese:
+    en: "Chinese"
+    zh-CN: "中文"
+  japanese:
+    en: "Japanese"
+    zh-CN: "日文"
+  korean:
+    en: "Korean"
+    zh-CN: "韩文"
+  pinyin:
+    en: "Pinyin"
+    zh-CN: "拼音"
+  sogou:
+    en: "Sogou"
+    zh-CN: "搜狗"
+  baidu:
+    en: "Baidu"
+    zh-CN: "百度"
+  wetype:
+    en: "WeType"
+    zh-CN: "微信输入法"
+  shuangpin:
+    en: "Double Pinyin"
+    zh-CN: "双拼"
+  wubi:
+    en: "Wubi"
+    zh-CN: "五笔"
+  zhuyin:
+    en: "Zhuyin"
+    zh-CN: "注音"
+  cangjie:
+    en: "Cangjie"
+    zh-CN: "仓颉"
+  unknown:
+    en: "Mode unknown"
+    zh-CN: "模式未知"
+  last_input:
+    en: "Last input %{language}"
+    zh-CN: "上次输入%{language}"
+  composing:
+    en: "Composing"
+    zh-CN: "组词中"
+  caps_lock:
+    en: "Caps Lock"
+    zh-CN: "大写锁定"
+
 status:
   position:
     en: "Ln %{line}, Col %{column}"
@@ -2202,8 +2264,8 @@ settings:
     en: "Input method & Caps Lock indicator"
     zh-CN: "输入法与大写锁定指示器"
   ime_indicator_mode_description:
-    en: "Displays active input source and Caps Lock state while Pica's editor is focused, and hides automatically when unfocused."
-    zh-CN: "在 Pica 编辑器获焦时显示当前输入法与大写锁定状态，窗口失焦后自动隐藏，不干扰系统候选框。"
+    en: "Shows the input language and Caps Lock while editing. A question mark means the system did not report a mode. The status bar shows the last input when available."
+    zh-CN: "编辑时显示中英文等输入模式和大写锁定。问号表示系统未报告当前模式，状态栏会注明最近输入的语言。"
   ime_indicator_off:
     en: "Off"
     zh-CN: "关闭"
