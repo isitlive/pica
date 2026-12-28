@@ -246,7 +246,6 @@ impl<S: TextSource + ?Sized> Parser<'_, S> {
                 let body_str = sub(rest, MATH_FENCE, trimmed_end - 2);
                 if !is_blank(body_str) && !body_str.contains("\\]") {
                     self.close_unmatched();
-                    let clean = self.line_clean;
                     let mut children = self.take_lead();
                     push_tokens(&mut children, sub(cur.text, self.mark, cur.next_nonspace));
                     push_role(
@@ -265,8 +264,9 @@ impl<S: TextSource + ?Sized> Parser<'_, S> {
                     push_tokens(&mut children, sub(rest, trimmed_end, rest.len()));
                     push_tokens(&mut children, cur.eol);
                     cur.advance_to_end();
-                    let green = GreenNode::new(SyntaxKind::MathBlock, NodeFlags::empty(), children);
-                    self.append(green, BlockReferences::default(), clean);
+                    // A matched paragraph cannot own a complete block. Finish it
+                    // first, just as for a heading interrupting a paragraph.
+                    self.push_leaf(node(SyntaxKind::MathBlock, children));
                     return Step::LineDone;
                 }
             }
