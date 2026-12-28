@@ -326,7 +326,7 @@ impl ResourceTabState {
                 } else {
                     match &self.decoded_image {
                         Some(img) if img.error().is_some() => Some("resource.image_failed"),
-                        Some(img) if img.is_ready() => None,
+                        Some(img) if img.size().is_some() => None,
                         _ => Some("resource.image_loading"),
                     }
                 }
@@ -505,9 +505,11 @@ impl ResourceTabState {
             tx.instant();
             changed = true;
         }
+        // Decoded dimensions and pixels can be available before Rune has
+        // a GPU uploader (including for the entire life of a CPU window).
         if !self.image_ready_reported
             && let Some(img) = &self.decoded_image
-            && (img.is_ready() || img.error().is_some())
+            && (img.size().is_some() || img.error().is_some())
         {
             self.image_ready_reported = true;
             tx.instant();
@@ -519,7 +521,7 @@ impl ResourceTabState {
                 // working preview if a higher-resolution decode failed.
                 if next.error().is_some() {
                     self.pending_raster = None;
-                } else if next.is_ready() {
+                } else if next.size().is_some() {
                     self.decoded_image = self.pending_raster.take();
                     tx.instant();
                     changed = true;
@@ -527,6 +529,12 @@ impl ResourceTabState {
             }
             // Rune's stage also handles gestures and its own zoom controls.
             self.request_image_resolution();
+            if tx.window_visible()
+                && (self.pending_raster.is_some()
+                    || (self.decoded_image.is_some() && !self.image_ready_reported))
+            {
+                tx.wake_after(MEDIA_POLL_INTERVAL);
+            }
         }
         if let Some(clip) = &self.audio_clip_player
             && !clip.take_events().is_empty()

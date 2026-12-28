@@ -214,7 +214,7 @@ impl ResourceTabState {
             1.0,
             rune::ImageLimits::new().with_stream_animations_over(8 * 1024 * 1024),
         );
-        if self.decoded_image.as_ref().is_some_and(Image::is_ready) {
+        if self.decoded_image.as_ref().and_then(Image::size).is_some() {
             self.pending_raster = Some(next);
         } else {
             self.decoded_image = Some(next);

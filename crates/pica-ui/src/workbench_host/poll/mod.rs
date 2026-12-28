@@ -454,6 +454,9 @@ pub(super) fn poll_islands_and_scroll(
         };
         tx.wake_at((scroll_settle_deadline + 0.005).min(periodic_due));
     }
+    if tx.window_visible() && state.app.islands.media.has_pending_image_decode() {
+        tx.wake_after(Duration::from_millis(33));
+    }
     if state.app.islands.media.has_active_player() && tx.window_visible() {
         let any_focused = state.windows.values().any(|w| w.window_focused);
         let cadence = if any_focused { 1.0 / 30.0 } else { 1.0 / 15.0 };

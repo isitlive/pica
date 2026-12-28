@@ -299,7 +299,7 @@ pub(super) fn image_body<S: 'static>(
                 on_action,
             );
         }
-        let Some(natural) = state.raster_natural_size().filter(|_| img.is_ready()) else {
+        let Some(natural) = state.raster_natural_size().filter(|_| img.size().is_some()) else {
             return loading_body(kp, theme, kit, tr("resource.image_loading"));
         };
         (natural, img.pixels())

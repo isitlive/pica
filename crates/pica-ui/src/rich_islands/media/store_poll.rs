@@ -71,9 +71,9 @@ impl MediaIslandStore {
                         source_bytes,
                         static_fallback,
                     } => {
-                        if !image.is_ready() {
-                            in_flight_decodes = in_flight_decodes.saturating_add(1);
-                        } else if let Some(error) = image.error() {
+                        // A CPU renderer can draw decoded pixels while Rune is
+                        // still deferring GPU upload and Image::is_ready().
+                        if let Some(error) = image.error() {
                             if !*static_fallback && let Some(bytes) = source_bytes.take() {
                                 static_retries.push((key.clone(), bytes, entry_size_pt, false));
                             } else {
@@ -107,6 +107,8 @@ impl MediaIslandStore {
                                     },
                                 ));
                             }
+                        } else {
+                            in_flight_decodes = in_flight_decodes.saturating_add(1);
                         }
                     }
                     EntryState::RasterizingSvg => {
@@ -166,9 +168,7 @@ impl MediaIslandStore {
                         source_bytes,
                         static_fallback,
                     }) => {
-                        if !image.is_ready() {
-                            in_flight_decodes = in_flight_decodes.saturating_add(1);
-                        } else if image.error().is_some() {
+                        if image.error().is_some() {
                             if !*static_fallback && let Some(bytes) = source_bytes.take() {
                                 static_retries.push((key.clone(), bytes, entry_size_pt, true));
                             } else {
@@ -197,6 +197,8 @@ impl MediaIslandStore {
                                 ));
                                 cleared_upgrades.push(key.clone());
                             }
+                        } else {
+                            in_flight_decodes = in_flight_decodes.saturating_add(1);
                         }
                     }
                     Some(UpgradeState::RasterizingSvg) => {
@@ -534,6 +536,14 @@ impl MediaIslandStore {
             Some(MediaSlot::PlayerReady { player, .. }) => Some(player),
             _ => None,
         }
+    }
+
+    /// Rune can defer the cache waker until a GPU uploader becomes available.
+    pub(crate) fn has_pending_image_decode(&self) -> bool {
+        lock(&self.shared.inner).slots.values().any(|entry| {
+            matches!(entry.state, EntryState::DecodingImage { .. })
+                || matches!(entry.upgrade, Some(UpgradeState::DecodingImage { .. }))
+        })
     }
 
     /// Returns `true` when every slot has settled (`ImageReady`, `PlayerReady`, or `Failed`).

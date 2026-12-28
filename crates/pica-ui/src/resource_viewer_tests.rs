@@ -761,7 +761,7 @@ fn poll_reports_change_when_decoded_image_becomes_ready() {
         t += 0.016;
         let changed = tab.poll(t, &mut tx);
         if tab.kind() == &ResourceKind::Image
-            && tab.decoded_image.as_ref().is_some_and(Image::is_ready)
+            && tab.decoded_image.as_ref().and_then(Image::size).is_some()
             && (changed || tab.image_ready_reported)
         {
             reported_ready = true;
