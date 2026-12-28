@@ -713,12 +713,20 @@ pub(crate) fn mix_surface(base: Color, tint: Color, weight: f32) -> Color {
     }
 }
 
+/// `El::data` marker attached to floating overlay surfaces so document pointer
+/// hit-testing never leaks presses through floating cards/pills onto leaves below.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct OpaqueFloatingSurface;
+
 /// Applies an opaque elevated surface, 1px hairline border, and restrained shadow
 /// to floating overlays with zero glassmorphism (#583).
 #[must_use]
 pub(crate) fn frosted_surface(element: El, theme: WorkbenchTheme, radius: f32) -> El {
     crate::elevation::apply_elevation(
-        element.fill(theme.raised).radius(radius),
+        element
+            .data(OpaqueFloatingSurface)
+            .fill(theme.raised)
+            .radius(radius),
         crate::elevation::ElevationLevel::Floating,
         theme.dark,
     )

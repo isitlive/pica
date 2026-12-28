@@ -451,6 +451,68 @@ fn selection_actions_share_shortcuts_and_respect_read_only_mode() {
 }
 
 #[test]
+fn selection_bar_real_mouse_press_hold_and_release_executes_actions() {
+    let md = "# Title\n\n第一行背景文字\n\n第二行背景文字\n\n探索率与奖励\n\n第四行背景文字\n";
+    let mut rt = TestWorkbench::new()
+        .with_file("note.md", md)
+        .open_markdown("note.md")
+        .boot((1240.0, 800.0), true);
+    let id = rt.active_doc();
+    let target_start = md.find("探索率").expect("target phrase present");
+    let target_end = target_start + "探索率".len();
+
+    let real_pointer_click = |rt: &mut crate::test_support::TestRuntime, key: &str| {
+        rt.pointer_press_hold_release(key, 3, |rt| {
+            assert!(
+                rt.has_key("selection-formatting-bar"),
+                "selection bar must not disappear on pointer_down of {key}"
+            );
+        });
+    };
+
+    rt.select_range(target_start..target_end);
+    rt.settle();
+    real_pointer_click(&mut rt, "selection-bold");
+    assert!(
+        rt.doc_text(id).contains("**探索率**与奖励"),
+        "expected bold wrap after real click, got: {:?}",
+        rt.doc_text(id)
+    );
+
+    rt.press_cmd('z');
+    rt.settle();
+    rt.select_range(target_start..target_end);
+    rt.settle();
+    real_pointer_click(&mut rt, "selection-headings-toggle");
+    assert!(rt.has_key("format-h2"));
+    real_pointer_click(&mut rt, "format-h2");
+    assert!(
+        rt.doc_text(id).contains("## 探索率与奖励"),
+        "expected H2 after real click, got: {:?}",
+        rt.doc_text(id)
+    );
+    assert!(!rt.has_key("format-h2"));
+
+    rt.press_cmd('z');
+    rt.settle();
+    rt.select_range(target_start..target_end);
+    rt.settle();
+    real_pointer_click(&mut rt, "selection-search");
+    assert_eq!(rt.main_win().search_host.search().query(), "探索率");
+    assert!(
+        !rt.has_key("selection-formatting-bar"),
+        "selection bar must hide when focus leaves editor for workspace search"
+    );
+
+    rt.focus_editor();
+    rt.select_range(target_start..target_end);
+    rt.settle();
+    real_pointer_click(&mut rt, "selection-agent-prepare");
+    assert!(rt.main_win().agent_draft.is_some());
+    assert!(rt.has_key("agent-draft"));
+}
+
+#[test]
 fn single_file_statistics_never_scan_sibling_notes() {
     let mut rt = TestWorkbench::new()
         .with_files(&[("one.md", "# Only this note"), ("private.md", "# Private")])

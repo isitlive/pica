@@ -312,6 +312,9 @@ fn classify_pick(picks: &[Picked], is_drag: bool) -> PickOutcome {
     let mut pane_prefix = String::new();
     let mut hinted_block = None;
     for pick in picks {
+        if !is_drag && pick.data::<crate::theme::OpaqueFloatingSurface>().is_some() {
+            return PickOutcome::Opaque;
+        }
         let Some(key) = pick.key() else {
             continue;
         };
@@ -391,6 +394,7 @@ pub(super) fn apply_resolved_hit(
                 window.window.pointer_anchor = Some(hit);
             }
             let prefix = window.window.active_pane_key_prefix();
+            window.window.selection_format_open = false;
             if *clicks >= 3 {
                 window.select_block_at(hit);
                 if armed && let Some(range) = window.block_range_at(hit) {

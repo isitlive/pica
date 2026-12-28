@@ -233,25 +233,28 @@ pub(crate) fn drag_lifecycle_for_pane(
 }
 
 pub(crate) fn finish_drag_gesture(state: &mut WorkbenchState, key: &str, tx: &mut Tx) {
-    let reveal_changed = state
+    let needs_view = state
         .route(key, |window| {
             let prev_frozen = window.window.pointer_reveal_frozen.take();
             window.window.clear_pointer_gesture();
-            let Some(prev) = prev_frozen else {
-                return false;
-            };
-            let new_reveal = window
+            let active_pane = window
                 .active_document()
-                .and_then(|id| window.document_and_pane(id))
-                .map(|(_, pane)| {
-                    let policy = window.projection().unwrap_or(ProjectionPolicy::RawSource);
-                    crate::document::effective_reveal_ranges(pane, policy, None)
-                })
-                .unwrap_or_default();
-            prev != new_reveal
+                .and_then(|id| window.document_and_pane(id));
+            let has_selection =
+                active_pane.is_some_and(|(_, pane)| !pane.selections().primary().is_empty());
+            let reveal_changed = prev_frozen.is_some_and(|prev| {
+                let new_reveal = active_pane
+                    .map(|(_, pane)| {
+                        let policy = window.projection().unwrap_or(ProjectionPolicy::RawSource);
+                        crate::document::effective_reveal_ranges(pane, policy, None)
+                    })
+                    .unwrap_or_default();
+                prev != new_reveal
+            });
+            reveal_changed || has_selection
         })
         .unwrap_or(false);
-    if reveal_changed {
+    if needs_view {
         tx.instant();
     } else {
         tx.live_only();
@@ -376,7 +379,8 @@ pub(crate) fn split_pane_prefix(key: &str) -> (&str, &str) {
 #[must_use]
 pub(crate) fn is_overlay_above_drag(key: &str) -> bool {
     let (_, base) = split_pane_prefix(key);
-    "find- toast- command-palette quick-open definition-popover code-lang-popover"
+    "find- toast- command-palette quick-open definition-popover code-lang-popover \
+     selection-formatting-bar selection- agent-draft task-center-"
         .split_ascii_whitespace()
         .any(|p| base.starts_with(p))
         || "-scrim -popover -menu -dialog -modal -backdrop"
@@ -397,7 +401,8 @@ pub(crate) fn is_opaque_above_leaf(key: &str) -> bool {
         agent-conflict- agent-cow- agent-staged- rich-obj- task-checkbox- rich-table- \
         table- diag-squiggle- spell-quickfix- media- rich-media- frontmatter- find- toast- \
         image-resize- callout- style-studio- mermaid- custom-syntax- oversized-notice- \
-        outline-inspector inspector-content actions-panel command-palette quick-open";
+        outline-inspector inspector-content actions-panel command-palette quick-open \
+        selection-formatting-bar selection- format- task-center- live-task-card- agent-draft";
     let (_, base) = split_pane_prefix(key);
     PREFIXES
         .split_ascii_whitespace()

@@ -118,7 +118,7 @@ pub(crate) fn run(s: &mut WorkbenchState, k: &str, cmd: Cmd, tx: &mut Tx) {
         return;
     }
     tx.focus(s.active_editor_key(k), false);
-    if let Some(effect) = commands::execute(s, tx, cmd) {
+    if let Some(effect) = commands::execute_in(s, k, tx, cmd) {
         crate::workbench_host::dispatch_command_effect(s, k, effect, tx);
     }
 }

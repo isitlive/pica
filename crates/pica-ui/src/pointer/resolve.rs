@@ -36,6 +36,9 @@ pub(super) enum LeafHit {
 /// an interactive widget or floating overlay sits visually above it.
 pub(super) fn pick_target_leaf(picks: &[Picked]) -> Option<(String, LeafHit)> {
     for pick in picks {
+        if pick.data::<crate::theme::OpaqueFloatingSurface>().is_some() {
+            return None;
+        }
         let Some(key) = pick.key() else {
             continue;
         };

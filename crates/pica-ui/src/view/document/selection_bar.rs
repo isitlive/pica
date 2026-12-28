@@ -62,6 +62,7 @@ pub(crate) fn mount_selection_bar(
         || window.syntax_studio.is_open()
         || window.find.is_open()
         || window.agent_draft.is_some()
+        || window.pointer_pressing
         || !matches!(
             crate::workbench_chrome::effective_surface(window),
             crate::workbench_host::ActiveSurface::Document
@@ -83,6 +84,10 @@ pub(crate) fn mount_selection_bar(
         return;
     }
     let is_read_only = pane.projection().is_read_only();
+    let is_workspace = window.sub.session_mode.is_workspace();
+    if (is_read_only && !is_workspace) || (!is_read_only && !window.editor_focused) {
+        return;
+    }
     let selection = pane.selections().primary();
     if selection.is_empty() {
         return;
@@ -133,6 +138,7 @@ pub(crate) fn mount_selection_bar(
     let agent_range = sel_range.clone();
     let agent_btn = button_base("selection-agent-prepare", tr("desk.prepare"), theme)
         .help(tr("desk.handoff"))
+        .preserve_focus_on_press(true)
         .h(26.0)
         .px(7.0)
         .center()
@@ -231,15 +237,17 @@ pub(crate) fn mount_selection_bar(
             .child(heading_btn)
             .child(el().w(1.0).h(16.0).mx(2.0).fill(theme.rule.alpha(0.6)));
     }
-    main_row = main_row
-        .child(cmd_btn(
-            "selection-comment",
-            &ICON_COMMENT,
-            tr("menu.add_comment"),
-            Cmd::AddComment,
-        ))
-        .child(search_btn)
-        .children((!is_read_only).then_some(agent_btn));
+    if is_workspace {
+        main_row = main_row
+            .child(cmd_btn(
+                "selection-comment",
+                &ICON_COMMENT,
+                tr("menu.add_comment"),
+                Cmd::AddComment,
+            ))
+            .child(search_btn);
+    }
+    main_row = main_row.children((!is_read_only).then_some(agent_btn));
 
     let mut content = col().gap(2.0).child(main_row);
     if headings_open {
@@ -283,13 +291,17 @@ pub(crate) fn mount_selection_bar(
         content = content.child(h_row);
     }
 
-    let anchor = if is_read_only {
-        crate::view::EDITOR_KEY
+    let (anchor, gap) = if is_read_only {
+        (window.active_editor_key(), 8.0)
     } else {
-        crate::view::EDITOR_CARET
+        (crate::view::EDITOR_CARET.to_owned(), 16.0)
     };
-    let card = frosted_surface(content.key("selection-formatting-bar"), theme, 8.0)
-        .anchored_fit(anchor, rune::Side::Top, rune::Align::Center, 8.0)
+    let card_content = content
+        .key("selection-formatting-bar")
+        .preserve_focus_on_press(true)
+        .on_press(|_s: &mut WorkbenchState, tx: &mut Tx| tx.live_only());
+    let card = frosted_surface(card_content, theme, 8.0)
+        .anchored_fit(anchor, rune::Side::Top, rune::Align::Center, gap)
         .anchored_margin(8.0);
     overlays.push(card);
 }

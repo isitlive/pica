@@ -766,6 +766,24 @@ impl TestRuntime {
         self.rt.frame(FRAME_DT);
     }
 
+    pub(crate) fn pointer_press_hold_release(
+        &mut self,
+        key: &str,
+        hold_frames: usize,
+        mut while_held: impl FnMut(&mut Self),
+    ) {
+        let (x, y) = self
+            .rt
+            .find(key)
+            .unwrap_or_else(|| panic!("missing pointer target {key:?}"));
+        self.rt.pointer_move(x, y);
+        self.rt.pointer_down(x, y);
+        self.settle_frames(hold_frames);
+        while_held(self);
+        self.rt.pointer_up(x, y);
+        self.settle();
+    }
+
     pub(crate) fn press(&mut self, event: KeyEvent) {
         self.rt.key(event);
         self.rt.frame(FRAME_DT);
