@@ -374,8 +374,8 @@ impl WindowViewMut<'_> {
             prev_same.as_ref().map(|(_, c)| *c),
         );
         self.window.caret_affinity = None;
-        self.window.input_modality.on_ime_preedit(&text);
         self.window.caret_blink_visible = true;
+        self.window.release_ime_badge();
         self.window.composition = Some(Composition {
             document: id,
             pane: pane_id,
@@ -408,12 +408,13 @@ impl WindowViewMut<'_> {
         if self.window.pointer_pressing || self.window.pointer_drag_scroll.is_some() {
             self.window.clear_pointer_gesture();
         }
-        let was_composing = self.window.composition.is_some();
         self.clear_composition_state(false);
-        self.window
-            .input_modality
-            .on_ime_commit(&text, was_composing);
-        self.insert_text(&text)
+        let inserted = self.insert_text(&text);
+        if inserted {
+            self.window.release_ime_badge();
+            self.window.input_modality.on_text_input(&text);
+        }
+        inserted
     }
 
     /// Returns ephemeral IME composition text, or `None` when not composing.

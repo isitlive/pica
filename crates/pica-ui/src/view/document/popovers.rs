@@ -291,7 +291,7 @@ pub(in crate::view) fn trailing_caret_element(
         live_fill,
         onscreen,
         modality,
-        show_caret_badges,
+        badge_scale,
         ..
     } = caret
     {
@@ -302,7 +302,7 @@ pub(in crate::view) fn trailing_caret_element(
             &live_fill,
             onscreen,
             modality,
-            show_caret_badges,
+            badge_scale,
         );
         let at = preedit.map_or(0, crate::input_modality::PreeditDisplay::caret_byte);
         el = el.inline(at, slot, bar);

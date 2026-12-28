@@ -39,8 +39,15 @@ impl WindowViewMut<'_> {
         // has observed `pane.marked_range()`, preserving the composition freeze
         // while still clearing transient preedit before committing the text once.
         self.ime_cancel();
+        self.window.release_ime_badge();
         match decision {
-            Some(commands::SmartInput::Edit(tx)) => self.edit(|_, _| Some(tx)),
+            Some(commands::SmartInput::Edit(tx)) => {
+                let inserted = self.edit(|_, _| Some(tx));
+                if inserted {
+                    self.window.input_modality.on_text_input(text);
+                }
+                inserted
+            }
             Some(commands::SmartInput::MoveCaret(at)) => {
                 if let Some(doc) = self.workspace.document_mut(id)
                     && let Some(pane) = doc.pane_mut(pane_id)
