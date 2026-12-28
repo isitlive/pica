@@ -73,7 +73,6 @@ fn modality_tracker_models_input_methods_shift_caps_lock_and_macos_plist() {
         .with_uses_ime(true)
         .with_conversion_mode(InputConversionMode::Native);
     assert!(tracker.apply_os_source(&pinyin));
-    assert!(!tracker.on_ime_preedit("nihao"));
     assert_eq!(tracker.modality(Some("nihao")).tag_label().as_deref(), None);
     assert_eq!(
         tracker.modality(Some("Nihao")).tag_label().as_deref(),
@@ -81,7 +80,7 @@ fn modality_tracker_models_input_methods_shift_caps_lock_and_macos_plist() {
     );
 
     // Committing text and changing case must not replace the language.
-    tracker.on_ime_commit("你好", true);
+    tracker.on_text_input("你好");
     assert_eq!(tracker.modality(None).tag_label().as_deref(), Some("中"));
     tracker.sync_shift(true);
     assert_eq!(tracker.modality(None).tag_label().as_deref(), Some("中⇧"));
@@ -569,7 +568,7 @@ fn ime_indicator_preferences_control_off_on_switch_always_caret_corner_and_blur(
     // Switching to Pinyin updates corner badge live; window blur hides it immediately.
     rt.with_tx(|s, _| {
         let w = s.windows.get_mut(crate::state::MAIN_WINDOW_KEY).unwrap();
-        w.input_modality.on_ime_commit("你好", true);
+        w.input_modality.on_text_input("你好");
     });
     rt.settle();
     assert_eq!(
@@ -609,7 +608,7 @@ fn ime_indicator_preferences_control_off_on_switch_always_caret_corner_and_blur(
     // Direct input after a focus change provides new fallback evidence.
     rt.with_tx(|s, _| {
         let w = s.windows.get_mut(crate::state::MAIN_WINDOW_KEY).unwrap();
-        w.input_modality.on_key_text("a");
+        w.input_modality.on_text_input("a");
         w.sub.last_clock_secs = 10.5;
         assert!(w.sync_ime_indicator_transient(10.5, None));
     });
@@ -799,15 +798,14 @@ fn unreported_modes_do_not_latch_or_guess_a_pinyin_engine() {
         .with_conversion_mode(InputConversionMode::Alphanumeric);
     tracker.apply_os_source(&source);
     assert_eq!(tracker.modality(None).status_label(), "Mode unknown · Rime");
-    assert!(!tracker.on_key_text("1/?!"));
-    assert!(!tracker.on_ime_preedit("xin"));
+    assert!(!tracker.on_text_input("1/?!"));
     assert_eq!(
         tracker.modality(Some("xin")).status_label(),
         "Rime · Composing"
     );
-    assert!(tracker.on_ime_commit("新", true));
+    assert!(tracker.on_text_input("新"));
     assert_eq!(tracker.modality(None).tag_label().as_deref(), Some("ZH?"));
-    assert!(tracker.on_key_text("q"));
+    assert!(tracker.on_text_input("q"));
     assert_eq!(
         tracker.modality(None).status_label(),
         "Last input English · Rime"
@@ -843,7 +841,7 @@ fn keyboard_layout_and_ime_capability_are_not_interchangeable() {
     );
     let mut tracker = InputModalityTracker::new();
     tracker.apply_os_source(&ime);
-    assert!(tracker.on_ime_commit("海", true));
+    assert!(tracker.on_text_input("海"));
     let observed = tracker.modality(None);
     assert_eq!(observed.language, Lang::Chinese);
     assert!(tracker.apply_os_source(&ime.with_conversion_mode(InputConversionMode::Native)));
@@ -858,6 +856,48 @@ fn keyboard_layout_and_ime_capability_are_not_interchangeable() {
             (InputMethodKind::Unknown, Lang::Unknown)
         );
     }
+}
+
+#[test]
+fn ibus_candidates_are_not_a_committed_language_on_cancel() {
+    let _locale = crate::i18n::with_test_locale(crate::i18n::SIMPLIFIED_CHINESE);
+    let mut rt = TestWorkbench::new()
+        .unwatched()
+        .with_file("pinyin.md", "a")
+        .open_markdown("pinyin.md")
+        .boot_ime_app((900.0, 650.0), true);
+    rt.click(EDITOR_KEY);
+    rt.key(KeyEvent::from(Key::End));
+    rt.set_input_source(
+        InputSource::new()
+            .with_source_id("libpinyin")
+            .with_uses_ime(true)
+            .with_language("zh-CN"),
+    );
+    rt.ime(Ime::Enabled);
+    for expected in ["模式未知 · 拼音", "上次输入英文 · 拼音"] {
+        rt.ime(Ime::Preedit("你好".to_owned(), Some((6, 6)), Vec::new()));
+        rt.step();
+        assert_eq!(
+            rt.element("status-input-modality").text.as_deref(),
+            Some("拼音 · 组词中")
+        );
+        rt.ime(Ime::Preedit(String::new(), None, Vec::new()));
+        rt.step();
+        assert_eq!(
+            rt.element("status-input-modality").text.as_deref(),
+            Some(expected)
+        );
+        rt.ime(Ime::Commit("b".to_owned()));
+    }
+    rt.ime(Ime::Commit("你好".to_owned()));
+    rt.step();
+    assert_eq!(
+        rt.element("status-input-modality").text.as_deref(),
+        Some("上次输入中文 · 拼音")
+    );
+    let id = rt.state.active_document().unwrap();
+    assert_eq!(rt.state.document_text(id).as_deref(), Some("abb你好"));
 }
 
 #[test]

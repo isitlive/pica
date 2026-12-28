@@ -556,8 +556,9 @@ impl InputModalityTracker {
         } else {
             CaseState::Lower
         };
-        let inferred =
-            self.reported == InputLanguage::Unknown && self.last_input != InputLanguage::Unknown;
+        let inferred = !composing
+            && self.reported == InputLanguage::Unknown
+            && self.last_input != InputLanguage::Unknown;
         CaretModality {
             method: self.method,
             language: if inferred {
@@ -620,9 +621,9 @@ impl InputModalityTracker {
         changed
     }
 
-    /// Use actual input only on hosts that cannot report a conversion mode.
-    /// Digits, punctuation and romanized preedit do not identify a language.
-    fn observe(&mut self, text: &str, direct: bool) -> bool {
+    /// Only accepted keystrokes and IME commits provide evidence for unreported modes.
+    /// An inline candidate can contain Han characters even when it is later cancelled.
+    pub(crate) fn on_text_input(&mut self, text: &str) -> bool {
         use InputLanguage as Lang;
         if self.reported != Lang::Unknown || text.is_empty() {
             return false;
@@ -645,7 +646,7 @@ impl InputModalityTracker {
                         Lang::Chinese
                     };
                 }
-                _ if direct && ch.is_ascii_alphabetic() && observed == Lang::Unknown => {
+                _ if ch.is_ascii_alphabetic() && observed == Lang::Unknown => {
                     observed = Lang::English;
                 }
                 _ => {}
@@ -656,18 +657,6 @@ impl InputModalityTracker {
         }
         self.last_input = observed;
         true
-    }
-
-    pub(crate) fn on_ime_preedit(&mut self, text: &str) -> bool {
-        self.observe(text, false)
-    }
-
-    pub(crate) fn on_ime_commit(&mut self, text: &str, was_composing: bool) -> bool {
-        self.observe(text, !was_composing)
-    }
-
-    pub(crate) fn on_key_text(&mut self, text: &str) -> bool {
-        self.observe(text, true)
     }
 
     /// Every source change supersedes previous per-window evidence, even if

@@ -221,7 +221,6 @@ fn key_window(state: &mut WindowViewMut<'_>, event: &KeyEvent, tx: &mut Tx) -> b
             // Direct punctuation bypasses during active preedit flow into `smart_insert_text`,
             // which observes `marked_range()` to suppress auto-pairing before clearing preedit.
             Key::Text(t) if !has_mod && !t.is_empty() => {
-                state.window.input_modality.on_key_text(t);
                 let handled = state.smart_insert_text(t);
                 if handled {
                     reveal_after_mutation(state, tx);
@@ -403,7 +402,6 @@ fn key_window(state: &mut WindowViewMut<'_>, event: &KeyEvent, tx: &mut Tx) -> b
     } else {
         match &event.key {
             Key::Text(text) if !has_shortcut_modifier && !text.is_empty() => {
-                state.window.input_modality.on_key_text(text);
                 state.smart_insert_text(text)
             }
             Key::Enter | Key::Backspace | Key::Delete if has_shortcut_modifier => false,
