@@ -96,6 +96,9 @@ pub(super) fn selection_bar(
     let (doc, pane) = window_view.document_and_pane(doc_id)?;
     let selection = pane.selections().primary();
     if selection.is_empty()
+        || window
+            .workspace_hit_highlights(doc_id, None, pane, doc.revision())
+            .is_some()
         || window.pointer_pressing
         || pane.marked_range().is_some()
         || window.find.is_open()
