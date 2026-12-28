@@ -993,6 +993,34 @@ fn only_reported_mode_changes_enlarge_the_badge_and_typing_releases_it() {
 }
 
 #[test]
+fn native_window_blur_hides_the_badge_and_releases_its_scale() {
+    let mut rt = TestWorkbench::new()
+        .with_file("switch.md", "原文")
+        .open_markdown("switch.md")
+        .boot((900.0, 650.0), false);
+    rt.window_focus(true);
+    rt.focus_editor();
+    rt.set_input_source(InputSource::new().with_source_id("keyboard-us"));
+    rt.step();
+    rt.set_input_source(
+        InputSource::new()
+            .with_source_id("pinyin")
+            .with_uses_ime(true)
+            .with_conversion_mode(InputConversionMode::Native),
+    );
+    rt.frame(0.1);
+    assert!(rt.main_win().ime_badge_scale.get() > 1.5);
+    rt.window_focus(false);
+    rt.step();
+    assert!(!rt.has_key(EDITOR_CARET_MODALITY));
+    assert_eq!(rt.main_win().ime_badge_scale.get(), 1.0);
+    rt.window_focus(true);
+    rt.step();
+    assert!(rt.has_key(EDITOR_CARET_MODALITY));
+    assert_eq!(rt.active_text(), "原文");
+}
+
+#[test]
 fn table_cell_badge_tracks_the_caret_across_the_cell_edge_without_taking_focus() {
     let note = "| 地点 | 时间 |\n| --- | --- |\n| 渡口 | 下午 |\n";
     let mut rt = TestWorkbench::new()

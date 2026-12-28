@@ -403,7 +403,6 @@ pub(crate) fn view(state: &WorkbenchState, cx: &mut Cx<WorkbenchState>) -> El {
                     tx.wake_at(now + 0.55);
                 } else {
                     w.ime_indicator_visible_until = None;
-                    w.release_ime_badge();
                     w.caret_blink_visible = true;
                     w.file_menu_open = false;
                     w.clear_pointer_gesture();

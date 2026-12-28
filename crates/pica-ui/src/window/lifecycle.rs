@@ -295,6 +295,11 @@ fn launcher_focus(s: &mut WorkbenchState, focused: bool, tx: &mut Tx) {
     if let Some(w) = s.windows.get_mut(WorkbenchState::event_key(tx)) {
         w.input_modality
             .sync_modifiers(tx.key_modifier_state(), tx.mods());
+        w.window_focused = focused;
+        if !focused {
+            w.ime_indicator_visible_until = None;
+            w.release_ime_badge();
+        }
         let _ = w.input_modality.on_window_focus(focused);
     }
     if !focused {
