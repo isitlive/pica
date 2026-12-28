@@ -242,6 +242,8 @@ pub(crate) struct WindowState {
     /// Set when Pica cancels an active IME composition internally (blur, tab/split switch, Esc)
     /// so a stale `Ime::Commit` flushed later by Rune's `AppComposition` is ignored once.
     pub(crate) ime_cancelled_waiting_reset: bool,
+    /// Pointer stamp for the IBus XIM preedit guard, isolated per window.
+    pub(crate) ibus_preedit: Option<crate::input::IbusPreeditGuard>,
     pub(crate) next_window: u64,
     /// This window's search/outline tasks and their background scheduling.
     pub(crate) search_host: SearchHost,
@@ -447,6 +449,7 @@ impl WindowState {
             ime_badge_scale: rune::Live::new(1.0),
             ime_badge_switched_at: None,
             ime_cancelled_waiting_reset: false,
+            ibus_preedit: crate::input::IbusPreeditGuard::for_session(),
             next_window: 1,
             search_host: SearchHost::new(),
             settings_panel: crate::settings::SettingsPanel::new_with_keybindings(

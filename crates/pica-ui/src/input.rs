@@ -169,6 +169,59 @@ pub fn key(state: &mut WorkbenchState, event: &KeyEvent, tx: &mut Tx) -> bool {
         .unwrap_or(false)
 }
 
+/// The IBus XIM bridge may swallow Escape without notifying the editor. Rune
+/// flushes its cached preedit on window blur and pointer presses. A synthetic
+/// pointer commit has the exact same input stamp as the press.
+#[derive(Clone, Default)]
+pub(crate) struct IbusPreeditGuard(std::sync::Arc<std::sync::Mutex<Option<std::time::Instant>>>);
+
+impl IbusPreeditGuard {
+    // Follow Rune's primary XIM selection. Explicit modifiers (including
+    // @im=none) take precedence over GTK and Qt module hints.
+    fn uses_ibus(modifiers: &str, gtk: &str, qt: &str) -> bool {
+        if !modifiers.trim().is_empty() {
+            return modifiers.trim().split('@').any(|m| m == "im=ibus");
+        }
+        [gtk.trim(), qt.trim()]
+            .into_iter()
+            .find(|s| matches!(*s, "ibus" | "fcitx" | "fcitx5"))
+            == Some("ibus")
+    }
+
+    pub(crate) fn for_session() -> Option<Self> {
+        if !cfg!(target_os = "linux")
+            || std::env::var_os("DISPLAY").is_none_or(|s| s.is_empty())
+            || std::env::var_os("WAYLAND_DISPLAY").is_some_and(|s| !s.is_empty())
+        {
+            return None;
+        }
+        Self::uses_ibus(
+            &std::env::var("XMODIFIERS").unwrap_or_default(),
+            &std::env::var("GTK_IM_MODULE").unwrap_or_default(),
+            &std::env::var("QT_IM_MODULE").unwrap_or_default(),
+        )
+        .then(Self::default)
+    }
+
+    pub(crate) fn observer(self) -> impl FnMut(&rune::WindowPointerEvent) + Send {
+        move |event| {
+            if event.kind() == rune::WindowPointerKind::Down {
+                self.record(event.input_time());
+            }
+        }
+    }
+
+    pub(crate) fn record(&self, stamp: Option<std::time::Instant>) {
+        if let Ok(mut last) = self.0.lock() {
+            *last = stamp;
+        }
+    }
+
+    fn matches(&self, stamp: Option<std::time::Instant>) -> bool {
+        stamp.is_some() && self.0.lock().is_ok_and(|last| *last == stamp)
+    }
+}
+
 /// Routes IME composition to the originating window's own Pica pane.
 pub fn ime(state: &mut WorkbenchState, event: &Ime, tx: &mut Tx) -> bool {
     let key = WorkbenchState::event_key(tx).to_owned();
@@ -501,6 +554,19 @@ fn ime_window(state: &mut WindowViewMut<'_>, event: &Ime, tx: &mut Tx) -> bool {
             true
         }
         Ime::Commit(text) => {
+            if state.composition_text() == Some(text.as_str())
+                && state
+                    .window
+                    .ibus_preedit
+                    .as_ref()
+                    .is_some_and(|press| press.matches(tx.input_time()))
+            {
+                // This event is the pending flush. Accept the next native
+                // commit even when it has no preceding preedit.
+                state.ime_cancel();
+                state.window.ime_cancelled_waiting_reset = false;
+                return true;
+            }
             if state.window.ime_cancelled_waiting_reset && !composing {
                 state.window.ime_cancelled_waiting_reset = false;
                 return true;

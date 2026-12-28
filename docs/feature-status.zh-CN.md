@@ -99,3 +99,4 @@
 | 12 场景自动化 GPU 视觉与性能门禁（`pica-visual-check.py`） | 已实装 | 每次迭代自动检验深浅色极性、macOS 交通灯零重叠、零空闲重绘、零无键兄弟位移与长文档布局节点上限，覆盖分屏、统计页、批注、语法工作台和 400 行表格查找 |
 | 性能与内存专项（CST ≤ 4 B/char、真机内存治理） | 部分实装 | #592 已根治 ~1.5 GiB `pica-sync` 快照常驻内存膨胀（10,000 文件 × 15 快照下启动快照堆占用 `0 B`，隔离桌面冷启动 Footprint `24.7 MiB`），接入 Rune `ImageCache` GPU 预算；CST ≤ 4 B/char 与上游字体占用基线继续跟踪于 [#419](https://github.com/isitlive/pica/issues/419) |
 | Rune 深度特性接入（局部刷新、PDF 选字、80+ 语言高亮等） | 已实装 | 已接入 `region_with`、`prewarm_gpu`/`on_ready`、PDF `positioned_text`、纯 Rust `rune-highlights`（80+ 语言）、`sticky_top`、`capture_subtree`、`rune::print` 与按需 `--features tooling` 无头截图工具（详见 [系统架构](architecture.zh-CN.md) 与 [维护与 UI 自查指南](maintenance-and-ui-check.zh-CN.md)） |
+| Linux 下 IBus 拼音取消候选（#689） | 部分实装 | X11 的 IBus 桥接偶尔不通知取消组词。点击正文或切换窗口时，编辑器会丢弃残留的预编辑文字，只保存已确认的内容。若按 Esc 后仍有带下划线的候选，先点一下正文再保存（#690）。 |

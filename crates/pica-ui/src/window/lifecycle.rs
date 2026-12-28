@@ -78,6 +78,10 @@ pub(crate) fn app(mut state: WorkbenchState) -> App<WorkbenchState> {
     spec.setup = Some(crate::state::setup);
     spec.poll = Some(crate::state::poll);
     let register_global_hotkey = !state.isolated && !rune::is_headless();
+    let ibus_preedit = state
+        .windows
+        .get(MAIN_WINDOW_KEY)
+        .and_then(|w| w.ibus_preedit.clone());
     let mut app = App::new(spec)
         .init(move || state)
         .window_options(rune::WindowOptions::default().min_size(initial_min_size))
@@ -110,6 +114,9 @@ pub(crate) fn app(mut state: WorkbenchState) -> App<WorkbenchState> {
         .on_close(primary_window_closed)
         .on_reopen(reopen_request)
         .on_quit_request_with_reason(quit_request);
+    if let Some(press) = ibus_preedit {
+        app = app.on_window_pointer(press.observer());
+    }
     if start_background {
         app = app
             .windowless()
@@ -292,7 +299,8 @@ fn launcher_modifiers(s: &mut WorkbenchState, mods: rune::Mods, tx: &mut Tx) {
 }
 
 fn launcher_focus(s: &mut WorkbenchState, focused: bool, tx: &mut Tx) {
-    if let Some(w) = s.windows.get_mut(WorkbenchState::event_key(tx)) {
+    let key = WorkbenchState::event_key(tx);
+    if let Some(w) = s.windows.get_mut(key) {
         w.input_modality
             .sync_modifiers(tx.key_modifier_state(), tx.mods());
         w.window_focused = focused;
@@ -301,6 +309,11 @@ fn launcher_focus(s: &mut WorkbenchState, focused: bool, tx: &mut Tx) {
             w.release_ime_badge();
         }
         let _ = w.input_modality.on_window_focus(focused);
+        // Rune's native focus hook precedes the cached preedit flush. By
+        // the view's blur callback that flush may already have run.
+        if !focused && w.ibus_preedit.is_some() && w.composition_doc().is_some() {
+            s.route(key, |window| window.ime_cancel());
+        }
     }
     if !focused {
         launcher_modifiers(s, rune::Mods::default(), tx);
@@ -629,5 +642,10 @@ pub(crate) fn open_workspace_window_with_path(
     if let Some(path) = initial_path {
         let _ = crate::workbench_host::open_workspace_path(state, &key, path, false, tx);
     }
-    tx.open_shared_window(shared_window(key));
+    let ibus_preedit = state.windows.get(&key).and_then(|w| w.ibus_preedit.clone());
+    let mut spec = shared_window(key);
+    if let Some(press) = ibus_preedit {
+        spec = spec.on_window_pointer(press.observer());
+    }
+    tx.open_shared_window(spec);
 }
