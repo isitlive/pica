@@ -861,6 +861,41 @@ fn keyboard_layout_and_ime_capability_are_not_interchangeable() {
 }
 
 #[test]
+fn language_badge_fits_between_adjacent_text_lines() {
+    let mut rt = TestWorkbench::new()
+        .unwatched()
+        .with_file("lines.md", "记录沿途的声音\na你好1/")
+        .open_markdown("lines.md")
+        .boot_ime_app((900.0, 650.0), true);
+    rt.click(EDITOR_KEY);
+    rt.set_input_source(InputSource::new().with_source_id("keyboard-us"));
+    rt.key(KeyEvent::from(Key::End));
+    rt.settle();
+    let first = rt.element_rect(EDITOR_CARET);
+    rt.key(KeyEvent::from(Key::Down));
+    rt.settle();
+    for mode in [
+        InputConversionMode::Alphanumeric,
+        InputConversionMode::Native,
+    ] {
+        rt.set_input_source(
+            InputSource::new()
+                .with_source_id("pinyin")
+                .with_uses_ime(true)
+                .with_conversion_mode(mode),
+        );
+        rt.settle();
+        let badge = rt.element_rect(EDITOR_CARET_MODALITY);
+        let caret = rt.element_rect(EDITOR_CARET);
+        assert!(
+            badge[1] >= first[1] + first[3] - 0.05,
+            "badge overlaps previous line: first={first:?}, badge={badge:?}"
+        );
+        assert!(badge[1] + badge[3] <= caret[1] + 1.05);
+    }
+}
+
+#[test]
 fn tight_lines_use_the_corner_without_changing_the_caret_preference() {
     let mut rt = TestWorkbench::new()
         .unwatched()

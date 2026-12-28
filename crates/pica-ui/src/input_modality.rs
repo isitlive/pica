@@ -346,9 +346,9 @@ impl CaretModality {
     pub(crate) fn above_badge_size(self) -> (f32, f32) {
         if self.composing {
             return if self.is_caps_lock() {
-                (14.0, 12.0)
+                (14.0, 11.0)
             } else if self.is_shift_or_upper_preedit() {
-                (22.0, 12.0)
+                (22.0, 11.0)
             } else {
                 (10.0, 3.0)
             };

@@ -2279,8 +2279,8 @@ settings:
     en: "Indicator placement"
     zh-CN: "指示器位置"
   ime_indicator_position_description:
-    en: "Attach compact flags directly to the editor caret, or pin a calm badge to the editor corner."
-    zh-CN: "选择将轻量标志紧贴编辑光标，或固定在编辑器右下角避免遮挡正文。"
+    en: "Show EN or ZH above the caret, or the full name in the bottom right. Tight lines use the corner."
+    zh-CN: "在光标上方显示“中”“英”等简写，或在编辑器右下角显示“中文 · 拼音”等完整名称。行距不足时自动移到角落。"
   ime_indicator_caret:
     en: "Follow caret"
     zh-CN: "跟随光标"

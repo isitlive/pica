@@ -134,7 +134,7 @@ fn modality_colors(modality: CaretModality, theme: WorkbenchTheme) -> (Color, Co
             Color::TRANSPARENT,
         )
     } else {
-        (theme.sunken, theme.ink, theme.muted)
+        (theme.sunken, theme.ink, theme.muted.alpha(0.55))
     }
 }
 
@@ -173,10 +173,9 @@ pub(super) fn caret_slot_with_offset(
     modality: CaretModality,
     show_caret_badges: bool,
 ) -> (InlineBox, El) {
+    // Extending the shaft above the em pushes the cap into the preceding line.
     let slot_h = font.size.max(1.0);
-    let caret_h = (font.size * 1.16).min(font.line_px()).max(slot_h);
     let caret_w = modality.caret_width();
-    let top_offset = -((caret_h - slot_h) * 0.5) + offset_xy[1];
     let fill = if blink_on {
         modality.caret_color(theme)
     } else {
@@ -187,8 +186,8 @@ pub(super) fn caret_slot_with_offset(
         .key(EDITOR_CARET)
         .no_scroll_anchor()
         .motion(rune::Spring::NONE)
-        .size(caret_w, caret_h)
-        .pin(Some(offset_xy[0]), Some(top_offset), None, None)
+        .size(caret_w, slot_h)
+        .pin(Some(offset_xy[0]), Some(offset_xy[1]), None, None)
         .radius(caret_w * 0.35)
         .fill(fill)
         .live_fill(live_fill)
@@ -212,10 +211,10 @@ pub(super) fn caret_slot_with_offset(
 
     let (badge_w, badge_h) = modality.above_badge_size();
     let badge_x = offset_xy[0] - (badge_w - caret_w) * 0.5;
-    let badge_y = top_offset - badge_h + 1.0;
+    let badge_y = offset_xy[1] - badge_h + 1.0;
     let badge = if let Some(badge_label) = modality.tag_label() {
         let (badge_fill, badge_ink, frame) = modality_colors(modality, theme);
-        let badge_font = TextStyle::new(11.0, 600.0).lh(11.0);
+        let badge_font = TextStyle::new(11.0, 500.0).lh(10.0);
         row()
             .key(EDITOR_CARET_MODALITY)
             .label(modality.status_label())
@@ -224,6 +223,7 @@ pub(super) fn caret_slot_with_offset(
             .size(badge_w, badge_h)
             .pin(Some(badge_x), Some(badge_y), None, None)
             .center()
+            .pt(1.0)
             .radius(2.5)
             .fill(badge_fill)
             .outline(1.0, -1.0, frame)
