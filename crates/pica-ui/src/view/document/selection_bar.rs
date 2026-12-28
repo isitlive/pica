@@ -89,7 +89,11 @@ pub(crate) fn mount_selection_bar(
         return;
     }
     let selection = pane.selections().primary();
-    if selection.is_empty() {
+    if selection.is_empty()
+        || window
+            .workspace_hit_highlights(doc_id, None, pane, doc.revision())
+            .is_some()
+    {
         return;
     }
     let revision = doc.revision();

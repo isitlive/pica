@@ -41,6 +41,33 @@ fn visible(rt: &TestRuntime, key: &str) {
 }
 
 #[test]
+fn search_navigation_keeps_the_hit_without_implying_a_manual_selection() {
+    for alongside in [false, true] {
+        let mut rt = search(2, true);
+        let key = if alongside {
+            "knowledge-compare"
+        } else {
+            "search-hit-notes/n000.md-0"
+        };
+        rt.click_settle(key);
+        assert_eq!(rt.state.selected_text().as_deref(), Some("tide"));
+        assert!(
+            !rt.has_key("selection-formatting-bar"),
+            "automatic selection for {key}"
+        );
+        assert!(rt.main_win().search_hit.is_some());
+        // A deliberate selection of the very same range is a new user action.
+        rt.select_range(0..4);
+        rt.settle();
+        assert_eq!(rt.state.selected_text().as_deref(), Some("tide"));
+        assert!(rt.has_key("selection-comment"));
+        assert!(rt.has_key("selection-search"));
+        assert_eq!(rt.has_key("selection-bold"), !alongside);
+        assert_eq!(rt.active_text(), "tide 000");
+    }
+}
+
+#[test]
 fn editing_a_hit_opened_from_disk_refreshes_visible_results_and_undo_restores_them() {
     let mut rt = search(2, true);
     let hit = "search-hit-notes/n000.md-0";
