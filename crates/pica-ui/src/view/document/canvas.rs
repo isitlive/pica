@@ -425,26 +425,7 @@ fn document_view_inner(
                     w.window.editor_focused = false;
                     w.window.cancel_pending_pointer_hits();
                     w.ime_cancel();
-                    let files = &w.window.settings_panel.applied_settings().files;
-                    let dirty_docs: Vec<DocumentId> = w
-                        .workspace
-                        .open_documents()
-                        .filter_map(|(id, _)| {
-                            w.workspace
-                                .document(id)
-                                .is_some_and(pica_editor::DocumentSession::is_dirty)
-                                .then_some(id)
-                        })
-                        .collect();
-                    let composing = w.window.composition_doc();
-                    let eligible = w.window.sub.autosave.eligible_on_focus_change(
-                        files,
-                        &dirty_docs,
-                        composing,
-                    );
-                    for id in eligible {
-                        let _ = w.save_flow.start_autosave(w.workspace, id);
-                    }
+                    w.autosave_on_focus_loss();
                 }
             });
         })

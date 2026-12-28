@@ -256,6 +256,19 @@ impl WindowViewMut<'_> {
         Ok(self.detach_document(id))
     }
 
+    /// Editor and native window blur save only this window's modified tabs.
+    pub(crate) fn autosave_on_focus_loss(&mut self) {
+        for id in self.window.sub.autosave.eligible_on_focus_change(
+            &self.window.settings_panel.applied_settings().files,
+            self.tabs().tabs(),
+            self.window.composition_doc(),
+        ) {
+            if self.document_is_dirty(id) == Some(true) {
+                let _ = self.save_flow.start_autosave(self.workspace, id);
+            }
+        }
+    }
+
     /// Starts a non-blocking atomic save of the active document through
     /// [`crate::persistence::SaveFlow`].
     ///

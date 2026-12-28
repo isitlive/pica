@@ -185,18 +185,18 @@ impl AutosaveController {
             .min()
     }
 
-    /// Returns eligible dirty documents to save on focus loss (`OnFocusChange`).
+    /// Filters candidate documents for a save on focus loss (`OnFocusChange`).
     #[must_use]
     pub(crate) fn eligible_on_focus_change(
         &self,
         files: &FilesSettings,
-        dirty_docs: &[DocumentId],
+        candidates: &[DocumentId],
         composing_doc: Option<DocumentId>,
     ) -> Vec<DocumentId> {
         if files.auto_save != AutoSaveMode::OnFocusChange {
             return Vec::new();
         }
-        dirty_docs
+        candidates
             .iter()
             .copied()
             .filter(|id| {
