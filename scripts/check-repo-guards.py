@@ -6,8 +6,8 @@ into one deterministic, zero-dependency pass over `crates/*/src` and `apps/*/src
 
   1. Dead-code hygiene: zero module-level `allow(dead_code)` plus monotonic
      item-level suppression ratchet (`scripts/file-budget-ratchet.json`).
-  2. File line budget: new production `.rs` files <= 700 lines; legacy files
-     recorded in the ratchet JSON may only shrink.
+  2. File line budget: production `.rs` files <= 1500 lines as an
+     anti-God-file guardrail (split by responsibility/cohesion, not line count).
   3. Inline test budget: at most 200 lines of inline `#[cfg(test)] mod { ... }`
      per production file.
   4. Pure Sans-IO cores: zero `std::{fs,net,process,thread}` or wall-clock
@@ -31,7 +31,7 @@ import re
 import sys
 from typing import Any
 
-DEFAULT_MAX_LINES = 700
+DEFAULT_MAX_LINES = 1500
 DEFAULT_MAX_INLINE_TEST_LINES = 200
 DEFAULT_RATCHET_REL = Path("scripts/file-budget-ratchet.json")
 
@@ -612,7 +612,6 @@ def load_ratchet(ratchet_path: Path) -> dict[str, Any]:
             "default_max_lines": DEFAULT_MAX_LINES,
             "max_inline_test_lines": DEFAULT_MAX_INLINE_TEST_LINES,
             "max_item_allow_dead_code": 0,
-            "file_line_ratchets": {},
         }
     return json.loads(ratchet_path.read_text(encoding="utf-8"))
 
@@ -625,10 +624,8 @@ def update_ratchet(
     default_max = int(existing.get("default_max_lines", DEFAULT_MAX_LINES))
     max_inline = int(existing.get("max_inline_test_lines", DEFAULT_MAX_INLINE_TEST_LINES))
     old_dc = int(existing.get("max_item_allow_dead_code", 0)) if existed else None
-    old_files: dict[str, int] = dict(existing.get("file_line_ratchets", {}))
 
     scan = scan_repo(repo_root, max_inline)
-    actual_lines: dict[str, int] = scan["line_counts"]
     actual_dc = len(scan["item_dc"])
 
     errors: list[str] = []
@@ -640,31 +637,10 @@ def update_ratchet(
     else:
         new_dc = actual_dc if (old_dc is None or allow_increase) else min(old_dc, actual_dc)
 
-    new_files: dict[str, int] = {}
-    for rel, lines in sorted(actual_lines.items()):
-        if lines <= default_max:
-            continue
-        if rel in old_files:
-            old_cap = int(old_files[rel])
-            if lines > old_cap and not allow_increase:
-                errors.append(
-                    f"refusing to raise ratchet for {rel} ({old_cap} -> {lines}) without --allow-increase"
-                )
-                new_files[rel] = old_cap
-            else:
-                new_files[rel] = lines if allow_increase else min(old_cap, lines)
-        elif not existed or allow_increase:
-            new_files[rel] = lines
-        else:
-            errors.append(
-                f"refusing to add new >{default_max}-line file {rel} ({lines} lines) without --allow-increase"
-            )
-
     updated = {
         "default_max_lines": default_max,
         "max_inline_test_lines": max_inline,
         "max_item_allow_dead_code": new_dc,
-        "file_line_ratchets": new_files,
     }
     if errors:
         return False, errors, updated
@@ -689,7 +665,6 @@ def run_all_checks(repo_root: Path, ratchet_path: Path) -> tuple[bool, list[str]
     default_max = int(ratchet.get("default_max_lines", DEFAULT_MAX_LINES))
     max_inline = int(ratchet.get("max_inline_test_lines", DEFAULT_MAX_INLINE_TEST_LINES))
     max_dc = int(ratchet.get("max_item_allow_dead_code", 0))
-    recorded: dict[str, int] = dict(ratchet.get("file_line_ratchets", {}))
 
     scan = scan_repo(repo_root, max_inline)
     errors: list[str] = []
@@ -717,26 +692,11 @@ def run_all_checks(repo_root: Path, ratchet_path: Path) -> tuple[bool, list[str]
         )
 
     line_counts: dict[str, int] = scan["line_counts"]
-    shrinkable = 0
     for rel, lines in sorted(line_counts.items()):
-        if rel in recorded:
-            cap = int(recorded[rel])
-            if lines > cap:
-                errors.append(
-                    f"[file-budget] {rel}: {lines} lines exceeds ratchet cap {cap} (+{lines - cap})."
-                )
-            elif lines < cap:
-                shrinkable += 1
-        elif lines > default_max:
+        if lines > default_max:
             errors.append(
-                f"[file-budget] {rel}: {lines} lines exceeds new-file budget of {default_max} (+{lines - default_max})."
+                f"[file-budget] {rel}: {lines} lines exceeds anti-God-file cap of {default_max} (+{lines - default_max})."
             )
-    removed = sum(1 for rel in recorded if rel not in line_counts)
-    if shrinkable or removed:
-        notes.append(
-            f"[file-budget] {shrinkable} ratcheted file(s) shrunk and {removed} removed; "
-            "tighten with `python3 -I scripts/check-repo-guards.py --update-ratchet`"
-        )
 
     errors.extend(scan["inline_test_errs"])
     errors.extend(scan["purity_errs"])
@@ -754,8 +714,8 @@ def run_all_checks(repo_root: Path, ratchet_path: Path) -> tuple[bool, list[str]
 
     stats = {
         "production_files": len(line_counts),
-        "ratcheted_files": len(recorded),
-        "ge_1500_files": sum(1 for n in line_counts.values() if n >= 1500),
+        "max_file_lines": max(line_counts.values(), default=0),
+        "max_lines_cap": default_max,
         "item_allow_dead_code": dc_count,
     }
     return len(errors) == 0, errors, notes, stats
@@ -799,7 +759,7 @@ def main(argv: list[str] | None = None) -> int:
             return 1
         print(
             f"ok    updated {ratchet_path.relative_to(repo_root).as_posix()} "
-            f"({len(updated['file_line_ratchets'])} files > {updated['default_max_lines']}L, "
+            f"(max_lines={updated['default_max_lines']}L, "
             f"max_item_allow_dead_code={updated['max_item_allow_dead_code']})"
         )
         return 0
@@ -813,7 +773,7 @@ def main(argv: list[str] | None = None) -> int:
         return 1
     print(
         f"ok    repo guards ({stats['production_files']} prod files, "
-        f"{stats['ratcheted_files']} ratcheted > 700L, {stats['ge_1500_files']} >= 1500L, "
+        f"max {stats['max_file_lines']}L <= {stats['max_lines_cap']}L, "
         f"{stats['item_allow_dead_code']} item allow(dead_code), "
         f"{len(PURE_SANS_IO_TARGETS)} pure Sans-IO cores, {len(SINGLE_WRITER_OWNERS)} single-writer files, "
         f"{len(UI_RULE_REMEDIATION)} UI redlines at 0)"

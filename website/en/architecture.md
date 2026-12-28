@@ -23,7 +23,7 @@ The root `Cargo.toml` enforces `unsafe_code = "forbid"` globally (with only one 
 Instead of maintaining brittle geometric heuristics or bloated monkey harnesses, Pica keeps four fast, high-signal guardrail layers:
 
 1. **Static Architecture & Redline Ratchets** (milliseconds, pre-compile):
-   - `scripts/check-repo-guards.py`: single-pass guard enforcing pure Sans-IO cores, single-writer persistence boundaries, 700-line production file budgets, dead-code ratchets, and 9 active UI redlines (including bare `"document-scroll"`, incomplete `on_drag`, dropped `spawn` handles, and `.backdrop_blur(`).
+   - `scripts/check-repo-guards.py`: single-pass guard enforcing pure Sans-IO cores, single-writer persistence boundaries, 1500-line anti-God-file production budgets, dead-code ratchets, and 9 active UI redlines (including bare `"document-scroll"`, incomplete `on_drag`, dropped `spawn` handles, and `.backdrop_blur(`).
    - `scripts/check_skill_version.py` & `scripts/check_docs_parity.py`: verify version, plugin count, crate count, and relative doc link integrity.
 2. **Runtime Health Floor & Canonical UI Mirror** (`crates/pica-ui/src/layout_audit/`):
    - Verifies live visible elements have finite non-negative geometry, zero `paint_keep` mismatches, and zero `live_only`, panic, duplicate-key, portal, or sibling-shift warnings.

@@ -29,7 +29,7 @@ RUST_TEST_THREADS=4 cargo test --locked -p pica-ui --lib <模块或测试名关�
 | :--- | :--- | :--- |
 | **运行时健康与有限几何** | [`layout_audit/mod.rs`](../crates/pica-ui/src/layout_audit/mod.rs) | 存活可见元素无 `NaN`/`Inf`/负宽高（`non_finite_geometry`），`paint_keep_mismatches == 0`，`live_only_warnings` / `panic_report` / `duplicate_keys` / `portal_warnings` 为空，零 `"unkeyed sibling shift"` / `"duplicate key"` 告警（同时提供 `checked_blocks`/`checked_tables` 与 `settle_math_and_layout`） |
 | **瞬态帧一致性（`T0–T4`）** | [`layout_audit/transient.rs`](../crates/pica-ui/src/layout_audit/transient.rs) | 逐帧 `16.6ms` 检查无重复兄弟 key（`T0`）、文档阅读列无 exiting 残影（`T1`）、块/卡片无异常滑动（`T2`）、终态零残留 `agent_decorations` 与僵尸审阅计数（`T3`）、合并 `agent_ranges` 严格有序不相交（`T4`） |
-| **毫秒级静态 CI 门禁** | `scripts/check-repo-guards.py` | 零裸 `"document-scroll"`、零缺 `Phase::Up`/`.cancelled()` 的 `on_drag`、零忽略返回值的 `spawn`、零 `.backdrop_blur`、新生产文件 `<= 700L`、死代码棘轮、纯 Sans-IO 与单写者边界 |
+| **毫秒级静态 CI 门禁** | `scripts/check-repo-guards.py` | 零裸 `"document-scroll"`、零缺 `Phase::Up`/`.cancelled()` 的 `on_drag`、零忽略返回值的 `spawn`、零 `.backdrop_blur`、生产文件 `<= 1500L` 防大泥球上限（按职责内聚拆分）、死代码棘轮、纯 Sans-IO 与单写者边界 |
 
 ### 第 2 步：Rune 原生真图 + 交互脚本 + 元素树（核心手段）
 
