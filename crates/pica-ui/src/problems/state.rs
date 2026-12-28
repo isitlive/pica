@@ -16,6 +16,15 @@ use super::types::{
     ProblemRow, ScanOutcome, WorkspaceFixNotice, WorkspaceProblemKey,
 };
 
+// All text files share the editor and syntax tree. Only Markdown notes
+// participate in Markdown checks, including in source view.
+fn markdown_document(workspace: &WorkspaceSession, id: DocumentId) -> Option<&DocumentSession> {
+    if !workspace.document_path(id)?.is_markdown() {
+        return None;
+    }
+    workspace.document(id)
+}
+
 /// Main-pane Workspace Problems state and background diagnostic scan coordinator.
 pub(crate) struct ProblemsState {
     pub(super) enabled: bool,
@@ -217,7 +226,7 @@ impl ProblemsState {
         let Some((id, document)) = self
             .active_doc
             .filter(|_| self.enabled)
-            .and_then(|id| workspace.document(id).map(|doc| (id, doc)))
+            .and_then(|id| markdown_document(workspace, id).map(|doc| (id, doc)))
         else {
             self.cancel_active_doc_scan();
             self.active_rows = Vec::new();
@@ -527,8 +536,8 @@ impl ProblemsState {
         {
             return false;
         }
-        if workspace
-            .document(outcome.document)
+        // A rename can change the type without changing the text revision.
+        if markdown_document(workspace, outcome.document)
             .is_none_or(|doc| doc.revision() != outcome.revision)
         {
             self.recompute_active_rows(workspace);
