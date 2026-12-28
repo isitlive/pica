@@ -1,6 +1,6 @@
 # 工作区、CLI-First 控制面与 Agent 审阅协议
 
-> 核对基线：`main`（`v1.4.0`，2026-12-28）。面向外部 AI Agent 的日常调用速查见 [`skills/pica/SKILL.md`](../skills/pica/SKILL.md)。
+> 核对基线：`main`（`v1.4.1`，2026-12-29）。面向外部 AI Agent 的日常调用速查见 [`skills/pica/SKILL.md`](../skills/pica/SKILL.md)。
 > 本文合并原 CLI 控制面文档与审阅/多角色审批协议文档。
 
 ---
