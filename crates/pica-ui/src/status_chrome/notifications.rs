@@ -1,27 +1,28 @@
-//! Persistent Notification Center state host and floating popover views.
+//! Persistent document/workspace notice store and compact rows rendered inside
+//! the unified Activity & Notices Center popover.
 
 use pica_workbench::{NoticeCollection, NoticeDraft, NoticeEntry, NoticeKind, NoticeSeverity};
 use pica_workspace::DocumentId;
-use rune::{Align, Color, El, Icon, ScrollSpec, Side, Tx, col, el, row, text};
-use rune_kit::{Kit, ScrollBar as _, glyphs};
+use rune::{Color, El, Icon, Tx, col, row, text};
+use rune_kit::{Kit, glyphs};
 
+use super::small_ghost_button;
 use super::status_bar::StatusAction;
-use super::{NOTICE_POPOVER_KEY, popover_transition, small_ghost_button, small_icon_button};
-use crate::i18n::{tr, tr_fmt};
+use crate::i18n::tr;
 use crate::text_bounds::BoundedElExt;
-use crate::theme::{WorkbenchTheme, frosted_surface};
-use crate::workbench_editorial::{editorial_popover_header, editorial_status_dot};
+use crate::theme::WorkbenchTheme;
+use crate::workbench_editorial::editorial_status_dot;
 
-/// Per-window persistent Notification Center wrapping [`NoticeCollection<DocumentId>`].
+/// Per-window persistent notice store wrapping [`NoticeCollection<DocumentId>`].
+///
+/// Popover visibility is owned solely by [`crate::workbench_host::ActivePopover::ActivityCenter`].
 #[derive(Clone, Debug, Default)]
 pub(crate) struct NotificationCenterHost {
     notices: NoticeCollection<DocumentId>,
-    /// Whether the floating Notification Center popover is open (`Mod+Shift+N`).
-    pub open: bool,
 }
 
 impl NotificationCenterHost {
-    /// Creates an empty, closed Notification Center.
+    /// Creates an empty notice store.
     #[must_use]
     pub(crate) fn new() -> Self {
         Self::default()
@@ -79,27 +80,18 @@ impl NotificationCenterHost {
         kind: NoticeKind,
         generation: u64,
     ) -> bool {
-        let cleared = self.notices.clear_for(document, kind, generation);
-        if cleared && self.notices.is_empty() {
-            self.open = false;
-        }
-        cleared
+        self.notices.clear_for(document, kind, generation)
     }
 
-    /// Dismisses the single entry identified by `generation`; auto-closes when empty.
+    /// Dismisses the single entry identified by `generation`.
     pub(crate) fn dismiss(&mut self, generation: u64) -> bool {
-        let removed = self.notices.dismiss(generation);
-        if removed && self.notices.is_empty() {
-            self.open = false;
-        }
-        removed
+        self.notices.dismiss(generation)
     }
 
-    /// Dismisses all entries and closes the popover; returns `true` if any existed.
+    /// Dismisses all entries; returns `true` if any existed.
     pub(crate) fn clear_all(&mut self) -> bool {
         let had = !self.notices.is_empty();
         self.notices.clear_all();
-        self.open = false;
         had
     }
 
@@ -109,7 +101,7 @@ impl NotificationCenterHost {
         self.notices.entries()
     }
 
-    /// Highest-severity notice (breaking ties by newest generation) shown in the status bar.
+    /// Highest-severity notice (breaking ties by newest generation).
     #[must_use]
     pub(crate) fn prominent(&self) -> Option<&NoticeEntry<DocumentId>> {
         self.notices.entries().iter().max_by_key(|notice| {
@@ -134,13 +126,7 @@ impl NotificationCenterHost {
         self.notices.is_empty()
     }
 
-    /// Whether the floating Notification Center popover is open.
-    #[must_use]
-    pub(crate) fn is_open(&self) -> bool {
-        self.open
-    }
-
-    /// Dismisses every global notice matching `kind`; auto-closes if empty.
+    /// Dismisses every global notice matching `kind`.
     pub(crate) fn clear_global_kind(&mut self, kind: NoticeKind) -> bool {
         let gens: Vec<u64> = self
             .notices
@@ -155,108 +141,12 @@ impl NotificationCenterHost {
         }
         had
     }
-
-    /// Sets popover visibility (allows opening empty state calmly).
-    pub(crate) fn set_open(&mut self, open: bool) {
-        self.open = open;
-    }
-
-    /// Toggles popover visibility (`Mod+Shift+N`), including calm empty state.
-    pub(crate) fn toggle(&mut self) -> bool {
-        self.open = !self.open;
-        self.open
-    }
 }
 
-/// Renders the floating frosted Notification Center popover anchored above `anchor_key`
-/// via [`El::anchored_fit`].
-pub(crate) fn notification_center_popover_view<S: 'static>(
-    notices: &NotificationCenterHost,
-    anchor_key: &str,
-    theme: WorkbenchTheme,
-    on_action: impl Fn(&mut S, StatusAction, &mut Tx) + Clone + 'static,
-) -> El {
-    let kit = theme.kit();
-    let title = tr_fmt!("status.notice_center", count => notices.len());
-    let close_cb = on_action.clone();
-    let esc_cb = on_action.clone();
-
-    let mut header_actions = row().items_center().gap(6.0);
-    if !notices.is_empty() {
-        let clear_cb = on_action.clone();
-        header_actions = header_actions.child(
-            small_ghost_button(tr("status.notice_dismiss"))
-                .on_press(move |s: &mut S, tx: &mut Tx| {
-                    clear_cb(s, StatusAction::ClearAllNotices, tx)
-                })
-                .build(&kit)
-                .key("notice-center-clear-all"),
-        );
-    }
-    header_actions = header_actions.child(
-        small_icon_button(&glyphs::CLOSE, tr("status.notice_close"))
-            .on_press(move |s: &mut S, tx: &mut Tx| {
-                close_cb(s, StatusAction::CloseNotificationCenter, tx)
-            })
-            .build(&kit)
-            .key("notice-center-close"),
-    );
-
-    let header = editorial_popover_header(
-        "notice-center-header",
-        tr("status.notice_eyebrow"),
-        title.clone(),
-        header_actions,
-        theme,
-    );
-
-    let body: El = if notices.is_empty() {
-        el().key("notice-empty-state")
-            .w_full()
-            .px(16.0)
-            .py(24.0)
-            .center()
-            .child(
-                text(tr("status.notice_empty"))
-                    .font(theme.detail)
-                    .color(theme.muted),
-            )
-    } else {
-        let mut list = col()
-            .key("notice-list")
-            .w_full()
-            .min_w(0.0)
-            .shrink()
-            .min_h(0.0)
-            .max_h(400.0)
-            .scroll(ScrollSpec {
-                stick_bottom: false,
-            });
-        for notice in notices.entries().iter().rev() {
-            list = list.child(notice_card_view(notice, theme, &kit, on_action.clone()));
-        }
-        list.scroll_bar(&kit)
-    };
-
-    let panel = col()
-        .key(NOTICE_POPOVER_KEY)
-        .role("dialog")
-        .label(title)
-        .w(440.0)
-        .min_h(0.0)
-        .focus_return(anchor_key)
-        .on_escape(move |s: &mut S, tx| esc_cb(s, StatusAction::CloseNotificationCenter, tx))
-        .child(header)
-        .child(body);
-
-    frosted_surface(panel, theme, 10.0)
-        .transition(popover_transition())
-        .anchored_fit(anchor_key, Side::Top, Align::Start, 6.0)
-        .anchored_margin(8.0)
-}
-
-fn notice_card_view<S: 'static>(
+/// Renders one persistent notice entry inside the unified Activity & Notices popover.
+pub(super) fn notice_row_view<S: 'static>(
     notice: &NoticeEntry<DocumentId>,
+    divider: bool,
     theme: WorkbenchTheme,
     kit: &Kit,
     on_action: impl Fn(&mut S, StatusAction, &mut Tx) + Clone + 'static,
@@ -272,31 +162,23 @@ fn notice_card_view<S: 'static>(
         NoticeKind::Watch => "status.notice_kind_watch",
     });
 
-    let left_rule = matches!(
-        notice.severity(),
-        NoticeSeverity::Error | NoticeSeverity::Warning
-    );
     let mut card = col()
         .key(format!("notice-card-{gen_id}"))
         .w_full()
         .min_w(0.0)
-        .px(16.0)
-        .py(12.0)
-        .gap(5.0)
-        .border_sides(
-            [0.0, 0.0, 1.0, if left_rule { 2.0 } else { 0.0 }],
-            if left_rule {
-                tone.alpha(0.65)
-            } else {
-                theme.rule.alpha(0.42)
-            },
-        )
+        .px(8.0)
+        .py(8.0)
+        .gap(4.0);
+    if divider {
+        card = card.border_sides([1.0, 0.0, 0.0, 0.0], theme.rule.alpha(0.35));
+    }
+    card = card
         .child(
             row()
                 .w_full()
                 .min_w(0.0)
                 .items_center()
-                .gap(7.0)
+                .gap(6.0)
                 .child(editorial_status_dot(tone))
                 .child(
                     text(kind_label)
@@ -319,7 +201,7 @@ fn notice_card_view<S: 'static>(
         card = card.child(
             text(path)
                 .key(format!("notice-path-{gen_id}"))
-                .font(theme.detail)
+                .font(theme.caption)
                 .color(theme.muted)
                 .wrap_in_box(),
         );
@@ -329,19 +211,19 @@ fn notice_card_view<S: 'static>(
             text(notice.detail())
                 .key(format!("notice-detail-{gen_id}"))
                 .font(theme.detail)
-                .color(theme.ink)
+                .color(theme.muted)
                 .wrap_in_box(),
         );
     }
 
-    let mut actions = row().w_full().flex_wrap().items_center().gap(6.0).pt(2.0);
+    let mut actions = row().w_full().flex_wrap().items_center().gap(4.0).pt(2.0);
     if let Some(&doc_id) = notice.document() {
         let cb = on_action.clone();
         actions = actions.child(
             small_ghost_button(tr("status.notice_open_document"))
                 .icon(&glyphs::FILE_TEXT)
                 .on_press(move |s: &mut S, tx: &mut Tx| {
-                    cb(s, StatusAction::CloseNotificationCenter, tx);
+                    cb(s, StatusAction::CloseActivityCenter, tx);
                     cb(s, StatusAction::OpenNoticeDocument(doc_id), tx);
                 })
                 .build(kit)

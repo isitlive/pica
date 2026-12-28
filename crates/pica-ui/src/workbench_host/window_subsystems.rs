@@ -717,13 +717,17 @@ pub(crate) enum ActivePopover {
     Bookmarks(BookmarksPopoverState),
     ImageProps(Box<crate::image_popover::ImagePropsPopover>),
     Stats,
+    ActivityCenter,
+    AgentCenter {
+        /// When true, anchor above the in-editor review pill; otherwise above the status bar Agent pill.
+        anchor_review_bar: bool,
+    },
     Definition(DefinitionPopover),
     QuickFix(QuickFixPopover),
     ProjectionMenu {
         doc_id: DocumentId,
         pane_slot: Option<PaneSlotId>,
     },
-    ReviewChangesList,
 }
 
 /// Ephemeral per-document UI state automatically purged when a document closes.
@@ -878,8 +882,21 @@ impl WindowSubsystems {
         }
     }
 
-    pub(crate) fn review_changes_menu_open(&self) -> bool {
-        matches!(self.active_popover, Some(ActivePopover::ReviewChangesList))
+    pub(crate) fn activity_center_open(&self) -> bool {
+        matches!(self.active_popover, Some(ActivePopover::ActivityCenter))
+    }
+
+    pub(crate) fn agent_center_open(&self) -> bool {
+        matches!(self.active_popover, Some(ActivePopover::AgentCenter { .. }))
+    }
+
+    pub(crate) fn agent_center_anchor_review_bar(&self) -> bool {
+        matches!(
+            self.active_popover,
+            Some(ActivePopover::AgentCenter {
+                anchor_review_bar: true
+            })
+        )
     }
 
     pub(crate) fn doc_ephemeral(&self, id: DocumentId) -> Option<&DocEphemeralState> {

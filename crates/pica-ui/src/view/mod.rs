@@ -87,6 +87,9 @@ pub(crate) const VIRTUALIZE_BLOCK_THRESHOLD: usize = 64;
 
 pub(crate) fn view(state: &WorkbenchState, cx: &mut Cx<WorkbenchState>) -> El {
     cx.disabled_cursor(Cursor::NotAllowed);
+    // Keep structural surface/panel/tab/section swaps instant and ghost-free;
+    // floating modals, popovers, and toasts opt into explicit transitions.
+    cx.default_transition(rune::Transition::none());
     let window_key = WinKey::new(cx.window_key().unwrap_or(crate::state::MAIN_WINDOW_KEY));
     let Some(window_view) = state.view(Some(&window_key)) else {
         return text("This window is no longer part of the workspace.");
@@ -326,7 +329,7 @@ pub(crate) fn view(state: &WorkbenchState, cx: &mut Cx<WorkbenchState>) -> El {
     };
     let sidebar =
         if window.syntax_studio.is_open() || crate::workbench_chrome::actions::focused(window) {
-            el()
+            el().key("sidebar-collapsed-empty")
         } else if is_quick_note {
             inbox_sidebar_view(&window_view, &window_key, theme)
         } else if hide_ws_chrome {
@@ -350,7 +353,7 @@ pub(crate) fn view(state: &WorkbenchState, cx: &mut Cx<WorkbenchState>) -> El {
     let status_bar = ((!crate::workbench_chrome::actions::focused(window)
         && !window.syntax_studio.is_open()
         && !window.settings_panel.is_open())
-        || window.sub.notifications.is_open())
+        || window.sub.activity_center_open())
     .then(|| {
         status_bar_section(
             state,
@@ -379,6 +382,7 @@ pub(crate) fn view(state: &WorkbenchState, cx: &mut Cx<WorkbenchState>) -> El {
     );
     let workbench = col()
         .key("workbench")
+        .motion(rune::Spring::NONE)
         .label(crate::i18n::tr("a11y.workspace"))
         .w_full()
         .h_full()
@@ -398,7 +402,13 @@ pub(crate) fn view(state: &WorkbenchState, cx: &mut Cx<WorkbenchState>) -> El {
                 }
             }
         }))
-        .child(col().key("workspace-chrome").w_full().child(titlebar))
+        .child(
+            col()
+                .key("workspace-chrome")
+                .motion(rune::Spring::NONE)
+                .w_full()
+                .child(titlebar),
+        )
         .children(menubar)
         .child(
             row()
@@ -411,6 +421,8 @@ pub(crate) fn view(state: &WorkbenchState, cx: &mut Cx<WorkbenchState>) -> El {
                 .child(sidebar)
                 .child(
                     col()
+                        .key("workspace-stage-col")
+                        .motion(rune::Spring::NONE)
                         .grow(1.0)
                         .min_w(0.0)
                         .min_h(0.0)

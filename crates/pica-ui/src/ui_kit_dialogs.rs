@@ -191,6 +191,10 @@ pub(crate) fn overlay_transition(initial_scale: f32) -> Transition {
         .springs(SpringPair::new(Spring::SNAPPY, Spring::SMOOTH))
 }
 
+pub(crate) fn scrim_transition() -> Transition {
+    Transition::opacity().springs(SpringPair::new(Spring::SNAPPY, Spring::SMOOTH))
+}
+
 type BackdropDismissTxFn<S> = Box<dyn Fn(&mut S, &mut Tx)>;
 
 /// Dismissal strategy for [`spotlight_modal`].
@@ -261,7 +265,8 @@ pub(crate) fn spotlight_modal<S: 'static>(
         .w_full()
         .h_full()
         .px(16.0)
-        .fill(theme.kit().c.scrim);
+        .fill(theme.kit().c.scrim)
+        .transition(scrim_transition());
     overlay = match config.top_inset {
         Some(top) => overlay.items_center().pt(top),
         None => overlay.center(),

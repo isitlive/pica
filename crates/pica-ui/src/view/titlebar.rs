@@ -108,71 +108,77 @@ pub(super) fn titlebar(
                     .truncate()
                     .min_w(0.),
             )
-        } else if writing
-            && window.sub.dock.pane_count() == 1
-            && let Some(id) = active
-            && window_view
-                .document_path(id)
-                .is_some_and(|p| p.is_markdown())
-        {
-            let (_, mode) =
-                projection_control(window_key, window_view, (id, None), theme, overlays);
-            let tabs = if single {
-                row()
-                    .w(single_width(window_view, id) + 6.0)
-                    .min_w(0.0)
-                    .shrink()
-                    .child(tabs)
+        } else {
+            let show_writing_tools = writing
+                && window.sub.dock.pane_count() == 1
+                && active.is_some_and(|id| {
+                    window_view
+                        .document_path(id)
+                        .is_some_and(|p| p.is_markdown())
+                });
+            let mut host = row()
+                .key("titlebar-tabs-host")
+                .motion(rune::Spring::NONE)
+                .min_w(0.0)
+                .shrink();
+            host = if show_writing_tools
+                && single
+                && let Some(id) = active
+            {
+                host.w(single_width(window_view, id) + 6.0)
             } else {
-                tabs
+                host.grow(1.0)
             };
             let mut strip = row()
+                .key("titlebar-tabs-strip")
+                .motion(rune::Spring::NONE)
                 .grow(1.0)
                 .shrink()
                 .min_w(0.0)
                 .gap(4.0)
                 .items_center()
-                .child(tabs);
-            if tab_is_title(window_view, id) {
-                let (bookmark_count, current_line_bookmarked) = window_view
-                    .document_and_pane(id)
-                    .map(|(doc, pane)| {
-                        let bms =
-                            crate::workbench_host::resolved_bookmarks_for_doc(window, id, doc);
-                        let caret_line = doc
-                            .text()
-                            .offset_to_point(pane.selections().primary().head)
-                            .row as usize
-                            + 1;
-                        let marked = bms.iter().any(|b| b.line == caret_line);
-                        (bms.len(), marked)
-                    })
-                    .unwrap_or((0, false));
-                let bm_key = "location-bookmarks-btn".to_owned();
-                let bm_anchor = bm_key.clone();
-                let wk = window_key.clone();
-                strip = strip.child(crate::bookmarks::view::bookmarks_trigger_button(
-                    bm_key,
-                    bookmark_count,
-                    current_line_bookmarked,
-                    theme,
-                    move |s: &mut WorkbenchState, _tx: &mut rune::Tx| {
-                        crate::workbench_host::toggle_bookmarks_popover(
-                            s,
-                            wk.as_str(),
-                            Some(bm_anchor.as_str()),
-                        );
-                    },
-                ));
+                .child(host.child(tabs));
+            if show_writing_tools && let Some(id) = active {
+                let (_, mode) =
+                    projection_control(window_key, window_view, (id, None), theme, overlays);
+                if tab_is_title(window_view, id) {
+                    let (bookmark_count, current_line_bookmarked) = window_view
+                        .document_and_pane(id)
+                        .map(|(doc, pane)| {
+                            let bms =
+                                crate::workbench_host::resolved_bookmarks_for_doc(window, id, doc);
+                            let caret_line = doc
+                                .text()
+                                .offset_to_point(pane.selections().primary().head)
+                                .row as usize
+                                + 1;
+                            let marked = bms.iter().any(|b| b.line == caret_line);
+                            (bms.len(), marked)
+                        })
+                        .unwrap_or((0, false));
+                    let bm_key = "location-bookmarks-btn".to_owned();
+                    let bm_anchor = bm_key.clone();
+                    let wk = window_key.clone();
+                    strip = strip.child(crate::bookmarks::view::bookmarks_trigger_button(
+                        bm_key,
+                        bookmark_count,
+                        current_line_bookmarked,
+                        theme,
+                        move |s: &mut WorkbenchState, _tx: &mut rune::Tx| {
+                            crate::workbench_host::toggle_bookmarks_popover(
+                                s,
+                                wk.as_str(),
+                                Some(bm_anchor.as_str()),
+                            );
+                        },
+                    ));
+                }
+                strip = strip.child(mode);
             }
-            strip.child(mode)
-        } else {
-            tabs
+            strip
         })
         .trailing(if studio {
             row().key("titlebar-studio-spacer")
-        } else if prefs || tool || window.is_search_open() {
-            crate::window::command_palette_button(state, compact_titlebar, theme).shrink_by(0.0)
         } else if writing && crate::workbench_chrome::actions::focused(window) {
             let wk_leave = window_key.clone();
             let leave_lbl = crate::i18n::tr("desk.leave_focus");
@@ -191,20 +197,10 @@ pub(super) fn titlebar(
             .child(text(leave_lbl).font(theme.detail).color(theme.ink))
             .shrink_by(0.0)
         } else {
-            let comments_open = inspector_open
-                && window_view.window.right_inspector_tab
-                    == crate::state::RightInspectorTab::Comments;
-            let outline_open = inspector_open
-                && window_view.window.right_inspector_tab
-                    == crate::state::RightInspectorTab::Outline;
-            let open_comments_count = window_view
-                .window
-                .sub
-                .sidecar
-                .active()
-                .map_or(0, crate::sidecar_host::ActiveDocSidecar::open_comment_count);
-            row()
+            let show_inspectors = !(prefs || tool || window.is_search_open());
+            let mut tools = row()
                 .key("titlebar-window-tools")
+                .motion(rune::Spring::NONE)
                 .shrink_by(0.0)
                 .gap(4.0)
                 .items_center()
@@ -212,15 +208,32 @@ pub(super) fn titlebar(
                     state,
                     compact_titlebar,
                     theme,
-                ))
-                .child(crate::window::comments_inspector_button(
-                    comments_open,
-                    open_comments_count,
-                    theme,
-                ))
-                .child(crate::window::outline_inspector_button(outline_open, theme))
+                ));
+            if show_inspectors {
+                let comments_open = inspector_open
+                    && window_view.window.right_inspector_tab
+                        == crate::state::RightInspectorTab::Comments;
+                let outline_open = inspector_open
+                    && window_view.window.right_inspector_tab
+                        == crate::state::RightInspectorTab::Outline;
+                let open_comments_count = window_view
+                    .window
+                    .sub
+                    .sidecar
+                    .active()
+                    .map_or(0, crate::sidecar_host::ActiveDocSidecar::open_comment_count);
+                tools = tools
+                    .child(crate::window::comments_inspector_button(
+                        comments_open,
+                        open_comments_count,
+                        theme,
+                    ))
+                    .child(crate::window::outline_inspector_button(outline_open, theme));
+            }
+            tools
         })
         .build(&kit)
+        .motion(rune::Spring::NONE)
 }
 pub(super) fn single_tab(window_view: &WindowView<'_>) -> bool {
     let window = window_view.window;

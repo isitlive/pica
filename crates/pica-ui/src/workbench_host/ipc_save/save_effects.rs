@@ -7,11 +7,10 @@ use pica_mcp::{PreviewStatus, ProposalId, ProposalManifest, ProposalOutcome};
 use pica_workbench::notices::{NoticeDraft, NoticeKind, NoticeSeverity};
 use pica_workbench::plugins::ids as plugin_ids;
 use pica_workbench::review_engine::AgentAttribution;
-use pica_workbench::tasks::{Completion, Scope as TaskScope, TaskKind};
 use rune::Tx;
 
 use crate::state::{WindowHost as _, WorkbenchState};
-use crate::status_chrome::{TaskActionPayload, ToastItem, ToastSeverity};
+use crate::status_chrome::{ToastItem, ToastSeverity};
 use crate::workbench_host::{ActiveSurface, open_workspace_path_for_reveal};
 
 /// Starts a non-blocking atomic save of the active document in `window_key` via
@@ -161,32 +160,15 @@ pub(in crate::workbench_host::ipc_save) fn drain_live_workspace_effects_with_rev
                     });
                     window.sub.toasts.push_error(msg, now_clock, Some(tx));
                 });
-            } else if let TransactionOrigin::Agent { client } = &change.origin {
+            } else if !change.in_memory_only
+                && let TransactionOrigin::Agent { client } = &change.origin
+            {
                 state.with_window_mut(window_key, |window| {
                     let attribution = AgentAttribution::from_client(client);
                     let actor = attribution.to_task_actor();
                     let file_name = change.path.file_name().to_owned();
                     let title =
                         crate::i18n::tr_fmt!("tasks.agent_edit_title", file => file_name.clone());
-                    let edit_count = change.edits.len().max(1);
-                    let detail =
-                        crate::i18n::tr_fmt!("tasks.agent_edit_detail", count => edit_count);
-                    let actions = if change.in_memory_only {
-                        vec![TaskActionPayload::open_review()]
-                    } else {
-                        vec![TaskActionPayload::open_document(change.path.as_str())]
-                    };
-                    window.sub.tasks.record_completed_with_actor(
-                        TaskKind::Agent,
-                        TaskScope::Document(change.document),
-                        actor.clone(),
-                        title.clone(),
-                        Completion::Succeeded,
-                        detail,
-                        Vec::new(),
-                        actions,
-                        true,
-                    );
                     let actor_label = crate::status_chrome::task_actor_label(&actor);
                     window.sub.toasts.push_info(
                         format!("{actor_label} · {title}"),
@@ -330,8 +312,7 @@ pub(in crate::workbench_host) fn canonical_path_lossy(path: &Path) -> PathBuf {
 /// if the `backup_sync` official plugin is currently disabled).
 pub(crate) fn open_backup_section(state: &mut WorkbenchState, window_key: &str, _tx: &mut Tx) {
     state.with_window_ctx(window_key, |ctx| {
-        ctx.window.sub.notifications.set_open(false);
-        ctx.window.sub.tasks.set_page_visible(false);
+        ctx.window.sub.clear_popover();
         let enabled = ctx
             .window
             .settings_panel

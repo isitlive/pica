@@ -543,7 +543,10 @@ impl InlineReviewStore {
         revision: u64,
         hunks: &[InlineHunkSnapshot],
     ) -> Vec<Range<BufferOffset>> {
-        if matches!(self.view_mode, InlineDiffViewMode::Clean) || hunks.is_empty() {
+        if self.peek_original
+            || matches!(self.view_mode, InlineDiffViewMode::Clean)
+            || hunks.is_empty()
+        {
             return Vec::new();
         }
         let key = InsertedRangesCacheKey {
@@ -597,7 +600,7 @@ impl InlineReviewStore {
         &self,
         hunks: &[InlineHunkSnapshot],
     ) -> Vec<Range<BufferOffset>> {
-        if matches!(self.view_mode, InlineDiffViewMode::Clean) {
+        if self.peek_original || matches!(self.view_mode, InlineDiffViewMode::Clean) {
             return Vec::new();
         }
         let mut out = Vec::new();

@@ -12,7 +12,6 @@ use tempfile::TempDir;
 use super::*;
 use crate::persistence::StagedOpenOutcome;
 use crate::state::MAIN_WINDOW_KEY;
-use crate::status_chrome::StatusAction;
 
 use crate::test_support::TestRuntime;
 
@@ -902,9 +901,6 @@ fn leaving_workspace_tools_and_resource_previews_keeps_the_reading_position() {
                 "resource" => {
                     open_workspace_path(s, MAIN_WINDOW_KEY, "asset.bin", true, tx).unwrap()
                 }
-                "tasks" | "tasks-tab" => {
-                    dispatch_status_action(s, MAIN_WINDOW_KEY, StatusAction::ToggleTaskCenter, tx)
-                }
                 _ => dispatch_command_effect(
                     s,
                     MAIN_WINDOW_KEY,
@@ -927,10 +923,6 @@ fn leaving_workspace_tools_and_resource_previews_keeps_the_reading_position() {
                 "{action}"
             );
             match action {
-                "tasks" => rt.with_tx(|s, tx| {
-                    dispatch_status_action(s, MAIN_WINDOW_KEY, StatusAction::CloseTaskCenter, tx)
-                }),
-                "tasks-tab" => rt.click_settle(&format!("tab-{source:?}")),
                 "settings" => {
                     rt.with_tx(|s, tx| crate::settings_host::close_settings(s, MAIN_WINDOW_KEY, tx))
                 }

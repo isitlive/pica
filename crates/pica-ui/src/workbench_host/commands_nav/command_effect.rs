@@ -263,12 +263,7 @@ pub(crate) fn dispatch_command_effect(
             }
         }
         CommandEffect::ToggleNotifications => {
-            dispatch_status_action(
-                state,
-                window_key,
-                StatusAction::ToggleNotificationCenter,
-                tx,
-            );
+            dispatch_status_action(state, window_key, StatusAction::ToggleActivityCenter, tx);
         }
         CommandEffect::ToggleComments => toggle_comments_inspector(state, window_key, tx),
         CommandEffect::AddComment => start_new_comment_from_selection(state, window_key, tx),
@@ -533,15 +528,33 @@ pub(crate) fn open_starter_guide(state: &mut WorkbenchState, window_key: &str, t
 /// Toggles the persistent Agent/MCP Read-Only Safety Lock (`settings.mcp.write_mode`),
 /// remembering the prior writable mode for instant unlock and syncing `McpServer` live.
 pub(crate) fn toggle_agent_read_only(state: &mut WorkbenchState, window_key: &str, tx: &mut Tx) {
+    let locked = state.applied_settings(window_key).mcp.write_mode != McpWriteMode::ReadOnly;
+    set_agent_read_only(state, window_key, locked, tx);
+}
+
+/// Explicitly sets the Agent/MCP Read-Only Safety Lock (`locked = true` -> `ReadOnly`,
+/// `locked = false` -> restores the prior writable mode) and syncs `McpServer` live.
+pub(crate) fn set_agent_read_only(
+    state: &mut WorkbenchState,
+    window_key: &str,
+    locked: bool,
+    tx: &mut Tx,
+) {
     let current = state.applied_settings(window_key).mcp.write_mode;
-    let next = if current == McpWriteMode::ReadOnly {
+    let next = if locked {
+        if current == McpWriteMode::ReadOnly {
+            return;
+        }
+        state.app.last_writable_mcp_mode = current;
+        McpWriteMode::ReadOnly
+    } else {
+        if current != McpWriteMode::ReadOnly {
+            return;
+        }
         match state.app.last_writable_mcp_mode {
             McpWriteMode::ReadOnly => McpWriteMode::InlineReview,
             other => other,
         }
-    } else {
-        state.app.last_writable_mcp_mode = current;
-        McpWriteMode::ReadOnly
     };
     state.with_window_mut(window_key, |window| {
         window.settings_panel.set_mcp_write_mode(next);
@@ -551,7 +564,6 @@ pub(crate) fn toggle_agent_read_only(state: &mut WorkbenchState, window_key: &st
         window.settings_panel.sync_from_session();
     }
     state.workspace.mcp_mut().set_mode(map_write_mode(next));
-    let locked = next == McpWriteMode::ReadOnly;
     let toast = if locked {
         crate::i18n::tr("status.agent_ro_enabled_toast")
     } else {

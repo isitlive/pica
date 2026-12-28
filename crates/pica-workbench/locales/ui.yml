@@ -787,6 +787,30 @@ activity:
   folders:
     en: "Folders"
     zh-CN: "文件夹"
+  title:
+    en: "Activity & Notices"
+    zh-CN: "活动与通知"
+  clear:
+    en: "Clear"
+    zh-CN: "清空"
+  close:
+    en: "Close"
+    zh-CN: "关闭"
+  empty:
+    en: "No activity or notices"
+    zh-CN: "暂无活动与通知"
+  empty_hint:
+    en: "Background tasks and important alerts will appear here."
+    zh-CN: "后台任务进度、历史记录与重要提醒会展示在这里。"
+  running_multi:
+    en: "%{count} running"
+    zh-CN: "进行中 %{count}"
+  alerts_short:
+    en: "Alerts %{count}"
+    zh-CN: "告警 %{count}"
+  done_short:
+    en: "Done %{count}"
+    zh-CN: "已完成 %{count}"
 
 files:
   nav_up:
@@ -1286,6 +1310,15 @@ review:
   inline_mode_clean:
     en: "Clean preview"
     zh-CN: "终稿预览"
+  mode_inline_short:
+    en: "Inline"
+    zh-CN: "修订"
+  mode_split_short:
+    en: "Split"
+    zh-CN: "对照"
+  mode_clean_short:
+    en: "Clean"
+    zh-CN: "终稿"
   changes_trigger_singular:
     en: "1 change"
     zh-CN: "1 处改动"
@@ -1295,9 +1328,6 @@ review:
   changes_trigger_multi:
     en: "%{files} files · %{count} changes"
     zh-CN: "%{files} 文件 · %{count} 处改动"
-  changes_menu_title:
-    en: "Pending changes"
-    zh-CN: "待审变更清单"
   changes_file_count:
     en: "%{count} changes"
     zh-CN: "%{count} 处改动"
@@ -1497,9 +1527,6 @@ status:
   agent_review:
     en: "Agent Review"
     zh-CN: "Agent 审阅"
-  review_short:
-    en: "Review"
-    zh-CN: "审阅"
   agent_ro_locked_short:
     en: "Agent RO"
     zh-CN: "Agent 只读"
@@ -1507,11 +1534,11 @@ status:
     en: "Agent RW"
     zh-CN: "Agent 可写"
   agent_ro_locked_tip:
-    en: "Agent Read-Only Safety Lock is ON — mutating Pica CLI / Agent writes are blocked (click to unlock)"
-    zh-CN: "Agent 只读安全锁已开启 — 所有 Agent / Pica CLI 写入命令已被拦截（点击解锁）"
+    en: "Agent Read-Only Safety Lock is ON — click to manage Agent access and changes"
+    zh-CN: "Agent 只读安全锁已开启 — 点击管理 Agent 权限与变更"
   agent_ro_unlocked_tip:
-    en: "Agent writes are allowed — click to enable Agent Read-Only Safety Lock"
-    zh-CN: "允许 Agent 写入 — 点击开启 Agent 只读安全锁"
+    en: "Agent writes are allowed — click to manage Agent access and changes"
+    zh-CN: "允许 Agent 写入 — 点击管理 Agent 权限与变更"
   agent_ro_enabled_toast:
     en: "Agent Read-Only Safety Lock enabled"
     zh-CN: "已开启 Agent 只读安全锁"
@@ -1527,15 +1554,6 @@ status:
   search_outside_studio:
     en: "Switch to a document tab to search the workspace."
     zh-CN: "请切回文档标签页，再搜索工作区。"
-  notice_empty:
-    en: "No new notifications"
-    zh-CN: "暂无新通知"
-  notice_center:
-    en: "Notifications (%{count})"
-    zh-CN: "通知（%{count}）"
-  notice_eyebrow:
-    en: "WORKSPACE · NOTICES"
-    zh-CN: "工作区 · 通知"
   notice_close:
     en: "Close"
     zh-CN: "关闭"
@@ -4816,42 +4834,9 @@ tasks:
   actor_agent:
     en: "Agent"
     zh-CN: "Agent"
-  aggregate_active:
-    en: "%{count} active"
-    zh-CN: "%{count} 项进行中"
-  aggregate_active_pct:
-    en: "%{count} active · %{percent}%"
-    zh-CN: "%{count} 项进行中 · %{percent}%"
-  filter_all:
-    en: "All"
-    zh-CN: "全部"
-  filter_agent:
-    en: "Agent"
-    zh-CN: "Agent"
-  filter_export:
-    en: "Export"
-    zh-CN: "导出"
-  filter_sync_scan:
-    en: "Sync & Scan"
-    zh-CN: "同步与扫描"
-  filter_attention:
-    en: "Attention"
-    zh-CN: "需关注"
-  filter_empty:
-    en: "No tasks match this filter"
-    zh-CN: "当前筛选下暂无任务"
-  filter_reset:
-    en: "Show all"
-    zh-CN: "显示全部"
   agent_edit_title:
     en: "Edited %{file}"
     zh-CN: "修改 %{file}"
-  agent_edit_detail:
-    en: "%{count} change(s)"
-    zh-CN: "共 %{count} 处变更"
-  format_task_title:
-    en: "Format %{file}"
-    zh-CN: "格式化 %{file}"
   media_collect_title:
     en: "Collect & deduplicate media"
     zh-CN: "媒体收纳与去重"
@@ -4864,12 +4849,6 @@ tasks:
   discover:
     en: "Finding files"
     zh-CN: "正在查找文件"
-  title:
-    en: "Task Center"
-    zh-CN: "任务中心"
-  new_results:
-    en: "Task Center · New results"
-    zh-CN: "任务中心 · 有新结果"
   active_label:
     en: "Tasks (%{count} active)\n%{status}"
     zh-CN: "任务（%{count} 项正在处理）\n%{status}"
@@ -4882,27 +4861,9 @@ tasks:
   unread_label:
     en: "Task Center · %{count} completed"
     zh-CN: "任务中心 · %{count} 项已完成待查看"
-  clear_completed:
-    en: "Clear"
-    zh-CN: "清理"
   dismiss:
     en: "Dismiss task"
     zh-CN: "关闭任务"
-  empty:
-    en: "No recent tasks"
-    zh-CN: "暂无最近任务"
-  eyebrow:
-    en: "WORKSPACE · TASKS"
-    zh-CN: "工作区 · 任务"
-  empty_hint:
-    en: "Live progress and completed history appear here whenever you export, publish, sync, or import media."
-    zh-CN: "执行导出、发布、同步或批量导入素材时，实时进度与完成记录会展示在这里。"
-  active_counter:
-    en: "%{count} active"
-    zh-CN: "%{count} 进行中"
-  total_counter:
-    en: "%{count} recorded"
-    zh-CN: "%{count} 条记录"
   show_details:
     en: "Show details"
     zh-CN: "查看详情"
@@ -4951,6 +4912,38 @@ tasks:
   status_progress:
     en: "%{file}\n%{percent}% complete"
     zh-CN: "%{file}\n已完成 %{percent}%"
+
+agent_center:
+  title:
+    en: "Agent"
+    zh-CN: "Agent"
+  permission_label:
+    en: "Write access"
+    zh-CN: "写入权限"
+  writable:
+    en: "Writable · Review"
+    zh-CN: "可写 · 审阅"
+  read_only:
+    en: "Read-only"
+    zh-CN: "只读锁定"
+  status_ready:
+    en: "Ready"
+    zh-CN: "就绪"
+  pending_badge:
+    en: "%{count} pending"
+    zh-CN: "待审 %{count}"
+  status_pending:
+    en: "Agent · %{count} to review"
+    zh-CN: "Agent · 待审 %{count}"
+  status_locked_pending:
+    en: "Agent RO · %{count} to review"
+    zh-CN: "Agent 只读 · 待审 %{count}"
+  empty_writable:
+    en: "No pending Agent changes. External edits open inline for review."
+    zh-CN: "当前没有待审更改。Agent 写入会直接在文中以修订模式呈现。"
+  empty_locked:
+    en: "Read-only lock is active. External Agent writes are blocked."
+    zh-CN: "只读安全锁已开启，外部 Agent 写入命令会被拦截。"
 
 publish_center:
   panel:

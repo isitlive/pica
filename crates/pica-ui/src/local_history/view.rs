@@ -641,11 +641,11 @@ pub(crate) fn local_history_overlay_view(
             .h_full()
             .max_h(if large && rows.is_empty() { 146. } else { 730. })
             .clip_rounded(10.0)
-            .transition(crate::ui_kit::overlay_transition(0.97))
             .on_press(|_: &mut S| {}),
         theme,
         10.0,
-    );
+    )
+    .transition(crate::ui_kit::overlay_transition(0.97));
     row()
         .key("local-history-overlay")
         .role("dialog")
@@ -656,6 +656,7 @@ pub(crate) fn local_history_overlay_view(
         .py(20.0)
         .absolute(0.0, 0.0)
         .fill(theme.kit().c.scrim)
+        .transition(crate::ui_kit::scrim_transition())
         .center()
         .modal(true, |_: &mut S| {})
         .on_press(on_dismiss)

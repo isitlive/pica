@@ -28,7 +28,7 @@ pub(crate) enum OverlayKind {
     DefinitionPopover = 10,
     SpellPopover = 11,
     QuickFixPopover = 12,
-    NotificationCenter = 13,
+    ActivityCenter = 13,
     PublishWizard = 14,
     PublishRemoveConfirm = 15,
     GitHubDialog = 16,
@@ -48,20 +48,19 @@ pub(crate) enum OverlayKind {
     RichBlockEditor = 30,
     SlashMenu = 31,
     BookmarksPopover = 32,
-    ReviewChangesList = 33,
+    AgentCenter = 33,
     ProjectionMenu = 34,
     TableMenu = 35,
     MenubarMenu = 36,
     PublishCenter = 37,
     ImagePropsPopover = 38,
     AgentDraft = 39,
-    TaskCenter = 40,
-    StatsPopover = 41,
+    StatsPopover = 40,
 }
 
 impl OverlayKind {
     /// All overlay variants in strict highest-to-lowest z-order.
-    pub(crate) const ALL_BY_Z_DESC: [Self; 42] = [
+    pub(crate) const ALL_BY_Z_DESC: [Self; 41] = [
         Self::TabOverflow,
         Self::TabContextMenu,
         Self::PluginApprovalModal,
@@ -79,10 +78,9 @@ impl OverlayKind {
         Self::SpellPopover,
         Self::QuickFixPopover,
         Self::SlashMenu,
-        Self::NotificationCenter,
-        Self::TaskCenter,
+        Self::ActivityCenter,
+        Self::AgentCenter,
         Self::StatsPopover,
-        Self::ReviewChangesList,
         Self::ProjectionMenu,
         Self::TableMenu,
         Self::MenubarMenu,
@@ -149,10 +147,9 @@ impl OverlayKind {
             Self::SpellPopover => ActivePopoverLayer::Spell,
             Self::QuickFixPopover => ActivePopoverLayer::QuickFix,
             Self::SlashMenu => ActivePopoverLayer::SlashMenu,
-            Self::NotificationCenter => ActivePopoverLayer::NotificationCenter,
-            Self::TaskCenter => ActivePopoverLayer::TaskCenter,
+            Self::ActivityCenter => ActivePopoverLayer::ActivityCenter,
+            Self::AgentCenter => ActivePopoverLayer::AgentCenter,
             Self::StatsPopover => ActivePopoverLayer::StatsPopover,
-            Self::ReviewChangesList => ActivePopoverLayer::ReviewChangesList,
             Self::ProjectionMenu => ActivePopoverLayer::ProjectionMenu,
             Self::TableMenu => ActivePopoverLayer::TableMenu,
             Self::MenubarMenu => ActivePopoverLayer::MenubarMenu,
@@ -304,15 +301,14 @@ pub(crate) fn resolve_overlay_key(
             | OverlayKind::SpellPopover
             | OverlayKind::QuickFixPopover
             | OverlayKind::SlashMenu
-            | OverlayKind::ReviewChangesList
             | OverlayKind::ProjectionMenu
             | OverlayKind::TableMenu
             | OverlayKind::FileMenu => anchored_popover_rule(kind, input, false),
             OverlayKind::CodeLangPopover
             | OverlayKind::BookmarksPopover
             | OverlayKind::ImagePropsPopover
-            | OverlayKind::NotificationCenter
-            | OverlayKind::TaskCenter
+            | OverlayKind::ActivityCenter
+            | OverlayKind::AgentCenter
             | OverlayKind::StatsPopover => anchored_popover_rule(kind, input, true),
             OverlayKind::PluginApprovalModal
             | OverlayKind::UnsavedPrompt
@@ -536,13 +532,9 @@ impl WindowState {
             OverlayKind::SlashMenu,
             doc_surface && sub.slash_menu.is_open(),
         );
-        set.set(OverlayKind::NotificationCenter, sub.notifications.is_open());
-        set.set(OverlayKind::TaskCenter, sub.tasks.is_open());
+        set.set(OverlayKind::ActivityCenter, sub.activity_center_open());
+        set.set(OverlayKind::AgentCenter, sub.agent_center_open());
         set.set(OverlayKind::StatsPopover, sub.stats_popover_open());
-        set.set(
-            OverlayKind::ReviewChangesList,
-            doc_surface && sub.review_changes_menu_open(),
-        );
         set.set(
             OverlayKind::ProjectionMenu,
             doc_surface && sub.projection_menu().is_some(),

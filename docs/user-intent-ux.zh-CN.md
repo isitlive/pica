@@ -143,10 +143,10 @@ flowchart LR
 flowchart LR
     D4["4. 状态掌控、排错与 AI 协作"]
     D4 --> N41["4.1 瞬时成功/报错反馈 (Toast)"]
-    D4 --> N42["4.2 持久通知与后台任务 (状态栏中心)"]
+    D4 --> N42["4.2 活动与通知中心 (状态栏最右统一入口)"]
     D4 --> N43["4.3 文档问题诊断与快速修复 (Problems)"]
     D4 --> N44["4.4 批注与协作评论 (Comments)"]
-    D4 --> N45["4.5 Agent 写锁与文中修订审阅"]
+    D4 --> N45["4.5 Agent 权限、变更清单与底部悬浮审阅胶囊"]
     D4 --> N46["4.6 已发布 Artifact 版本回溯"]
     N41 & N42 --> E4A["ToastHost + NotificationCenterHost + TaskCenterHost"]
     N43 --> E4B["ProblemsState + QuickFix Popover"]
@@ -220,10 +220,10 @@ flowchart LR
 | ID | 叶子意图 | 唯一主入口（触发） | 四拍闭环（执行 → 反馈 → 退回） | 底层单一真相源 | 体检结论与后续方向 |
 | --- | --- | --- | --- | --- | --- |
 | `4.1` | 瞬时成功/报错反馈 | 系统自动触发（保存、格式、复制、导出完成、失败） | 顶中微胶囊自动躲避横幅/悬浮查找条/弹窗，不挡按钮；失败带可操作按钮 → 到点自动淡出 → 点击消除 | `ToastHost` | **健康**：Wave 1 已彻底删掉竞争的 `window.status` / `StatusNoticeOverlay` |
-| `4.2` | 持久通知与后台任务 | 底部状态栏通知图标 / 任务指示（工具页亦保留状态栏） | 通知中心保留可回看告警（空状态也可打开）；任务中心支持进度查看与取消 → 状态实时刷新 → 关闭返回原页 | `NotificationCenterHost` / `TaskCenterHost` / `ActiveSurface::Tasks` | **观察/可精简**：`Tasks` 目前仍是主区文档标签（`ActiveSurface::Tasks`），后续可评估降级为纯状态栏弹出抽屉，减少主区 `ActiveSurface` 数量 |
+| `4.2` | 活动与通知中心 | 底部状态栏最右侧单一入口（运行中显示旋转器与任务名，有告警显示「告警 N」，有未读完成显示「已完成 N」，空闲为静默铃铛） | 统一承接持久 I/O 告警（`需要处理`）、实时后台进度与取消（`进行中`）、近期完成记录（`最近`），关闭仅清未读角标而不自动擦除历史；空状态自适应紧凑高度 | `NotificationCenterHost` / `TaskCenterHost` / `ActivePopover::ActivityCenter` | **健康**：已合并左下角孤儿通知铃铛与右下角任务入口，移除冗余浮卡与五筛选 Tab |
 | `4.3` | 文档问题诊断与快速修复 | 状态栏问题角标（>0 才显示）/ 命令面板 `Open Problems` | 主区列出工作区与当前文档诊断，正文内波浪线点击弹 QuickFix → 修复走事务可撤销 → 切回文档 | `ProblemsState` / `ActiveSurface::Problems` | **健康**：静默态零噪声，无问题时不占据底栏注意力 |
 | `4.4` | 批注与协作评论 | 右栏 `Comments` tab / `Edit → Add Comment` | 锚定正文选区添加/回复/解决批注，磁盘变动增量同步 → 未读点提示 → 切回 `Outline` 或收起右栏 | `SidecarHost` / `CommentsPanelState` | **健康**：侧车文件不污染正文 Markdown |
-| `4.5` | Agent 写锁与文中修订审阅 | 状态栏写锁（`Agent 只读 / 可写`）；有修订时顶栏审阅条 + 状态栏角标 | 一键锁死外部 MCP 写入；在文档原位以「文中修订 / 对照 / 终稿」审阅并接受/拒绝 → 计数归零后自动隐藏 → 无缝继续写作 | `McpWriteMode` / `WriteGate` / `InlineReview` | **健康**：Wave 1 已去掉重复的写锁入口，统一锚定在状态栏 |
+| `4.5` | Agent 权限与文中修订审阅 | 状态栏单一 `Agent` 入口（`Agent 可写` / `🔒 Agent 只读` / `Agent · 待审 N`）打开统一 `AgentCenter` 弹层；有待审变更时文档底部居中浮现悬浮审阅胶囊 | 同一 `AgentCenter` 弹层管理写入权限与待审文件/提案；文内原位修订、底部悬浮胶囊支持零顶部跳变、**按住看原文**、`修订/对照/终稿` 切换与全局采纳/放弃；常规 Agent 文内编辑不再污染后台任务列表 | `McpWriteMode` / `WriteGate` / `InlineReview` / `ActivePopover::AgentCenter` | **健康**：权限、待审列表与文内审阅完成收口，消除顶部挤压与可写态误画闭锁图标 |
 | `4.6` | 已发布 Artifact 版本回溯 | 命令面板 / `View → Artifacts` | 浏览已发布 Artifact 的历史版本差异并可单调递增恢复为新版本 → 虚拟化 Diff 渲染 → 切回文档 | `ArtifactHistoryService` / `ActiveSurface::Artifacts` | **观察/可精简**：与 `2.6` 本地历史同属“版本差异与恢复”心智，后续可评估并入统一历史视图/筛选器 |
 
 ### 4.6 域 5：样式定制、存储维护与对外输出
@@ -259,3 +259,4 @@ flowchart LR
 - **Wave 7（`bf627ff5`）**：移除常驻右栏 `Actions` 轨道（净减约 2,492 行），引入选区悬浮操作栏（含阅读模式批注与搜索）、块内直接编辑与 `ImagePropsPopover`，文件夹浏览收束为画廊模式。
 - **Wave 8（`92df41f2`）**：`PaneTab` / `ActiveSurface` 去污染（仅保留 `Document` / `Pdf` / `Resource` / `Folders`），`Settings` 与 `Syntax Studio` 改为全舞台覆盖层（`Cmd+W` 正确关闭覆盖层而非后台标签），`TaskCenter` / `Stats` 转为状态栏悬浮弹层，`Problems` 转为底部可收起抽屉，`Published Artifacts` 并入 `LocalHistory`（支持 `All | Local | Published` 且打开文档还原可 `Mod+Z` 撤销）；Settings 改为即时落盘并移除 `Save` / `Discard` 页脚，合并 `Appearance` → `General`，目录行数分布环形图归位 `Files & Storage`，新增 `BackupNow` / `SyncNow` 命令。
 - **Wave 9**：导出抽屉状态头常驻 `Recheck` 按钮（完整诊断仍保留在 `Settings → About`）；统一 `PublishCenter` 入口与各向导 `← 返回`、`SiteVisibility` 保存刷新与单菜单入口；合并 `github_manager` → `github`（官方插件 `6 → 5`，默认关闭且兼容读取旧 `github_manager` 配置），新增 `GitPull` / `GitPush` 命令并提升 `Pull` 为顶层按钮；飞书 CLI 路径配置内联展开，文件树右键菜单按笔记关联状态过滤。
+- **Wave 10**：移除右栏大纲活跃项左侧蓝色边带；全局默认关闭 `Transition::opacity()` 消除打开设置及面板切换时的全屏闪动残影，仅保留弹窗/弹层/Toast 显式过渡；合并通知中心与任务中心为状态栏最右单一「活动与通知」弹层（自适应高度、移除五筛选 Tab 与右下角冗余进度浮卡、关闭不清历史）；合并状态栏 `Agent` 审阅与读写锁为单一 `AgentCenter` 弹层；将文内审阅条迁移至文档底部居中悬浮胶囊（零顶部跳变、支持「按住看原文」），常规 Agent 编辑与格式化不再写入任务列表。

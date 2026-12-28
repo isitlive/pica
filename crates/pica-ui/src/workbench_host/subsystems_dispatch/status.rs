@@ -1,4 +1,4 @@
-//! Status and task center actions.
+//! Status bar, Activity & Notices Center, and Agent Center action dispatch.
 
 use pica_workbench::tasks::TaskKind;
 use rune::Tx;
@@ -13,7 +13,7 @@ use crate::status_chrome::{ResultAction, StatusAction};
 use crate::workbench_host::mode_dock::take_tracked_task;
 use crate::workbench_host::{
     ActivePopover, ActiveSurface, dispatch_command_effect, dispatch_menu_command,
-    mark_session_dirty, open_workspace_path,
+    mark_session_dirty, set_agent_read_only,
 };
 
 /// Dispatches an action emitted by [`crate::status_chrome::status_bar_view`].
@@ -39,11 +39,31 @@ pub(crate) fn dispatch_status_action(
                 ctx.window.sub.sync_visibility(ctx.workspace);
             });
         }
-        StatusAction::ShowReview => {
-            dispatch_command_effect(state, window_key, CommandEffect::OpenReview, tx);
+        StatusAction::ToggleAgentCenter => {
+            state.with_window_ctx(window_key, |ctx| {
+                let was_open = ctx.window.sub.agent_center_open()
+                    && !ctx.window.sub.agent_center_anchor_review_bar();
+                if was_open {
+                    ctx.window.sub.clear_popover();
+                    crate::window::shortcuts::restore_surface_focus(ctx.window, tx);
+                } else {
+                    ctx.prepare_overlay_mount(false, Some(tx));
+                    ctx.window.sub.set_popover(ActivePopover::AgentCenter {
+                        anchor_review_bar: false,
+                    });
+                }
+            });
         }
-        StatusAction::ToggleAgentReadOnly => {
-            dispatch_command_effect(state, window_key, CommandEffect::ToggleAgentReadOnly, tx);
+        StatusAction::CloseAgentCenter => {
+            state.with_window_mut(window_key, |w| {
+                if w.sub.agent_center_open() {
+                    w.sub.clear_popover();
+                    crate::window::shortcuts::restore_surface_focus(w, tx);
+                }
+            });
+        }
+        StatusAction::SetAgentReadOnly(locked) => {
+            set_agent_read_only(state, window_key, locked, tx);
         }
         StatusAction::OpenStatistics => {
             state.with_window_ctx(window_key, |ctx| {
@@ -89,58 +109,45 @@ pub(crate) fn dispatch_status_action(
                 mark_session_dirty(state, window_key);
             }
         }
-        StatusAction::ToggleNotificationCenter => {
+        StatusAction::ToggleActivityCenter => {
             state.with_window_ctx(window_key, |ctx| {
-                let was_open = ctx.window.sub.notifications.is_open();
-                if !was_open {
+                let was_open = ctx.window.sub.activity_center_open();
+                ctx.window.sub.tasks.mark_all_read();
+                if was_open {
+                    ctx.window.sub.clear_popover();
+                    crate::window::shortcuts::restore_surface_focus(ctx.window, tx);
+                } else {
                     ctx.prepare_overlay_mount(false, Some(tx));
-                    ctx.window.sub.tasks.set_open(false);
+                    ctx.window.sub.set_popover(ActivePopover::ActivityCenter);
                 }
-                let w = &mut *ctx.window;
-                if !w.sub.notifications.toggle() && was_open {
+            });
+        }
+        StatusAction::CloseActivityCenter => {
+            state.with_window_mut(window_key, |w| {
+                w.sub.tasks.mark_all_read();
+                if w.sub.activity_center_open() {
+                    w.sub.clear_popover();
                     crate::window::shortcuts::restore_surface_focus(w, tx);
                 }
             });
         }
-        StatusAction::CloseNotificationCenter => {
+        StatusAction::ClearAllActivity => {
             state.with_window_mut(window_key, |w| {
-                w.sub.notifications.set_open(false);
-                crate::window::shortcuts::restore_surface_focus(w, tx);
+                w.sub.notifications.clear_all();
+                w.sub.tasks.clear_completed();
             });
         }
         StatusAction::DismissNotice(id) => {
             state.with_window_mut(window_key, |w| w.sub.notifications.dismiss(id));
         }
-        StatusAction::ClearAllNotices => {
-            state.with_window_mut(window_key, |w| w.sub.notifications.clear_all());
-        }
         StatusAction::OpenNoticeDocument(doc_id) => {
             state.with_window_mut(window_key, |window| {
-                window.sub.notifications.set_open(false);
+                window.sub.clear_popover();
                 window.settings_panel.set_open(false);
                 window.sub.active_surface = ActiveSurface::Document;
             });
             state.route(window_key, |w| {
                 w.activate(doc_id);
-            });
-        }
-        StatusAction::ToggleTaskCenter => {
-            state.with_window_ctx(window_key, |ctx| {
-                let was_open = ctx.window.sub.tasks.is_open();
-                if was_open {
-                    ctx.window.sub.tasks.set_open(false);
-                    crate::window::shortcuts::restore_surface_focus(ctx.window, tx);
-                } else {
-                    ctx.prepare_overlay_mount(false, Some(tx));
-                    ctx.window.sub.notifications.set_open(false);
-                    ctx.window.sub.tasks.set_open(true);
-                }
-            });
-        }
-        StatusAction::CloseTaskCenter => {
-            state.with_window_mut(window_key, |w| {
-                w.sub.tasks.set_open(false);
-                crate::window::shortcuts::restore_surface_focus(w, tx);
             });
         }
         StatusAction::CancelTask(task_id) => {
@@ -185,14 +192,8 @@ pub(crate) fn dispatch_status_action(
         StatusAction::DismissTask(task_id) => {
             state.with_window_mut(window_key, |w| w.sub.tasks.dismiss_task(task_id));
         }
-        StatusAction::ClearCompletedTasks => {
-            state.with_window_mut(window_key, |w| w.sub.tasks.clear_completed());
-        }
         StatusAction::ToggleTaskDetails(task_id) => {
             state.with_window_mut(window_key, |w| w.sub.tasks.toggle_expanded(task_id));
-        }
-        StatusAction::SetTaskFilter(filter) => {
-            state.with_window_mut(window_key, |w| w.sub.tasks.set_filter(filter));
         }
         StatusAction::RunResultAction(result_action) => {
             dispatch_result_action(state, window_key, result_action, tx);
@@ -200,7 +201,7 @@ pub(crate) fn dispatch_status_action(
     }
 }
 
-/// Dispatches a follow-up [`ResultAction`] from a toast or Task Center entry.
+/// Dispatches a follow-up [`ResultAction`] from a toast or Activity Center entry.
 pub(crate) fn dispatch_result_action(
     state: &mut WorkbenchState,
     window_key: &str,
@@ -209,18 +210,11 @@ pub(crate) fn dispatch_result_action(
 ) {
     match action.execute_platform(tx) {
         Ok(true) => {}
-        Ok(false) => match action {
-            ResultAction::OpenDocument(path) => {
-                let _ = open_workspace_path(state, window_key, &path, false, tx);
-            }
-            ResultAction::OpenUpdates => {
+        Ok(false) => {
+            if matches!(action, ResultAction::OpenUpdates) {
                 dispatch_menu_command(state, window_key, MenuCommand::About, tx);
             }
-            ResultAction::OpenReview => {
-                dispatch_status_action(state, window_key, StatusAction::ShowReview, tx);
-            }
-            _ => {}
-        },
+        }
         Err(err) => state.toast_error(window_key, err, tx),
     }
 }

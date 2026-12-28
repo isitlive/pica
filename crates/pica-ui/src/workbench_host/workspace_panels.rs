@@ -98,8 +98,7 @@ fn open_settings_with_stats(
     tx.focus_when_shown(focus_key, false);
     state.app.usage_tracker.tick_activity(Instant::now(), true);
     state.with_window_ctx(window_key, |ctx| {
-        ctx.window.sub.notifications.set_open(false);
-        ctx.window.sub.tasks.set_page_visible(false);
+        ctx.window.sub.clear_popover();
         if ctx.window.sub.session_mode.is_workspace() {
             ctx.window.sub.workspace_stats.ensure_scanned();
         }

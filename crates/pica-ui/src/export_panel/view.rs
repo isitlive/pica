@@ -236,7 +236,6 @@ pub(crate) fn view<S: 'static>(
             .px(16.0)
             .py(14.0)
             .gap(12.0)
-            .transition(panel_transition)
             .on_key_preview(move |state: &mut S, event: &KeyEvent, tx| {
                 let primary = event.mods.cmd || event.mods.ctrl;
                 match event.key {
@@ -265,7 +264,8 @@ pub(crate) fn view<S: 'static>(
             .child(footer.shrink_by(0.)),
         theme,
         12.0,
-    );
+    )
+    .transition(panel_transition);
 
     Some(
         // Pin both edges so the form yields to the header and confirmation

@@ -160,30 +160,26 @@ fn plugin_retirement_cancels_running_and_finishes_waiting_tasks_only_for_that_pl
 }
 
 #[test]
-fn attention_dot_follows_notable_and_failure_rules_and_clears_on_open() {
+fn attention_follows_notable_and_failure_rules_and_clears_on_mark_read() {
     let mut host = TaskCenterHost::new();
 
     let search = host.begin(TaskKind::Search, Scope::Workspace, "Search");
     assert!(host.finish(search, Completion::Succeeded, "", vec![], []));
     assert!(!host.attention());
+    assert_eq!(host.unread_count(), 1);
 
     let check = host.begin(TaskKind::Check, Scope::Workspace, "Check");
     assert!(host.finish(check, Completion::Failed, "Lint crash", vec![], []));
     assert!(host.attention());
+    assert!(host.has_failed_task());
+    assert_eq!(host.attention_task_count(), 1);
 
-    host.set_open(true);
+    host.mark_all_read();
     assert!(!host.attention());
-    let exp_open = host.begin(TaskKind::Export, Scope::Workspace, "notes.pdf");
-    assert!(host.finish(
-        exp_open,
-        Completion::Succeeded,
-        "",
-        vec![],
-        [TaskActionPayload::reveal(PathBuf::from("/tmp/notes.pdf"))],
-    ));
-    assert!(!host.attention());
+    assert_eq!(host.unread_count(), 0);
+    // History is preserved when marked read (never silently erased).
+    assert_eq!(host.history().len(), 2);
 
-    host.set_open(false);
     for kind in [
         TaskKind::Export,
         TaskKind::SiteExport,
@@ -193,9 +189,8 @@ fn attention_dot_follows_notable_and_failure_rules_and_clears_on_open() {
         let tok = host.begin(kind, Scope::Workspace, "Job");
         assert!(host.finish(tok, Completion::Succeeded, "", vec![], []));
         assert!(host.attention(), "expected attention for {kind:?}");
-        host.toggle_open();
+        host.mark_all_read();
         assert!(!host.attention());
-        host.toggle_open();
     }
 }
 
@@ -316,9 +311,6 @@ fn notification_center_dedups_guards_generations_and_prioritizes_severity() {
     let (_dir, _session, d1, d2) = open_test_docs();
     let mut center = NotificationCenterHost::new();
 
-    assert!(center.toggle());
-    assert!(!center.toggle());
-
     let g1 = center.show_document(NoticeDraft::document(
         d1,
         NoticeKind::Save,
@@ -366,13 +358,9 @@ fn notification_center_dedups_guards_generations_and_prioritizes_severity() {
     );
 
     assert!(center.clear_for(d1, NoticeKind::Save, g2));
-    assert!(center.toggle());
-    assert!(center.is_open());
     assert!(center.dismiss(g_info));
-    assert!(center.is_open());
     assert!(center.clear_all());
     assert!(center.is_empty());
-    assert!(!center.is_open());
 }
 
 #[test]
@@ -394,7 +382,7 @@ fn badge_cap_compact_threshold_and_import_percent_math() {
 }
 
 #[test]
-fn status_bar_renders_compact_wide_popovers_and_clipboard_details_in_headless_runtime() {
+fn status_bar_renders_unified_activity_agent_and_clipboard_details_in_headless_runtime() {
     let (_dir, _session, d1, _d2) = open_test_docs();
     let clip = rune::clipboard::memory();
 
@@ -410,17 +398,17 @@ fn status_bar_renders_compact_wide_popovers_and_clipboard_details_in_headless_ru
         let mut overlays = Vec::new();
         let dispatch = |app: &mut App, action: StatusAction, _tx: &mut rune::Tx| {
             match &action {
-                StatusAction::ToggleTaskCenter => {
-                    app.tasks.toggle_open();
+                StatusAction::ToggleActivityCenter => {
+                    app.tasks.mark_all_read();
+                    app.props.activity_open = !app.props.activity_open;
                 }
-                StatusAction::CloseTaskCenter => {
-                    app.tasks.set_open(false);
+                StatusAction::CloseActivityCenter => {
+                    app.tasks.mark_all_read();
+                    app.props.activity_open = false;
                 }
-                StatusAction::ToggleNotificationCenter => {
-                    app.notices.toggle();
-                }
-                StatusAction::CloseNotificationCenter => {
-                    app.notices.set_open(false);
+                StatusAction::ClearAllActivity => {
+                    app.notices.clear_all();
+                    app.tasks.clear_completed();
                 }
                 StatusAction::ToggleTaskDetails(id) => {
                     app.tasks.toggle_expanded(*id);
@@ -428,14 +416,8 @@ fn status_bar_renders_compact_wide_popovers_and_clipboard_details_in_headless_ru
                 StatusAction::DismissTask(id) => {
                     app.tasks.dismiss_task(*id);
                 }
-                StatusAction::ClearCompletedTasks => {
-                    app.tasks.clear_completed();
-                }
                 StatusAction::DismissNotice(gen_id) => {
                     app.notices.dismiss(*gen_id);
-                }
-                StatusAction::ClearAllNotices => {
-                    app.notices.clear_all();
                 }
                 _ => {}
             }
@@ -449,16 +431,11 @@ fn status_bar_renders_compact_wide_popovers_and_clipboard_details_in_headless_ru
             &mut overlays,
             dispatch,
         );
-        let content = if s.tasks.is_open() {
-            task_center_popover_view(&s.tasks, STATUS_TASKS_KEY, theme, dispatch)
-        } else {
-            el()
-        };
         root(
             col()
                 .w_full()
                 .h_full()
-                .child(el().grow(1.0).min_h(0.).child(content))
+                .child(el().grow(1.0).min_h(0.))
                 .child(bar),
             overlays,
         )
@@ -498,12 +475,12 @@ fn status_bar_renders_compact_wide_popovers_and_clipboard_details_in_headless_ru
                 document_save: None,
                 saved_elapsed: None,
                 compact_writing: false,
-                actions_visible: false,
-                tasks_reachable: false,
                 plugins,
                 problem_count: 150,
                 review_pending_count: 120,
                 agent_read_only: false,
+                activity_open: false,
+                agent_open: false,
                 feishu_status: Some(FeishuSyncBadge::LocalChanges),
                 target: Some(target),
                 input_modality: None,
@@ -522,29 +499,34 @@ fn status_bar_renders_compact_wide_popovers_and_clipboard_details_in_headless_ru
     let texts: Vec<String> = rt.elements().into_iter().filter_map(|e| e.text).collect();
     assert!(texts.iter().any(|t| t == "99+"));
     assert!(texts.iter().any(|t| t == &tr("panels.problems")));
-    assert!(texts.iter().any(|t| t == &tr("status.review_short")));
+    assert!(
+        texts
+            .iter()
+            .any(|t| t.contains("99+") && t.contains("Agent"))
+    );
     assert!(texts.iter().any(|t| t.contains('2') && t.contains('4')));
     assert!(rt.find(STATUS_FEISHU_KEY).is_some());
-    assert!(rt.find(STATUS_TASKS_ATTENTION_KEY).is_some());
+    assert!(rt.find(STATUS_AGENT_KEY).is_some());
+    assert!(rt.find(STATUS_ACTIVITY_KEY).is_some());
 
-    // Compact < 720px hides short words while keeping the 99+ badge count.
+    // Compact < 720px collapses words while preserving 99+ counts.
     rt.update(|s, _| s.props.viewport_width = 640.0);
     settle(&mut rt);
     let compact_texts: Vec<String> = rt.elements().into_iter().filter_map(|e| e.text).collect();
     assert!(compact_texts.iter().any(|t| t == "99+"));
     assert!(!compact_texts.iter().any(|t| t == &tr("panels.problems")));
-    assert!(
-        !compact_texts
-            .iter()
-            .any(|t| t == &tr("status.review_short"))
-    );
 
-    // Open Task Center page, expand details, copy details, then dismiss with Escape.
-    rt.click(STATUS_TASKS_KEY);
+    // Open unified Activity & Notices popover -> displays both notice AND failed task in Needs Attention.
+    rt.update(|s, _| s.props.viewport_width = 1024.0);
     settle(&mut rt);
-    assert!(rt.state.tasks.is_open());
+    rt.click(STATUS_ACTIVITY_KEY);
+    settle(&mut rt);
+    assert!(rt.state.props.activity_open);
     assert!(!rt.state.tasks.attention());
-    assert!(rt.find(TASK_PAGE_KEY).is_some());
+    assert!(rt.find(ACTIVITY_POPOVER_KEY).is_some());
+    assert!(rt.find("activity-section-attention").is_some());
+
+    // Copy failed task details.
     rt.click(&format!("task-details-toggle-{}", fail_tok.id.0));
     settle(&mut rt);
     rt.click(&format!("task-copy-details-{}", fail_tok.id.0));
@@ -553,18 +535,8 @@ fn status_bar_renders_compact_wide_popovers_and_clipboard_details_in_headless_ru
         clip.text().map(|s| s.as_str().to_owned()),
         Some("Publish failed\nOld site still live".to_owned())
     );
-    rt.key(KeyEvent {
-        key: Key::Escape,
-        mods: Mods::default(),
-    });
-    settle(&mut rt);
-    assert!(!rt.state.tasks.is_open());
 
-    // Open Notification Center popover, copy notice details, dismiss last notice.
-    rt.click(STATUS_NOTICE_KEY);
-    settle(&mut rt);
-    assert!(rt.state.notices.is_open());
-    assert!(rt.find(NOTICE_POPOVER_KEY).is_some());
+    // Copy persistent notice details, then dismiss notice.
     rt.click(&format!("notice-copy-{n_gen}"));
     settle(&mut rt);
     assert_eq!(
@@ -574,7 +546,15 @@ fn status_bar_renders_compact_wide_popovers_and_clipboard_details_in_headless_ru
     rt.click(&format!("notice-dismiss-{n_gen}"));
     settle(&mut rt);
     assert!(rt.state.notices.is_empty());
-    assert!(!rt.state.notices.is_open());
+
+    // Escape closes the popover without erasing task history.
+    rt.key(KeyEvent {
+        key: Key::Escape,
+        mods: Mods::default(),
+    });
+    settle(&mut rt);
+    assert!(!rt.state.props.activity_open);
+    assert_eq!(rt.state.tasks.history().len(), 1);
 
     // PDF status renders separate Page X / Y (Go to page) and Z% (Cycle zoom) buttons.
     rt.update(|s, _| {
@@ -606,7 +586,7 @@ fn status_bar_renders_compact_wide_popovers_and_clipboard_details_in_headless_ru
 }
 
 #[test]
-fn task_center_three_state_lifecycle_dismiss_clear_and_auto_clean_on_close() {
+fn task_center_lifecycle_preserves_history_across_read_until_dismiss_or_clear() {
     let mut host = TaskCenterHost::new();
 
     // State 1: Running task.
@@ -624,68 +604,38 @@ fn task_center_three_state_lifecycle_dismiss_clear_and_auto_clean_on_close() {
     // Active task cannot be dismissed as completed.
     assert!(!host.dismiss_task(running.id));
 
-    // State 2: Task completes while Task Center is closed -> Completed · Unread.
+    // State 2: Completed tasks mark unread & attention.
     let backup = host.begin(TaskKind::Sync, Scope::Workspace, "Local backup");
     assert!(host.finish(backup, Completion::Succeeded, "Done", vec![], []));
     let pub_task = host.begin(TaskKind::Publish, Scope::Workspace, "Publish site");
     assert!(host.finish(pub_task, Completion::Failed, "Network error", vec![], []));
     assert_eq!(host.unread_count(), 2);
     assert!(host.attention());
-    assert!(host.has_unread_failed());
+    assert!(host.has_failed_task());
     assert_eq!(host.history().len(), 2);
 
-    // Opening Task Center transitions unread items into the active review session:
-    // status bar indicator clears, items remain visible & flagged unread during review.
-    host.set_open(true);
+    // Marking read clears unread badge & attention without deleting completed history.
+    host.mark_all_read();
     assert!(!host.attention());
     assert_eq!(host.unread_count(), 0);
     assert_eq!(host.history().len(), 2);
-    assert!(host.is_unread_in_view(backup.id));
-    assert!(host.is_unread_in_view(pub_task.id));
 
     // Individual dismiss removes only that single completed task immediately.
     assert!(host.dismiss_task(backup.id));
     assert_eq!(host.history().len(), 1);
     assert_eq!(host.history()[0].token.id, pub_task.id);
 
-    // State 3: Closing Task Center auto-cleans reviewed completed tasks while
-    // preserving active running tasks.
-    host.set_open(false);
-    assert!(
-        host.history().is_empty(),
-        "reviewed completed task must be auto-cleaned when popover closes"
-    );
-    assert_eq!(
-        host.active_count(),
-        1,
-        "running task must remain active when popover closes"
-    );
-
-    // Task completing while popover is ALREADY open stays visible during that
-    // session and auto-cleans upon closing.
-    host.set_open(true);
-    assert!(host.finish(running, Completion::Succeeded, "PDF ready", vec![], []));
-    assert_eq!(host.history().len(), 1);
-    assert_eq!(host.unread_count(), 0);
-    host.set_open(false);
-    assert!(host.history().is_empty());
-
     // Header Clear immediately removes all completed tasks while leaving running tasks intact.
-    let still_running = host.begin(TaskKind::SiteExport, Scope::Workspace, "Build site");
-    let done_a = host.begin(TaskKind::Export, Scope::Workspace, "A.pdf");
-    let done_b = host.begin(TaskKind::Import, Scope::Workspace, "B.png");
-    assert!(host.finish(done_a, Completion::Succeeded, "", vec![], []));
-    assert!(host.finish(done_b, Completion::Succeeded, "", vec![], []));
-    assert_eq!(host.clear_completed(), 2);
+    assert_eq!(host.clear_completed(), 1);
     assert!(host.history().is_empty());
     assert_eq!(host.unread_count(), 0);
     assert!(!host.attention());
     assert_eq!(host.active_count(), 1);
-    assert_eq!(host.active()[0].token.id, still_running.id);
+    assert_eq!(host.active()[0].token.id, running.id);
 }
 
 #[test]
-fn task_center_page_dismiss_and_clear_buttons_work_in_headless_runtime() {
+fn activity_popover_dismiss_clear_and_compact_empty_height_work_in_headless_runtime() {
     struct App {
         props: StatusBarProps,
         tasks: TaskCenterHost,
@@ -696,16 +646,19 @@ fn task_center_page_dismiss_and_clear_buttons_work_in_headless_runtime() {
         let theme = WorkbenchTheme::new(true);
         let mut overlays = Vec::new();
         let dispatch = |app: &mut App, action: StatusAction, _tx: &mut rune::Tx| match action {
-            StatusAction::ToggleTaskCenter => {
-                app.tasks.toggle_open();
+            StatusAction::ToggleActivityCenter => {
+                app.tasks.mark_all_read();
+                app.props.activity_open = !app.props.activity_open;
             }
-            StatusAction::CloseTaskCenter => {
-                app.tasks.set_open(false);
+            StatusAction::CloseActivityCenter => {
+                app.tasks.mark_all_read();
+                app.props.activity_open = false;
             }
             StatusAction::DismissTask(id) => {
                 app.tasks.dismiss_task(id);
             }
-            StatusAction::ClearCompletedTasks => {
+            StatusAction::ClearAllActivity => {
+                app.notices.clear_all();
                 app.tasks.clear_completed();
             }
             _ => {}
@@ -718,16 +671,11 @@ fn task_center_page_dismiss_and_clear_buttons_work_in_headless_runtime() {
             &mut overlays,
             dispatch,
         );
-        let content = if s.tasks.is_open() {
-            task_center_popover_view(&s.tasks, STATUS_TASKS_KEY, theme, dispatch)
-        } else {
-            el()
-        };
         root(
             col()
                 .w_full()
                 .h_full()
-                .child(el().grow(1.0).min_h(0.).child(content))
+                .child(el().grow(1.0).min_h(0.))
                 .child(bar),
             overlays,
         )
@@ -751,16 +699,16 @@ fn task_center_page_dismiss_and_clear_buttons_work_in_headless_runtime() {
     );
     settle(&mut rt);
 
-    // Unread indicator is lit before opening.
-    assert!(rt.find(STATUS_TASKS_ATTENTION_KEY).is_some());
+    // Unread count surfaces cleanly as readable text before opening.
     assert_eq!(rt.state.tasks.unread_count(), 2);
 
-    // Open Task Center -> both completed tasks visible with dismiss buttons + Clear button.
-    rt.click(STATUS_TASKS_KEY);
+    // Open Activity Center -> both completed tasks visible with dismiss buttons + Clear button.
+    rt.click(STATUS_ACTIVITY_KEY);
     settle(&mut rt);
+    assert!(rt.find(ACTIVITY_POPOVER_KEY).is_some());
     assert!(rt.find(&format!("task-dismiss-{}", t1.id.0)).is_some());
     assert!(rt.find(&format!("task-dismiss-{}", t2.id.0)).is_some());
-    assert!(rt.find("task-center-clear-completed").is_some());
+    assert!(rt.find("activity-center-clear").is_some());
 
     // Dismiss one task via its × button.
     rt.click(&format!("task-dismiss-{}", t1.id.0));
@@ -769,13 +717,28 @@ fn task_center_page_dismiss_and_clear_buttons_work_in_headless_runtime() {
     assert!(rt.find(&format!("task-dismiss-{}", t1.id.0)).is_none());
     assert!(rt.find(&format!("task-dismiss-{}", t2.id.0)).is_some());
 
-    // Task Center popover provides an explicit × close button and Escape closes it.
-    assert!(rt.find("task-center-close").is_some());
+    // Clear removes remaining completed tasks -> popover shrinks to compact empty state (< 160px tall).
+    rt.click("activity-center-clear");
+    settle(&mut rt);
+    assert!(rt.state.tasks.history().is_empty());
+    assert!(rt.find("activity-empty-state").is_some());
+    let empty_rect = rt
+        .elements()
+        .into_iter()
+        .find(|e| e.key.as_deref() == Some(ACTIVITY_POPOVER_KEY))
+        .expect("popover")
+        .rect;
+    assert!(
+        empty_rect[3] < 160.0,
+        "empty Activity popover must adapt height instead of staying 380px tall, got h={}",
+        empty_rect[3]
+    );
+
+    // Escape closes popover cleanly.
+    assert!(rt.find("activity-center-close").is_some());
     rt.key(rune::KeyEvent::from(rune::Key::Escape));
     settle(&mut rt);
-    assert!(!rt.state.tasks.is_open());
-    assert!(rt.state.tasks.history().is_empty());
-    assert!(rt.find(STATUS_TASKS_ATTENTION_KEY).is_none());
+    assert!(!rt.state.props.activity_open);
 }
 
 #[test]

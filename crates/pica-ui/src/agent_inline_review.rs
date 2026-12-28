@@ -142,6 +142,8 @@ pub(crate) struct InlineReviewStore {
     active_proposal_target: Option<ReviewNavTarget>,
     nav_cursor_visited: bool,
     view_mode: InlineDiffViewMode,
+    /// Temporary hold-to-peek original prose mode from the floating review dock.
+    peek_original: bool,
     view_prefs: block_diff::ReviewViewPrefs,
     hunks: Vec<InlineChangeHunk>,
     conflicts: conflicts::InlineConflictStore,
@@ -171,14 +173,29 @@ impl InlineReviewStore {
         self.view_mode
     }
 
-    /// Compact numeric tag of [`Self::view_mode`] for [`crate::state::HeightEnvStamp`].
+    /// Whether the user is currently holding "Hold for original" in the review dock.
+    #[must_use]
+    pub(crate) const fn is_peeking_original(&self) -> bool {
+        self.peek_original
+    }
+
+    /// Toggles hold-to-peek original prose mode, invalidating block render caches.
+    pub(crate) fn set_peek_original(&mut self, active: bool) {
+        if self.peek_original != active {
+            self.peek_original = active;
+            self.generation = self.generation.saturating_add(1);
+        }
+    }
+
+    /// Compact numeric tag of [`Self::view_mode`] and peek state for [`crate::state::HeightEnvStamp`].
     #[must_use]
     pub(crate) const fn view_mode_tag(&self) -> u8 {
-        match self.view_mode {
+        let base = match self.view_mode {
             InlineDiffViewMode::Inline => 0,
             InlineDiffViewMode::Split => 1,
             InlineDiffViewMode::Clean => 2,
-        }
+        };
+        base | if self.peek_original { 0x80 } else { 0 }
     }
 
     /// Synchronizes dynamic `DocumentSession::track` anchors for staged `ProposalAction::Edits`
@@ -544,6 +561,9 @@ impl InlineReviewStore {
             if self.active_hunk_id.is_none() {
                 self.active_hunk_id = self.hunks.first().map(|h| h.id);
             }
+        }
+        if !self.has_any_pending() {
+            self.peek_original = false;
         }
     }
 

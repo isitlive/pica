@@ -200,7 +200,9 @@ pub(crate) fn stats_popover_view<S: 'static>(
         );
     }
 
-    frosted_surface(card, theme, 9.0).anchored_fit(anchor_key, Side::Top, Align::End, 6.0)
+    frosted_surface(card, theme, 9.0)
+        .transition(crate::ui_kit::overlay_transition(0.97))
+        .anchored_fit(anchor_key, Side::Top, Align::End, 6.0)
 }
 
 fn metric(label: String, value: String, theme: WorkbenchTheme) -> El {

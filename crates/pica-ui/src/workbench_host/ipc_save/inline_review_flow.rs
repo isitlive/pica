@@ -69,8 +69,9 @@ pub(crate) fn inline_review_advance_after_decision(
         .inline_review
         .advance_to_next_remaining(&state.workspace, active_doc)
     else {
+        state.app.inline_review.set_peek_original(false);
         state.with_window_mut(window_key, |w| {
-            if w.sub.review_changes_menu_open() {
+            if w.sub.agent_center_open() {
                 w.sub.clear_popover();
             }
         });
@@ -258,8 +259,9 @@ pub(crate) fn inline_review_decide_all_unified(
     if state.workspace.mcp().proposals().next().is_some() {
         let _ = inline_review_decide_all_proposals(state, window_key, accept, tx);
     }
+    state.app.inline_review.set_peek_original(false);
     state.with_window_mut(window_key, |w| {
-        if w.sub.review_changes_menu_open() {
+        if w.sub.agent_center_open() {
             w.sub.clear_popover();
         }
     });
@@ -301,7 +303,7 @@ pub(crate) fn inline_review_jump_to_file(
 ) {
     tx.instant();
     state.with_window_mut(window_key, |w| {
-        if w.sub.review_changes_menu_open() {
+        if w.sub.agent_center_open() {
             w.sub.clear_popover();
         }
     });

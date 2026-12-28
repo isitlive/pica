@@ -443,10 +443,15 @@ pub(crate) fn status_bar_section(
             })
         })?
     });
+    let active_popover = crate::ui_layers::resolve_active_popover(state, window, window_key);
+    let allow_activity_popover =
+        active_popover == Some(crate::ui_layers::ActivePopoverLayer::ActivityCenter);
+    let allow_agent_popover =
+        active_popover == Some(crate::ui_layers::ActivePopoverLayer::AgentCenter);
+    let allow_stats_popover =
+        active_popover == Some(crate::ui_layers::ActivePopoverLayer::StatsPopover);
     let props = StatusBarProps {
         viewport_width: window.sub.viewport_width,
-        actions_visible: false,
-        tasks_reachable: false,
         document_save: save_kind,
         saved_elapsed,
         compact_writing: active.is_some_and(|id| crate::view::tab_is_title(window_view, id)),
@@ -454,6 +459,8 @@ pub(crate) fn status_bar_section(
         problem_count: window.sub.problems.badge_count(),
         review_pending_count: state.unified_review_pending_count(window),
         agent_read_only,
+        activity_open: allow_activity_popover,
+        agent_open: allow_agent_popover,
         feishu_status,
         target,
         input_modality: (surface == ActiveSurface::Document).then(|| window.caret_modality()),
@@ -461,15 +468,8 @@ pub(crate) fn status_bar_section(
 
     let wk = WinKey::new(window_key);
     let perf_pill = crate::perf_monitor::perf_hud_pill(&state.app.perf_monitor, theme);
-    let active_popover = crate::ui_layers::resolve_active_popover(state, window, window_key);
-    let allow_notice_popover =
-        active_popover == Some(crate::ui_layers::ActivePopoverLayer::NotificationCenter);
-    let allow_task_popover =
-        active_popover == Some(crate::ui_layers::ActivePopoverLayer::TaskCenter);
-    let allow_stats_popover =
-        active_popover == Some(crate::ui_layers::ActivePopoverLayer::StatsPopover);
-    let popovers_open = allow_notice_popover
-        || allow_task_popover
+    let popovers_open = allow_activity_popover
+        || allow_agent_popover
         || allow_stats_popover
         || !window.sub.tasks.active().is_empty();
     let rich_bar = if !popovers_open && perf_pill.is_none() {
@@ -483,7 +483,6 @@ pub(crate) fn status_bar_section(
             props.document_save.hash(&mut h);
             props.saved_elapsed.hash(&mut h);
             props.compact_writing.hash(&mut h);
-            (props.actions_visible, props.tasks_reachable).hash(&mut h);
             props
                 .plugins
                 .enabled(pica_workbench::plugins::ids::FEISHU)
@@ -491,6 +490,8 @@ pub(crate) fn status_bar_section(
             props.problem_count.hash(&mut h);
             props.review_pending_count.hash(&mut h);
             props.agent_read_only.hash(&mut h);
+            props.activity_open.hash(&mut h);
+            props.agent_open.hash(&mut h);
             props.input_modality.hash(&mut h);
             std::mem::discriminant(&props.feishu_status).hash(&mut h);
             if let Some(fs) = props.feishu_status {
@@ -532,7 +533,8 @@ pub(crate) fn status_bar_section(
                 }
             }
             window.sub.tasks.unread_count().hash(&mut h);
-            window.sub.tasks.has_unread_failed().hash(&mut h);
+            window.sub.tasks.attention_task_count().hash(&mut h);
+            window.sub.tasks.has_failed_task().hash(&mut h);
             window.sub.tasks.attention().hash(&mut h);
             window.sub.notifications.len().hash(&mut h);
             if let Some(n) = window.sub.notifications.prominent() {
@@ -558,7 +560,7 @@ pub(crate) fn status_bar_section(
         )
     } else {
         let mut suppressed_ov = Vec::new();
-        let notice_ov: &mut Vec<El> = if allow_notice_popover || allow_task_popover {
+        let notice_ov: &mut Vec<El> = if allow_activity_popover {
             &mut *overlays
         } else {
             &mut suppressed_ov

@@ -12,7 +12,7 @@ use rune::{Key, KeyEvent, Mods};
 use tempfile::TempDir;
 
 use crate::state::{MAIN_WINDOW_KEY, WorkbenchRead as _, WorkbenchState};
-use crate::status_chrome::{STATUS_PROBLEMS_KEY, STATUS_REVIEW_KEY};
+use crate::status_chrome::{STATUS_AGENT_KEY, STATUS_PROBLEMS_KEY};
 use crate::test_support::{
     FRAME_DT, MINIMAL_PDF_BYTES, MINIMAL_PNG_BYTES, TestRuntime, TestWorkbench,
     platform_primary_mods, shift_key, wait_until,
@@ -52,7 +52,7 @@ fn activity_bar_switches_all_sidebars_and_surfaces_end_to_end() {
         assert!(rt.has_key(key), "missing chrome button {key}");
     }
     assert!(!rt.has_key(STATUS_PROBLEMS_KEY));
-    assert!(!rt.has_key(STATUS_REVIEW_KEY));
+    assert!(rt.has_key(STATUS_AGENT_KEY));
 
     let initial_inspector = rt.main_win().outline_inspector_open;
     rt.click_frame(INSPECTOR_TOGGLE_KEY);
@@ -1502,23 +1502,23 @@ fn save_uses_compact_corner_badge_without_bottom_bar_and_non_save_pill_is_dismis
                 .latest()
                 .is_some_and(|t| t.severity == crate::status_chrome::ToastSeverity::Error)
     );
-    // Empty Notification Center still opens calmly instead of silently failing.
+    // Empty Activity & Notices Center opens calmly instead of silently failing.
     assert!(rt.main_win().sub.notifications.is_empty());
     rt.with_tx(|s, tx| {
         crate::workbench_host::dispatch_status_action(
             s,
             MAIN_WINDOW_KEY,
-            crate::status_chrome::StatusAction::ToggleNotificationCenter,
+            crate::status_chrome::StatusAction::ToggleActivityCenter,
             tx,
         );
     });
     rt.settle_all();
-    assert!(rt.has_key(crate::status_chrome::NOTICE_POPOVER_KEY));
-    assert!(rt.has_key("notice-empty-state"));
+    assert!(rt.has_key(crate::status_chrome::ACTIVITY_POPOVER_KEY));
+    assert!(rt.has_key("activity-empty-state"));
     // Status bar stays mounted with Problems drawer open even when sidebar is collapsed.
     rt.with_tx(|s, tx| {
         s.with_window_mut(MAIN_WINDOW_KEY, |w| {
-            w.sub.notifications.set_open(false);
+            w.sub.clear_popover();
             w.sub.sidebar_collapsed = true;
             w.sub.problems_drawer_open = true;
         });

@@ -1,18 +1,15 @@
 //! Bottom status bar types, actions, badge helpers, and bar view assembly.
 
-use super::notifications::{
-    NotificationCenterHost, notice_severity_style, notification_center_popover_view,
-};
+use super::notifications::{NotificationCenterHost, notice_severity_style};
 use super::status_bar_controls::{
-    agent_read_only_button, append_target_controls, count_summary, feishu_badge_button,
+    agent_status_button, append_target_controls, count_summary, feishu_badge_button,
     status_badge_button,
 };
-use super::task_center::{TaskCenterHost, TaskFilter, task_activity_summary};
+use super::task_center::{TaskCenterHost, task_activity_summary};
 use super::{
-    BADGE_COUNT_CAP, ICON_BELL, ICON_BOT, ICON_INBOX, ResultAction, STATUS_BAR_HEIGHT,
-    STATUS_BAR_KEY, STATUS_COMPACT_WIDTH, STATUS_NOTICE_KEY, STATUS_PROBLEMS_KEY,
-    STATUS_REVIEW_KEY, STATUS_TASKS_ATTENTION_KEY, STATUS_TASKS_KEY, SaveIndicatorKind,
-    SavedElapsedBucket, save_status_view, small_ghost_button, small_icon_button,
+    BADGE_COUNT_CAP, ICON_BELL, ResultAction, STATUS_ACTIVITY_KEY, STATUS_BAR_HEIGHT,
+    STATUS_BAR_KEY, STATUS_COMPACT_WIDTH, STATUS_PROBLEMS_KEY, SaveIndicatorKind,
+    SavedElapsedBucket, save_status_view, small_ghost_button,
 };
 use crate::i18n::{tr, tr_fmt};
 use crate::theme::WorkbenchTheme;
@@ -23,7 +20,7 @@ use pica_workbench::plugins::ids::FEISHU;
 use pica_workbench::tasks::TaskId;
 use pica_workbench::{LineColumn, NoticeSeverity, line_column};
 use pica_workspace::DocumentId;
-use rune::{El, Tx, el, icon, row, text};
+use rune::{El, Tx, el, icon, row, spacer, text};
 use rune_kit::{
     Badge, BadgeVariant, ControlSize, IconButton, IconButtonVariant, Kit, Spinner, glyphs, scrim_tx,
 };
@@ -131,16 +128,18 @@ pub(crate) struct StatusBarProps {
     pub saved_elapsed: Option<SavedElapsedBucket>,
     /// True in title-tab distraction-free writing mode (hides redundant counters).
     pub compact_writing: bool,
-    pub actions_visible: bool,
-    pub tasks_reachable: bool,
     /// Active official plugin settings (`markdown_checks`, `agent_review`, `feishu`).
     pub plugins: PluginSettings,
     /// Workspace diagnostic count (`markdown_checks`).
     pub problem_count: usize,
-    /// Pending Agent Review proposal count (`agent_review`).
+    /// Pending Agent Review proposal/hunk/branch count.
     pub review_pending_count: usize,
     /// Whether the Agent/MCP Read-Only Safety Lock is currently engaged.
     pub agent_read_only: bool,
+    /// Whether the unified Activity & Notices popover is currently open.
+    pub activity_open: bool,
+    /// Whether the unified Agent popover is currently open.
+    pub agent_open: bool,
     /// Feishu sync status for the active linked note (`feishu`).
     pub feishu_status: Option<FeishuSyncBadge>,
     /// Active target readout (editor cursor/projection, PDF page/zoom, or Media kind).
@@ -156,12 +155,12 @@ impl Default for StatusBarProps {
             document_save: None,
             saved_elapsed: None,
             compact_writing: false,
-            actions_visible: false,
-            tasks_reachable: false,
             plugins: PluginSettings::new(),
             problem_count: 0,
             review_pending_count: 0,
             agent_read_only: false,
+            activity_open: false,
+            agent_open: false,
             feishu_status: None,
             target: None,
             input_modality: None,
@@ -178,13 +177,15 @@ pub(crate) enum StatusAction {
     CompareConflict,
     /// Toggle left sidebar visibility (`Mod+Shift+B`).
     ToggleSidebar,
-    /// Open or focus the Workspace Problems page.
+    /// Open or focus the Workspace Problems drawer.
     ShowProblems,
-    /// Open or focus the Agent Review Center page.
-    ShowReview,
-    /// Toggle the persistent Agent/MCP Read-Only Safety Lock.
-    ToggleAgentReadOnly,
-    /// Open Settings directly to the Usage & Workspace Statistics section.
+    /// Toggle the unified Agent popover anchored to the status bar.
+    ToggleAgentCenter,
+    /// Close the unified Agent popover.
+    CloseAgentCenter,
+    /// Explicitly set the Agent/MCP Read-Only Safety Lock (`true` = ReadOnly).
+    SetAgentReadOnly(bool),
+    /// Open Settings / Usage & Workspace Statistics popover.
     OpenStatistics,
     /// Trigger Feishu sync for the active linked note.
     SyncFeishu,
@@ -192,30 +193,22 @@ pub(crate) enum StatusAction {
     OpenPdfGoToPage,
     /// Cycle the active PDF viewer's zoom preset (`FitWidth → 100% → 125% → 150% → FitPage`).
     CyclePdfZoom,
-    /// Toggle the floating Notification Center popover (`Mod+Shift+N`).
-    ToggleNotificationCenter,
-    /// Close the floating Notification Center popover.
-    CloseNotificationCenter,
+    /// Toggle the unified Activity & Notices popover (`Mod+Shift+N`).
+    ToggleActivityCenter,
+    /// Close the unified Activity & Notices popover.
+    CloseActivityCenter,
+    /// Clear all persistent notices and completed tasks in the Activity Center.
+    ClearAllActivity,
     /// Open the document linked to a notice entry.
     OpenNoticeDocument(DocumentId),
     /// Dismiss one notice entry by its generation.
     DismissNotice(u64),
-    /// Clear all notice entries.
-    ClearAllNotices,
-    /// Open or focus the Task Center tab.
-    ToggleTaskCenter,
-    /// Close the Task Center tab.
-    CloseTaskCenter,
     /// Request cancellation of an active task.
     CancelTask(TaskId),
-    /// Dismiss one completed task from the Task Center.
+    /// Dismiss one completed task from the Activity Center.
     DismissTask(TaskId),
-    /// Clear all completed tasks from the Task Center.
-    ClearCompletedTasks,
     /// Expand or collapse error/warning details for a task row.
     ToggleTaskDetails(TaskId),
-    /// Switch the active Task Center quick-filter category.
-    SetTaskFilter(TaskFilter),
     /// Execute a completed task's or toast's [`ResultAction`].
     RunResultAction(ResultAction),
 }
@@ -249,8 +242,6 @@ pub(crate) fn status_bar_view<S: 'static>(
     let kit = theme.kit();
     let compact = is_compact_status_bar(props.viewport_width);
 
-    // Single Source of Truth status bar: sidebar toggle lives in the titlebar,
-    // document path lives in the location bar, and dirty state lives on the tab.
     let mut bar = row()
         .key(STATUS_BAR_KEY)
         .role("status")
@@ -291,7 +282,7 @@ pub(crate) fn status_bar_view<S: 'static>(
         ));
     }
 
-    bar = bar.child(notice_summary_slot(notices, theme, &kit, on_action.clone()));
+    bar = bar.child(spacer());
 
     if let Some(target) = props.target {
         bar = append_target_controls(
@@ -348,237 +339,182 @@ pub(crate) fn status_bar_view<S: 'static>(
         ));
     }
 
-    if props.review_pending_count > 0 {
-        let summary = count_summary(
-            &tr("status.agent_review"),
-            props.review_pending_count,
-            "workbench.pending",
-        );
-        let cb = on_action.clone();
-        bar = bar.child(status_badge_button(
-            STATUS_REVIEW_KEY,
-            &ICON_BOT,
-            tr("status.review_short"),
-            summary,
-            props.review_pending_count,
-            BadgeVariant::Accent,
-            compact,
-            &kit,
-            move |s: &mut S, tx| cb(s, StatusAction::ShowReview, tx),
-        ));
-    }
-
-    bar = bar.child(agent_read_only_button(
+    bar = bar.child(agent_status_button(
+        props.review_pending_count,
         props.agent_read_only,
+        props.agent_open,
         compact,
         &kit,
         on_action.clone(),
     ));
-    bar = bar.child(task_center_trigger(tasks, theme, &kit, on_action.clone()));
 
-    if tasks.is_open() {
+    bar = bar.child(activity_center_trigger(
+        tasks,
+        notices,
+        props.activity_open,
+        compact,
+        theme,
+        &kit,
+        on_action.clone(),
+    ));
+
+    if props.activity_open {
         let close_cb = on_action.clone();
         overlays.push(
-            scrim_tx("task-center-scrim", move |s: &mut S, tx| {
-                close_cb(s, StatusAction::CloseTaskCenter, tx);
+            scrim_tx("activity-center-scrim", move |s: &mut S, tx| {
+                close_cb(s, StatusAction::CloseActivityCenter, tx);
             })
-            .anchored_backdrop(STATUS_TASKS_KEY),
+            .anchored_backdrop(STATUS_ACTIVITY_KEY),
         );
-        overlays.push(super::task_center_popover_view(
+        overlays.push(super::activity_center_popover_view(
             tasks,
-            STATUS_TASKS_KEY,
-            theme,
-            on_action.clone(),
-        ));
-    }
-
-    if notices.is_open() {
-        let close_cb = on_action.clone();
-        overlays.push(
-            scrim_tx("notice-center-scrim", move |s: &mut S, tx| {
-                close_cb(s, StatusAction::CloseNotificationCenter, tx);
-            })
-            .anchored_backdrop(STATUS_NOTICE_KEY),
-        );
-        overlays.push(notification_center_popover_view(
             notices,
-            STATUS_NOTICE_KEY,
+            STATUS_ACTIVITY_KEY,
             theme,
-            on_action.clone(),
+            on_action,
         ));
     }
 
     bar
 }
 
-fn notice_summary_slot<S: 'static>(
-    notices: &NotificationCenterHost,
-    theme: WorkbenchTheme,
-    kit: &Kit,
-    on_action: impl Fn(&mut S, StatusAction, &mut Tx) + 'static,
-) -> El {
-    let Some(notice) = notices.prominent() else {
-        return row().grow(1.0).min_w(0.0).items_center().child(
-            small_icon_button(&ICON_BELL, tr("menu.view_notifications"))
-                .pressed(notices.is_open())
-                .on_press(move |s: &mut S, tx: &mut Tx| {
-                    on_action(s, StatusAction::ToggleNotificationCenter, tx);
-                })
-                .build(kit)
-                .cursor(rune::Cursor::Pointer)
-                .key(STATUS_NOTICE_KEY),
-        );
-    };
-    let (sev_icon, tone) = notice_severity_style(notice.severity(), theme);
-    let summary = notice.summary().to_owned();
-    let count = notices.len();
-    let tip = format!("{summary} ({})", tr("menu.view_notifications"));
-    let count_badge = (count > 1).then(|| {
-        Badge::new(format_badge_count(count))
-            .variant(match notice.severity() {
-                NoticeSeverity::Error => BadgeVariant::Danger,
-                NoticeSeverity::Warning => BadgeVariant::Warning,
-                NoticeSeverity::Info => BadgeVariant::Subtle,
-            })
-            .mono()
-            .build(kit)
-    });
-    let label_text = summary.clone();
-    row().grow(1.0).min_w(0.0).items_center().child(
-        small_ghost_button(summary)
-            .expanded(notices.is_open())
-            .leading(icon(sev_icon, 13.0).color(tone))
-            .label_with(move |font, ink| {
-                let mut inner = row().items_center().gap(6.0).min_w(0.0).shrink().child(
-                    text(label_text)
-                        .font(font)
-                        .color(if tone == theme.error { tone } else { ink })
-                        .min_w(0.0)
-                        .truncate()
-                        .shrink(),
-                );
-                if let Some(badge) = count_badge {
-                    inner = inner.child(badge);
-                }
-                inner
-            })
-            .help(tip)
-            .on_press(move |s: &mut S, tx: &mut Tx| {
-                on_action(s, StatusAction::ToggleNotificationCenter, tx)
-            })
-            .build(kit)
-            .cursor(rune::Cursor::Pointer)
-            .key(STATUS_NOTICE_KEY)
-            .min_w(0.0)
-            .shrink()
-            .max_w(420.0),
-    )
-}
-
-// ── tasks.rs ─────────────────────────────────────────────────────────────────
-// Task progress and unread notices in the status bar.
-
-fn task_center_trigger<S: 'static>(
+/// Far-right unified trigger for background tasks and persistent notices.
+///
+/// Always expresses non-idle states with clear text or unmistakable shapes
+/// rather than relying on color-only dots:
+/// 1. Running: spinner + task title / count
+/// 2. Attention (persistent notices or failed/warning tasks): alert icon + count
+/// 3. Unread completed: checkmark + count
+/// 4. Idle: quiet muted bell icon
+fn activity_center_trigger<S: 'static>(
     tasks: &TaskCenterHost,
+    notices: &NotificationCenterHost,
+    open: bool,
+    compact: bool,
     theme: WorkbenchTheme,
     kit: &Kit,
     on_action: impl Fn(&mut S, StatusAction, &mut Tx) + 'static,
 ) -> El {
     let active = tasks.active();
-    let count = active.len();
+    let active_count = active.len();
+    let attention_count = notices.len() + tasks.attention_task_count();
     let unread = tasks.unread_count();
-    let tip = active.last().map_or_else(
-        || {
-            if unread > 0 {
-                tr_fmt!("tasks.unread_label", count => unread)
-            } else if tasks.attention() {
-                tr("tasks.new_results")
-            } else {
-                tr("tasks.title")
-            }
-        },
-        |task| tr_fmt!("tasks.active_label", count => count, status => task_activity_summary(task)),
-    );
 
-    if count > 0 {
-        // State 1: Running tasks — live spinner + count.
-        let count_text = format_badge_count(count);
-        let spinner = Spinner::new().size(13.0).color(theme.accent).build(kit);
-        small_ghost_button(format!("{} {count_text}", tr("tasks.title")))
-            .expanded(tasks.is_open())
-            .leading(spinner)
-            .label_with(move |font, ink| text(count_text).font(font).color(ink))
-            .help(tip)
-            .on_press(move |s: &mut S, tx: &mut Tx| {
-                on_action(s, StatusAction::ToggleTaskCenter, tx)
-            })
-            .build(kit)
-            .cursor(rune::Cursor::Pointer)
-            .key(STATUS_TASKS_KEY)
-    } else if unread > 0 || tasks.attention() {
-        // State 2: Completed & Unread — inbox icon + attention dot + unread count.
-        let dot_color = if tasks.has_unread_failed() {
-            theme.error
-        } else if tasks.attention() {
-            theme.accent
+    if active_count > 0 {
+        let tip = active.last().map_or_else(
+            || tr("activity.title"),
+            |task| {
+                tr_fmt!(
+                    "tasks.active_label",
+                    count => active_count,
+                    status => task_activity_summary(task)
+                )
+            },
+        );
+        let label = if compact {
+            format_badge_count(active_count)
+        } else if active_count == 1 {
+            active[0].title.clone()
         } else {
-            theme.saved
+            tr_fmt!("activity.running_multi", count => format_badge_count(active_count))
         };
-        let glyph_el = el()
-            .size(16.0, 16.0)
-            .center()
-            .child(icon(&ICON_INBOX, 14.0).color(theme.ink))
-            .child(
-                el().key(STATUS_TASKS_ATTENTION_KEY)
-                    .pin(None, Some(0.0), Some(0.0), None)
-                    .size(6.0, 6.0)
-                    .radius(3.0)
-                    .fill(dot_color),
-            );
-        if unread > 0 {
-            let count_text = format_badge_count(unread);
-            small_ghost_button(format!("{} {count_text}", tr("tasks.title")))
-                .expanded(tasks.is_open())
-                .leading(glyph_el)
-                .label_with(move |font, _| text(count_text).font(font).color(dot_color))
-                .help(tip)
-                .on_press(move |s: &mut S, tx: &mut Tx| {
-                    on_action(s, StatusAction::ToggleTaskCenter, tx)
-                })
-                .build(kit)
-                .cursor(rune::Cursor::Pointer)
-                .key(STATUS_TASKS_KEY)
-        } else {
-            IconButton::from_el(glyph_el)
-                .variant(IconButtonVariant::GhostMuted)
-                .control_size(ControlSize::Small)
-                .expanded(tasks.is_open())
-                .label(tip.clone())
-                .help(tip)
-                .on_press(move |s: &mut S, tx: &mut Tx| {
-                    on_action(s, StatusAction::ToggleTaskCenter, tx)
-                })
-                .build(kit)
-                .cursor(rune::Cursor::Pointer)
-                .key(STATUS_TASKS_KEY)
-        }
-    } else {
-        // State 3 / Idle: Quiet muted inbox icon.
-        let glyph_el = el()
-            .size(16.0, 16.0)
-            .center()
-            .child(icon(&ICON_INBOX, 14.0).color(theme.muted));
-        IconButton::from_el(glyph_el)
-            .variant(IconButtonVariant::GhostMuted)
-            .control_size(ControlSize::Small)
-            .expanded(tasks.is_open())
-            .label(tip.clone())
+        let spinner = Spinner::new().size(12.5).color(theme.accent).build(kit);
+        let a11y = format!("{} · {label}", tr("activity.title"));
+        return small_ghost_button(a11y)
+            .expanded(open)
+            .leading(spinner)
+            .label_with(move |font, ink| {
+                text(label)
+                    .font(font)
+                    .color(ink)
+                    .max_w(136.0)
+                    .truncate()
+                    .min_w(0.0)
+            })
             .help(tip)
             .on_press(move |s: &mut S, tx: &mut Tx| {
-                on_action(s, StatusAction::ToggleTaskCenter, tx)
+                on_action(s, StatusAction::ToggleActivityCenter, tx)
             })
             .build(kit)
             .cursor(rune::Cursor::Pointer)
-            .key(STATUS_TASKS_KEY)
+            .key(STATUS_ACTIVITY_KEY);
     }
+
+    if attention_count > 0 {
+        let capped = format_badge_count(attention_count);
+        let has_error = tasks.has_failed_task()
+            || notices
+                .prominent()
+                .is_some_and(|n| n.severity() == NoticeSeverity::Error);
+        let (glyph, variant) = if has_error {
+            (&glyphs::CIRCLE_X, BadgeVariant::Danger)
+        } else if let Some(prominent) = notices.prominent() {
+            let (sev_icon, _) = notice_severity_style(prominent.severity(), theme);
+            let var = match prominent.severity() {
+                NoticeSeverity::Error => BadgeVariant::Danger,
+                NoticeSeverity::Warning => BadgeVariant::Warning,
+                NoticeSeverity::Info => BadgeVariant::Subtle,
+            };
+            (sev_icon, var)
+        } else {
+            (&glyphs::WARNING, BadgeVariant::Warning)
+        };
+        let full_label = tr_fmt!("activity.alerts_short", count => capped.clone());
+        let badge_text = if compact { capped } else { full_label.clone() };
+        let tip = notices.prominent().map_or_else(
+            || full_label.clone(),
+            |n| format!("{} ({})", n.summary(), tr("activity.title")),
+        );
+        let badge = Badge::new(badge_text)
+            .variant(variant)
+            .icon(glyph)
+            .mono()
+            .build(kit);
+        return small_ghost_button(full_label)
+            .expanded(open)
+            .label_with(move |_, _| badge)
+            .help(tip)
+            .on_press(move |s: &mut S, tx: &mut Tx| {
+                on_action(s, StatusAction::ToggleActivityCenter, tx)
+            })
+            .build(kit)
+            .cursor(rune::Cursor::Pointer)
+            .key(STATUS_ACTIVITY_KEY);
+    }
+
+    if unread > 0 || tasks.attention() {
+        let display_count = unread.max(1);
+        let capped = format_badge_count(display_count);
+        let full_label = tr_fmt!("activity.done_short", count => capped.clone());
+        let text_label = if compact { capped } else { full_label.clone() };
+        return small_ghost_button(full_label)
+            .expanded(open)
+            .leading(icon(&glyphs::CHECK, 12.5).color(theme.saved))
+            .label_with(move |font, ink| text(text_label).font(font).color(ink))
+            .help(tr_fmt!("tasks.unread_label", count => display_count))
+            .on_press(move |s: &mut S, tx: &mut Tx| {
+                on_action(s, StatusAction::ToggleActivityCenter, tx)
+            })
+            .build(kit)
+            .cursor(rune::Cursor::Pointer)
+            .key(STATUS_ACTIVITY_KEY);
+    }
+
+    let tip = tr("activity.title");
+    let glyph_el = el()
+        .size(16.0, 16.0)
+        .center()
+        .child(icon(&ICON_BELL, 13.5).color(theme.muted));
+    IconButton::from_el(glyph_el)
+        .variant(IconButtonVariant::GhostMuted)
+        .control_size(ControlSize::Small)
+        .expanded(open)
+        .label(tip.clone())
+        .help(tip)
+        .on_press(move |s: &mut S, tx: &mut Tx| {
+            on_action(s, StatusAction::ToggleActivityCenter, tx)
+        })
+        .build(kit)
+        .cursor(rune::Cursor::Pointer)
+        .key(STATUS_ACTIVITY_KEY)
 }

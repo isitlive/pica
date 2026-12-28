@@ -476,7 +476,14 @@ fn document_view_inner(
     } else {
         None
     };
-    let clearance = tools.as_ref().map_or(0., |(_, padding)| *padding);
+    let review_dock = (is_focused_pane && tools.is_none() && should_show_unified_review_bar(host))
+        .then(|| {
+            build_inline_review_dock(host, window_key, id, editor_pane_w, corner.is_some(), theme)
+        });
+    let clearance = tools
+        .as_ref()
+        .map_or(0., |(_, padding)| *padding)
+        .max(review_dock.as_ref().map_or(0., |(_, padding)| *padding));
     // Leave the existing writing margin alone unless the last selected line
     // otherwise cannot scroll clear of the selection toolbar.
     let bottom_pad = if projection.is_read_only() {
@@ -590,9 +597,6 @@ fn document_view_inner(
         .grow(1.0)
         .min_h(0.0)
         .fill(theme.paper);
-    if is_focused_pane && should_show_unified_review_bar(host) {
-        doc_col = doc_col.child(build_inline_review_bar(host, window_key, id, theme));
-    }
     let scroll_pane_el = scroll_viewport
         .scroll_bar_styled(document_scrollbar_style(&kit, theme))
         .key(scrollbar_key)
@@ -605,6 +609,8 @@ fn document_view_inner(
         doc_col = doc_col.overlay_target(crate::view::EDITOR_CARET_MODALITY);
     }
     if let Some((dock, _)) = tools {
+        doc_col = doc_col.child(dock);
+    } else if let Some((dock, _)) = review_dock {
         doc_col = doc_col.child(dock);
     }
     if let Some(badge) = corner {

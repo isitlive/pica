@@ -26,7 +26,7 @@ use crate::theme::WorkbenchTheme;
 use crate::ui_kit::button_base;
 
 #[allow(unused_imports)]
-pub(crate) use notifications::{NotificationCenterHost, notification_center_popover_view};
+pub(crate) use notifications::NotificationCenterHost;
 #[allow(unused_imports)]
 pub(crate) use status_bar::{
     ActiveTargetStatus, FeishuSyncBadge, PdfStatusInfo, PdfZoomDisplay, StatusAction,
@@ -34,10 +34,10 @@ pub(crate) use status_bar::{
 };
 #[allow(unused_imports)]
 pub(crate) use task_center::{
-    TaskCenterHost, TaskEntry, TaskFilter, TaskProgress, TaskRegistry, task_actor_label,
+    TaskCenterHost, TaskEntry, TaskProgress, TaskRegistry, task_actor_label,
 };
 #[allow(unused_imports)]
-pub(crate) use task_center_view::task_center_popover_view;
+pub(crate) use task_center_view::activity_center_popover_view;
 #[allow(unused_imports)]
 pub(crate) use toasts::{ToastHost, ToastItem, ToastPlacement, ToastSeverity};
 
@@ -45,10 +45,10 @@ pub(crate) use toasts::{ToastHost, ToastItem, ToastPlacement, ToastSeverity};
 pub(crate) const STATUS_BAR_KEY: &str = "status-bar";
 /// Element key of the Workspace Problems status badge button.
 pub(crate) const STATUS_PROBLEMS_KEY: &str = "status-problems";
-/// Element key of the Agent Review status badge button.
-pub(crate) const STATUS_REVIEW_KEY: &str = "status-review";
-/// Element key of the Agent/MCP Read-Only Safety Lock toggle button.
-pub(crate) const STATUS_AGENT_LOCK_KEY: &str = "status-agent-readonly";
+/// Element key of the unified Agent status/permission/review trigger button.
+pub(crate) const STATUS_AGENT_KEY: &str = "status-agent";
+/// Element key of the unified Agent popover dialog.
+pub(crate) const AGENT_POPOVER_KEY: &str = "agent-center-popover";
 /// Element key of the Feishu sync badge button.
 pub(crate) const STATUS_FEISHU_KEY: &str = "status-feishu";
 /// Element key of the editor cursor position readout.
@@ -61,18 +61,10 @@ pub(crate) const STATUS_PDF_KEY: &str = "status-pdf";
 pub(crate) const STATUS_PDF_ZOOM_KEY: &str = "status-pdf-zoom";
 /// Element key of the standalone media kind label.
 pub(crate) const STATUS_MEDIA_KEY: &str = "status-media";
-/// Element key of the Notification Center summary trigger in the collapsed workspace.
-pub(crate) const STATUS_NOTICE_KEY: &str = "status-notice";
-/// Element key of the Task Center trigger button (and popover anchor).
-pub(crate) const STATUS_TASKS_KEY: &str = "status-tasks";
-/// Element key of the Task Center attention indicator dot.
-pub(crate) const STATUS_TASKS_ATTENTION_KEY: &str = "status-tasks-attention";
-/// Element key of the Task Center page.
-pub(crate) const TASK_PAGE_KEY: &str = "task-center-page";
-/// Element key of the aggregated bottom-right active tasks capsule (`active.len() > 1`).
-pub(crate) const LIVE_TASKS_AGGREGATE_PILL_KEY: &str = "live-tasks-aggregate-pill";
-/// Element key of the floating Notification Center popover dialog.
-pub(crate) const NOTICE_POPOVER_KEY: &str = "notice-center-popover";
+/// Element key of the unified Activity & Notices trigger button (far right of status bar).
+pub(crate) const STATUS_ACTIVITY_KEY: &str = "status-activity";
+/// Element key of the unified Activity & Notices popover dialog.
+pub(crate) const ACTIVITY_POPOVER_KEY: &str = "activity-center-popover";
 
 /// Window width threshold below which status bar badges collapse to compact form.
 pub(crate) const STATUS_COMPACT_WIDTH: f32 = 720.0;
@@ -89,7 +81,7 @@ pub(crate) const ERROR_TOAST_SECS: f64 = 8.0;
 /// Element key of the single-slot screen top-center micro-toast pill.
 pub(crate) const TOP_CENTER_TOAST_KEY: &str = "toast-top-center";
 
-pub(super) static ICON_BOT: Icon = Icon {
+pub(crate) static ICON_BOT: Icon = Icon {
     name: "pica-bot",
     view: 16.0,
     body: r#"<rect x="2.5" y="4.5" width="11" height="8" rx="2" stroke="currentColor"/><path d="M8 2V4.5M5.75 8.5H6.25M9.75 8.5H10.25" stroke="currentColor" stroke-linecap="round"/>"#,
@@ -98,11 +90,6 @@ pub(super) static ICON_BELL: Icon = Icon {
     name: "pica-bell",
     view: 16.0,
     body: r#"<path d="M8 2V1.5M4 6a4 4 0 0 1 8 0v1.2c0 1.7.7 2.8 1.6 3.8H2.4C3.3 10 4 8.9 4 7.2V6ZM6.5 13a1.7 1.7 0 0 0 3 0" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"/>"#,
-};
-pub(super) static ICON_INBOX: Icon = Icon {
-    name: "pica-inbox",
-    view: 16.0,
-    body: r#"<path d="M2.5 9.5L4 3.5H12L13.5 9.5V12.5H2.5V9.5Z" stroke="currentColor" stroke-linejoin="round"/><path d="M2.5 9.5H5.5L6.5 11H9.5L10.5 9.5H13.5" stroke="currentColor" stroke-linejoin="round"/>"#,
 };
 pub(super) static ICON_REFRESH: Icon = Icon {
     name: "pica-refresh",
@@ -346,10 +333,6 @@ pub(crate) enum ResultAction {
     RevealPath(PathBuf),
     /// Open a safe external URL (`http:`, `https:`, `mailto:`) via [`Tx::open_url`].
     OpenUrl(String),
-    /// Open a workspace-relative document path in the workbench.
-    OpenDocument(String),
-    /// Open the Agent Review Center to inspect pending external Agent edits.
-    OpenReview,
     /// Review a new release in Settings without downloading anything.
     OpenUpdates,
 }
@@ -361,8 +344,6 @@ impl ResultAction {
         match self {
             Self::RevealPath(_) => tr("export.reveal"),
             Self::OpenUrl(_) => tr("github.docs_open_site"),
-            Self::OpenDocument(_) => tr("status.notice_open_document"),
-            Self::OpenReview => tr("status.review_short"),
             Self::OpenUpdates => tr("settings.update_review"),
         }
     }
@@ -373,13 +354,11 @@ impl ResultAction {
         match self {
             Self::RevealPath(_) => &glyphs::FOLDER,
             Self::OpenUrl(_) => &ICON_EXTERNAL_LINK,
-            Self::OpenDocument(_) => &glyphs::FILE_TEXT,
-            Self::OpenReview => &ICON_BOT,
             Self::OpenUpdates => &glyphs::INFO,
         }
     }
 
-    /// Whether invoking this action from the Task Center should close its tab.
+    /// Whether invoking this action from the Activity Center should close its popover.
     #[must_use]
     pub(crate) const fn closes_task_center(&self) -> bool {
         !matches!(self, Self::RevealPath(_))
@@ -388,7 +367,7 @@ impl ResultAction {
     /// Executes platform-level actions directly on [`Tx`].
     ///
     /// Returns `Ok(true)` when handled on `tx` (`RevealPath` or `OpenUrl`),
-    /// `Ok(false)` for workbench-routed actions (`OpenDocument`, `OpenReview`),
+    /// `Ok(false)` for workbench-routed actions (`OpenUpdates`),
     /// or `Err` when the path or URL is rejected.
     pub(crate) fn execute_platform(&self, tx: &mut Tx) -> Result<bool, String> {
         match self {
@@ -405,7 +384,7 @@ impl ResultAction {
                     .map(|()| true)
                     .map_err(|e| e.to_string())
             }
-            Self::OpenDocument(_) | Self::OpenReview | Self::OpenUpdates => Ok(false),
+            Self::OpenUpdates => Ok(false),
         }
     }
 }
@@ -441,18 +420,6 @@ impl TaskActionPayload {
         Self::new(ResultAction::OpenUrl(url.into()))
     }
 
-    /// Convenience payload for opening a workspace document.
-    #[must_use]
-    pub(crate) fn open_document(path: impl Into<String>) -> Self {
-        Self::new(ResultAction::OpenDocument(path.into()))
-    }
-
-    /// Convenience payload for opening the Agent Review Center.
-    #[must_use]
-    pub(crate) fn open_review() -> Self {
-        Self::new(ResultAction::OpenReview)
-    }
-
     /// Effective button label shown to the user.
     #[must_use]
     pub(crate) fn display_label(&self) -> String {
@@ -460,55 +427,21 @@ impl TaskActionPayload {
     }
 }
 
-/// Renders the unified bottom-right region:
-/// 1. Live progress cards for currently active long-running tasks (hidden whenever
-///    the Task Center tab is visible to maintain Single Source of Truth), and
-/// 2. Actionable Warning / Error alerts from [`ToastHost`].
-#[allow(clippy::too_many_arguments)]
+/// Renders the bottom-right region exclusively for actionable Warning / Error
+/// alert toasts from [`ToastHost`]. Active background tasks live cleanly inside
+/// the status bar trigger and unified Activity & Notices popover.
 pub(crate) fn bottom_right_status_stack_view<S: 'static>(
     toasts: &ToastHost,
-    tasks: &TaskCenterHost,
     theme: WorkbenchTheme,
     now: f64,
     toast_lens: impl Fn(&mut S) -> &mut ToastHost + Clone + 'static,
     on_result_action: impl Fn(&mut S, ResultAction, &mut Tx) + Clone + 'static,
-    on_status_action: impl Fn(&mut S, StatusAction, &mut Tx) + Clone + 'static,
 ) -> El {
     let kit = theme.kit();
     let mut region = ToastRegion::new()
         .pin(None, None, Some(16.0), Some(STATUS_BAR_HEIGHT + 12.0))
         .gap(7.0);
 
-    // 1. Active long-running tasks (only while Task Center tab is closed):
-    //    - Exactly 1 active task -> single live progress card.
-    //    - > 1 concurrent active tasks -> collapse to ONE compact aggregate pill
-    //      clicking into the Task Center tab (never stack multiple 316px cards).
-    if !tasks.is_open() {
-        let active_long: Vec<&TaskEntry> = tasks
-            .active()
-            .iter()
-            .filter(|t| t.kind.is_long_running())
-            .collect();
-        match active_long.as_slice() {
-            [] => {}
-            [single] => {
-                region = region.toast(task_center_view::live_task_progress_card_view(
-                    single,
-                    theme,
-                    on_status_action,
-                ));
-            }
-            many => {
-                region = region.toast(task_center_view::live_tasks_aggregate_pill_view(
-                    many,
-                    theme,
-                    on_status_action,
-                ));
-            }
-        }
-    }
-
-    // 2. Bottom-right Warning / Error alerts.
     let alert_cards =
         toasts.build_bottom_right_alert_cards(theme, &kit, now, toast_lens, on_result_action);
     for alert_el in alert_cards {
@@ -532,7 +465,7 @@ pub(super) fn small_icon_button(glyph: &'static Icon, label: String) -> IconButt
         .help(label)
 }
 
-pub(super) fn popover_transition() -> Transition {
+pub(crate) fn popover_transition() -> Transition {
     Transition::scale(0.97)
         .combined(Transition::opacity())
         .springs(SpringPair::new(Spring::SNAPPY, Spring::SMOOTH))

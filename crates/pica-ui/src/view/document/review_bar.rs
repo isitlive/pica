@@ -1,23 +1,24 @@
-//! Single-line unified Agent Review Bar and anchored Change List dropdown (#585 §3).
+//! Bottom-centered floating Agent Review dock and unified Agent Center popover.
 //!
-//! Strictly enforces `#583` & `#585`:
-//! - Single horizontal row (`no flex_wrap`), pure paper fill + 1px bottom hairline,
-//! - Zero colored status badges or internal CoW/Proposal/Hunk jargon,
-//! - Exactly 4 quiet control groups:
-//!   1. Change List dropdown trigger (`2 文件 · 5 处改动 ▾`),
-//!   2. Cross-file progress & prev/next navigation (`2 / 5  ↑  ↓`),
-//!   3. View switcher (`文中修订 | 对照 | 终稿预览`),
-//!   4. Unified global actions (`全部放弃` / `全部采纳`).
+//! - The floating review dock lives at the bottom center of the active document
+//!   pane (matching `selection_bar.rs` with zero top layout shift), offering
+//!   change-list access, prev/next navigation, "Hold for original" (`按住看原文`),
+//!   diff mode switching (`修订 | 对照 | 终稿`), and global Discard / Accept.
+//! - The unified Agent Center popover (`AGENT_POPOVER_KEY`) serves both the
+//!   status bar's `Agent` trigger and the review dock's change-list trigger,
+//!   combining write-permission control (`可写` / `🔒 只读锁定`) with pending
+//!   file changes, structural proposals, and CoW branches in one surface.
 
 #[allow(unused_imports)]
 use super::super::{blocks::*, chrome_tabs::*, launcher::*, leaves::*, *};
+use crate::status_chrome::{AGENT_POPOVER_KEY, ICON_BOT, StatusAction};
+use crate::theme::frosted_surface;
 use crate::ui_kit::{Tone, action_chip_tx, button_base};
 
 pub(crate) const REVIEW_CHANGES_TRIGGER_KEY: &str = "agent-review-changes-trigger";
-pub(crate) const REVIEW_CHANGES_POPOVER_KEY: &str = "agent-review-changes-popover";
 
-/// Returns `true` when the active document pane should display the single
-/// unified in-editor Agent Review Bar (covering merged inline hunks, multi-agent
+/// Returns `true` when the active document pane should display the floating
+/// bottom-centered Agent Review dock (covering merged inline hunks, multi-agent
 /// merge conflicts, open CoW branches, and staged structural proposals).
 #[must_use]
 pub(crate) fn should_show_unified_review_bar(host: &WorkbenchState) -> bool {
@@ -26,12 +27,16 @@ pub(crate) fn should_show_unified_review_bar(host: &WorkbenchState) -> bool {
         || host.workspace.mcp().proposals().next().is_some()
 }
 
-pub(in crate::view) fn build_inline_review_bar(
+/// Renders the bottom-centered floating Agent Review pill anchored inside
+/// `doc_col`, returning `(dock_el, bottom_clearance)`.
+pub(in crate::view) fn build_inline_review_dock(
     host: &WorkbenchState,
     window_key: &str,
     active_doc: DocumentId,
+    pane_width: f32,
+    has_corner: bool,
     theme: WorkbenchTheme,
-) -> El {
+) -> (El, f32) {
     let wk = WinKey::new(window_key);
     let file_changes = host.app.inline_review.unified_file_changes(&host.workspace);
     let file_proposals = crate::agent_inline_review::staged_file_proposals(&host.workspace);
@@ -74,21 +79,33 @@ pub(in crate::view) fn build_inline_review_bar(
         )
     };
     let menu_open = host.with_window(window_key, |w| {
-        w.sub.review_changes_menu_open()
+        w.sub.agent_center_open()
+            && w.sub.agent_center_anchor_review_bar()
             && crate::ui_layers::resolve_window_popover_unblocked(w)
-                == Some(crate::ui_layers::ActivePopoverLayer::ReviewChangesList)
+                == Some(crate::ui_layers::ActivePopoverLayer::AgentCenter)
     }) == Some(true);
 
-    // Group 1: Quiet Change List dropdown trigger (no colored pill badges).
+    let compact = pane_width < 680.0;
+    let ultra_compact = pane_width < 520.0;
+    let divider = || {
+        el().w(1.0)
+            .h(16.0)
+            .mx(2.0)
+            .fill(theme.rule.alpha(0.6))
+            .shrink_by(0.0)
+    };
+
+    // Group 1: Change List trigger (opens the unified Agent Center popover anchored to the pill).
     let trigger = button_base(REVIEW_CHANGES_TRIGGER_KEY, trigger_label.clone(), theme)
         .preserve_focus_on_press(true)
         .expanded(menu_open)
         .help(crate::i18n::tr("review.keyboard_hint"))
         .h(26.0)
-        .px(8.0)
-        .gap(5.0)
+        .px(7.0)
+        .gap(4.0)
         .items_center()
         .radius(6.0)
+        .shrink_by(0.0)
         .fill(if menu_open {
             theme.hover
         } else {
@@ -98,11 +115,13 @@ pub(in crate::view) fn build_inline_review_bar(
         .on_press(wk.on_tx(|s, k, tx| {
             tx.instant();
             s.with_window_mut(k, |w| {
-                let next = !w.sub.review_changes_menu_open();
+                let was_here = w.sub.agent_center_open() && w.sub.agent_center_anchor_review_bar();
                 w.dismiss_all_popovers();
-                if next {
+                if !was_here {
                     w.sub
-                        .set_popover(crate::workbench_host::ActivePopover::ReviewChangesList);
+                        .set_popover(crate::workbench_host::ActivePopover::AgentCenter {
+                            anchor_review_bar: true,
+                        });
                 }
             });
         }))
@@ -110,12 +129,11 @@ pub(in crate::view) fn build_inline_review_bar(
             text(trigger_label)
                 .font(theme.label_sm)
                 .color(theme.ink)
-                .truncate()
-                .min_w(0.0)
+                .single_line()
                 .a11y_hidden(),
         )
         .child(
-            rune::icon(&rune_kit::glyphs::CHEVRON_DOWN, 12.0)
+            rune::icon(&rune_kit::glyphs::CHEVRON_DOWN, 11.5)
                 .color(theme.muted)
                 .a11y_hidden(),
         );
@@ -130,7 +148,7 @@ pub(in crate::view) fn build_inline_review_bar(
         .app
         .inline_review
         .nav_position(&host.workspace, Some(active_doc));
-    let mut nav_group = row().shrink_by(0.0).items_center().gap(2.0);
+    let mut nav_group = row().shrink_by(0.0).items_center().gap(1.0);
     if let Some((cur, total)) = nav_pos {
         let counter_label = format!("{cur}/{total}");
         nav_group = nav_group
@@ -139,7 +157,7 @@ pub(in crate::view) fn build_inline_review_bar(
                     .key("agent-inline-nav-counter")
                     .font(theme.caption.features(crate::theme::TNUM))
                     .color(theme.muted)
-                    .px(4.0),
+                    .px(3.0),
             )
             .child(
                 button_base(
@@ -187,49 +205,113 @@ pub(in crate::view) fn build_inline_review_bar(
             );
     }
 
-    // Group 3: Compact view switcher (`文中修订 | 对照 | 终稿预览`).
+    // Group 3: Hold-to-peek original (`按住看原文`, matching Local History PR #701).
+    let peeking = host.app.inline_review.is_peeking_original();
+    let hold_label = crate::i18n::tr("history.hold_original");
+    let hold_btn = row()
+        .key("agent-inline-hold-original")
+        .role("button")
+        .label(hold_label.clone())
+        .help(hold_label.clone())
+        .checked(peeking)
+        .focusable(true)
+        .preserve_focus_on_press(true)
+        .cursor(Cursor::Pointer)
+        .items_center()
+        .h(26.0)
+        .px(7.0)
+        .radius(5.0)
+        .shrink_by(0.0)
+        .fill(if peeking {
+            theme.active_tab
+        } else {
+            Color::TRANSPARENT
+        })
+        .hover(if peeking {
+            theme.active_tab
+        } else {
+            theme.hover
+        })
+        .on_drag(|s: &mut WorkbenchState, drag, tx| match drag.phase {
+            rune::Phase::Down => {
+                tx.instant();
+                s.app.inline_review.set_peek_original(true);
+            }
+            rune::Phase::Up => {
+                tx.instant();
+                s.app.inline_review.set_peek_original(false);
+            }
+            rune::Phase::Move => {
+                if drag.cancelled() {
+                    tx.instant();
+                    s.app.inline_review.set_peek_original(false);
+                } else {
+                    tx.live_only();
+                }
+            }
+        })
+        .child(
+            text(if compact {
+                crate::i18n::tr("history.original")
+            } else {
+                hold_label
+            })
+            .font(if peeking {
+                theme.caption_strong
+            } else {
+                theme.caption
+            })
+            .color(if peeking { theme.accent } else { theme.ink })
+            .single_line()
+            .a11y_hidden(),
+        );
+
+    // Group 4: Compact diff mode switcher (`修订 | 对照 | 终稿`).
     let active_mode = host.app.inline_review.view_mode();
     let mut mode_switcher = row()
         .key("agent-inline-mode-group")
         .role("radiogroup")
         .label(crate::i18n::tr("a11y.diff_mode"))
-        .min_w(0.0)
-        .shrink()
-        .flex_wrap()
+        .shrink_by(0.0)
         .items_center()
         .padding(2.0)
         .gap(2.0)
         .radius(6.0)
         .fill(theme.canvas);
-    for (mode, slug, label_key) in [
+    for (mode, slug, short_key, full_key) in [
         (
             crate::agent_inline_review::InlineDiffViewMode::Inline,
             "inline",
+            "review.mode_inline_short",
             "review.inline_mode_inline",
         ),
         (
             crate::agent_inline_review::InlineDiffViewMode::Split,
             "split",
+            "review.mode_split_short",
             "review.inline_mode_split",
         ),
         (
             crate::agent_inline_review::InlineDiffViewMode::Clean,
             "clean",
+            "review.mode_clean_short",
             "review.inline_mode_clean",
         ),
     ] {
         let selected = active_mode == mode;
-        let label = crate::i18n::tr(label_key);
+        let label = crate::i18n::tr(short_key);
+        let tip = crate::i18n::tr(full_key);
         mode_switcher = mode_switcher.child(
             row()
                 .key(format!("agent-inline-mode-{slug}"))
                 .role("radio")
-                .label(label.clone())
+                .label(tip.clone())
+                .help(tip)
                 .checked(selected)
                 .focusable(true)
                 .preserve_focus_on_press(true)
                 .h(22.0)
-                .px(7.0)
+                .px(6.0)
                 .center()
                 .radius(4.0)
                 .cursor(Cursor::Pointer)
@@ -251,18 +333,17 @@ pub(in crate::view) fn build_inline_review_bar(
                             theme.caption
                         })
                         .color(if selected { theme.ink } else { theme.muted })
+                        .single_line()
                         .a11y_hidden(),
                 ),
         );
     }
 
-    // Group 4: Unified global Discard All / Accept All.
+    // Group 5: Unified global Discard All / Accept All.
     let global_actions = row()
-        .min_w(0.0)
-        .shrink()
-        .flex_wrap()
+        .shrink_by(0.0)
         .items_center()
-        .gap(6.0)
+        .gap(4.0)
         .child(
             action_chip_tx(
                 "agent-inline-revert-all",
@@ -296,280 +377,634 @@ pub(in crate::view) fn build_inline_review_bar(
             .preserve_focus_on_press(true),
         );
 
-    let left_cluster = row()
-        .min_w(0.0)
-        .shrink()
-        .flex_wrap()
-        .items_center()
-        .gap(8.0)
-        .child(trigger)
-        .child(nav_group);
-
-    let right_cluster = row()
-        .min_w(0.0)
-        .shrink()
-        .flex_wrap()
-        .items_center()
-        .gap(8.0)
-        .child(mode_switcher)
-        .child(global_actions);
-
-    row()
+    let bar_content = row()
         .key("agent-inline-review-bar")
         .motion(rune::Spring::NONE)
         .instant_changes()
         .role("region")
         .label(crate::i18n::tr("a11y.agent_changes"))
         .preserve_focus_on_press(true)
-        .w_full()
-        .min_h(38.0)
-        .px(12.0)
+        .max_w((pane_width - 24.0).max(280.0))
+        .px(7.0)
         .py(5.0)
         .flex_wrap()
         .items_center()
-        .justify_between()
-        .gap(6.0)
-        .fill(theme.paper)
-        .border_sides([0.0, 0.0, 1.0, 0.0], theme.kit().c.border_muted)
-        .child(left_cluster)
-        .child(right_cluster)
+        .justify_center()
+        .gap(4.0)
+        .on_press(|_s: &mut WorkbenchState, tx: &mut rune::Tx| tx.live_only())
+        .child(trigger)
+        .child(nav_group)
+        .children((!ultra_compact).then(divider))
+        .child(hold_btn)
+        .child(mode_switcher)
+        .children((!ultra_compact).then(divider))
+        .child(global_actions);
+
+    let mut card = frosted_surface(bar_content, theme, 11.0);
+    if theme.dark {
+        card = card.fill(crate::theme::mix_surface(theme.raised, theme.ink, 0.033));
+    }
+
+    let fade = el()
+        .inert()
+        .pin(Some(0.), Some(0.), Some(9.), Some(0.))
+        .linear_gradient(
+            0.,
+            [
+                (0., theme.paper),
+                (0.55, theme.paper.alpha(0.86)),
+                (1., theme.paper.alpha(0.)),
+            ],
+        );
+    let inset = if has_corner && pane_width < 760. {
+        43.
+    } else {
+        14.
+    };
+    let dock = col()
+        .key("document-review-dock")
+        .pin(Some(0.), None, Some(0.), Some(0.))
+        .items_center()
+        .no_scroll_anchor()
+        .motion(rune::Spring::NONE)
+        .instant_changes()
+        .pt(12.)
+        .pb(inset)
+        .child(fade)
+        .child(card);
+    let clearance = inset + if ultra_compact { 86. } else { 52. };
+    (dock, clearance)
 }
 
-/// Builds the header and scrollable list content for the Review Bar's anchored
-/// Change List dropdown popover (`ActivePopoverLayer::ReviewChangesList`, `#585 §3`).
-pub(crate) fn build_review_changes_popover_parts(
+/// Builds the single unified Agent Center popover combining Agent write-permission
+/// control (`可写` / `🔒 只读锁定`) and all pending review changes (modified files,
+/// structural proposals, and unmerged CoW branches).
+pub(crate) fn build_agent_center_popover(
     host: &WorkbenchState,
     window_key: &str,
+    anchor_key: &str,
+    align: rune::Align,
     theme: WorkbenchTheme,
-) -> (El, El) {
+) -> El {
+    let kit = theme.kit();
     let wk = WinKey::new(window_key);
     let active_doc = host.active_doc_id(window_key);
+    let locked =
+        host.applied_settings(window_key).mcp.write_mode == pica_settings::McpWriteMode::ReadOnly;
     let file_changes = host.app.inline_review.unified_file_changes(&host.workspace);
     let file_proposals = crate::agent_inline_review::staged_file_proposals(&host.workspace);
+    let cow_branches = host.workspace.mcp().cow_summaries();
 
-    let header = col()
+    let total_pending: usize = file_changes.iter().map(|f| f.change_count).sum::<usize>()
+        + file_proposals.len()
+        + cow_branches.len();
+
+    let status_text = if total_pending > 0 {
+        crate::i18n::tr_fmt!("agent_center.pending_badge", count => total_pending)
+    } else if locked {
+        crate::i18n::tr("agent_center.read_only")
+    } else {
+        crate::i18n::tr("agent_center.status_ready")
+    };
+    let status_color = if total_pending > 0 {
+        theme.accent
+    } else if locked {
+        theme.warning
+    } else {
+        theme.muted
+    };
+
+    // 1. Compact Header
+    let header = row()
+        .key("agent-center-header")
         .w_full()
-        .px(12.0)
-        .py(8.0)
-        .gap(2.0)
-        .border_sides([0.0, 0.0, 1.0, 0.0], theme.rule.alpha(0.45))
+        .min_w(0.0)
+        .px(14.0)
+        .py(9.0)
+        .items_center()
+        .gap(8.0)
+        .border_sides([0.0, 0.0, 1.0, 0.0], theme.rule.alpha(0.5))
         .child(
-            text(crate::i18n::tr("review.changes_menu_title"))
-                .font(theme.caption_strong)
-                .color(theme.ink),
+            rune::icon(
+                if locked {
+                    &rune_kit::glyphs::LOCK
+                } else {
+                    &ICON_BOT
+                },
+                14.0,
+            )
+            .color(if locked { theme.warning } else { theme.ink })
+            .shrink_by(0.0),
         )
         .child(
-            text(crate::i18n::tr("review.keyboard_hint"))
-                .font(theme.micro)
-                .color(theme.muted),
+            text(crate::i18n::tr("agent_center.title"))
+                .font(theme.ui_strong)
+                .color(theme.ink)
+                .single_line()
+                .shrink_by(0.0),
+        )
+        .child(
+            text(status_text)
+                .font(theme.caption.features(crate::theme::TNUM))
+                .color(status_color)
+                .truncate()
+                .min_w(0.0)
+                .shrink(),
+        )
+        .child(rune::spacer())
+        .child(
+            rune_kit::IconButton::new(&rune_kit::glyphs::CLOSE)
+                .variant(rune_kit::IconButtonVariant::GhostMuted)
+                .control_size(rune_kit::ControlSize::Small)
+                .label(crate::i18n::tr("activity.close"))
+                .help(crate::i18n::tr("activity.close"))
+                .on_press(wk.on_tx(|s, k, tx| {
+                    crate::workbench_host::dispatch_status_action(
+                        s,
+                        k,
+                        StatusAction::CloseAgentCenter,
+                        tx,
+                    );
+                }))
+                .build(&kit)
+                .key("agent-center-close"),
         );
 
-    let mut list = col()
-        .w_full()
-        .min_h(0.0)
-        .scroll(rune::ScrollSpec::default())
-        .py(4.0)
-        .gap(2.0);
-    for (idx, entry) in file_changes.into_iter().enumerate() {
-        let is_current = active_doc.is_some() && entry.document == active_doc;
-        let file_name = entry.path.file_name().to_owned();
-        let count_text =
-            crate::i18n::tr_fmt!("review.changes_file_count", count => entry.change_count);
-        let jump_path = entry.path.clone();
-        let jump_doc = entry.document;
-        let jump_target = entry.first_target;
-        let jump_range = entry.first_range.clone();
-        let dec_doc = entry.document;
-        let dec_props_rej = entry.proposal_ids.clone();
-        let dec_props_acc = entry.proposal_ids;
+    // 2. Permission Switcher (`可写 · 审阅` | `🔒 只读锁定`)
+    let perm_writable = row()
+        .key("agent-perm-writable")
+        .role("radio")
+        .label(crate::i18n::tr("agent_center.writable"))
+        .checked(!locked)
+        .focusable(true)
+        .preserve_focus_on_press(true)
+        .h(24.0)
+        .px(8.0)
+        .gap(4.0)
+        .center()
+        .radius(4.0)
+        .cursor(Cursor::Pointer)
+        .fill(if !locked {
+            theme.paper
+        } else {
+            Color::TRANSPARENT
+        })
+        .hover(if !locked { theme.paper } else { theme.hover })
+        .on_press(wk.on_tx(|s, k, tx| {
+            crate::workbench_host::dispatch_status_action(
+                s,
+                k,
+                StatusAction::SetAgentReadOnly(false),
+                tx,
+            );
+        }))
+        .child(
+            text(crate::i18n::tr("agent_center.writable"))
+                .font(if !locked {
+                    theme.caption_strong
+                } else {
+                    theme.caption
+                })
+                .color(if !locked { theme.ink } else { theme.muted })
+                .single_line()
+                .a11y_hidden(),
+        );
 
-        let file_btn = row()
-            .key(format!("agent-review-change-file-{idx}"))
-            .role("button")
-            .label(format!("{file_name} ({count_text})"))
-            .focusable(true)
-            .preserve_focus_on_press(true)
-            .grow(1.0)
-            .min_w(0.0)
-            .items_center()
-            .gap(6.0)
-            .py(4.0)
-            .px(6.0)
-            .radius(5.0)
-            .cursor(Cursor::Pointer)
-            .fill(if is_current {
-                theme.accent.alpha(0.08)
-            } else {
-                Color::TRANSPARENT
-            })
-            .hover(theme.hover)
-            .on_press(wk.on_tx(move |s, k, tx| {
-                crate::workbench_host::inline_review_jump_to_file(
-                    s,
-                    k,
-                    jump_path.clone(),
-                    jump_doc,
-                    jump_target,
-                    jump_range.clone(),
-                    tx,
-                );
-            }))
-            .child(
-                text(file_name)
-                    .font(if is_current {
-                        theme.caption_strong
+    let perm_readonly = row()
+        .key("agent-perm-readonly")
+        .role("radio")
+        .label(crate::i18n::tr("agent_center.read_only"))
+        .checked(locked)
+        .focusable(true)
+        .preserve_focus_on_press(true)
+        .h(24.0)
+        .px(8.0)
+        .gap(4.0)
+        .center()
+        .radius(4.0)
+        .cursor(Cursor::Pointer)
+        .fill(if locked {
+            theme.warning.alpha(if theme.dark { 0.22 } else { 0.16 })
+        } else {
+            Color::TRANSPARENT
+        })
+        .hover(if locked {
+            theme.warning.alpha(if theme.dark { 0.26 } else { 0.20 })
+        } else {
+            theme.hover
+        })
+        .on_press(wk.on_tx(|s, k, tx| {
+            crate::workbench_host::dispatch_status_action(
+                s,
+                k,
+                StatusAction::SetAgentReadOnly(true),
+                tx,
+            );
+        }))
+        .child(
+            rune::icon(&rune_kit::glyphs::LOCK, 11.0)
+                .color(if locked { theme.warning } else { theme.muted })
+                .shrink_by(0.0)
+                .a11y_hidden(),
+        )
+        .child(
+            text(crate::i18n::tr("agent_center.read_only"))
+                .font(if locked {
+                    theme.caption_strong
+                } else {
+                    theme.caption
+                })
+                .color(if locked { theme.warning } else { theme.muted })
+                .single_line()
+                .a11y_hidden(),
+        );
+
+    let perm_row = row()
+        .key("agent-center-permission")
+        .w_full()
+        .min_w(0.0)
+        .px(14.0)
+        .py(8.0)
+        .items_center()
+        .justify_between()
+        .gap(8.0)
+        .border_sides([0.0, 0.0, 1.0, 0.0], theme.rule.alpha(0.45))
+        .child(
+            text(crate::i18n::tr("agent_center.permission_label"))
+                .font(theme.caption)
+                .color(theme.muted)
+                .single_line()
+                .shrink_by(0.0),
+        )
+        .child(
+            row()
+                .key("agent-perm-group")
+                .role("radiogroup")
+                .label(crate::i18n::tr("agent_center.permission_label"))
+                .items_center()
+                .padding(2.0)
+                .gap(2.0)
+                .radius(6.0)
+                .fill(theme.canvas)
+                .shrink_by(0.0)
+                .child(perm_writable)
+                .child(perm_readonly),
+        );
+
+    // 3. Pending Changes List or Calm Empty Status
+    let mut panel = col()
+        .key(AGENT_POPOVER_KEY)
+        .role("dialog")
+        .label(crate::i18n::tr("agent_center.title"))
+        .w(360.0)
+        .max_w(400.0)
+        .min_w(0.0)
+        .min_h(0.0)
+        .max_h(440.0)
+        .focus_return(anchor_key)
+        .on_press(|_s: &mut WorkbenchState, tx: &mut rune::Tx| tx.live_only())
+        .on_escape(wk.on_tx(|s, k, tx| {
+            crate::workbench_host::dispatch_status_action(s, k, StatusAction::CloseAgentCenter, tx);
+        }))
+        .child(header)
+        .child(perm_row);
+
+    if file_changes.is_empty() && file_proposals.is_empty() && cow_branches.is_empty() {
+        panel = panel.child(
+            col()
+                .key("agent-center-empty")
+                .w_full()
+                .min_w(0.0)
+                .px(14.0)
+                .py(14.0)
+                .child(
+                    text(crate::i18n::tr(if locked {
+                        "agent_center.empty_locked"
                     } else {
-                        theme.caption
-                    })
-                    .color(theme.ink)
+                        "agent_center.empty_writable"
+                    }))
+                    .font(theme.caption)
+                    .color(theme.muted)
+                    .wrap_anywhere(),
+                ),
+        );
+    } else {
+        let mut list = col()
+            .key("agent-center-list")
+            .w_full()
+            .min_w(0.0)
+            .min_h(0.0)
+            .max_h(260.0)
+            .scroll(ScrollSpec::default())
+            .py(6.0)
+            .gap(2.0);
+
+        for (idx, entry) in file_changes.into_iter().enumerate() {
+            let is_current = active_doc.is_some() && entry.document == active_doc;
+            let file_name = entry.path.file_name().to_owned();
+            let count_text =
+                crate::i18n::tr_fmt!("review.changes_file_count", count => entry.change_count);
+            let jump_path = entry.path.clone();
+            let jump_doc = entry.document;
+            let jump_target = entry.first_target;
+            let jump_range = entry.first_range.clone();
+            let dec_doc = entry.document;
+            let dec_props_rej = entry.proposal_ids.clone();
+            let dec_props_acc = entry.proposal_ids;
+
+            let file_btn = row()
+                .key(format!("agent-review-change-file-{idx}"))
+                .role("button")
+                .label(format!("{file_name} ({count_text})"))
+                .focusable(true)
+                .preserve_focus_on_press(true)
+                .grow(1.0)
+                .min_w(0.0)
+                .items_center()
+                .gap(6.0)
+                .py(4.0)
+                .px(6.0)
+                .radius(5.0)
+                .cursor(Cursor::Pointer)
+                .fill(if is_current {
+                    theme.accent.alpha(0.08)
+                } else {
+                    Color::TRANSPARENT
+                })
+                .hover(theme.hover)
+                .on_press(wk.on_tx(move |s, k, tx| {
+                    crate::workbench_host::inline_review_jump_to_file(
+                        s,
+                        k,
+                        jump_path.clone(),
+                        jump_doc,
+                        jump_target,
+                        jump_range.clone(),
+                        tx,
+                    );
+                }))
+                .child(
+                    text(file_name)
+                        .font(if is_current {
+                            theme.caption_strong
+                        } else {
+                            theme.caption
+                        })
+                        .color(theme.ink)
+                        .truncate()
+                        .min_w(0.0)
+                        .grow(1.0),
+                )
+                .child(
+                    text(count_text)
+                        .font(theme.micro.features(crate::theme::TNUM))
+                        .color(theme.muted)
+                        .shrink_by(0.0),
+                );
+
+            let file_row = row()
+                .w_full()
+                .px(8.0)
+                .items_center()
+                .gap(4.0)
+                .child(file_btn)
+                .child(
+                    action_chip_tx(
+                        format!("agent-review-change-file-discard-{idx}"),
+                        crate::i18n::tr("review.inline_undo"),
+                        Tone::Danger,
+                        false,
+                        false,
+                        theme,
+                        wk.on_tx(move |s, k, tx| {
+                            crate::workbench_host::inline_review_decide_file_unified(
+                                s,
+                                k,
+                                dec_doc,
+                                &dec_props_rej,
+                                false,
+                                tx,
+                            );
+                        }),
+                    )
+                    .h(22.0)
+                    .preserve_focus_on_press(true),
+                )
+                .child(
+                    action_chip_tx(
+                        format!("agent-review-change-file-accept-{idx}"),
+                        crate::i18n::tr("review.inline_keep"),
+                        Tone::Subtle,
+                        true,
+                        false,
+                        theme,
+                        wk.on_tx(move |s, k, tx| {
+                            crate::workbench_host::inline_review_decide_file_unified(
+                                s,
+                                k,
+                                dec_doc,
+                                &dec_props_acc,
+                                true,
+                                tx,
+                            );
+                        }),
+                    )
+                    .h(22.0)
+                    .preserve_focus_on_press(true),
+                );
+            list = list.child(file_row);
+        }
+
+        if !file_proposals.is_empty() {
+            list = list.child(
+                text(crate::i18n::tr("review.changes_struct_section"))
+                    .font(theme.micro)
+                    .color(theme.muted)
+                    .px(14.0)
+                    .pt(6.0)
+                    .pb(2.0),
+            );
+            for item in file_proposals {
+                let pid = item.proposal_id;
+                let prop_row = row()
+                    .key(format!("agent-staged-file-proposal-{pid}"))
+                    .w_full()
+                    .px(12.0)
+                    .py(4.0)
+                    .items_center()
+                    .justify_between()
+                    .gap(6.0)
+                    .child(
+                        col()
+                            .grow(1.0)
+                            .min_w(0.0)
+                            .gap(1.0)
+                            .child(
+                                text(item.summary)
+                                    .font(theme.caption)
+                                    .color(theme.ink)
+                                    .truncate()
+                                    .min_w(0.0),
+                            )
+                            .child(
+                                text(format!("{} · {}", item.client, item.kind))
+                                    .font(theme.micro)
+                                    .color(theme.muted)
+                                    .truncate()
+                                    .min_w(0.0),
+                            ),
+                    )
+                    .child(
+                        row()
+                            .shrink_by(0.0)
+                            .items_center()
+                            .gap(4.0)
+                            .child(
+                                action_chip_tx(
+                                    format!("agent-staged-proposal-reject-{pid}"),
+                                    crate::i18n::tr("review.inline_undo"),
+                                    Tone::Danger,
+                                    false,
+                                    false,
+                                    theme,
+                                    wk.on_tx(move |s, k, tx| {
+                                        tx.instant();
+                                        let _ = crate::workbench_host::inline_review_decide_proposal_and_advance(
+                                            s, k, pid, false, tx,
+                                        );
+                                    }),
+                                )
+                                .h(22.0)
+                                .preserve_focus_on_press(true),
+                            )
+                            .child(
+                                action_chip_tx(
+                                    format!("agent-staged-proposal-accept-{pid}"),
+                                    crate::i18n::tr("review.inline_keep"),
+                                    Tone::Primary,
+                                    true,
+                                    false,
+                                    theme,
+                                    wk.on_tx(move |s, k, tx| {
+                                        tx.instant();
+                                        let _ = crate::workbench_host::inline_review_decide_proposal_and_advance(
+                                            s, k, pid, true, tx,
+                                        );
+                                    }),
+                                )
+                                .h(22.0)
+                                .preserve_focus_on_press(true),
+                            ),
+                    );
+                list = list.child(prop_row);
+            }
+        }
+
+        if !cow_branches.is_empty() {
+            for branch in cow_branches {
+                let client =
+                    pica_workbench::review_engine::AgentAttribution::from_client(&branch.client)
+                        .display_name;
+                let summary = branch.label.unwrap_or_else(|| {
+                    crate::i18n::tr_fmt!("review.changes_file_count", count => branch.edit_count.max(1))
+                });
+                list = list.child(
+                    row()
+                        .key(format!("agent-cow-branch-{}", branch.branch_id))
+                        .w_full()
+                        .px(12.0)
+                        .py(4.0)
+                        .items_center()
+                        .justify_between()
+                        .gap(6.0)
+                        .child(
+                            col()
+                                .grow(1.0)
+                                .min_w(0.0)
+                                .gap(1.0)
+                                .child(
+                                    text(client)
+                                        .font(theme.caption_strong)
+                                        .color(theme.ink)
+                                        .truncate()
+                                        .min_w(0.0),
+                                )
+                                .child(
+                                    text(summary)
+                                        .font(theme.micro)
+                                        .color(theme.muted)
+                                        .truncate()
+                                        .min_w(0.0),
+                                ),
+                        ),
+                );
+            }
+        }
+
+        let footer = row()
+            .key("agent-center-footer")
+            .w_full()
+            .min_w(0.0)
+            .px(14.0)
+            .py(8.0)
+            .items_center()
+            .justify_between()
+            .gap(8.0)
+            .border_sides([1.0, 0.0, 0.0, 0.0], theme.rule.alpha(0.45))
+            .child(
+                text(crate::i18n::tr("review.keyboard_hint"))
+                    .font(theme.micro)
+                    .color(theme.muted)
                     .truncate()
                     .min_w(0.0)
                     .grow(1.0),
             )
             .child(
-                text(count_text)
-                    .font(theme.micro.features(crate::theme::TNUM))
-                    .color(theme.muted)
-                    .shrink_by(0.0),
-            );
-
-        let file_row = row()
-            .w_full()
-            .px(6.0)
-            .items_center()
-            .gap(4.0)
-            .child(file_btn)
-            .child(
-                action_chip_tx(
-                    format!("agent-review-change-file-discard-{idx}"),
-                    crate::i18n::tr("review.inline_undo"),
-                    Tone::Danger,
-                    false,
-                    false,
-                    theme,
-                    wk.on_tx(move |s, k, tx| {
-                        crate::workbench_host::inline_review_decide_file_unified(
-                            s,
-                            k,
-                            dec_doc,
-                            &dec_props_rej,
+                row()
+                    .shrink_by(0.0)
+                    .items_center()
+                    .gap(5.0)
+                    .child(
+                        action_chip_tx(
+                            "agent-center-revert-all",
+                            crate::i18n::tr("review.inline_revert_all"),
+                            Tone::Danger,
                             false,
-                            tx,
-                        );
-                    }),
-                )
-                .h(22.0)
-                .preserve_focus_on_press(true),
-            )
-            .child(
-                action_chip_tx(
-                    format!("agent-review-change-file-accept-{idx}"),
-                    crate::i18n::tr("review.inline_keep"),
-                    Tone::Subtle,
-                    true,
-                    false,
-                    theme,
-                    wk.on_tx(move |s, k, tx| {
-                        crate::workbench_host::inline_review_decide_file_unified(
-                            s,
-                            k,
-                            dec_doc,
-                            &dec_props_acc,
+                            false,
+                            theme,
+                            wk.on_tx(|s, k, tx| {
+                                crate::workbench_host::inline_review_decide_all_unified(
+                                    s, k, false, tx,
+                                );
+                            }),
+                        )
+                        .h(22.0)
+                        .preserve_focus_on_press(true),
+                    )
+                    .child(
+                        action_chip_tx(
+                            "agent-center-keep-all",
+                            crate::i18n::tr("review.inline_keep_all"),
+                            Tone::Primary,
                             true,
-                            tx,
-                        );
-                    }),
-                )
-                .h(22.0)
-                .preserve_focus_on_press(true),
+                            false,
+                            theme,
+                            wk.on_tx(|s, k, tx| {
+                                crate::workbench_host::inline_review_decide_all_unified(
+                                    s, k, true, tx,
+                                );
+                            }),
+                        )
+                        .h(22.0)
+                        .preserve_focus_on_press(true),
+                    ),
             );
-        list = list.child(file_row);
+
+        panel = panel.child(list.scroll_bar(&kit)).child(footer);
     }
 
-    if !file_proposals.is_empty() {
-        list = list.child(
-            text(crate::i18n::tr("review.changes_struct_section"))
-                .font(theme.micro)
-                .color(theme.muted)
-                .px(12.0)
-                .pt(6.0)
-                .pb(2.0),
-        );
-        for item in file_proposals {
-            let pid = item.proposal_id;
-            let prop_row = row()
-                .key(format!("agent-staged-file-proposal-{pid}"))
-                .w_full()
-                .px(10.0)
-                .py(4.0)
-                .items_center()
-                .justify_between()
-                .gap(6.0)
-                .child(
-                    col()
-                        .grow(1.0)
-                        .min_w(0.0)
-                        .gap(1.0)
-                        .child(
-                            text(item.summary)
-                                .font(theme.caption)
-                                .color(theme.ink)
-                                .truncate()
-                                .min_w(0.0),
-                        )
-                        .child(
-                            text(format!("{} · {}", item.client, item.kind))
-                                .font(theme.micro)
-                                .color(theme.muted)
-                                .truncate()
-                                .min_w(0.0),
-                        ),
-                )
-                .child(
-                    row()
-                        .shrink_by(0.0)
-                        .items_center()
-                        .gap(4.0)
-                        .child(
-                            action_chip_tx(
-                                format!("agent-staged-proposal-reject-{pid}"),
-                                crate::i18n::tr("review.inline_undo"),
-                                Tone::Danger,
-                                false,
-                                false,
-                                theme,
-                                wk.on_tx(move |s, k, tx| {
-                                    tx.instant();
-                                    let _ = crate::workbench_host::inline_review_decide_proposal_and_advance(
-                                        s, k, pid, false, tx,
-                                    );
-                                }),
-                            )
-                            .h(22.0)
-                            .preserve_focus_on_press(true),
-                        )
-                        .child(
-                            action_chip_tx(
-                                format!("agent-staged-proposal-accept-{pid}"),
-                                crate::i18n::tr("review.inline_keep"),
-                                Tone::Primary,
-                                true,
-                                false,
-                                theme,
-                                wk.on_tx(move |s, k, tx| {
-                                    tx.instant();
-                                    let _ = crate::workbench_host::inline_review_decide_proposal_and_advance(
-                                        s, k, pid, true, tx,
-                                    );
-                                }),
-                            )
-                            .h(22.0)
-                            .preserve_focus_on_press(true),
-                        ),
-                );
-            list = list.child(prop_row);
-        }
-    }
-
-    (header, list)
+    frosted_surface(panel, theme, 10.0)
+        .transition(crate::status_chrome::popover_transition())
+        .anchored_fit(anchor_key, rune::Side::Top, align, 6.0)
+        .anchored_margin(8.0)
 }

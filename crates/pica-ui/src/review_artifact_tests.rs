@@ -21,7 +21,7 @@ use crate::local_history::artifacts::{
     ARTIFACT_DIFF_KEY, ARTIFACT_PAGE_KEY, ArtifactCommand, ArtifactDiffCompareTarget,
 };
 use crate::state::MAIN_WINDOW_KEY;
-use crate::status_chrome::{STATUS_AGENT_LOCK_KEY, task_actor_label};
+use crate::status_chrome::{AGENT_POPOVER_KEY, STATUS_AGENT_KEY};
 use crate::test_support::{TestRuntime, TestWorkbench};
 use crate::workbench_host::{
     ActiveSurface, dispatch_artifact_command, dispatch_command_effect, handle_cli_command,
@@ -162,13 +162,13 @@ fn named_agent_attribution_inline_review_task_center_and_collision_banner() {
     .unwrap();
     settle_math_and_layout(&mut rt);
 
-    // Single-line unified Review Bar (#585 §3) + named attribution on active hunk + Task Center actor.
+    // Floating bottom-centered Review Dock + named attribution on active hunk.
+    // Routine inline Agent edits must NOT spam Task Center history.
     assert!(rt.has_key("agent-inline-review-bar"));
     assert!(rt.has_key("agent-review-changes-trigger"));
     assert!(has_text(&rt, "1 change"));
     assert!(has_text(&rt, "Claude Code"));
-    let hist = rt.main_win().sub.tasks.history();
-    assert!(!hist.is_empty() && task_actor_label(&hist[0].actor).contains("Claude Code"));
+    assert!(rt.main_win().sub.tasks.history().is_empty());
     assert!(!rt.has_key("agent-collision-banner"));
 
     // Second distinct agent ("codex") edits a disjoint span on the same doc ->
@@ -289,14 +289,18 @@ fn agent_read_only_safety_lock_blocks_writes_and_allows_reads() {
         .boot_strict((1200.0, 800.0), false);
     let _en = enter_locale(&mut rt, Language::English);
 
-    assert!(rt.has_key(STATUS_AGENT_LOCK_KEY));
-    rt.click_settle(STATUS_AGENT_LOCK_KEY);
+    assert!(rt.has_key(STATUS_AGENT_KEY));
+    rt.click_settle(STATUS_AGENT_KEY);
+    assert!(rt.has_key(AGENT_POPOVER_KEY));
+    rt.click_settle("agent-perm-readonly");
     assert_eq!(
         rt.state.applied_settings(MAIN_WINDOW_KEY).mcp.write_mode,
         McpWriteMode::ReadOnly
     );
+    rt.click_settle("agent-center-close");
+    assert!(!rt.has_key(AGENT_POPOVER_KEY));
     assert_eq!(
-        rt.element(STATUS_AGENT_LOCK_KEY).label.as_deref(),
+        rt.element(STATUS_AGENT_KEY).label.as_deref(),
         Some(crate::i18n::tr("status.agent_ro_locked_short").as_str())
     );
     let status = cli_cmd(&mut rt, "ui_status", json!({}), Some("claude-code"), None).unwrap();
@@ -409,7 +413,9 @@ fn bilingual_theme_and_narrow_layout_audit_zero_violations() {
             "# Rules!",
         )
         .unwrap();
-        rt.click_settle(STATUS_AGENT_LOCK_KEY);
+        rt.click_settle(STATUS_AGENT_KEY);
+        rt.click_settle("agent-perm-readonly");
+        rt.click_settle("agent-center-close");
         settle_math_and_layout(&mut rt);
 
         assert!(

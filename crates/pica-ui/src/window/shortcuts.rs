@@ -346,9 +346,10 @@ fn dismiss_overlay_kind(w: &mut WindowState, kind: crate::ui_layers::OverlayKind
         | OverlayKind::BookmarksPopover
         | OverlayKind::ImagePropsPopover
         | OverlayKind::StatsPopover
+        | OverlayKind::ActivityCenter
+        | OverlayKind::AgentCenter
         | OverlayKind::DefinitionPopover
         | OverlayKind::QuickFixPopover
-        | OverlayKind::ReviewChangesList
         | OverlayKind::ProjectionMenu => {
             w.sub.clear_popover();
         }
@@ -370,12 +371,6 @@ fn dismiss_overlay_kind(w: &mut WindowState, kind: crate::ui_layers::OverlayKind
         }
         OverlayKind::SlashMenu => {
             w.sub.slash_menu.close();
-        }
-        OverlayKind::NotificationCenter => {
-            w.sub.notifications.set_open(false);
-        }
-        OverlayKind::TaskCenter => {
-            w.sub.tasks.set_open(false);
         }
         OverlayKind::PublishCenter => {
             w.sub.publish_sidebar.close();

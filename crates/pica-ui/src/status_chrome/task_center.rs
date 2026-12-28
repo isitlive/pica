@@ -1,4 +1,4 @@
-//! Per-window Task Center lifecycle state machine and task formatting helpers.
+//! Per-window background task lifecycle state machine and formatting helpers.
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
@@ -22,114 +22,19 @@ pub(crate) type TaskEntry = Task<ResultAction, String>;
 /// Shared workbench task registry wrapped by [`TaskCenterHost`].
 pub(crate) type TaskRegistry = Registry<ResultAction, String>;
 
-/// Single-row quick filter category for the Task Center tab.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
-pub(crate) enum TaskFilter {
-    /// Show every active and historical task.
-    #[default]
-    All,
-    /// Agent / MCP driven edits and operations.
-    Agent,
-    /// Single-document export, static site export, and publishing tasks.
-    Export,
-    /// Sync, backup, workspace checks, search, indexing, media import, and formatting.
-    SyncScan,
-    /// Failed tasks, finished tasks carrying warnings, or tasks waiting for confirmation.
-    Attention,
-}
-
-impl TaskFilter {
-    /// Quick-filter tabs in display order.
-    pub(crate) const ALL: [Self; 5] = [
-        Self::All,
-        Self::Agent,
-        Self::Export,
-        Self::SyncScan,
-        Self::Attention,
-    ];
-
-    /// Stable element key for this quick-filter tab.
-    #[must_use]
-    pub(crate) const fn key(self) -> &'static str {
-        match self {
-            Self::All => "task-filter-all",
-            Self::Agent => "task-filter-agent",
-            Self::Export => "task-filter-export",
-            Self::SyncScan => "task-filter-sync",
-            Self::Attention => "task-filter-attention",
-        }
-    }
-
-    /// Localization key for this filter's concise label.
-    #[must_use]
-    pub(crate) const fn label_key(self) -> &'static str {
-        match self {
-            Self::All => "tasks.filter_all",
-            Self::Agent => "tasks.filter_agent",
-            Self::Export => "tasks.filter_export",
-            Self::SyncScan => "tasks.filter_sync_scan",
-            Self::Attention => "tasks.filter_attention",
-        }
-    }
-
-    /// Whether `task` belongs to this quick-filter bucket.
-    #[must_use]
-    pub(crate) fn matches(self, task: &TaskEntry) -> bool {
-        match self {
-            Self::All => true,
-            Self::Agent => {
-                task.kind == TaskKind::Agent || matches!(task.actor, TaskActor::Agent(_))
-            }
-            Self::Export => matches!(
-                task.kind,
-                TaskKind::Export | TaskKind::SiteExport | TaskKind::Publish
-            ),
-            Self::SyncScan => matches!(
-                task.kind,
-                TaskKind::Sync
-                    | TaskKind::Check
-                    | TaskKind::Search
-                    | TaskKind::Index
-                    | TaskKind::Import
-                    | TaskKind::Format
-                    | TaskKind::Open
-                    | TaskKind::Save
-            ),
-            Self::Attention => {
-                task.phase == Phase::Finished(Completion::Failed)
-                    || task.phase == Phase::WaitingForConfirmation
-                    || (matches!(task.phase, Phase::Finished(_)) && !task.warnings.is_empty())
-            }
-        }
-    }
-}
-
-/// Per-window Task Center controller wrapping [`pica_workbench::tasks::Registry`].
+/// Per-window background task store wrapping [`pica_workbench::tasks::Registry`].
 ///
-/// Implements a clean 3-state task lifecycle:
-/// 1. **Running** (`registry.active()`) — live spinner + progress + cancel.
-/// 2. **Completed · Unread** (`registry.history()` + `unread`) — finished while
-///    closed; surfaces a subtle unread badge/dot until the user opens the center.
-/// 3. **Reviewed → Auto-Cleaned** — opening the Task Center marks visible
-///    completed tasks as reviewed for that session; closing the center (or
-///    clicking a row's `×` / header Clear) automatically removes them.
+/// Popover visibility is owned solely by [`crate::workbench_host::ActivePopover::ActivityCenter`].
+/// Opening or closing the Activity Center clears unread badges without deleting
+/// completed history until the user explicitly dismisses a row or clears all.
 pub(crate) struct TaskCenterHost {
     registry: TaskRegistry,
     cancellations: BTreeMap<u64, Box<dyn FnOnce()>>,
     results: BTreeMap<u64, Vec<TaskActionPayload>>,
-    /// Whether the Task Center tab is currently visible.
-    open: bool,
     attention: bool,
-    /// Completed task IDs not yet seen by the user (tab was closed on finish).
+    /// Completed task IDs not yet seen by the user.
     unread: BTreeSet<u64>,
-    /// Completed task IDs displayed during the currently-open review session,
-    /// queued for automatic cleanup as soon as the tab closes.
-    reviewed_in_session: BTreeSet<u64>,
-    /// Snapshot of IDs that were unread when the current open session started,
-    /// used to highlight newly completed rows while reviewing.
-    session_unread_badges: BTreeSet<u64>,
     expanded: BTreeSet<u64>,
-    filter: TaskFilter,
 }
 
 impl Default for TaskCenterHost {
@@ -147,32 +52,17 @@ impl Drop for TaskCenterHost {
 }
 
 impl TaskCenterHost {
-    /// Creates an empty, closed Task Center.
+    /// Creates an empty task store.
     #[must_use]
     pub(crate) fn new() -> Self {
         Self {
             registry: Registry::default(),
             cancellations: BTreeMap::new(),
             results: BTreeMap::new(),
-            open: false,
             attention: false,
             unread: BTreeSet::new(),
-            reviewed_in_session: BTreeSet::new(),
-            session_unread_badges: BTreeSet::new(),
             expanded: BTreeSet::new(),
-            filter: TaskFilter::All,
         }
-    }
-
-    /// Currently active quick filter in the Task Center tab.
-    #[must_use]
-    pub(crate) const fn filter(&self) -> TaskFilter {
-        self.filter
-    }
-
-    /// Switches the active quick filter in the Task Center tab.
-    pub(crate) fn set_filter(&mut self, filter: TaskFilter) {
-        self.filter = filter;
     }
 
     /// Registers a queued task with the default actor for `kind` and returns its generation-0 [`TaskToken`].
@@ -195,46 +85,6 @@ impl TaskCenterHost {
     ) -> TaskToken {
         self.registry
             .begin_with_actor(kind, scope, actor, title.into())
-    }
-
-    /// Records an already-finished task with explicit [`TaskActor`] provenance into
-    /// Task Center history. When `notable` is `true` and the tab is closed, marks
-    /// it unread and lights the attention dot; when `false`, records quiet provenance
-    /// without nagging the status bar.
-    #[allow(clippy::too_many_arguments)]
-    pub(crate) fn record_completed_with_actor(
-        &mut self,
-        kind: TaskKind,
-        scope: Scope,
-        actor: TaskActor,
-        title: impl Into<String>,
-        outcome: Completion,
-        message: impl Into<String>,
-        warnings: Vec<String>,
-        actions: impl IntoIterator<Item = TaskActionPayload>,
-        notable: bool,
-    ) -> TaskToken {
-        let tok = self.registry.record_finished_with_actor(
-            kind,
-            scope,
-            actor,
-            title.into(),
-            outcome,
-            message.into(),
-            warnings,
-        );
-        if self.open {
-            self.reviewed_in_session.insert(tok.id.0);
-        } else if notable || outcome == Completion::Failed {
-            self.unread.insert(tok.id.0);
-            self.attention = true;
-        }
-        let actions: Vec<_> = actions.into_iter().collect();
-        if !actions.is_empty() {
-            self.results.insert(tok.id.0, actions);
-        }
-        self.prune_auxiliary_maps();
-        tok
     }
 
     /// Advances `token` to a new [`Phase`] and replaces its cancellation hook.
@@ -260,10 +110,7 @@ impl TaskCenterHost {
         self.registry.report(token, progress)
     }
 
-    /// Moves `token` into bounded completion history and updates the attention dot.
-    ///
-    /// The attention dot lights when `Export`, `SiteExport`, `Publish`, `Import`,
-    /// or any [`Completion::Failed`] task completes while the tab is closed.
+    /// Moves `token` into bounded completion history and marks it unread.
     pub(crate) fn finish(
         &mut self,
         token: TaskToken,
@@ -291,15 +138,9 @@ impl TaskCenterHost {
                         | TaskKind::Agent
                 )
         });
-        if self.open {
-            // User is actively viewing the Task Center right now: keep the newly
-            // finished row visible during this session and clean it on close.
-            self.reviewed_in_session.insert(token.id.0);
-        } else {
-            self.unread.insert(token.id.0);
-            if notable {
-                self.attention = true;
-            }
+        self.unread.insert(token.id.0);
+        if notable {
+            self.attention = true;
         }
         let actions: Vec<_> = actions.into_iter().collect();
         if !actions.is_empty() {
@@ -313,10 +154,6 @@ impl TaskCenterHost {
         self.results
             .retain(|id, _| self.registry.history().iter().any(|t| t.token.id.0 == *id));
         self.unread
-            .retain(|id| self.registry.history().iter().any(|t| t.token.id.0 == *id));
-        self.reviewed_in_session
-            .retain(|id| self.registry.history().iter().any(|t| t.token.id.0 == *id));
-        self.session_unread_badges
             .retain(|id| self.registry.history().iter().any(|t| t.token.id.0 == *id));
         self.expanded.retain(|id| {
             self.registry.active().iter().any(|t| t.token.id.0 == *id)
@@ -410,7 +247,7 @@ impl TaskCenterHost {
         self.registry.active().len()
     }
 
-    /// Whether the unseen-result attention indicator dot is lit.
+    /// Whether the unseen-result attention flag is set.
     #[must_use]
     pub(crate) fn attention(&self) -> bool {
         self.attention
@@ -422,18 +259,37 @@ impl TaskCenterHost {
         self.unread.len()
     }
 
-    /// Whether any completed-unread task failed.
+    /// Number of active or historical tasks requiring attention (failed,
+    /// waiting for confirmation, or finished with warnings).
     #[must_use]
-    pub(crate) fn has_unread_failed(&self) -> bool {
-        self.registry.history().iter().any(|t| {
-            self.unread.contains(&t.token.id.0) && t.phase == Phase::Finished(Completion::Failed)
-        })
+    pub(crate) fn attention_task_count(&self) -> usize {
+        self.registry
+            .active()
+            .iter()
+            .chain(self.registry.history().iter())
+            .filter(|t| task_needs_attention(t))
+            .count()
     }
 
-    /// Whether completed task `id` is highlighted as unread in the current view.
+    /// Whether any retained task has failed.
     #[must_use]
-    pub(crate) fn is_unread_in_view(&self, id: TaskId) -> bool {
-        self.unread.contains(&id.0) || self.session_unread_badges.contains(&id.0)
+    pub(crate) fn has_failed_task(&self) -> bool {
+        self.registry
+            .history()
+            .iter()
+            .any(|t| t.phase == Phase::Finished(Completion::Failed))
+    }
+
+    /// Whether completed task `id` has not been marked read yet.
+    #[must_use]
+    pub(crate) fn is_unread(&self, id: TaskId) -> bool {
+        self.unread.contains(&id.0)
+    }
+
+    /// Marks all completed tasks as read without erasing completion history.
+    pub(crate) fn mark_all_read(&mut self) {
+        self.unread.clear();
+        self.attention = false;
     }
 
     /// Dismisses one completed task immediately (active tasks are unaffected).
@@ -449,51 +305,9 @@ impl TaskCenterHost {
     pub(crate) fn clear_completed(&mut self) -> usize {
         let removed = self.registry.clear_history();
         self.unread.clear();
-        self.reviewed_in_session.clear();
-        self.session_unread_badges.clear();
         self.attention = false;
         self.prune_auxiliary_maps();
         removed
-    }
-
-    /// Whether the Task Center tab is open.
-    #[must_use]
-    pub(crate) fn is_open(&self) -> bool {
-        self.open
-    }
-
-    /// Only explicit tab closure retires results the user has already seen.
-    pub(crate) fn set_open(&mut self, open: bool) {
-        self.set_page_visible(open);
-        if !open {
-            let reviewed = std::mem::take(&mut self.reviewed_in_session);
-            self.session_unread_badges.clear();
-            if !reviewed.is_empty() {
-                self.registry
-                    .remove_history_matching(|t| reviewed.contains(&t.token.id.0));
-                self.prune_auxiliary_maps();
-            }
-        }
-    }
-
-    /// Switching away keeps the tab's results and expanded rows. Only closing
-    /// the tab ends the review session and retires completed entries.
-    pub(crate) fn set_page_visible(&mut self, visible: bool) {
-        if !visible {
-            self.open = false;
-        } else if !self.open {
-            self.open = true;
-            self.attention = false;
-            self.session_unread_badges.append(&mut self.unread);
-            self.reviewed_in_session
-                .extend(self.registry.history().iter().map(|t| t.token.id.0));
-        }
-    }
-
-    #[cfg(test)]
-    pub(crate) fn toggle_open(&mut self) -> bool {
-        self.set_open(!self.open);
-        self.open
     }
 
     /// Whether details for `id` are currently expanded.
@@ -544,6 +358,14 @@ impl TaskCenterHost {
     }
 }
 
+/// Whether `task` belongs in the "Needs attention" section of the Activity Center.
+#[must_use]
+pub(super) fn task_needs_attention(task: &TaskEntry) -> bool {
+    task.phase == Phase::Finished(Completion::Failed)
+        || task.phase == Phase::WaitingForConfirmation
+        || (matches!(task.phase, Phase::Finished(_)) && !task.warnings.is_empty())
+}
+
 /// Formats the concise localized actor/origin label for a task.
 pub(crate) fn task_actor_label(actor: &TaskActor) -> String {
     match actor {
@@ -562,37 +384,6 @@ pub(crate) fn task_actor_label(actor: &TaskActor) -> String {
         }
         TaskActor::Agent(_) => tr("tasks.actor_agent"),
     }
-}
-
-pub(super) fn task_progress_fraction(task: &TaskEntry) -> Option<f32> {
-    match &task.progress {
-        CoreProgress::Count { done, total, .. } if *total > 0 => {
-            Some(((*done).min(*total) as f32) / (*total as f32))
-        }
-        CoreProgress::Stage { step, total, .. } if *total > 0 => {
-            Some(f32::from((*step).min(*total)) / f32::from(*total))
-        }
-        CoreProgress::Import {
-            bytes_done,
-            bytes_total,
-            ..
-        } => import_percent(*bytes_done, *bytes_total).map(|p| f32::from(p) / 100.0),
-        _ => None,
-    }
-}
-
-/// Computes an aggregate average completion fraction (`0.0..=1.0`) across multiple
-/// concurrent active tasks when at least one reports determinate progress.
-pub(super) fn aggregate_progress_fraction(tasks: &[&TaskEntry]) -> Option<f32> {
-    let mut sum = 0.0f32;
-    let mut counted = 0usize;
-    for task in tasks {
-        if let Some(frac) = task_progress_fraction(task) {
-            sum += frac.clamp(0.0, 1.0);
-            counted += 1;
-        }
-    }
-    (counted > 0).then(|| (sum / counted as f32).clamp(0.0, 1.0))
 }
 
 pub(super) fn task_phase_style(phase: Phase, theme: WorkbenchTheme) -> (&'static str, Color) {

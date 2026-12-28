@@ -16,11 +16,7 @@ use crate::theme::{TNUM, WorkbenchTheme};
 use crate::ui_kit::{Tone, button_base, status_badge};
 use crate::workbench_editorial::editorial_status_dot;
 
-pub(super) fn task_actor_badge(
-    actor: &TaskActor,
-    theme: WorkbenchTheme,
-    key: Option<String>,
-) -> El {
+fn task_actor_badge(actor: &TaskActor, theme: WorkbenchTheme, key: Option<String>) -> El {
     let tone = if matches!(actor, TaskActor::Agent(_)) {
         Tone::Accent
     } else {
@@ -79,7 +75,7 @@ pub(super) fn task_row_view<S: 'static>(
     let id = task.token.id;
     let expanded = host.is_expanded(id);
     let is_finished = matches!(task.phase, Phase::Finished(_));
-    let is_unread = is_finished && host.is_unread_in_view(id);
+    let is_unread = is_finished && host.is_unread(id);
     let failed = task.phase == Phase::Finished(Completion::Failed);
     let can_copy = !task.message.trim().is_empty() || !task.warnings.is_empty();
     let (phase_key, tone) = task_phase_style(task.phase, theme);
@@ -125,7 +121,7 @@ pub(super) fn task_row_view<S: 'static>(
             theme,
             move |s: &mut S, tx| {
                 if should_close {
-                    cb(s, StatusAction::CloseTaskCenter, tx);
+                    cb(s, StatusAction::CloseActivityCenter, tx);
                 }
                 cb(s, StatusAction::RunResultAction(action.clone()), tx);
             },
@@ -241,7 +237,7 @@ pub(super) fn task_row_view<S: 'static>(
                     theme,
                     move |s: &mut S, tx| {
                         if should_close {
-                            cb(s, StatusAction::CloseTaskCenter, tx);
+                            cb(s, StatusAction::CloseActivityCenter, tx);
                         }
                         cb(s, StatusAction::RunResultAction(action.clone()), tx);
                     },
@@ -271,9 +267,9 @@ pub(super) fn task_row_view<S: 'static>(
         .w_full()
         .min_w(0.0)
         .items_start()
-        .gap(10.0)
+        .gap(8.0)
         .px(6.0)
-        .py(if expanded { 12.0 } else { 6.0 });
+        .py(if expanded { 10.0 } else { 5.0 });
     if divider {
         item = item.border_sides([1.0, 0.0, 0.0, 0.0], theme.rule.alpha(0.35));
     }
@@ -287,7 +283,7 @@ pub(super) fn task_row_view<S: 'static>(
     .child(body)
 }
 
-pub(super) fn progress_bar_track(frac: f32, fill: Color, theme: WorkbenchTheme) -> El {
+fn progress_bar_track(frac: f32, fill: Color, theme: WorkbenchTheme) -> El {
     row()
         .w_full()
         .h(3.5)
@@ -302,7 +298,7 @@ pub(super) fn progress_bar_track(frac: f32, fill: Color, theme: WorkbenchTheme) 
         )
 }
 
-pub(super) fn progress_meta_row(label: String, frac: Option<f32>, theme: WorkbenchTheme) -> El {
+fn progress_meta_row(label: String, frac: Option<f32>, theme: WorkbenchTheme) -> El {
     let pct = frac.map(|f| format!("{}%", (f.clamp(0.0, 1.0) * 100.0).round() as u32));
     let mut meta = row()
         .w_full()

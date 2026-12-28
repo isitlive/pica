@@ -211,6 +211,7 @@ pub(crate) fn panel_view_with_backup(
     let window_key = key.to_owned();
     let close_key = key.to_owned();
     el().key("settings-section")
+        .motion(rune::Spring::NONE)
         .grow(1.0)
         .min_h(0.0)
         .w_full()

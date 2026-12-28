@@ -289,14 +289,6 @@ fn outline_row<S: 'static>(
         } else {
             Color::TRANSPARENT
         })
-        .border_sides(
-            [0., 0., 0., 2.],
-            if current {
-                theme.accent
-            } else {
-                Color::TRANSPARENT
-            },
-        )
         .items_center()
         .radius(5.0)
         .clip_rounded(5.0)

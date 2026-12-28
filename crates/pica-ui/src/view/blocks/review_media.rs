@@ -342,6 +342,49 @@ pub(in crate::view) fn wrap_block_with_inline_review(
     let first_id = hunks[0].id;
     let nav_target = ReviewNavTarget::Hunk(first_id);
 
+    // Hold-to-peek original (`按住看原文`): render clean pre-Agent Markdown with
+    // zero diff chrome or highlights until pointer release.
+    if ctx.host.app.inline_review.is_peeking_original() {
+        let spans_multiple_blocks = hunks.iter().any(|h| {
+            let start_b = range_anchor_block(ctx.document, &h.range);
+            let end_b = range_end_block(ctx.document, &h.range);
+            end_b > start_b
+        });
+        let (before_md, _, _) = review_texts(ctx.document, hunks, spans_multiple_blocks);
+        let original_body = if before_md.trim().is_empty() {
+            text(crate::i18n::tr("history.no_original"))
+                .font(theme.caption)
+                .color(theme.muted)
+        } else {
+            let env = super::revision::VisualDiffEnv {
+                host: ctx.host,
+                sheet: &ctx.sheet,
+                theme,
+                scale: ctx.scale,
+                avail_width: ctx.avail_width,
+                key_prefix,
+            };
+            super::revision::clean(
+                &env,
+                &format!("{key_prefix}agent-hunk-peek-{first_id}"),
+                &before_md,
+            )
+            .unwrap_or_else(|| {
+                text(before_md)
+                    .font(crate::diff_ui::EditorialDiffStyle::rendered(theme).inline_font)
+                    .color(theme.ink)
+                    .wrap_anywhere()
+            })
+        };
+        return col()
+            .key(format!("{key_prefix}agent-hunk-card-{first_id}"))
+            .motion(rune::Spring::NONE)
+            .instant_changes()
+            .w_full()
+            .min_w(0.0)
+            .child(original_body);
+    }
+
     // Clean Preview (`终稿预览`): hide ALL diff marks, chrome, and bars so the
     // author reads the clean final document untouched (#585 research comment).
     if mode == InlineDiffViewMode::Clean {

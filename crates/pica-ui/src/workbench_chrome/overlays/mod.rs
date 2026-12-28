@@ -96,10 +96,7 @@ pub(crate) fn mount_overlays(
     // Find bar, popovers, or modals occupy the top-center zone.
     let has_banner = window
         .active_document_id()
-        .is_some_and(|id| window.sub.autosave.is_conflicted(id))
-        || state.app.inline_review.has_any_pending()
-        || state.workspace.mcp().cow_branch_count() > 0
-        || state.workspace.mcp().proposals().next().is_some();
+        .is_some_and(|id| window.sub.autosave.is_conflicted(id));
     let dodge_top_zone = has_banner
         || window.find.is_open()
         || window.syntax_studio.is_open()
@@ -121,7 +118,12 @@ pub(crate) fn mount_overlays(
     if let Some(pill) = top_pill
         && active_modal != Some(ActiveModalLayer::ExportDrawer)
     {
-        let bottom = crate::status_chrome::STATUS_BAR_HEIGHT + 12.;
+        let review_dock_active = !is_primary_overlay_open(window)
+            && effective_surface(window) == ActiveSurface::Document
+            && window.pane.tabs().active().is_some()
+            && crate::view::should_show_unified_review_bar(state);
+        let bottom =
+            crate::status_chrome::STATUS_BAR_HEIGHT + if review_dock_active { 72. } else { 12. };
         // Insert at index 0 so passive toasts also stay below popovers mounted earlier
         // in the view pass (projection menu, table menu, menubar, notification center).
         overlays.insert(
@@ -652,9 +654,9 @@ pub(crate) fn mount_overlays(
         mount_tab_overflow_overlay(window_view, &wk, ov_slot, theme, overlays);
     }
 
-    // 10f. Unified Agent Review Bar Change List Dropdown (#585 §3)
-    if active_popover == Some(ActivePopoverLayer::ReviewChangesList) {
-        mount_review_changes_popover(state, window_key, &wk, theme, overlays);
+    // 10f. Unified Agent Center Popover (permissions + pending changes)
+    if active_popover == Some(ActivePopoverLayer::AgentCenter) {
+        mount_agent_center_popover(state, window_view, window_key, &wk, theme, overlays);
     }
 
     // The notification stack must never paint over a blocking decision while
@@ -675,12 +677,10 @@ pub(crate) fn mount_overlays(
         0,
         crate::status_chrome::bottom_right_status_stack_view::<WorkbenchState>(
             &window.sub.toasts,
-            &window.sub.tasks,
             theme,
             window.sub.toasts.last_clock(),
             wk.lens(|w| &mut w.sub.toasts),
             wk.on_action_tx(dispatch_result_action),
-            wk.on_action_tx(dispatch_status_action),
         ),
     );
 }

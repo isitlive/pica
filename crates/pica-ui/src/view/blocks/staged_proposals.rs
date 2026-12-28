@@ -40,6 +40,7 @@ pub(in crate::view) fn wrap_block_with_staged_proposals(
         .w_full()
         .min_w(0.0)
         .gap(6.0);
+    let peeking_original = ctx.host.app.inline_review.is_peeking_original();
     let default_first_active = active_target.is_none() && ctx.host.app.inline_review.is_empty();
     for (prop_idx, prop) in proposals.iter().enumerate() {
         let pid = prop.proposal_id;
@@ -48,6 +49,41 @@ pub(in crate::view) fn wrap_block_with_staged_proposals(
             proposal_id: pid,
             edit_index: edit_idx,
         };
+        if peeking_original {
+            let original_body = if prop.block_before.trim().is_empty() {
+                text(crate::i18n::tr("history.no_original"))
+                    .font(theme.caption)
+                    .color(theme.muted)
+            } else {
+                super::revision::clean(
+                    &env,
+                    &format!("{key_prefix}review-prop-peek-{pid}-{edit_idx}"),
+                    &prop.block_before,
+                )
+                .unwrap_or_else(|| {
+                    super::visual_diff::render_visual_side_blocks(
+                        &env,
+                        &format!("{key_prefix}review-prop-peek-fb-{pid}-{edit_idx}"),
+                        &prop.block_before,
+                        &prop.block_before,
+                        super::visual_diff_islands::DiffSide::Neutral,
+                        ctx.avail_width.max(220.0),
+                        style,
+                        Some(nav_target),
+                    )
+                })
+            };
+            wrap = wrap.child(
+                col()
+                    .key(format!("{key_prefix}agent-proposal-card-{pid}-{edit_idx}"))
+                    .motion(rune::Spring::NONE)
+                    .instant_changes()
+                    .w_full()
+                    .min_w(0.0)
+                    .child(original_body),
+            );
+            continue;
+        }
         let is_active =
             active_target == Some(nav_target) || (default_first_active && prop_idx == 0);
         let source_mode = ctx.host.app.inline_review.is_source_mode(nav_target);
@@ -185,7 +221,8 @@ pub(in crate::view) fn wrap_block_with_staged_proposals(
         }
         wrap = wrap.child(card);
     }
-    let caret_or_sel_in_block = !is_read_only
+    let caret_or_sel_in_block = !peeking_original
+        && !is_read_only
         && ((ctx.caret_buffer >= block_range.start && ctx.caret_buffer < block_range.end)
             || (!ctx.selection_buffer.is_empty()
                 && ctx.selection_buffer.start < block_range.end

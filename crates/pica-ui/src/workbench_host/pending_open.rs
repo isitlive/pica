@@ -62,7 +62,6 @@ impl WindowSubsystems {
         self.active_popover = None;
         self.slash_menu.close();
         self.spell.close_popover();
-        self.notifications.set_open(false);
         self.table_menu.close();
         self.open_menu = None;
         self.open_submenu = None;

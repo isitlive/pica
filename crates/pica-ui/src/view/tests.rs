@@ -3425,3 +3425,48 @@ fn chinese_editor_tab_and_navigation_expose_localized_names() {
         Some("工作台导航")
     );
 }
+
+#[test]
+fn structural_surface_and_panel_switches_produce_zero_crossfade_ghosts() {
+    let mut rt = TestWorkbench::new()
+        .with_file("note.md", "# Title\n\n## Alpha\n\nBody text.\n")
+        .open_markdown("note.md")
+        .boot((1440., 900.), false);
+
+    let assert_no_exiting = |rt: &mut crate::test_support::TestRuntime, step: &str| {
+        rt.frame(crate::test_support::FRAME_DT);
+        let ghosts: Vec<_> = rt
+            .elements()
+            .into_iter()
+            .filter(|e| e.exiting)
+            .map(|e| (e.key, e.path))
+            .collect();
+        assert!(
+            ghosts.is_empty(),
+            "{step}: expected zero exiting crossfade ghosts, found {ghosts:?}"
+        );
+    };
+
+    // Open Settings via real activity-bar click.
+    rt.click(crate::workbench_chrome::ACTIVITY_SETTINGS_KEY);
+    assert!(rt.main_win().settings_panel.is_open());
+    assert_no_exiting(&mut rt, "open settings");
+
+    // Switch Settings section (General -> Editor).
+    rt.click("settings-nav-editor");
+    assert_no_exiting(&mut rt, "switch settings section");
+
+    // Close Settings via Escape.
+    rt.press_key(rune::Key::Escape);
+    assert!(!rt.main_win().settings_panel.is_open());
+    assert_no_exiting(&mut rt, "close settings");
+
+    // Switch right inspector Outline -> Comments.
+    rt.click("inspector-tab-comments");
+    assert_no_exiting(&mut rt, "switch inspector tab");
+
+    // Open Workspace Search via activity-bar click.
+    rt.click(crate::workbench_chrome::ACTIVITY_SEARCH_KEY);
+    assert!(rt.main_win().is_search_open());
+    assert_no_exiting(&mut rt, "open workspace search");
+}

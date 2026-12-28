@@ -328,9 +328,9 @@ impl WindowViewMut<'_> {
     /// Formats the active Markdown document, scheduling top-center micro-toast
     /// auto-dismiss immediately when `tx` is supplied.
     pub fn format_document_with_tx(&mut self, tx: Option<&mut rune::Tx>) -> bool {
-        let Some(doc_id) = self.active_document() else {
+        if self.active_document().is_none() {
             return false;
-        };
+        }
         let now = tx
             .as_deref()
             .map_or_else(|| self.window.sub.toasts.last_clock(), |t| t.clock());
@@ -353,24 +353,6 @@ impl WindowViewMut<'_> {
                 .sub
                 .toasts
                 .push_info(crate::i18n::tr("shell.format_unchanged"), now, tx);
-        }
-        if changed {
-            let file_name = self
-                .workspace
-                .document_path(doc_id)
-                .map_or_else(|| "Markdown".to_owned(), |p| p.file_name().to_owned());
-            let title = crate::i18n::tr_fmt!("tasks.format_task_title", file => file_name.clone());
-            self.window.sub.tasks.record_completed_with_actor(
-                pica_workbench::tasks::TaskKind::Format,
-                pica_workbench::tasks::Scope::Document(doc_id),
-                pica_workbench::tasks::TaskActor::Formatter,
-                title,
-                pica_workbench::tasks::Completion::Succeeded,
-                String::new(),
-                Vec::new(),
-                Vec::new(),
-                false,
-            );
         }
         changed
     }

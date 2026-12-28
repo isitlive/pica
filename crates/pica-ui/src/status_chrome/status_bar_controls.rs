@@ -6,7 +6,7 @@ use rune_kit::{Badge, BadgeVariant, ControlSize, IconButton, IconButtonVariant, 
 
 use super::status_bar::{ActiveTargetStatus, FeishuSyncBadge, StatusAction, format_badge_count};
 use super::{
-    ICON_PENCIL, ICON_REFRESH, STATUS_AGENT_LOCK_KEY, STATUS_FEISHU_KEY, STATUS_MEDIA_KEY,
+    ICON_BOT, ICON_PENCIL, ICON_REFRESH, STATUS_AGENT_KEY, STATUS_FEISHU_KEY, STATUS_MEDIA_KEY,
     STATUS_PDF_KEY, STATUS_PDF_ZOOM_KEY, STATUS_POSITION_KEY, STATUS_WORD_COUNT_KEY,
     small_ghost_button, small_icon_button,
 };
@@ -205,53 +205,118 @@ pub(super) fn status_badge_button<S: 'static>(
     btn.build(kit).cursor(rune::Cursor::Pointer).key(key)
 }
 
-pub(super) fn agent_read_only_button<S: 'static>(
+/// Single unified status-bar entry for Agent write permission and pending reviews.
+///
+/// Never renders a closed padlock when Agent is writable:
+/// - Pending review > 0: clear accent/warning pill with count
+/// - Read-only locked (0 pending): clear warning badge with lock icon
+/// - Writable (0 pending): quiet muted bot icon + readable text
+pub(super) fn agent_status_button<S: 'static>(
+    pending_count: usize,
     locked: bool,
+    open: bool,
     compact: bool,
     kit: &Kit,
     on_action: impl Fn(&mut S, StatusAction, &mut Tx) + 'static,
 ) -> El {
-    let label = if locked {
-        tr("status.agent_ro_locked_short")
-    } else {
-        tr("status.agent_ro_unlocked_short")
-    };
-    let tip = if locked {
+    let tip = if pending_count > 0 {
+        count_summary(
+            &tr("agent_center.title"),
+            pending_count,
+            "workbench.pending",
+        )
+    } else if locked {
         tr("status.agent_ro_locked_tip")
     } else {
         tr("status.agent_ro_unlocked_tip")
     };
-    if locked {
-        let badge = Badge::new(label.clone())
-            .variant(BadgeVariant::Warning)
-            .icon(&glyphs::LOCK)
+
+    if pending_count > 0 {
+        let capped = format_badge_count(pending_count);
+        let glyph = if locked { &glyphs::LOCK } else { &ICON_BOT };
+        let variant = if locked {
+            BadgeVariant::Warning
+        } else {
+            BadgeVariant::Accent
+        };
+        let label = if locked {
+            tr_fmt!("agent_center.status_locked_pending", count => capped.clone())
+        } else {
+            tr_fmt!("agent_center.status_pending", count => capped.clone())
+        };
+        let badge_text = if compact { capped } else { label.clone() };
+        let badge = Badge::new(badge_text)
+            .variant(variant)
+            .icon(glyph)
+            .mono()
             .build(kit);
-        small_ghost_button(label)
+        return small_ghost_button(label)
+            .expanded(open)
             .label_with(move |_, _| badge)
             .help(tip)
             .on_press(move |s: &mut S, tx: &mut Tx| {
-                on_action(s, StatusAction::ToggleAgentReadOnly, tx)
+                on_action(s, StatusAction::ToggleAgentCenter, tx)
             })
             .build(kit)
             .cursor(rune::Cursor::Pointer)
-            .key(STATUS_AGENT_LOCK_KEY)
-    } else if compact {
-        small_icon_button(&glyphs::LOCK, tip)
-            .on_press(move |s: &mut S, tx: &mut Tx| {
-                on_action(s, StatusAction::ToggleAgentReadOnly, tx)
-            })
-            .build(kit)
-            .cursor(rune::Cursor::Pointer)
-            .key(STATUS_AGENT_LOCK_KEY)
-    } else {
-        small_ghost_button(label)
+            .key(STATUS_AGENT_KEY);
+    }
+
+    if locked {
+        let label = tr("status.agent_ro_locked_short");
+        let badge_text = if compact {
+            String::new()
+        } else {
+            label.clone()
+        };
+        if compact {
+            return small_icon_button(&glyphs::LOCK, label)
+                .expanded(open)
+                .help(tip)
+                .on_press(move |s: &mut S, tx: &mut Tx| {
+                    on_action(s, StatusAction::ToggleAgentCenter, tx)
+                })
+                .build(kit)
+                .cursor(rune::Cursor::Pointer)
+                .key(STATUS_AGENT_KEY);
+        }
+        let badge = Badge::new(badge_text)
+            .variant(BadgeVariant::Warning)
             .icon(&glyphs::LOCK)
+            .build(kit);
+        return small_ghost_button(label)
+            .expanded(open)
+            .label_with(move |_, _| badge)
             .help(tip)
             .on_press(move |s: &mut S, tx: &mut Tx| {
-                on_action(s, StatusAction::ToggleAgentReadOnly, tx)
+                on_action(s, StatusAction::ToggleAgentCenter, tx)
             })
             .build(kit)
             .cursor(rune::Cursor::Pointer)
-            .key(STATUS_AGENT_LOCK_KEY)
+            .key(STATUS_AGENT_KEY);
+    }
+
+    let label = tr("status.agent_ro_unlocked_short");
+    if compact {
+        small_icon_button(&ICON_BOT, label)
+            .expanded(open)
+            .help(tip)
+            .on_press(move |s: &mut S, tx: &mut Tx| {
+                on_action(s, StatusAction::ToggleAgentCenter, tx)
+            })
+            .build(kit)
+            .cursor(rune::Cursor::Pointer)
+            .key(STATUS_AGENT_KEY)
+    } else {
+        small_ghost_button(label)
+            .expanded(open)
+            .icon(&ICON_BOT)
+            .help(tip)
+            .on_press(move |s: &mut S, tx: &mut Tx| {
+                on_action(s, StatusAction::ToggleAgentCenter, tx)
+            })
+            .build(kit)
+            .cursor(rune::Cursor::Pointer)
+            .key(STATUS_AGENT_KEY)
     }
 }

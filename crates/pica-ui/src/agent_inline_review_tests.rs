@@ -1539,16 +1539,16 @@ fn issue_585_unified_review_bar_change_list_focus_only_auto_advance_reading_and_
     );
     audit_runtime(&rt).assert_clean("issue-585-editorial-light-and-heavy");
 
-    // 2. Open Change List dropdown (`agent-review-changes-trigger`) -> lists both files cleanly!
+    // 2. Open unified Agent Center popover (`agent-review-changes-trigger`) -> lists both files cleanly!
     rt.click_settle("agent-review-changes-trigger");
-    assert!(rt.has_key("agent-review-changes-popover"));
+    assert!(rt.has_key(crate::status_chrome::AGENT_POPOVER_KEY));
     assert!(rt.has_key("agent-review-change-file-0"));
     assert!(rt.has_key("agent-review-change-file-1"));
     audit_runtime(&rt).assert_clean("issue-585-change-list-popover");
 
-    // Jump to b.md directly from the Change List dropdown.
+    // Jump to b.md directly from the unified Agent Center popover.
     rt.click_settle("agent-review-change-file-1");
-    assert!(!rt.has_key("agent-review-changes-popover"));
+    assert!(!rt.has_key(crate::status_chrome::AGENT_POPOVER_KEY));
     let active_path = rt
         .state
         .active_doc_id(MAIN_WINDOW_KEY)
@@ -1805,4 +1805,99 @@ fn a_five_byte_time_edit_keeps_the_table_in_both_review_paths() {
         assert!(rt.state.undo());
         assert_eq!(rt.active_text(), before);
     }
+}
+
+#[test]
+fn floating_review_dock_causes_zero_top_shift_and_hold_original_peeks_pre_agent_prose() {
+    use crate::layout_audit::audit_runtime;
+    use crate::state::MAIN_WINDOW_KEY;
+    use crate::test_support::TestWorkbench;
+    use crate::workbench_host::handle_cli_command;
+
+    let before = "# Notes\n\nOriginal crisp paragraph before agent edits.\n";
+    let mut rt = TestWorkbench::new()
+        .with_file("note.md", before)
+        .open_markdown("note.md")
+        .live()
+        .boot_strict((1200.0, 760.0), false);
+
+    let editor_y_before = rt.element(crate::view::EDITOR_KEY).rect[1];
+    assert!(!rt.has_key("agent-inline-review-bar"));
+
+    let root = rt.state.workspace.root().to_path_buf();
+    rt.update(|s, tx| {
+        let rev = handle_cli_command(
+            s,
+            MAIN_WINDOW_KEY,
+            Some(&root),
+            "doc_read",
+            json!({"path": "note.md"}),
+            Some("claude-code"),
+            None,
+            tx,
+        )
+        .unwrap()["revision"]
+            .as_u64()
+            .unwrap();
+        let start = before.find("Original").unwrap();
+        handle_cli_command(
+            s,
+            MAIN_WINDOW_KEY,
+            Some(&root),
+            "doc_apply_edits",
+            json!({
+                "path": "note.md",
+                "expected_revision": rev,
+                "edits": [{
+                    "range": {"start": start, "end": start + "Original crisp paragraph before agent edits.".len()},
+                    "replacement": "Revised clear paragraph after agent edits."
+                }]
+            }),
+            Some("claude-code"),
+            Some("inline-review"),
+            tx,
+        )
+        .unwrap();
+    });
+    rt.settle();
+
+    // 1. Floating bottom-centered review dock causes ZERO top shift on the document editor.
+    let editor_y_after = rt.element(crate::view::EDITOR_KEY).rect[1];
+    assert!(
+        (editor_y_after - editor_y_before).abs() < 0.5,
+        "editor top shifted from {editor_y_before} to {editor_y_after} when review dock mounted"
+    );
+    let bar_bounds = rt.element("agent-inline-review-bar").rect;
+    assert!(
+        bar_bounds[1] > 600.0,
+        "review dock should float near the bottom of the document pane, got y={}",
+        bar_bounds[1]
+    );
+    assert!(rt.has_key("agent-inline-hold-original"));
+    assert!(rt.has_text("Revised clear paragraph"));
+    audit_runtime(&rt).assert_clean("floating-review-dock-inline");
+
+    // 2. Holding `agent-inline-hold-original` temporarily shows clean pre-Agent prose.
+    let hold_target = rt.element("agent-inline-hold-original").target;
+    let hx = hold_target[0] + hold_target[2] * 0.5;
+    let hy = hold_target[1] + hold_target[3] * 0.5;
+    rt.pointer_down(hx, hy);
+    rt.settle();
+    assert!(rt.state.app.inline_review.is_peeking_original());
+    assert!(rt.has_text("Original crisp paragraph before agent edits."));
+    assert!(!rt.has_text("Revised clear paragraph"));
+
+    // Releasing pointer restores the revision view immediately.
+    rt.pointer_up(hx, hy);
+    rt.settle();
+    assert!(!rt.state.app.inline_review.is_peeking_original());
+    assert!(rt.has_text("Revised clear paragraph"));
+
+    // 3. Unified status-bar Agent button opens the same AgentCenter popover with permissions + files.
+    rt.click_settle(crate::status_chrome::STATUS_AGENT_KEY);
+    assert!(rt.has_key(crate::status_chrome::AGENT_POPOVER_KEY));
+    assert!(rt.has_key("agent-perm-writable"));
+    assert!(rt.has_key("agent-perm-readonly"));
+    assert!(rt.has_key("agent-review-change-file-0"));
+    audit_runtime(&rt).assert_clean("unified-agent-center-popover");
 }
