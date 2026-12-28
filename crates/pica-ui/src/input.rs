@@ -424,6 +424,7 @@ fn key_window(state: &mut WindowViewMut<'_>, event: &KeyEvent, tx: &mut Tx) -> b
     };
     state.clear_vertical_goal();
     if handled && !matches!(event.key, Key::Escape) {
+        state.window.selection_format_open = false;
         crate::slash_menu::sync_after_input(state, matches!(&event.key, Key::Text(s) if s == "/"));
         if matches!(
             event.key,
@@ -456,6 +457,8 @@ fn handle_editor_escape(state: &mut WindowViewMut<'_>, tx: &mut Tx) -> bool {
         state.window.sub.table_menu.close();
         state.window.sub.table_menu.table_range = None;
         state.window.sub.table_menu.active_cell = None;
+    } else if state.window.selection_format_open {
+        state.window.selection_format_open = false;
     } else {
         return false;
     }

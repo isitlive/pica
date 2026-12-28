@@ -477,6 +477,32 @@ fn document_view_inner(
     if is_focused_pane {
         editor = editor.autofocus();
     }
+    let corner = crate::view::editor_ime_corner_badge(
+        is_focused_pane && !projection.is_read_only(),
+        state.window,
+        theme,
+        editor_pane_w,
+    );
+    let tools = if is_focused_pane && is_markdown {
+        super::selection_bar::selection_bar(
+            host,
+            state,
+            &wk,
+            theme,
+            editor_pane_w,
+            corner.is_some(),
+        )
+    } else {
+        None
+    };
+    let clearance = tools.as_ref().map_or(0., |(_, padding)| *padding);
+    // Leave the existing writing margin alone unless the last selected line
+    // otherwise cannot scroll clear of the selection toolbar.
+    let bottom_pad = if projection.is_read_only() {
+        32.
+    } else {
+        ((state.window.sub.viewport_height - 144.) / 3.).clamp(40., 240.)
+    };
     // Body reading width, side margins, and left source line rail are solved once
     // by `ResolvedPageRail` with zero secondary clamping (#538, #594).
     let reading_col = col()
@@ -489,13 +515,7 @@ fn document_view_inner(
         .pl(page_rail.left_outer_pad)
         .pr(page_rail.right_outer_pad)
         .pt(32.0)
-        // Limit the writing margin to roughly a third of the editing area.
-        // A fixed 240pt can push even the last paragraph out of a short window.
-        .pb(if projection.is_read_only() {
-            32.
-        } else {
-            ((state.window.sub.viewport_height - 144.) / 3.).clamp(40., 240.)
-        })
+        .pb(bottom_pad.max(clearance))
         .child(body);
     let editor = editor.child(reading_col.self_center());
 
@@ -528,7 +548,7 @@ fn document_view_inner(
         .fill(theme.paper)
         .scroll(ScrollSpec::default())
         .scroll_anchor()
-        .scroll_margin(64.0)
+        .scroll_margin_sides([64., 64., clearance.max(64.), 64.])
         .scroll_edge_fade(18.0)
         .on_scroll_offset(move |pos| {
             let prev = scroll_y_cell.get();
@@ -599,15 +619,14 @@ fn document_view_inner(
         .min_w(0.0)
         .min_h(0.0);
     doc_col = doc_col.child(scroll_pane_el);
+
     if is_focused_pane && !projection.is_read_only() {
         doc_col = doc_col.overlay_target(crate::view::EDITOR_CARET_MODALITY);
     }
-    if let Some(badge) = crate::view::editor_ime_corner_badge(
-        is_focused_pane && !projection.is_read_only(),
-        state.window,
-        theme,
-        editor_pane_w,
-    ) {
+    if let Some((dock, _)) = tools {
+        doc_col = doc_col.child(dock);
+    }
+    if let Some(badge) = corner {
         doc_col = doc_col.child(badge);
     }
     doc_col
