@@ -47,15 +47,38 @@
 //! a current-generation result rejected for a moved revision is scheduled
 //! again from the drain, which converges once editing pauses.
 
+use std::collections::BTreeMap;
+use std::time::{Duration, Instant};
+
 use pica_buffer::Revision;
 use pica_editor::DocumentSession;
-use pica_workspace::{WorkspaceError, WorkspacePath, WorkspaceSession};
+use pica_workspace::{DocumentId, FileChanges, WorkspaceError, WorkspacePath, WorkspaceSession};
 use rune::Waker;
 
 use crate::async_slot::EventChannel;
 use crate::workspace_search::{
-    Outline, OutlinePhase, OutlinePublish, OutlineRun, SearchPublish, SearchRun, WorkspaceSearch,
+    Outline, OutlinePhase, OutlinePublish, OutlineRun, SearchPhase, SearchPublish, SearchRun,
+    SearchTask, WorkspaceSearch,
 };
+
+/// Directory moves and ignore rules can change which documents are searched.
+/// Ignore Git housekeeping so an index refresh cannot clear visible matches.
+pub(crate) fn search_inputs_changed(changes: &FileChanges) -> bool {
+    match changes {
+        FileChanges::None => false,
+        FileChanges::Rescan => true,
+        FileChanges::Paths(paths) => paths.iter().any(|path| {
+            let rel = path.as_str();
+            if pica_workspace::is_sidecar_rel(rel) || pica_workspace::is_managed_media_path(path) {
+                return false;
+            }
+            let git_path = rel
+                .strip_prefix(".git/")
+                .or_else(|| rel.split_once("/.git/").map(|(_, tail)| tail));
+            matches!(git_path, None | Some("info" | "info/exclude"))
+        }),
+    }
+}
 
 /// A worker result delivered to the UI thread.
 ///
@@ -82,6 +105,9 @@ pub struct SearchHost {
     /// superseded result (drop silently) from a current one that the live
     /// revisions rejected (schedule again).
     latest_search: Option<u64>,
+    /// Includes notes opened *after* the scan, e.g. by clicking a disk hit.
+    observed: BTreeMap<DocumentId, (Revision, bool)>,
+    refresh_at: Option<Instant>,
     /// Same bookkeeping for the outline build.
     latest_outline: Option<u64>,
     running: usize,
@@ -102,6 +128,8 @@ impl SearchHost {
             outline: Outline::new(),
             events: EventChannel::new(),
             latest_search: None,
+            observed: BTreeMap::new(),
+            refresh_at: None,
             latest_outline: None,
             running: 0,
         }
@@ -118,15 +146,14 @@ impl SearchHost {
     /// Whether a background workspace search scan is currently running.
     #[must_use]
     pub(crate) fn is_searching(&self) -> bool {
-        matches!(
-            self.search.phase(),
-            crate::workspace_search::SearchPhase::Searching
-        )
+        self.refresh_at.is_none() && matches!(self.search.phase(), SearchPhase::Searching)
     }
 
     /// Cancels any in-flight workspace search scan.
     pub(crate) fn cancel_search(&mut self) {
         self.latest_search = None;
+        self.refresh_at = None;
+        self.observed.clear();
         self.search.clear();
     }
 
@@ -164,9 +191,81 @@ impl SearchHost {
     /// Returns whether visible state may have changed; always `true` because
     /// `begin` clears the previous rows and bumps the phase.
     pub fn schedule_search(&mut self, workspace: &WorkspaceSession) -> bool {
-        let Some(task) = self.search.begin(workspace.snapshot()) else {
-            self.latest_search = None;
+        self.refresh_at = None;
+        self.observed.clear();
+        let task = self.search.begin(workspace.snapshot());
+        if task.is_some() {
+            self.observe_documents(workspace);
+        }
+        self.spawn_search(workspace, task);
+        true
+    }
+
+    // Clean tabs newly opened from disk (or closed without edits) do not
+    // change the search input. Discarding a dirty tab does.
+    fn observe_documents(&mut self, workspace: &WorkspaceSession) -> bool {
+        let mut changed = false;
+        self.observed.retain(|id, &mut (_, dirty)| {
+            let open = workspace.document(*id).is_some();
+            changed |= !open && dirty;
+            open
+        });
+        for (id, _) in workspace.open_documents() {
+            if let Some(doc) = workspace.document(id) {
+                let next = (doc.revision(), doc.is_dirty());
+                changed |= self
+                    .observed
+                    .insert(id, next)
+                    .map_or(next.1, |(rev, _)| rev != next.0);
+            }
+        }
+        changed
+    }
+
+    /// Drop stale click targets immediately, coalescing bursts into one worker.
+    pub(crate) fn invalidate_search(&mut self, now: Instant) {
+        if matches!(
+            self.search.phase(),
+            SearchPhase::Ready { .. } | SearchPhase::Searching
+        ) {
+            if self.refresh_at.is_none() {
+                self.latest_search = None;
+                self.search.invalidate_results();
+            }
+            self.refresh_at = Some(now + Duration::from_millis(250));
+        }
+    }
+
+    /// Only visible searches track the live buffers or launch refresh scans.
+    pub(crate) fn poll_search(&mut self, workspace: &WorkspaceSession, now: Instant) -> bool {
+        if !matches!(
+            self.search.phase(),
+            SearchPhase::Ready { .. } | SearchPhase::Searching
+        ) {
+            return false;
+        }
+        if self.observe_documents(workspace) {
+            let had_results = self.refresh_at.is_none();
+            self.invalidate_search(now);
+            return had_results;
+        }
+        if self.refresh_at.is_some_and(|deadline| now >= deadline) {
+            self.refresh_at = None;
+            let task = self.search.start_pending(workspace.snapshot());
+            self.spawn_search(workspace, task);
             return true;
+        }
+        false
+    }
+
+    pub(crate) fn refresh_deadline(&self) -> Option<Instant> {
+        self.refresh_at
+    }
+
+    fn spawn_search(&mut self, workspace: &WorkspaceSession, task: Option<SearchTask>) {
+        let Some(task) = task else {
+            self.latest_search = None;
+            return;
         };
         let generation = task.generation();
         self.latest_search = Some(generation);
@@ -187,7 +286,6 @@ impl SearchHost {
             };
             self.publish_search(workspace, failed);
         }
-        true
     }
 
     /// Keeps the outline aligned with the window's active document.
