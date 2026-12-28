@@ -279,6 +279,54 @@ fn rename_two_step_extension_warning_rewrites_links_and_handles_incomplete_scan(
     );
 }
 
+#[cfg(unix)]
+#[test]
+fn completed_rename_still_notifies_the_host_if_an_atomic_link_update_fails() {
+    use std::fs;
+    use std::os::unix::fs::PermissionsExt;
+
+    let (dir, mut session) = seeded_workspace();
+    let refs = dir.path().join("refs");
+    fs::create_dir(&refs).expect("refs");
+    fs::write(refs.join("link.md"), "[b](../notes/b.md)").expect("link");
+    let from = session.resolve("notes/b.md").expect("from");
+    let id = session.open_document(&from).expect("open b");
+    let mut panel = FilesPanel::new(&session, false);
+    panel.start_rename(from);
+    panel.dialog_input = TextEdit::new("renamed.md");
+
+    let original = fs::metadata(&refs).expect("metadata").permissions();
+    fs::set_permissions(&refs, fs::Permissions::from_mode(0o555)).expect("lock");
+    // A privileged process can still create the replacement file.
+    let can_write = tempfile::tempfile_in(&refs).is_ok();
+    let actions = panel.confirm_rename(&mut session);
+    fs::set_permissions(&refs, original).expect("unlock");
+
+    assert!(panel.dialog().is_none());
+    assert!(dir.path().join("notes/renamed.md").is_file());
+    assert!(
+        fs::read_to_string(dir.path().join("a.md"))
+            .expect("a")
+            .contains("notes/renamed.md")
+    );
+    assert!(matches!(
+        actions.first(),
+        Some(FilesAction::Renamed { to, changed_documents, .. })
+            if to.as_str() == "notes/renamed.md" && changed_documents.contains(&id)
+    ));
+    assert!(matches!(actions.get(1), Some(FilesAction::FilesMutated)));
+    let link = fs::read_to_string(refs.join("link.md")).expect("link");
+    if can_write {
+        assert_eq!(link, "[b](../notes/renamed.md)");
+        assert_eq!(actions.len(), 2);
+    } else {
+        assert_eq!(link, "[b](../notes/b.md)");
+        assert!(
+            matches!(actions.get(2), Some(FilesAction::ShowError(msg)) if msg.contains("refs/link.md") && !msg.contains(".pica-save-"))
+        );
+    }
+}
+
 #[test]
 fn dnd_move_plan_rejects_cycles_self_and_same_parent_and_allows_sibling_prefix() {
     let (dir, mut session) = seeded_workspace();

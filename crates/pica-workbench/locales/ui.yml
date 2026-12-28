@@ -843,6 +843,12 @@ files:
   rename_failed:
     en: "Cannot rename %{path}: %{error}"
     zh-CN: "无法重命名 %{path}：%{error}"
+  rename_partial:
+    en: "Path changed. Files with links to update manually (%{count}). Check %{path} (%{error})."
+    zh-CN: "路径已更改，%{count} 个文件的链接需手动更新。请检查 %{path}（%{error}）。"
+  link_write_denied:
+    en: "no write permission for the file or its folder"
+    zh-CN: "没有文件或所在目录的写入权限"
   rename_extension_warning:
     en: "Changing or removing the Markdown extension can stop this file opening as Markdown. Confirm again to apply this name."
     zh-CN: "修改或去掉 Markdown 扩展名后，此文件可能不再作为 Markdown 打开。请再次确认以应用此名称。"
