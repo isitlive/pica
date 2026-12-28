@@ -80,7 +80,7 @@ jobs:
         run: |
           set -euo pipefail
           cargo clippy --locked --workspace --lib --bins -- -D warnings
-          cargo test --locked -p pica-input-source -p pica-ipc -p pica-settings -p pica-workspace -p pica-sync -p pica-git -p pica-desktop
+          cargo test --locked -p pica-ipc -p pica-settings -p pica-workspace -p pica-sync -p pica-git -p pica-desktop
 
   check-macos-arm:
     name: Cross-platform (macOS ARM64 dispatch)

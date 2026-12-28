@@ -8,7 +8,7 @@
   <p><em>A local-first Markdown knowledge workbench with native GPU rendering,<br>lossless parsing, and reviewable AI-agent edits — no Electron, Tauri, or WebView.</em></p>
 
   <p>
-    <a href="https://github.com/isitlive/pica/releases"><img src="https://img.shields.io/badge/version-1.2.3-6f42c1" alt="Version 1.2.3"></a>
+    <a href="https://github.com/isitlive/pica/releases"><img src="https://img.shields.io/badge/version-1.3.0-6f42c1" alt="Version 1.3.0"></a>
     <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-blue" alt="Apache-2.0 license"></a>
     <a href="crates/pica-markdown/tests/spec_html.rs"><img src="https://img.shields.io/badge/CommonMark-652%2F652-success" alt="CommonMark 652/652"></a>
     <a href="Cargo.toml"><img src="https://img.shields.io/badge/unsafe__code-forbid-success" alt="unsafe code forbidden"></a>
@@ -55,14 +55,14 @@ Pica 不要求 Agent 模拟键盘操作。`pica` CLI 通过本地 IPC 连接正�
 - **先读后写**：大纲、章节、多模态内容、结构化搜索和反向链接都有机器可读的 JSON 输出。
 - **拒绝盲写**：写入携带文档 revision，配合路径沙箱；支持 `--dry-run` 预演与过期修改冲突检测。
 - **统一审阅体验与零残影渲染**：单一紧凑顶部审阅栏与变更清单下拉，按变更比例与块类型自适应渲染 Diff（`文中修订 | 对照 | 终稿预览`），支持流式键盘操作（`Alt+↑/↓/↵/⌫`）、人工编辑自动接管与只读模式审阅；`inline-review` 默认将修改留在实时内存中，接受前不写盘；`InlineReview` 与 `AutoApply` 均支持多 Agent 三方 CoW 自动合并；单调 `stable_id` 与异步合并提交消除大规模编辑残影与卡顿。
-- **全链路校验门禁与可视化 Co-Pilot**：`pica verify` 与 `pica doc apply --format-touched --verify` 在写盘或入审前拦截错误与格式漂移；`pica skill --expect-version 1.2.3 --json` 强校验 Skill 与二进制版本一致性；`pica ui targets / spotlight / act` 支持安全受控的界面引导。
+- **全链路校验门禁与可视化 Co-Pilot**：`pica verify` 与 `pica doc apply --format-touched --verify` 在写盘或入审前拦截错误与格式漂移；`pica skill --expect-version 1.3.0 --json` 强校验 Skill 与二进制版本一致性；`pica ui targets / spotlight / act` 支持安全受控的界面引导。
 - **全过程可追溯**：记录 Agent 身份与任务来源，支持事件流、审阅队列、零侵入评论，以及带版本历史的纯 Markdown Artifact 发布。
 
 ```bash
 WS=/path/to/notes
 
 # 校验已安装 CLI 与缓存 Skill 版本一致（不一致立即非零退出）
-pica skill --expect-version 1.2.3 --json
+pica skill --expect-version 1.3.0 --json
 
 # 确认目标工作区与桌面连接状态
 pica status --workspace "$WS" --json
@@ -169,7 +169,7 @@ Pica 的 19 个 Workspace Crate 保持严格单向依赖。首页只保留最重
 
 | 我想了解… | 文档 |
 | --- | --- |
-| 当前有哪些能力、哪些仍有限制 | [能力状态清单](docs/feature-status.zh-CN.md) · [v1.2.3 发布说明](docs/releases/v1.2.3.md) |
+| 当前有哪些能力、哪些仍有限制 | [能力状态清单](docs/feature-status.zh-CN.md) · [v1.3.0 发布说明](docs/releases/v1.3.0.md) |
 | 整体设计与 19-Crate 依赖边界 | [技术设计索引](docs/README.md) · [系统架构](docs/architecture.zh-CN.md) |
 | 维护流程与改完 UI 后怎么自查 | [维护与 UI 自查指南](docs/maintenance-and-ui-check.zh-CN.md) · [用户意图与交互规范](docs/user-intent-ux.zh-CN.md) |
 | 导出运行时 | [随包导出运行时](docs/export-runtime.zh-CN.md) |
