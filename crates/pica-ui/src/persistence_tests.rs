@@ -245,6 +245,76 @@ fn deferred_recovery_scans_off_thread_without_blocking_open() {
 
 use crate::test_support::{MINIMAL_PNG_BYTES as TINY_PNG, TestWorkbench};
 
+#[test]
+fn native_window_focus_preserves_restored_drafts_and_other_windows_edits() {
+    use crate::state::WindowHost;
+    let mut rt = TestWorkbench::new()
+        .with_files(&[("draft.md", "原文"), ("other.md", "另一篇")])
+        .auto_save(AutoSaveMode::OnFocusChange)
+        .open_markdown("draft.md")
+        .boot((900.0, 640.0), false);
+    rt.window_focus(true);
+    rt.settle_frames(1);
+    let draft = rt.active_doc();
+    rt.update(|s, _| {
+        assert!(s.insert_text("恢复"));
+        s.windows
+            .get_mut(MAIN_WINDOW_KEY)
+            .unwrap()
+            .sub
+            .autosave
+            .mark_restored_draft(draft);
+        s.add_window("other").unwrap();
+        s.route("other", |w| {
+            w.open_markdown("other.md").unwrap();
+            assert!(w.insert_text("尚未确认"));
+        })
+        .unwrap();
+    });
+    rt.window_focus(false);
+    rt.settle_frames(1);
+    rt.wait_for_saves();
+    assert_eq!(rt.active_text(), "恢复原文");
+    assert_eq!(
+        std::fs::read_to_string(rt.root().join("draft.md")).unwrap(),
+        "原文"
+    );
+    assert_eq!(
+        std::fs::read_to_string(rt.root().join("other.md")).unwrap(),
+        "另一篇"
+    );
+}
+
+#[test]
+fn native_window_focus_saves_only_in_the_requested_mode() {
+    for mode in [AutoSaveMode::OnFocusChange, AutoSaveMode::Off] {
+        let mut rt = TestWorkbench::new()
+            .with_file("note.md", "原文")
+            .auto_save(mode)
+            .open_markdown("note.md")
+            .boot((900.0, 640.0), false);
+        rt.window_focus(true);
+        rt.settle_frames(1);
+        rt.focus_editor();
+        rt.press_key(rune::Key::Text("新".into()));
+        assert_eq!(rt.active_text(), "新原文");
+        let path = rt.root().join("note.md");
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "原文");
+
+        rt.window_focus(false);
+        rt.settle_frames(1);
+        rt.wait_for_saves();
+        let saved = mode == AutoSaveMode::OnFocusChange;
+        let expected = if saved { "新原文" } else { "原文" };
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), expected);
+        assert!(!rt.main_win().window_focused);
+        rt.window_focus(true);
+        rt.settle_frames(1);
+        assert!(rt.main_win().window_focused);
+        assert_eq!(rt.active_text(), "新原文");
+    }
+}
+
 fn boot_after_delay_workbench(
     files: &[(&str, &str)],
     active: &str,

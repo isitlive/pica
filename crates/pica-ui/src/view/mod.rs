@@ -383,63 +383,6 @@ pub(crate) fn view(state: &WorkbenchState, cx: &mut Cx<WorkbenchState>) -> El {
         .w_full()
         .h_full()
         .fill(theme.canvas)
-        .on_window_focus(window_key.on_action_tx(|s, k, focused: bool, tx| {
-            let has_ws = s.has_workspace;
-            let mut modality_changed = false;
-            s.with_window_mut(k, |w| {
-                let now = tx.clock();
-                w.window_focused = focused;
-                w.sub.toasts.set_window_focused(focused, now, Some(tx));
-                modality_changed = w
-                    .input_modality
-                    .sync_modifiers(tx.key_modifier_state(), tx.mods());
-                modality_changed |= w.input_modality.on_window_focus(focused);
-                if focused {
-                    w.caret_activity_at = now;
-                    w.caret_blink_visible = true;
-                    if has_ws && w.sub.session_mode.is_workspace() {
-                        w.sub.sidecar.mark_disk_dirty();
-                    }
-                    tx.wake_at(now + 0.55);
-                } else {
-                    w.ime_indicator_visible_until = None;
-                    w.caret_blink_visible = true;
-                    w.file_menu_open = false;
-                    w.clear_pointer_gesture();
-                    w.sub.dragging_tab = None;
-                    w.image_resize_preview = None;
-                    w.sub.table_resize_preview = None;
-                    w.sub.close_transient_popovers();
-                }
-            });
-            if focused {
-                crate::workbench_host::reconcile_open_documents(s, k, tx);
-                crate::workbench_host::sync_native_menu(s, k);
-            } else {
-                s.route(k, |w| {
-                    let dirty_docs: Vec<DocumentId> = w
-                        .workspace
-                        .open_documents()
-                        .filter_map(|(id, _)| {
-                            w.workspace
-                                .document(id)
-                                .is_some_and(pica_editor::DocumentSession::is_dirty)
-                                .then_some(id)
-                        })
-                        .collect();
-                    for id in w.window.sub.autosave.eligible_on_focus_change(
-                        &w.window.settings_panel.applied_settings().files,
-                        &dirty_docs,
-                        w.window.composition_doc(),
-                    ) {
-                        let _ = w.save_flow.start_autosave(w.workspace, id);
-                    }
-                });
-            }
-            if !modality_changed {
-                tx.live_only();
-            }
-        }))
         .on_layout_tx(window_key.on_action_tx(|s, k, rect: [f32; 4], tx| {
             if let Some(w) = s.windows.get_mut(k) {
                 crate::workbench_host::schedule_window_frame_save(
@@ -544,7 +487,39 @@ pub(crate) fn view(state: &WorkbenchState, cx: &mut Cx<WorkbenchState>) -> El {
         )
         .children(status_bar);
 
-    rune_kit::root(workbench, overlays).on_paste_content(input::paste_content)
+    // Rune dispatches native focus changes to the root, above the workbench and overlays.
+    rune_kit::root(workbench, overlays)
+        .on_paste_content(input::paste_content)
+        .on_window_focus(window_key.on_action_tx(|s, k, focused: bool, tx| {
+            let has_ws = s.has_workspace;
+            s.with_window_mut(k, |w| {
+                let now = tx.clock();
+                w.window_focused = focused;
+                w.sub.toasts.set_window_focused(focused, now, Some(tx));
+                w.caret_blink_visible = true;
+                if focused {
+                    w.caret_activity_at = now;
+                    if has_ws && w.sub.session_mode.is_workspace() {
+                        w.sub.sidecar.mark_disk_dirty();
+                    }
+                    tx.wake_at(now + 0.55);
+                } else {
+                    w.ime_indicator_visible_until = None;
+                    w.file_menu_open = false;
+                    w.clear_pointer_gesture();
+                    w.sub.dragging_tab = None;
+                    w.image_resize_preview = None;
+                    w.sub.table_resize_preview = None;
+                    w.sub.close_transient_popovers();
+                }
+            });
+            if focused {
+                crate::workbench_host::reconcile_open_documents(s, k, tx);
+                crate::workbench_host::sync_native_menu(s, k);
+            } else {
+                s.route(k, |w| w.autosave_on_focus_loss());
+            }
+        }))
 }
 
 /// A transient visual leaf. Its text is immediately consumed by Rune's text
