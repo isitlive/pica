@@ -721,3 +721,281 @@ fn standalone_history_defers_copy_until_edit_and_survives_reopen() {
             .any(|s| s.content == "original 原文")
     );
 }
+
+fn rendered_history(before: &str, after: &str) -> crate::test_support::TestRuntime {
+    let mut rt = crate::test_support::TestWorkbench::new()
+        .with_file("demo.md", after)
+        .open_markdown("demo.md")
+        .live()
+        .auto_save(pica_settings::AutoSaveMode::Off)
+        .boot_strict((1180., 800.), false);
+    let id = rt
+        .main_win_mut()
+        .sub
+        .local_history
+        .record("demo.md", before, HistoryReason::Saved)
+        .unwrap();
+    rt.click_settle("history-open-btn");
+    rt.click_settle(&format!("history-snap-{id}"));
+    assert!(
+        rt.settle_until(5000, 2, |r| crate::test_support::has_live_key(
+            r,
+            "history-review-dock"
+        ))
+    );
+    rt
+}
+
+#[test]
+fn concurrent_edit_requires_fresh_review_but_a_partial_restore_keeps_the_readers_place() {
+    use crate::state::MAIN_WINDOW_KEY;
+    let before = "一段。\n\n中午到港。\n\n下午离开。\n";
+    let after = "第一段。\n\n早晨到港。\n\n傍晚离开。\n";
+    let mut rt = rendered_history(before, after);
+    rt.click_settle("history-jump-1");
+    rt.with_tx(|s, _| assert!(s.insert_text("新增 ")));
+    rt.settle();
+    let id = rt.active_doc();
+    let target = rt
+        .main_win()
+        .sub
+        .history_ui
+        .ready(id, rt.state.workspace.document(id).unwrap().revision())
+        .unwrap()
+        .target;
+    let concurrent = rt.active_text();
+    assert!(rt.has_key("history-recheck"));
+    assert!(rt.keys_with_prefix("history-restore-").is_empty());
+    for hunk in [Some(1), None] {
+        rt.with_tx(|s, tx| {
+            crate::workbench_host::handle_history_action(
+                s,
+                MAIN_WINDOW_KEY,
+                HistoryAction::Restore { target, hunk },
+                tx,
+            )
+        });
+        assert_eq!(rt.active_text(), concurrent);
+    }
+    rt.click_settle("history-mode-split");
+    assert!(rt.has_key("history-recheck"));
+    assert!(!rt.has_key("history-restore-full-btn"));
+    rt.click_settle("history-mode-inline");
+    rt.with_tx(|s, _| assert!(s.insert_text("再改 ")));
+    rt.settle();
+    rt.with_tx(|s, tx| {
+        crate::workbench_host::handle_history_action(
+            s,
+            MAIN_WINDOW_KEY,
+            HistoryAction::Recheck(target),
+            tx,
+        )
+    });
+    rt.settle();
+    assert!(rt.has_key("history-recheck"));
+    let latest = rt.active_text();
+    rt.click_settle("history-recheck");
+    assert_eq!(rt.active_text(), latest);
+    rt.click_settle("history-restore-hunk-1");
+    assert_eq!(rt.active_text(), latest.replace("早晨", "中午"));
+    assert!(!rt.has_key("history-recheck"));
+    rt.click_settle("history-restore-hunk-1");
+    assert_eq!(
+        rt.active_text(),
+        latest.replace("早晨", "中午").replace("傍晚", "下午")
+    );
+    assert!(rt.has_key("history-restore-hunk-0"));
+}
+
+#[test]
+fn rendered_history_keeps_context_explains_invisible_edits_and_restores_one_table() {
+    let before = "# 渡轮\n\n早上六点开船。\n\n蓝色自行车上船。\n\n参见[地图](南岸.md)。\n\n| 班次 | 抵达 |\n| --- | --- |\n| 早班 | 06:15 |\n\n别忘了船票。\n";
+    let after = before
+        .replace("六点", "六点半")
+        .replace("蓝色自行车", "**蓝色自行车**")
+        .replace("南岸.md", "北岸.md")
+        .replace("06:15", "06:20");
+    let mut rt = rendered_history(before, &after);
+    assert!(rt.has_text("渡轮") && rt.has_text("别忘了船票。"));
+    assert!(rt.has_key("history-fragment-1-inline-wrap"));
+    assert!(rt.has_key("history-fragment-2-format"));
+    assert!(rt.has_key("history-fragment-3-link"));
+    assert!(rt.has_text("南岸.md → 北岸.md"));
+    assert!(rt.has_key("history-fragment-4-cell-0-1"));
+    assert!(rt.has_text("06:15 → 06:20"));
+    rt.click_settle("history-previous");
+    assert!(rt.has_key("history-restore-hunk-3"));
+    assert_eq!(
+        rt.element("history-restore-outcome").text.as_deref(),
+        Some("06:20 → 06:15")
+    );
+    rt.click_settle("history-jump-2");
+    assert!(rt.has_key("history-restore-hunk-2"));
+    rt.click_settle("history-next");
+    assert!(rt.has_key("history-restore-hunk-3"));
+    rt.click_settle("history-toggle-source");
+    assert!(!rt.has_key("history-fragment-4-table"));
+    rt.pointer_press_hold_release("history-hold-original", 4, |held| {
+        assert_eq!(held.main_win().sub.history_ui.detail, Detail::Original);
+    });
+    rt.settle();
+    assert_eq!(rt.main_win().sub.history_ui.detail, Detail::Source);
+    assert!(!rt.has_key("history-fragment-4-table"));
+    rt.click_settle("history-toggle-source");
+    assert!(rt.has_text("06:15 → 06:20"));
+    rt.click_settle("history-mode-snapshot");
+    let cell = "history-fragment-4-read-0-cell-0-1";
+    assert_eq!(rt.element(cell).text.as_deref(), Some("06:15"));
+    rt.click_settle("history-mode-current");
+    assert_eq!(rt.element(cell).text.as_deref(), Some("06:20"));
+    rt.click_settle("history-mode-inline");
+    rt.click_settle("history-restore-hunk-3");
+    assert_eq!(rt.active_text(), after.replace("06:20", "06:15"));
+    assert!(rt.state.undo());
+    assert_eq!(rt.active_text(), after);
+}
+
+#[test]
+fn review_navigation_reaches_distant_changes_and_does_not_lose_the_document_position() {
+    let middle = "无关段落和公式。\n\n".repeat(100);
+    let before = format!("第一段是清晨。\n\n{middle}最后一段是黄昏。\n");
+    let after = before.replace("清晨", "早晨").replace("黄昏", "傍晚");
+    let mut rt = rendered_history(&before, &after);
+    let visible = |rt: &crate::test_support::TestRuntime, key: &str| {
+        let [_, top, _, height] = rt.element_rect("history-diff-scroll");
+        let [_, y, _, h] = rt.element_rect(key);
+        assert!(
+            y >= top - 1. && y + h <= top + height + 1.,
+            "{key}: {y} + {h} outside {top} + {height}"
+        );
+    };
+    assert!(!rt.has_key("history-hunk-row-101"));
+    rt.click_settle("history-next");
+    assert!(rt.has_key("history-restore-hunk-1"));
+    visible(&rt, "history-hunk-row-101");
+    rt.click_settle("history-mode-current");
+    visible(&rt, "history-hunk-row-101");
+    rt.click_settle("history-mode-snapshot");
+    visible(&rt, "history-snapshot-row-101");
+    rt.click_settle("history-mode-inline");
+    visible(&rt, "history-hunk-row-101");
+    rt.click_settle("history-previous");
+    visible(&rt, "history-hunk-row-0");
+    assert_eq!(rt.active_text(), after);
+}
+
+#[test]
+fn review_rejects_ambiguous_grids_and_exposes_invisible_markdown_differences() {
+    let before = "| A | B |\n| --- | --- |\n| 1 | 2 |\n\n**相同文字**\n";
+    let after = before
+        .replace(" --- | --- ", " :--- | --- ")
+        .replace("| 2 |", "| 3 |")
+        .replace("**", "__");
+    let mut rt = rendered_history(before, &after);
+    assert!(!rt.has_key("history-fragment-0-table"));
+    assert!(!rt.has_key("history-fragment-1-inline-wrap"));
+    rt.resize_settled((640., 600.), 1.);
+    let [x, y, w, h] = rt.element("local-history-dialog").rect;
+    for key in [
+        "history-review-dock",
+        "history-restore-hunk-0",
+        "history-close-btn",
+        "history-mode-current",
+    ] {
+        let [a, b, c, d] = rt.element(key).rect;
+        assert!(
+            a >= x && b >= y && a + c <= x + w + 1. && b + d <= y + h + 1.,
+            "{key} extends outside the dialog"
+        );
+    }
+    assert_eq!(rt.active_text(), after);
+}
+
+#[test]
+fn blank_lines_inside_a_fence_do_not_turn_literal_source_into_formatted_text() {
+    for before in [
+        "~~~markdown\n\n# 示例标题\n\n一行文本。\n\n~~~\n\n正文在这里。\n",
+        "\\[\n\n# 示例标题\n\n一行文本。\n\n\\]\n\n正文在这里。\n",
+    ] {
+        let after = before.replace("一行文本。", "**一行文本**。");
+        let mut rt = rendered_history(before, &after);
+        assert!(rt.has_text("# 示例标题"));
+        assert!(!rt.has_key("history-fragment-2-format"));
+        rt.click_settle("history-mode-current");
+        assert!(rt.has_text("**一行文本**。"));
+        rt.click_settle("history-mode-inline");
+        rt.click_settle("history-restore-hunk-0");
+        assert_eq!(rt.active_text(), before);
+        assert!(rt.state.undo());
+        assert_eq!(rt.active_text(), after);
+    }
+}
+
+#[test]
+fn snapshot_navigation_in_a_text_file_still_points_to_the_reviewed_paragraph() {
+    let before = format!("first\n\n{0}# middle\n\n{0}", "plain\n\n".repeat(100));
+    let after = before
+        .replace("first", "start")
+        .replace("# middle", "# end");
+    let mut rt = crate::test_support::TestWorkbench::new()
+        .with_file("demo.txt", &after)
+        .boot_strict((1080., 720.), false);
+    rt.with_tx(|s, tx| {
+        crate::workbench_host::open_workspace_path(
+            s,
+            crate::state::MAIN_WINDOW_KEY,
+            "demo.txt",
+            false,
+            tx,
+        )
+        .unwrap()
+    });
+    rt.settle();
+    let id = rt
+        .main_win_mut()
+        .sub
+        .local_history
+        .record("demo.txt", &before, HistoryReason::Saved)
+        .unwrap();
+    rt.with_tx(|s, tx| {
+        crate::workbench_host::open_local_history_dialog(s, crate::state::MAIN_WINDOW_KEY, tx);
+    });
+    rt.settle();
+    rt.click_settle(&format!("history-snap-{id}"));
+    rt.click_settle("history-next");
+    rt.click_settle("history-mode-snapshot");
+    let [_, top, _, height] = rt.element_rect("history-diff-scroll");
+    let row = rt
+        .elements()
+        .into_iter()
+        .find(|e| e.text.as_deref().is_some_and(|t| t.contains("# middle")))
+        .unwrap();
+    assert!(
+        row.rect[1] >= top - 1. && row.rect[1] + row.rect[3] <= top + height + 1.,
+        "middle paragraph at {:?}, viewport {top} + {height}",
+        row.rect
+    );
+    assert_eq!(rt.active_text(), after);
+}
+
+#[test]
+fn shrinking_history_to_the_minimum_window_keeps_the_chosen_change_visible() {
+    let before = "# 渡口\n\n初次出发。\n\n她带了一辆蓝色自行车，沿着窗户慢慢坐下，取出一本书。\n\n## 时刻表\n\n| 船次 | 抵达 |\n| --- | --- |\n| 早班 | 06:15 |\n| 午班 | 12:15 |\n\n不要忘了你的车票。\n";
+    let after = before
+        .replace("初次", "再次")
+        .replace("自行车", "**自行车**")
+        .replace("06:15", "06:20");
+    let mut rt = rendered_history(before, &after);
+    rt.click_settle("history-jump-2");
+    for (w, h) in [(640., 600.), (640., 420.), (1080., 720.)] {
+        rt.resize_settled((w, h), 1.);
+        assert!(rt.has_key("history-restore-hunk-2"));
+        let [_, top, _, height] = rt.element_rect("history-diff-scroll");
+        let [_, y, _, ch] = rt.element_rect("history-fragment-4-cell-0-1");
+        assert!(
+            y >= top - 1. && y + ch <= top + height + 1.,
+            "{w}×{h}: cell {y}+{ch} outside {top}+{height}"
+        );
+    }
+    assert_eq!(rt.active_text(), after);
+}

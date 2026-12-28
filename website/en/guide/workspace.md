@@ -52,5 +52,8 @@ Pica brings multi-note navigation, non-intrusive reviews, glossaries, and native
 
 ## Local History & Disk Conflict Diff
 
-- Opening and saving automatically store deduplicated local snapshots; inspect full-file, inline, or side-by-side diffs and restore individual hunks or whole notes (undoable with `⌘Z`).
+- Pica keeps deduplicated local snapshots when you open and save a note. Pick a time in History, then choose Snapshot, Changes, Current, or Split. Current includes unsaved edits.
+- Changes uses the same reading order as Agent review. Strikethrough marks old text and underlining marks new text. Annotations explain changes to formatting and link targets. In a table with the same structure, a changed cell can show both values.
+- Click a paragraph or use the arrows at the bottom. Hold to see the original or choose Source to inspect Markdown. If Pica cannot reliably match the two sides, it shows the source.
+- Restore replaces the selected section with its snapshot text. Tables and grouped paragraphs are restored together. Restore this version in the sidebar applies to the entire note. Undo either action with `⌘Z` or `Ctrl+Z`. Reading mode lets you inspect changes without restoring them. If another window or an agent edits the draft during review, select Review again before restoring.
 - External modifications (e.g. from Git or another editor) surface a non-blocking banner with side-by-side compare, reload, keep-local, or save-copy actions.

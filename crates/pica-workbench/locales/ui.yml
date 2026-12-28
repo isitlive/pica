@@ -590,14 +590,74 @@ history:
     en: "Save Snapshot"
     zh-CN: "记录快照"
   view_inline:
-    en: "Inline"
-    zh-CN: "行内对比"
+    en: "Changes"
+    zh-CN: "修订"
   view_split:
     en: "Split"
-    zh-CN: "左右分栏"
+    zh-CN: "分栏"
   view_snapshot:
     en: "Snapshot"
-    zh-CN: "历史全文"
+    zh-CN: "快照"
+  view_current:
+    en: "Current"
+    zh-CN: "当前稿"
+  previous:
+    en: "Previous change"
+    zh-CN: "上一处改动"
+  next:
+    en: "Next change"
+    zh-CN: "下一处改动"
+  source:
+    en: "Source"
+    zh-CN: "源码"
+  show_original:
+    en: "Show original"
+    zh-CN: "查看原段"
+  show_changes:
+    en: "Show changes"
+    zh-CN: "返回修订"
+  hold_original:
+    en: "Hold for original"
+    zh-CN: "按住看原文"
+  rewritten:
+    en: "Rewritten"
+    zh-CN: "重写"
+  added:
+    en: "Inserted"
+    zh-CN: "新增"
+  deleted:
+    en: "Deleted"
+    zh-CN: "删除"
+  text_kind:
+    en: "Text"
+    zh-CN: "文字"
+  format_kind:
+    en: "Formatting"
+    zh-CN: "格式"
+  link_kind:
+    en: "Link"
+    zh-CN: "链接"
+  grid_kind:
+    en: "Table"
+    zh-CN: "表格"
+  changed_grid:
+    en: "Restore table"
+    zh-CN: "还原整表"
+  draft_changed:
+    en: "The draft changed."
+    zh-CN: "当前稿已变化"
+  recheck:
+    en: "Review again"
+    zh-CN: "重新对照"
+  restore_here:
+    en: "Restore"
+    zh-CN: "还原此处"
+  original:
+    en: "Original"
+    zh-CN: "原文"
+  no_original:
+    en: "This was inserted here."
+    zh-CN: "快照中此处没有正文。"
   reason_opened:
     en: "Opened"
     zh-CN: "打开时的版本"
@@ -1181,6 +1241,12 @@ problems:
     zh-CN: "只读模式：切换到实时预览或源码模式以应用快速修复。"
 
 review:
+  link_destination:
+    en: "Link target"
+    zh-CN: "链接地址"
+  plain_text:
+    en: "Plain"
+    zh-CN: "常规"
   accept:
     en: "Accept proposal"
     zh-CN: "接受整份提案"

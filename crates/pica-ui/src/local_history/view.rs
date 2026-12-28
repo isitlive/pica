@@ -1,5 +1,10 @@
 //! Timeline navigation and the visible rows of a local version.
+use super::review::*;
 use super::*;
+use crate::layout_engine::DocumentStyleSheet;
+use crate::state::WorkbenchState as S;
+use crate::view::blocks::revision::VisualDiffEnv;
+
 fn format_relative_age(created_at_secs: u64, now_secs: u64) -> String {
     let diff = now_secs.saturating_sub(created_at_secs);
     if diff < 60 {
@@ -15,15 +20,17 @@ fn format_relative_age(created_at_secs: u64, now_secs: u64) -> String {
 
 /// Renders the unified Local History Timeline & Published Artifacts (`#425`) modal overlay.
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn local_history_overlay_view<S: 'static>(
+pub(crate) fn local_history_overlay_view(
     doc_title: &str,
     live: Option<(pica_workspace::DocumentId, &DocumentSession)>,
-    timeline: (&LocalHistoryStore, &str),
+    timeline: (&LocalHistoryStore, &str, bool),
     artifacts: &ArtifactHistoryHost,
     viewport_width: f32,
     ui: &LocalHistoryUiState,
     read_only: bool,
     theme: WorkbenchTheme,
+    sheet: DocumentStyleSheet,
+    scale: f32,
     get_artifacts: impl Fn(&S) -> &ArtifactHistoryHost + Clone + 'static,
     on_dismiss: impl Fn(&mut S, &mut Tx) + 'static,
     on_action: impl Fn(&mut S, HistoryAction, &mut Tx) + Clone + 'static,
@@ -31,7 +38,7 @@ pub(crate) fn local_history_overlay_view<S: 'static>(
 ) -> El {
     let kit = theme.kit();
     let now_secs = now_unix_secs();
-    let (store, path) = timeline;
+    let (store, path, md) = timeline;
     let rows = store.rows(path);
     let selected_id = ui.selected_id.or_else(|| rows.first().map(|s| s.id));
     let prepared = live.and_then(|(id, doc)| {
@@ -39,7 +46,7 @@ pub(crate) fn local_history_overlay_view<S: 'static>(
             .filter(|p| p.target.snapshot == selected_id.unwrap_or_default())
     });
     let large = live.is_some_and(|(_, doc)| doc.text().len() > MAX_SNAPSHOT_BYTES);
-    let narrow = viewport_width < 770.;
+    let narrow = viewport_width < 945.;
     let rail_width = if narrow { 166. } else { 216. };
     let has_doc = live.is_some();
     let active_tab = if has_doc {
@@ -109,22 +116,28 @@ pub(crate) fn local_history_overlay_view<S: 'static>(
         .radius(6.0)
         .fill(theme.sunken)
         .child(mode_btn(
+            HistoryDiffMode::Snapshot,
+            "history-mode-snapshot",
+            tr("history.view_snapshot"),
+        ))
+        .child(mode_btn(
             HistoryDiffMode::Inline,
             "history-mode-inline",
             tr("history.view_inline"),
         ))
         .child(mode_btn(
+            HistoryDiffMode::Current,
+            "history-mode-current",
+            tr("history.view_current"),
+        ))
+        .child(mode_btn(
             HistoryDiffMode::Split,
             "history-mode-split",
             tr("history.view_split"),
-        ))
-        .child(mode_btn(
-            HistoryDiffMode::Snapshot,
-            "history-mode-snapshot",
-            tr("history.view_snapshot"),
         ));
 
     let mut title = row()
+        .key("history-title")
         .w_full()
         .min_w(0.)
         .items_center()
@@ -148,7 +161,7 @@ pub(crate) fn local_history_overlay_view<S: 'static>(
     let mut modes = prepared
         .filter(|p| !p.hunks.is_empty())
         .map(|_| mode_switcher.shrink_by(0.));
-    if !narrow {
+    if !narrow && active_tab != HistorySourceTab::Published {
         title = title.children(modes.take());
     }
     let title = title
@@ -175,6 +188,7 @@ pub(crate) fn local_history_overlay_view<S: 'static>(
             move |s: &mut S, tx| act_close_btn(s, HistoryAction::Close, tx),
         ));
     let header = col()
+        .key("history-header")
         .w_full()
         .min_w(0.)
         .shrink_by(0.)
@@ -186,7 +200,13 @@ pub(crate) fn local_history_overlay_view<S: 'static>(
             (active_tab != HistorySourceTab::Published)
                 .then_some(modes)
                 .flatten()
-                .map(|m| row().w_full().justify_center().child(m)),
+                .map(|m| {
+                    row()
+                        .key("history-narrow-modes")
+                        .w_full()
+                        .justify_center()
+                        .child(m)
+                }),
         )
         .children(
             (large && !rows.is_empty() && active_tab != HistorySourceTab::Published).then(|| {
@@ -320,6 +340,32 @@ pub(crate) fn local_history_overlay_view<S: 'static>(
         );
     }
 
+    let recheck = !read_only && ui.needs_review();
+    let read_only = read_only || recheck;
+    let restore_all = prepared
+        .filter(|p| !read_only && !p.hunks.is_empty())
+        .map(|p| {
+            let target = p.target;
+            let act = on_action.clone();
+            row()
+                .w_full()
+                .justify_center()
+                .py(10.)
+                .child(action_chip_tx(
+                    "history-restore-full-btn",
+                    tr("history.restore_version"),
+                    Tone::Neutral,
+                    false,
+                    false,
+                    theme,
+                    move |s: &mut S, tx| act(s, HistoryAction::Restore { target, hunk: None }, tx),
+                ))
+        });
+    let changes = prepared.filter(|p| {
+        ui.diff_mode == HistoryDiffMode::Inline
+            && !p.hunks.is_empty()
+            && active_tab == HistorySourceTab::Local
+    });
     let left_rail = col()
         .key("history-rail")
         .w(rail_width)
@@ -327,20 +373,26 @@ pub(crate) fn local_history_overlay_view<S: 'static>(
         .h_full()
         .min_h(0.0)
         .fill(theme.sunken.alpha(0.56))
-        .child(
-            col()
+        .child({
+            let versions = col()
                 .key("history-rail-scroll")
                 .w_full()
-                .grow(1.0)
-                .min_h(0.0)
-                .pr(3.0)
+                .min_h(0.)
+                .pr(3.)
                 .scroll(ScrollSpec::default())
-                .scroll_edge_fade(10.0)
+                .scroll_edge_fade(10.)
                 .child(rail_rows)
-                .scroll_bar_styled(rune_kit::ScrollBarStyle::scroll_view(&kit))
-                .grow(1.0)
-                .min_h(0.0),
-        );
+                .scroll_bar_styled(rune_kit::ScrollBarStyle::scroll_view(&kit));
+            if changes.is_some() {
+                versions.h((rows.len() as f32 * 56. + 12.).min(168.))
+            } else {
+                versions.grow(1.)
+            }
+        })
+        .children(
+            changes.map(|p| change_list(Arc::clone(p), ui.focused, md, theme, on_action.clone())),
+        )
+        .children(restore_all);
 
     // Right main stage: virtualized diff hunks (`El::virtual_rows`) or full snapshot view.
     let mut restore_footer = el();
@@ -348,6 +400,9 @@ pub(crate) fn local_history_overlay_view<S: 'static>(
         let comparison = Arc::clone(prepared);
         let target = comparison.target;
         let mode = ui.diff_mode;
+        let focused = ui.focused;
+        let detail = ui.detail;
+        let width = (viewport_width - 40.).min(1060.) - rail_width;
         let version = target
             .snapshot
             .wrapping_mul(31)
@@ -355,68 +410,45 @@ pub(crate) fn local_history_overlay_view<S: 'static>(
             .wrapping_add(target.revision.get().rotate_left(16))
             .wrapping_add((mode as u64) << 56)
             .wrapping_add(u64::from(read_only) << 60)
+            ^ (focused as u64).rotate_left(32)
+            ^ (detail as u64).rotate_left(48)
+            ^ u64::from(width.to_bits())
             ^ theme.cache_signature();
         let same = comparison.hunks.is_empty();
-        if !read_only && !same {
-            let act_restore = on_action.clone();
+        if !same && recheck {
+            let act = on_action.clone();
             restore_footer = row()
                 .w_full()
-                .px(14.)
-                .py(10.)
+                .justify_center()
                 .items_center()
-                .gap(8.)
-                .justify_between()
+                .gap(10.)
+                .py(14.)
                 .child(
-                    text(tr_fmt!("history.hunks_summary",count=>comparison.hunks.len()))
-                        .font(theme.caption)
-                        .color(theme.muted)
-                        .min_w(0.)
-                        .truncate(),
+                    text(tr("history.draft_changed"))
+                        .font(theme.detail)
+                        .color(theme.ink),
                 )
                 .child(action_chip_tx(
-                    "history-restore-full-btn",
-                    tr("history.restore_version"),
+                    "history-recheck",
+                    tr("history.recheck"),
                     Tone::Primary,
                     true,
                     false,
                     theme,
-                    move |s: &mut S, tx| {
-                        act_restore(s, HistoryAction::Restore { target, hunk: None }, tx)
-                    },
+                    move |s: &mut S, tx| act(s, HistoryAction::Recheck(target), tx),
                 ));
+        } else if mode == HistoryDiffMode::Inline && !same {
+            restore_footer = review_dock(
+                ui,
+                &comparison,
+                width,
+                theme,
+                read_only,
+                md,
+                on_action.clone(),
+            );
         }
-        if mode == HistoryDiffMode::Snapshot || same {
-            let count = comparison.chunks.len().max(1);
-            virtual_diff_list(
-                "history-diff-scroll",
-                "history-snapshot-rows",
-                count,
-                120.,
-                version,
-                16.,
-                &kit,
-                move |_s: &S, idx: usize| Cow::Owned(format!("history-snapshot-row-{idx}")),
-                move |_s: &S, idx: usize| {
-                    let Some(range) = comparison.chunks.get(idx) else {
-                        return empty_state(
-                            "history-empty-version",
-                            tr("history.empty_version"),
-                            None,
-                            theme,
-                        );
-                    };
-                    let part = &comparison.snapshot.content[range.clone()];
-                    let line = part.strip_suffix('\n').unwrap_or(part);
-                    let line = line.strip_suffix('\r').unwrap_or(line);
-                    text(if line.is_empty() { " " } else { line }.to_owned())
-                        .w_full()
-                        .min_w(0.)
-                        .font(theme.ui)
-                        .color(theme.ink)
-                        .wrap_anywhere()
-                },
-            )
-        } else {
+        if mode == HistoryDiffMode::Split && !same {
             virtual_diff_list(
                 "history-diff-scroll",
                 "history-diff-rows",
@@ -443,6 +475,90 @@ pub(crate) fn local_history_overlay_view<S: 'static>(
                             theme,
                             on_action.clone(),
                         ))
+                },
+            )
+        } else {
+            let snapshot = mode == HistoryDiffMode::Snapshot || same;
+            // All compared versions share paragraph row indices, including
+            // plain text. Only an unchanged plain note can use raw chunks.
+            let raw_snapshot = same && !md;
+            let count = if raw_snapshot {
+                comparison.chunks.len()
+            } else {
+                comparison.rows.len()
+            };
+            let pad = if width < 520. { 10. } else { 22. };
+            virtual_diff_list(
+                "history-diff-scroll",
+                if snapshot {
+                    "history-snapshot-rows"
+                } else {
+                    "history-diff-rows"
+                },
+                count.max(1),
+                68.,
+                version,
+                pad,
+                &kit,
+                move |_s: &S, idx: usize| {
+                    Cow::Owned(if snapshot {
+                        format!("history-snapshot-row-{idx}")
+                    } else {
+                        format!("history-hunk-row-{idx}")
+                    })
+                },
+                move |host: &S, idx: usize| {
+                    let key = format!("history-fragment-{idx}");
+                    let env = VisualDiffEnv {
+                        host,
+                        sheet: &sheet,
+                        theme,
+                        scale,
+                        avail_width: (width - 2. * pad - 40.).max(80.),
+                        key_prefix: &key,
+                    };
+                    if raw_snapshot && let Some(range) = comparison.chunks.get(idx) {
+                        return raw_text(&comparison.snapshot.content[range.clone()], theme);
+                    }
+                    match comparison.rows.get(idx) {
+                        Some(preview::Row::Context { source, whole }) => {
+                            let part = &comparison.snapshot.content[source.clone()];
+                            paper_row(read(&env, &key, part, md && *whole))
+                        }
+                        Some(preview::Row::Change(ix)) => {
+                            let piece = &comparison.pieces[*ix];
+                            let hunk = &comparison.hunks[piece.hunk];
+                            let whole = comparison.renderable[piece.hunk]
+                                && piece.first
+                                && piece.before.len() == hunk.before.len()
+                                && piece.after.len() == hunk.after.len();
+                            let before = &hunk.before[piece.before.clone()];
+                            let after = &hunk.after[piece.after.clone()];
+                            if mode != HistoryDiffMode::Inline {
+                                let side = if snapshot { before } else { after };
+                                if side.is_empty() {
+                                    return el().h(0.);
+                                }
+                                return paper_row(read(&env, &key, side, md && whole));
+                            }
+                            change_row(
+                                &env,
+                                &comparison,
+                                piece,
+                                *ix,
+                                focused,
+                                detail,
+                                md && whole,
+                                on_action.clone(),
+                            )
+                        }
+                        None => empty_state(
+                            "history-empty-version",
+                            tr("history.empty_version"),
+                            None,
+                            theme,
+                        ),
+                    }
                 },
             )
         }
@@ -473,6 +589,8 @@ pub(crate) fn local_history_overlay_view<S: 'static>(
     };
 
     let right_stage = col()
+        .key("history-paper")
+        .fill(theme.paper)
         .grow(1.0)
         .min_w(0.0)
         .h_full()
@@ -515,9 +633,13 @@ pub(crate) fn local_history_overlay_view<S: 'static>(
             .role("dialog")
             .label(label.clone())
             .w_full()
-            .max_w(if large && rows.is_empty() { 460. } else { 920. })
+            .max_w(if large && rows.is_empty() {
+                460.
+            } else {
+                1060.
+            })
             .h_full()
-            .max_h(if large && rows.is_empty() { 146. } else { 580. })
+            .max_h(if large && rows.is_empty() { 146. } else { 730. })
             .clip_rounded(10.0)
             .transition(crate::ui_kit::overlay_transition(0.97))
             .on_press(|_: &mut S| {}),
@@ -540,7 +662,7 @@ pub(crate) fn local_history_overlay_view<S: 'static>(
         .child(card)
 }
 
-fn build_history_hunk_card<S: 'static>(
+fn build_history_hunk_card(
     comparison: &preview::Prepared,
     piece: &preview::Piece,
     idx: usize,
@@ -552,20 +674,7 @@ fn build_history_hunk_card<S: 'static>(
     let hunk = &comparison.hunks[piece.hunk];
     let before = &hunk.before[piece.before.clone()];
     let after = &hunk.after[piece.after.clone()];
-    let ops = if before != after && before.trim_end() == after.trim_end() {
-        let visible = |s: &str| {
-            let prefix = s.trim_end();
-            let suffix = s[prefix.len()..]
-                .replace(' ', "·")
-                .replace('\t', "⇥")
-                .replace('\r', "␍")
-                .replace('\n', "⏎\n");
-            format!("{prefix}{suffix}")
-        };
-        diff_editorial_tokens(&visible(before), &visible(after))
-    } else {
-        diff_editorial_tokens(before.trim_end(), after.trim_end())
-    };
+    let ops = source_diff(before, after);
     let style = EditorialDiffStyle::history(theme);
     let hunk_idx = piece.hunk;
     let target = comparison.target;
@@ -614,7 +723,7 @@ fn build_history_hunk_card<S: 'static>(
             style,
             theme,
         ),
-        HistoryDiffMode::Snapshot => el(),
+        HistoryDiffMode::Snapshot | HistoryDiffMode::Current => el(),
     };
 
     sunken_card(theme)

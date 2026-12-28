@@ -406,11 +406,13 @@ pub(super) fn poll_panels_exports_and_tasks(
     if let Some(id) = active
         && let Some(doc) = ctx.workspace.document(id)
     {
-        changed |= ctx
-            .window
-            .sub
-            .history_ui
-            .refresh(&ctx.window.sub.local_history, id, doc);
+        let ui = &mut ctx.window.sub.history_ui;
+        if ui.refresh(&ctx.window.sub.local_history, id, doc) {
+            if ui.focused > 0 {
+                ui.reveal_focus(tx);
+            }
+            changed = true;
+        }
     }
     changed
 }

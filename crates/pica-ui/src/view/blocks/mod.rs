@@ -12,6 +12,7 @@ mod media_callbacks;
 pub(crate) mod object_toolbar;
 mod presentation;
 mod review_media;
+pub(crate) mod revision;
 mod semantic;
 mod staged_proposals;
 mod table_code;

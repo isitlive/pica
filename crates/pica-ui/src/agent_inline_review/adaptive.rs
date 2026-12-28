@@ -77,9 +77,12 @@ pub(crate) fn compute_change_ratio(before: &str, after: &str) -> f32 {
     if before.trim() == after.trim() {
         return 0.0;
     }
-    let ops = diff_editorial_tokens(before, after);
+    change_ratio(&diff_editorial_tokens(before, after))
+}
+
+pub(super) fn change_ratio(ops: &[DiffOp]) -> f32 {
     let (mut equal_chars, mut del_chars, mut ins_chars) = (0usize, 0usize, 0usize);
-    for op in &ops {
+    for op in ops {
         let count = |s: &str| s.chars().filter(|c| !c.is_whitespace()).count();
         match op {
             DiffOp::Equal(s) => equal_chars += count(s),

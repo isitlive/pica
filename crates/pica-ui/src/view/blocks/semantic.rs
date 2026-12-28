@@ -201,6 +201,12 @@ pub(super) fn render_semantic_leaf(
         &ctx.selection_buffer,
         ctx.find_matches,
         ctx.agent_ranges,
+        ctx.inline_hunks
+            .get(
+                ctx.inline_hunks
+                    .partition_point(|h| h.range.end <= leaf.range.start),
+            )
+            .is_some_and(|h| h.range.start < leaf.range.end),
         ctx.comment_highlights,
         &extras.leaf_diags,
         &leaf_spell_diags,

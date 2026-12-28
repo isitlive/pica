@@ -250,6 +250,7 @@ fn call_leaf_display<'a>(
         selection,
         &search.highlights(revision),
         agent,
+        false,
         &[],
         diagnostics,
         &[],

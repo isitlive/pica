@@ -393,6 +393,8 @@ pub(crate) fn view(state: &WorkbenchState, cx: &mut Cx<WorkbenchState>) -> El {
                 );
                 if !w.update_viewport(rect[2], rect[3]) {
                     tx.live_only();
+                } else if w.sub.history_ui.open {
+                    w.sub.history_ui.reveal_focus(tx);
                 }
             }
         }))

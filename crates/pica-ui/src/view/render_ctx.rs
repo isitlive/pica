@@ -348,23 +348,16 @@ impl SharedDocMeta {
             glossary_sig ^= (blk_idx as u64).wrapping_add(1);
             glossary_sig = glossary_sig.wrapping_mul(0x0100_0000_01b3);
         }
-        let mut raw_agent_ranges: Vec<Range<BufferOffset>> = state
-            .window
-            .sub
-            .agent_decorations
-            .snapshots_for_doc(id, document)
-            .into_iter()
-            .map(|snap| snap.range)
-            .collect();
-        raw_agent_ranges.extend(host.app.inline_review.inserted_buffer_ranges_cached(
+        let agent_ranges = host.app.inline_review.visible_highlights(
             id,
             rev_u64,
             &inline_hunks,
-        ));
-        // Merge overlapping/touching highlight ranges so translucent agent highlights
-        // never stack on top of each other (#599 G2/T4).
-        let agent_ranges =
-            crate::editor_decorations::merge_non_overlapping_ranges(raw_agent_ranges);
+            state
+                .window
+                .sub
+                .agent_decorations
+                .snapshots_for_doc(id, document),
+        );
         let doc_path = state.document_path(id).cloned();
         let doc_rel = doc_path.as_ref().map_or("", |p| p.as_str()).to_owned();
 

@@ -126,11 +126,31 @@ fn render_before_prose_el(
     Some(t)
 }
 
-/// Builds a clean top/bottom (`上下对照`) pre-edit section directly above the
-/// live `block_el` (showing the full un-interleaved original text with deleted
-/// spans gently highlighted, separated from the live `After` block by a hairline).
-/// Returns `None` for pure insertions so nothing extra clutters the document.
-fn join_hunk_texts(hunks: &[&crate::agent_inline_review::InlineHunkSnapshot]) -> (String, String) {
+/// Classify and draw a small replacement with its owning Markdown block.
+/// Looking at only the replaced bytes would call a time in a cell a rewrite
+/// and show unrelated controls when switching between rendered and source.
+fn review_texts(
+    document: &pica_editor::DocumentSession,
+    hunks: &[&crate::agent_inline_review::InlineHunkSnapshot],
+    multiple: bool,
+) -> (String, String, bool) {
+    if !multiple
+        && let [hunk] = hunks
+        && !hunk.before_text.is_empty()
+        && !hunk.after_text.is_empty()
+        && hunk.before_text.len().max(hunk.after_text.len()) <= 4096
+        && document
+            .syntax()
+            .top_level_range(range_anchor_block(document, &hunk.range))
+            .is_some_and(|r| r.end.get() - r.start.get() <= 4096)
+    {
+        let (_, after, before, _) = crate::agent_inline_review::block_diff::expand_to_block_context(
+            document,
+            &hunk.range,
+            &hunk.before_text,
+        );
+        return (before, after, true);
+    }
     let mut before_all = String::new();
     let mut after_all = String::new();
     for h in hunks {
@@ -143,9 +163,13 @@ fn join_hunk_texts(hunks: &[&crate::agent_inline_review::InlineHunkSnapshot]) ->
         }
         after_all.push_str(h.after_text.trim());
     }
-    (before_all, after_all)
+    (before_all, after_all, false)
 }
 
+/// Builds a clean top/bottom (`上下对照`) pre-edit section directly above the
+/// live `block_el` (showing the full un-interleaved original text with deleted
+/// spans gently highlighted, separated from the live `After` block by a hairline).
+/// Returns `None` for pure insertions so nothing extra clutters the document.
 fn build_open_deleted_strip(
     ctx: &BlockRenderCtx<'_>,
     first_id: u64,
@@ -336,12 +360,13 @@ pub(in crate::view) fn wrap_block_with_inline_review(
     let ids_revert = ids_keep.clone();
     let client_name =
         pica_workbench::review_engine::AgentAttribution::from_client(&hunks[0].client).display_name;
-    let (before_md, after_md) = join_hunk_texts(hunks);
     let spans_multiple_blocks = hunks.iter().any(|h| {
         let start_b = range_anchor_block(ctx.document, &h.range);
         let end_b = range_end_block(ctx.document, &h.range);
         end_b > start_b
     });
+    let (before_md, after_md, full_block) =
+        review_texts(ctx.document, hunks, spans_multiple_blocks);
     let strategy = classify_adaptive_diff(&before_md, &after_md, spans_multiple_blocks);
     let ops = crate::agent_inline_review::diff_editorial_tokens(&before_md, &after_md);
     let has_deletions = ops.iter().any(|op| {
@@ -554,38 +579,35 @@ pub(in crate::view) fn wrap_block_with_inline_review(
                 }
                 return wrap.child(block_el);
             }
+            // Keep the interactive leaf mounted while the author is editing it.
+            if full_block && !caret_inside {
+                let env = super::revision::VisualDiffEnv {
+                    host: ctx.host,
+                    sheet: &ctx.sheet,
+                    theme,
+                    scale: ctx.scale,
+                    avail_width: ctx.avail_width,
+                    key_prefix,
+                };
+                let key = format!("{key_prefix}agent-hunk-diff-{first_id}");
+                if let Some(change) =
+                    super::revision::inline(&env, &key, &before_md, &after_md, !has_deletions)
+                {
+                    return wrap.child(
+                        col()
+                            .key(key)
+                            .w_full()
+                            .min_w(0.0)
+                            .on_press(move |s: &mut WorkbenchState, tx: &mut rune::Tx| {
+                                tx.instant();
+                                crate::workbench_host::inline_review_focus_target(s, nav_target);
+                            })
+                            .child(change),
+                    );
+                }
+            }
             match effective_strategy {
                 AdaptiveDiffStrategy::InPlaceEditorial => {
-                    if !caret_inside {
-                        let env = super::visual_diff_islands::VisualDiffEnv {
-                            host: ctx.host,
-                            sheet: &ctx.sheet,
-                            theme,
-                            scale: ctx.scale,
-                            avail_width: ctx.avail_width,
-                            key_prefix,
-                        };
-                        let style = crate::diff_ui::EditorialDiffStyle::inline_review(theme);
-                        if let Some(inline_prose) =
-                            super::editorial_inline::render_in_place_editorial_prose(
-                                &env,
-                                &format!("{key_prefix}agent-hunk-diff-{first_id}"),
-                                &before_md,
-                                &after_md,
-                                style,
-                                ctx.avail_width.max(200.0),
-                                nav_target,
-                            )
-                        {
-                            return wrap.child(
-                                col()
-                                    .key(format!("{key_prefix}agent-hunk-diff-{first_id}"))
-                                    .w_full()
-                                    .min_w(0.0)
-                                    .child(inline_prose),
-                            );
-                        }
-                    }
                     if let Some(deleted_strip) = build_open_deleted_strip(
                         ctx, first_id, &before_md, &after_md, &ops, false, theme,
                     ) {
@@ -594,15 +616,8 @@ pub(in crate::view) fn wrap_block_with_inline_review(
                     wrap.child(block_el)
                 }
                 AdaptiveDiffStrategy::PureInsertion => {
-                    let style = crate::diff_ui::EditorialDiffStyle::inline_review(theme);
-                    wrap.child(
-                        col()
-                            .w_full()
-                            .min_w(0.0)
-                            .radius(4.0)
-                            .fill(style.ins_bg.alpha(0.55))
-                            .child(block_el),
-                    )
+                    // The interactive leaf already marks just the inserted ranges.
+                    wrap.child(block_el)
                 }
                 AdaptiveDiffStrategy::PureDeletion => {
                     if let Some(deleted_strip) = build_open_deleted_strip(
@@ -615,14 +630,13 @@ pub(in crate::view) fn wrap_block_with_inline_review(
                 AdaptiveDiffStrategy::HeavyRewriteClean => {
                     // Heavy rewrite (>= 40% or multi-block): show clean rendered new prose
                     // with zero red/green word mosaic! User clicks "Compare original" if desired.
-                    let style = crate::diff_ui::EditorialDiffStyle::inline_review(theme);
                     wrap.child(
                         col()
                             .key(format!("{key_prefix}agent-hunk-diff-{first_id}"))
                             .w_full()
                             .min_w(0.0)
-                            .radius(4.0)
-                            .fill(style.ins_bg.alpha(0.28))
+                            .border_sides([0., 0., 0., 2.], theme.accent.alpha(0.6))
+                            .pl(8.)
                             .child(block_el),
                     )
                 }
