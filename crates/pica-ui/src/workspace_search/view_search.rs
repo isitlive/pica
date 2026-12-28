@@ -256,8 +256,11 @@ where
                 .justify_between()
                 .gap(8.0)
                 .child(
-                    text(crate::i18n::tr("search.sources"))
-                        .font(palette.ui)
+                    text(crate::i18n::tr("panels.search"))
+                        .font(TextStyle {
+                            weight: 600.,
+                            ..palette.ui
+                        })
                         .color(palette.ink),
                 )
                 .child(
@@ -336,7 +339,7 @@ fn result_row<S: 'static>(
                     activate(host, request.clone(), &open, &report, tx);
                 })
                 .gap(6.)
-                .child(text(path.file_name()).font(palette.ui).color(palette.ink).truncate().min_w(0.).grow(1.).a11y_hidden())
+                .child(text(path.file_name()).font(TextStyle {weight: 600., ..palette.ui}).color(palette.ink).truncate().min_w(0.).grow(1.).a11y_hidden())
                 .child(text(hits.to_string()).font(palette.detail).color(palette.muted).shrink_by(0.).a11y_hidden())
         }
         SearchRow::Hit {

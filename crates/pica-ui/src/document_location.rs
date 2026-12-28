@@ -275,15 +275,20 @@ pub(crate) fn view_with_projection<S: 'static>(
         }
     }
 
+    let in_workspace = props.mode == LocationBarMode::Workspace;
     let doc_title = text(filename)
         .key(format!("{pfx}document-title"))
-        .font(theme.ui_strong)
-        .color(theme.ink)
+        .font(if in_workspace {
+            theme.ui
+        } else {
+            theme.ui_strong
+        })
+        .color(if in_workspace { theme.muted } else { theme.ink })
         .truncate()
         .min_w(0.0)
         .shrink();
 
-    if props.mode == LocationBarMode::Workspace {
+    if in_workspace {
         let parent_dir = dirs.join("/");
         let trig_key = format!("{pfx}location-siblings-trigger");
         let trig_anchor = trig_key.clone();
@@ -397,7 +402,7 @@ pub(crate) fn view_with_projection<S: 'static>(
         .justify_between()
         .gap(if compact { 6.0 } else { 12.0 })
         .fill(theme.paper)
-        .border_sides([0.0, 0.0, 1.0, 0.0], theme.kit().c.border_muted)
+        .border_sides([0.0, 0.0, 1.0, 0.0], theme.rule.alpha(0.48))
         .clip_rounded(0.0)
         .child(left)
         .child(right)

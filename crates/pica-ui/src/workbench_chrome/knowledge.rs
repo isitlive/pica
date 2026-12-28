@@ -1,6 +1,7 @@
 //! Read search matches next to the current document without changing its editor pane.
 use super::*;
 use crate::dock::PaneTab;
+use crate::i18n::tr_fmt;
 use crate::workbench_host::comparison;
 
 pub(super) fn view(
@@ -24,15 +25,23 @@ pub(super) fn view(
         let (_, pane, _) = v.document_and_pane_in_slot(Some(pair.peer), id)?;
         Some((v.document_path(id)?, pane.selections().primary().range()))
     });
-    let action = |key: &'static str, label: &str| {
-        let name = tr(label);
+    let action = |key: &'static str, name: String| {
         button_base(key, name.clone(), t)
+            .min_w(0.)
+            .shrink()
             .px(8.)
             .h(28.)
             .radius(6.)
             .hover(t.hover)
             .center()
-            .child(text(name).font(t.label_sm).color(t.muted))
+            .child(
+                text(name)
+                    .font(t.ui_strong)
+                    .color(t.ink)
+                    .min_w(0.)
+                    .truncate()
+                    .a11y_hidden(),
+            )
     };
     let mut footer = row()
         .w_full()
@@ -51,11 +60,12 @@ pub(super) fn view(
             action(
                 "knowledge-compare",
                 if pair.is_some() {
-                    "search.replace_comparison"
+                    tr_fmt!("search.replace_comparison", name => target.path.file_name())
                 } else {
-                    "search.compare"
+                    tr_fmt!("search.compare", name => target.path.file_name())
                 },
             )
+            .fill(t.paper)
             .help(target.path.as_str().to_owned())
             .on_press(wk.on_tx(move |s, k, tx| {
                 if let Err(err) = comparison::open(s, k, &target, true, tx) {
@@ -66,7 +76,8 @@ pub(super) fn view(
     }
     if pair.is_some() {
         footer = footer.child(
-            action("knowledge-end", "search.end_comparison").on_press(wk.on_tx(comparison::end)),
+            action("knowledge-end", tr("search.end_comparison"))
+                .on_press(wk.on_tx(comparison::end)),
         );
     }
     col()
@@ -103,6 +114,12 @@ mod tests {
             rt.settle();
             rt.key(Key::Text("Explore".to_owned()).into());
             assert!(rt.settle_until(3000, 2, |r| r.find("knowledge-compare").is_some()));
+            assert!(
+                rt.element("knowledge-compare")
+                    .label
+                    .as_deref()
+                    .is_some_and(|name| name.contains("b.md"))
+            );
             rt.click_frame("knowledge-compare");
             rt.settle();
             assert_eq!(rt.main_win().sub.dock.pane_count(), 2);
@@ -144,7 +161,18 @@ mod tests {
         // comparison after the user continues through c and d.
         rt.press_key(Key::Down);
         rt.press_key(Key::Down);
-        for n in ["two", "three", "four", "two"] {
+        for (filename, n) in [
+            ("b.md", "two"),
+            ("c.md", "three"),
+            ("d.md", "four"),
+            ("b.md", "two"),
+        ] {
+            assert!(
+                rt.element("knowledge-compare")
+                    .label
+                    .as_deref()
+                    .is_some_and(|name| name.contains(filename))
+            );
             rt.click_settle("knowledge-compare");
             assert_eq!(rt.active_text(), format!("tide {n}"));
             assert_eq!(rt.main_win().sub.dock.pane_count(), 2);

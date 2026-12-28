@@ -45,6 +45,7 @@ pub(crate) fn outline_inspector_view(
     );
 
     let active_tab = window.right_inspector_tab;
+    let headings = window.search_host.outline().entries().len();
     let open_comments = window
         .sub
         .sidecar
@@ -53,9 +54,6 @@ pub(crate) fn outline_inspector_view(
     let show_plugins_tab =
         window.sub.external_plugins.has_panel_plugins() || active_tab == Tab::PluginPanel;
     let english = crate::i18n::current_locale() == crate::i18n::ENGLISH;
-    let entries = 2 + usize::from(show_plugins_tab);
-    // On narrow rails dedicate two equal cells to each pair of tabs when 4 tabs show.
-    let paired = entries == 4 && width < if english { 266. } else { 220. };
     let compact = width < 310.;
     let padding = if width < 204. {
         2.
@@ -64,29 +62,24 @@ pub(crate) fn outline_inspector_view(
     } else {
         6.
     };
-    let cell = |button: El| {
-        let button = button
-            .grow(1.)
-            .h(32.)
-            .px(padding)
-            .gap(3.)
-            .center()
-            .radius(7.);
-        if paired {
-            button.min_w((width - 30.) / 2.).shrink_by(0.)
-        } else {
-            button
-        }
-    };
     let make_tab = |key: &'static str, label: String, tab: Tab| {
         let selected = active_tab == tab;
         let k_tab = wk.clone();
-        let accessible = if tab == Tab::Comments && open_comments > 0 {
+        let accessible = if tab == Tab::Outline && selected {
+            format!("{label} ({headings})")
+        } else if tab == Tab::Comments && open_comments > 0 {
             format!("{label} ({open_comments})")
         } else {
             label.clone()
         };
-        cell(row())
+        row()
+            .min_w(0.)
+            .grow(1.)
+            .h(32.)
+            .px(padding)
+            .gap(5.)
+            .center()
+            .radius(7.)
             .key(key)
             .role("tab")
             .label(accessible)
@@ -116,9 +109,15 @@ pub(crate) fn outline_inspector_view(
             })
             .child(
                 text(label)
+                    .min_w(0.)
+                    .truncate()
                     .font(if selected { theme.ui_strong } else { theme.ui })
                     .color(if selected { theme.ink } else { theme.muted })
                     .a11y_hidden(),
+            )
+            .children(
+                (tab == Tab::Outline && selected)
+                    .then(|| crate::workspace_search::outline_count(headings, theme)),
             )
             .children(
                 (tab == Tab::Comments && open_comments > 0 && (!english || width >= 204.))

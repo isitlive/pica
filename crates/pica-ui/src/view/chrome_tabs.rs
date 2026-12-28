@@ -389,30 +389,13 @@ pub(crate) fn outline_section(
     window_key: &str,
 ) -> El {
     let outline = state.window.search_host.outline();
-    let math_enabled = true;
-    let dark = crate::settings::resolved_dark(
-        crate::settings_host::applied_theme_preference(state),
-        cx.system_dark(),
-    );
-    let outline_palette = workspace_search::SearchPalette::from_theme(
-        crate::settings_host::applied_theme(state, cx.system_dark()),
-    );
+    let applied_theme = crate::settings_host::applied_theme(state, cx.system_dark());
     let scale = state.window.display_scale.max(1.0);
-    let active_doc = state.active_document().and_then(|id| {
+    let active = state.active_document().and_then(|id| {
         let path = state.document_path(id)?;
-        (outline.path() == Some(path)).then(|| state.workspace.document(id))?
+        (outline.path() == Some(path)).then(|| state.document_and_pane(id))?
     });
-
-    // Fingerprint only heading levels & titles (not shifting byte ranges) so typing
-    // in body paragraphs skips rebuilding & re-shaping all outline rows even after
-    // background outline refreshes land; clicks resolve fresh ranges dynamically.
-    let mut entries_hash: u64 = 0xcbf2_9ce4_8422_2325;
-    for entry in outline.entries() {
-        entries_hash ^= u64::from(entry.level);
-        entries_hash = entries_hash.wrapping_mul(0x0100_0000_01b3);
-        entries_hash ^= fast_hash_bytes(entry.title.as_bytes());
-        entries_hash = entries_hash.wrapping_mul(0x0100_0000_01b3);
-    }
+    let current = active.and_then(|(_, pane)| outline.section_at(pane.selections().primary().head));
     let phase_tag: u8 = match outline.phase() {
         workspace_search::OutlinePhase::Idle => 0,
         workspace_search::OutlinePhase::Loading => 1,
@@ -423,7 +406,7 @@ pub(crate) fn outline_section(
     let path_hash = outline
         .path()
         .map_or(0_u64, |p| fast_hash_bytes(p.as_str().as_bytes()));
-    let math_epoch = if math_enabled && active_doc.is_some() {
+    let math_epoch = if active.is_some() {
         Some(host.app.islands.math.ready_epoch())
     } else {
         None
@@ -434,14 +417,14 @@ pub(crate) fn outline_section(
         path_hash,
         phase_tag,
         outline.entries().len(),
-        entries_hash,
-        dark,
+        outline.rows_signature(),
+        current,
+        applied_theme.dark,
         host.app.theme_epoch,
         math_epoch,
         scale.to_bits(),
     );
 
-    let applied_theme = crate::settings_host::applied_theme(state, cx.system_dark());
     let bookmarks_strip = state.active_document().and_then(|doc_id| {
         let (doc, pane) = state.document_and_pane(doc_id)?;
         let list = crate::workbench_host::resolved_bookmarks_for_doc(state.window, doc_id, doc);
@@ -470,19 +453,19 @@ pub(crate) fn outline_section(
         out = out.child(strip);
     }
     out.child(rune::region_with(&memo_id, memo_ver, || {
-        let math_ctx =
-            active_doc
-                .filter(|_| math_enabled)
-                .map(|doc| workspace_search::OutlineMathContext {
-                    rope: doc.text(),
-                    tree: doc.syntax(),
-                    math: &host.app.islands.math,
-                    scale,
-                });
-        el().grow(1.0).min_h(0.0).w_full().child(
-            workspace_search::outline_view_with_palette_dynamic(
+        let math_ctx = active.map(|(doc, _)| workspace_search::OutlineMathContext {
+            rope: doc.text(),
+            tree: doc.syntax(),
+            math: &host.app.islands.math,
+            scale,
+        });
+        el().grow(1.0)
+            .min_h(0.0)
+            .w_full()
+            .child(workspace_search::outline_view_with_theme_dynamic(
                 outline,
-                outline_palette,
+                applied_theme,
+                current,
                 math_ctx,
                 |state: &mut WorkbenchState, tx| {
                     let key = WorkbenchState::event_key(tx).to_owned();
@@ -507,8 +490,7 @@ pub(crate) fn outline_section(
                     let entry = live_outline.entries().get(index)?;
                     Some(OpenRequest::new(path, Some(entry.caret_range())))
                 },
-            ),
-        )
+            ))
     }))
 }
 

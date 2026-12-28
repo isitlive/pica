@@ -738,6 +738,16 @@ fn outline_tracks_the_active_document_and_jumps_to_heading_targets() {
         Some("2")
     );
 
+    rt.place_caret_at("标题");
+    rt.settle();
+    assert!(
+        rt.element(&crate::workspace_search::outline_entry_key(0))
+            .item_selected
+    );
+    assert!(
+        !rt.element(&crate::workspace_search::outline_entry_key(1))
+            .item_selected
+    );
     rt.click_frame(&crate::workspace_search::outline_entry_key(1));
     let sel = rt.primary_selection(id);
     assert!(sel.is_empty());
@@ -746,7 +756,65 @@ fn outline_tracks_the_active_document_and_jumps_to_heading_targets() {
             .get(sel.head.get()..)
             .is_some_and(|rest| rest.starts_with("计划"))
     );
+    rt.settle();
+    assert!(
+        !rt.element(&crate::workspace_search::outline_entry_key(0))
+            .item_selected
+    );
+    assert!(
+        rt.element(&crate::workspace_search::outline_entry_key(1))
+            .item_selected
+    );
     assert!(rt.element(EDITOR_KEY).focused);
+}
+
+#[test]
+fn outline_follows_the_caret_in_long_documents_without_taking_focus() {
+    use crate::workspace_search::{OUTLINE_COUNT_KEY, outline_entry_key};
+    let mut src = String::from("前记\n\n");
+    for n in 0..80 {
+        src.push_str(&format!("## 第 {n} 节\n\n段落 {n}。\n\n"));
+    }
+    let mut rt = TestWorkbench::new()
+        .unwatched()
+        .with_file("目录.md", &src)
+        .open_markdown("目录.md")
+        .boot_strict((1260., 760.), false);
+    rt.click_settle("desk-outline");
+    assert!(rt.settle_until(3000, 2, |r| has_live_key(r, &outline_entry_key(0))));
+    assert!(rt.has_key("outline-virtual-rows"));
+    assert_eq!(rt.element(OUTLINE_COUNT_KEY).text.as_deref(), Some("80"));
+    let selected =
+        |rt: &crate::test_support::TestRuntime, n| rt.element(&outline_entry_key(n)).item_selected;
+    rt.click_settle(EDITOR_KEY);
+    rt.place_caret_at("前记");
+    rt.settle();
+    assert!(rt.element(EDITOR_KEY).focused);
+    assert!(!selected(&rt, 0), "the preface precedes the first section");
+    rt.place_caret_at("## 第 1 节");
+    rt.settle();
+    assert!(
+        selected(&rt, 1),
+        "the heading marker belongs to its section"
+    );
+    rt.place_caret_at("段落 2");
+    rt.settle();
+    assert!(!selected(&rt, 1));
+    assert!(selected(&rt, 2));
+    rt.place_caret_at("段落 79");
+    rt.settle();
+    assert!(selected(&rt, 79), "a jump mounts the last heading");
+    let row = rt.element_rect(&outline_entry_key(79));
+    let list = rt.element_rect(crate::workspace_search::OUTLINE_LIST_KEY);
+    assert!(row[1] >= list[1] && row[1] + row[3] <= list[1] + list[3] + 0.5);
+    rt.place_caret_at("段落 0");
+    rt.settle();
+    assert!(selected(&rt, 0));
+    rt.place_caret_at("前记");
+    rt.settle();
+    assert!(!selected(&rt, 0));
+    assert!(rt.element(EDITOR_KEY).focused);
+    assert_eq!(rt.active_text(), src);
 }
 
 #[test]

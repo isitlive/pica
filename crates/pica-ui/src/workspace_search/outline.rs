@@ -101,6 +101,18 @@ impl Outline {
         self.document.entries()
     }
 
+    /// Index the visible heading whose section contains the active caret.
+    /// Before the first heading no section is selected.
+    pub(crate) fn section_at(&self, caret: BufferOffset) -> Option<usize> {
+        self.entries()
+            .partition_point(|entry| entry.range.start <= caret)
+            .checked_sub(1)
+    }
+
+    pub(crate) fn rows_signature(&self) -> u64 {
+        self.document.rows_signature
+    }
+
     /// The lifecycle of the last build.
     #[must_use]
     pub fn phase(&self) -> &OutlinePhase {
@@ -285,18 +297,20 @@ impl OutlineTask {
                 revision,
             } => {
                 let cancelled = self.cancel.is_cancelled();
-                let document = (!cancelled).then(|| OutlineDocument {
-                    revision: Some(*revision),
-                    entries: pica_markdown::outline(syntax, text)
-                        .into_iter()
-                        .map(|item| OutlineEntry {
-                            level: item.level,
-                            title: item.title,
-                            slug: item.slug,
-                            range: item.range,
-                            target: item.title_range.start,
-                        })
-                        .collect(),
+                let document = (!cancelled).then(|| {
+                    OutlineDocument::new(
+                        Some(*revision),
+                        pica_markdown::outline(syntax, text)
+                            .into_iter()
+                            .map(|item| OutlineEntry {
+                                level: item.level,
+                                title: item.title,
+                                slug: item.slug,
+                                range: item.range,
+                                target: item.title_range.start,
+                            })
+                            .collect(),
+                    )
                 });
                 OutlineRun {
                     generation: self.generation,
@@ -311,19 +325,21 @@ impl OutlineTask {
                 let document = index
                     .as_ref()
                     .and_then(|index| index.document(&self.path))
-                    .map(|document| OutlineDocument {
-                        revision: document.revision(),
-                        entries: document
-                            .outline()
-                            .iter()
-                            .map(|item| OutlineEntry {
-                                level: item.level,
-                                title: item.title.clone(),
-                                slug: item.slug.clone(),
-                                range: item.range.clone(),
-                                target: item.title_range.start,
-                            })
-                            .collect(),
+                    .map(|document| {
+                        OutlineDocument::new(
+                            document.revision(),
+                            document
+                                .outline()
+                                .iter()
+                                .map(|item| OutlineEntry {
+                                    level: item.level,
+                                    title: item.title.clone(),
+                                    slug: item.slug.clone(),
+                                    range: item.range.clone(),
+                                    target: item.title_range.start,
+                                })
+                                .collect(),
+                        )
                     });
                 OutlineRun {
                     generation: self.generation,
@@ -353,9 +369,27 @@ pub struct OutlineRun {
 pub struct OutlineDocument {
     revision: Option<Revision>,
     entries: Vec<OutlineEntry>,
+    rows_signature: u64,
 }
 
 impl OutlineDocument {
+    fn new(revision: Option<Revision>, entries: Vec<OutlineEntry>) -> Self {
+        use std::hash::{Hash as _, Hasher as _};
+        // Compute the row signature once on the outline worker. Body edits only shift ranges,
+        // which are resolved against the live document when a row is clicked.
+        let mut rows = std::collections::hash_map::DefaultHasher::new();
+        for entry in &entries {
+            entry.level.hash(&mut rows);
+            entry.title.hash(&mut rows);
+            entry.slug.hash(&mut rows);
+        }
+        Self {
+            revision,
+            entries,
+            rows_signature: rows.finish(),
+        }
+    }
+
     /// The open-document revision these headings describe.
     #[must_use]
     pub fn revision(&self) -> Option<Revision> {

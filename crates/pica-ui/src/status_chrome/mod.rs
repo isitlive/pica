@@ -94,6 +94,11 @@ pub(super) static ICON_BOT: Icon = Icon {
     view: 16.0,
     body: r#"<rect x="2.5" y="4.5" width="11" height="8" rx="2" stroke="currentColor"/><path d="M8 2V4.5M5.75 8.5H6.25M9.75 8.5H10.25" stroke="currentColor" stroke-linecap="round"/>"#,
 };
+pub(super) static ICON_BELL: Icon = Icon {
+    name: "pica-bell",
+    view: 16.0,
+    body: r#"<path d="M8 2V1.5M4 6a4 4 0 0 1 8 0v1.2c0 1.7.7 2.8 1.6 3.8H2.4C3.3 10 4 8.9 4 7.2V6ZM6.5 13a1.7 1.7 0 0 0 3 0" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"/>"#,
+};
 pub(super) static ICON_INBOX: Icon = Icon {
     name: "pica-inbox",
     view: 16.0,

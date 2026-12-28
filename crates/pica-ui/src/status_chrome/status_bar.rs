@@ -9,10 +9,10 @@ use super::status_bar_controls::{
 };
 use super::task_center::{TaskCenterHost, TaskFilter, task_activity_summary};
 use super::{
-    BADGE_COUNT_CAP, ICON_BOT, ICON_INBOX, ResultAction, STATUS_BAR_HEIGHT, STATUS_BAR_KEY,
-    STATUS_COMPACT_WIDTH, STATUS_NOTICE_KEY, STATUS_PROBLEMS_KEY, STATUS_REVIEW_KEY,
-    STATUS_TASKS_ATTENTION_KEY, STATUS_TASKS_KEY, SaveIndicatorKind, SavedElapsedBucket,
-    save_status_view, small_ghost_button, small_icon_button,
+    BADGE_COUNT_CAP, ICON_BELL, ICON_BOT, ICON_INBOX, ResultAction, STATUS_BAR_HEIGHT,
+    STATUS_BAR_KEY, STATUS_COMPACT_WIDTH, STATUS_NOTICE_KEY, STATUS_PROBLEMS_KEY,
+    STATUS_REVIEW_KEY, STATUS_TASKS_ATTENTION_KEY, STATUS_TASKS_KEY, SaveIndicatorKind,
+    SavedElapsedBucket, save_status_view, small_ghost_button, small_icon_button,
 };
 use crate::i18n::{tr, tr_fmt};
 use crate::theme::WorkbenchTheme;
@@ -419,7 +419,7 @@ fn notice_summary_slot<S: 'static>(
 ) -> El {
     let Some(notice) = notices.prominent() else {
         return row().grow(1.0).min_w(0.0).items_center().child(
-            small_icon_button(&ICON_INBOX, tr("menu.view_notifications"))
+            small_icon_button(&ICON_BELL, tr("menu.view_notifications"))
                 .pressed(notices.is_open())
                 .on_press(move |s: &mut S, tx: &mut Tx| {
                     on_action(s, StatusAction::ToggleNotificationCenter, tx);
