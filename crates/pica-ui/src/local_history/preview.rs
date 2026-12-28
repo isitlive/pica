@@ -38,10 +38,11 @@ struct Blocks(Vec<Range<usize>>);
 impl Blocks {
     fn parse(s: &str) -> Self {
         use pica_markdown::{DialectFlags, SyntaxKind, SyntaxTree};
-        if !["~~~", "```", "$$", "\n    ", "\n\t"]
+        if !["~~~", "```", "$$", "\\[", "\n    ", "\n\t"]
             .iter()
             .any(|marker| s.contains(marker))
             && !s.starts_with("---")
+            && !s.starts_with("+++")
         {
             return Self::default();
         }
@@ -251,6 +252,9 @@ impl LocalHistoryUiState {
     }
 
     pub(crate) fn reveal_focus(&self, tx: &mut Tx) {
+        if self.source_tab == HistorySourceTab::Published {
+            return;
+        }
         let Some(p) = &self.prepared else { return };
         let Some(&row) = p.starts.get(self.focused) else {
             return;

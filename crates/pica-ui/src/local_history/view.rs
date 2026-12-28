@@ -479,7 +479,9 @@ pub(crate) fn local_history_overlay_view(
             )
         } else {
             let snapshot = mode == HistoryDiffMode::Snapshot || same;
-            let raw_snapshot = snapshot && !md;
+            // All compared versions share paragraph row indices, including
+            // plain text. Only an unchanged plain note can use raw chunks.
+            let raw_snapshot = same && !md;
             let count = if raw_snapshot {
                 comparison.chunks.len()
             } else {

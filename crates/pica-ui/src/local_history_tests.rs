@@ -913,16 +913,89 @@ fn review_rejects_ambiguous_grids_and_exposes_invisible_markdown_differences() {
 
 #[test]
 fn blank_lines_inside_a_fence_do_not_turn_literal_source_into_formatted_text() {
-    let before = "~~~markdown\n\n# 示例标题\n\n一行文本。\n\n~~~\n\n正文在这里。\n";
-    let after = before.replace("一行文本。", "**一行文本**。");
+    for before in [
+        "~~~markdown\n\n# 示例标题\n\n一行文本。\n\n~~~\n\n正文在这里。\n",
+        "\\[\n\n# 示例标题\n\n一行文本。\n\n\\]\n\n正文在这里。\n",
+    ] {
+        let after = before.replace("一行文本。", "**一行文本**。");
+        let mut rt = rendered_history(before, &after);
+        assert!(rt.has_text("# 示例标题"));
+        assert!(!rt.has_key("history-fragment-2-format"));
+        rt.click_settle("history-mode-current");
+        assert!(rt.has_text("**一行文本**。"));
+        rt.click_settle("history-mode-inline");
+        rt.click_settle("history-restore-hunk-0");
+        assert_eq!(rt.active_text(), before);
+        assert!(rt.state.undo());
+        assert_eq!(rt.active_text(), after);
+    }
+}
+
+#[test]
+fn snapshot_navigation_in_a_text_file_still_points_to_the_reviewed_paragraph() {
+    let before = format!("first\n\n{0}# middle\n\n{0}", "plain\n\n".repeat(100));
+    let after = before
+        .replace("first", "start")
+        .replace("# middle", "# end");
+    let mut rt = crate::test_support::TestWorkbench::new()
+        .with_file("demo.txt", &after)
+        .boot_strict((1080., 720.), false);
+    rt.with_tx(|s, tx| {
+        crate::workbench_host::open_workspace_path(
+            s,
+            crate::state::MAIN_WINDOW_KEY,
+            "demo.txt",
+            false,
+            tx,
+        )
+        .unwrap()
+    });
+    rt.settle();
+    let id = rt
+        .main_win_mut()
+        .sub
+        .local_history
+        .record("demo.txt", &before, HistoryReason::Saved)
+        .unwrap();
+    rt.with_tx(|s, tx| {
+        crate::workbench_host::open_local_history_dialog(s, crate::state::MAIN_WINDOW_KEY, tx);
+    });
+    rt.settle();
+    rt.click_settle(&format!("history-snap-{id}"));
+    rt.click_settle("history-next");
+    rt.click_settle("history-mode-snapshot");
+    let [_, top, _, height] = rt.element_rect("history-diff-scroll");
+    let row = rt
+        .elements()
+        .into_iter()
+        .find(|e| e.text.as_deref().is_some_and(|t| t.contains("# middle")))
+        .unwrap();
+    assert!(
+        row.rect[1] >= top - 1. && row.rect[1] + row.rect[3] <= top + height + 1.,
+        "middle paragraph at {:?}, viewport {top} + {height}",
+        row.rect
+    );
+    assert_eq!(rt.active_text(), after);
+}
+
+#[test]
+fn shrinking_history_to_the_minimum_window_keeps_the_chosen_change_visible() {
+    let before = "# 渡口\n\n初次出发。\n\n她带了一辆蓝色自行车，沿着窗户慢慢坐下，取出一本书。\n\n## 时刻表\n\n| 船次 | 抵达 |\n| --- | --- |\n| 早班 | 06:15 |\n| 午班 | 12:15 |\n\n不要忘了你的车票。\n";
+    let after = before
+        .replace("初次", "再次")
+        .replace("自行车", "**自行车**")
+        .replace("06:15", "06:20");
     let mut rt = rendered_history(before, &after);
-    assert!(rt.has_text("# 示例标题"));
-    assert!(!rt.has_key("history-fragment-2-format"));
-    rt.click_settle("history-mode-current");
-    assert!(rt.has_text("**一行文本**。"));
-    rt.click_settle("history-mode-inline");
-    rt.click_settle("history-restore-hunk-0");
-    assert_eq!(rt.active_text(), before);
-    assert!(rt.state.undo());
+    rt.click_settle("history-jump-2");
+    for (w, h) in [(640., 600.), (640., 420.), (1080., 720.)] {
+        rt.resize_settled((w, h), 1.);
+        assert!(rt.has_key("history-restore-hunk-2"));
+        let [_, top, _, height] = rt.element_rect("history-diff-scroll");
+        let [_, y, _, ch] = rt.element_rect("history-fragment-4-cell-0-1");
+        assert!(
+            y >= top - 1. && y + ch <= top + height + 1.,
+            "{w}×{h}: cell {y}+{ch} outside {top}+{height}"
+        );
+    }
     assert_eq!(rt.active_text(), after);
 }
