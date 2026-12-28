@@ -1,6 +1,6 @@
 # Pica 桌面版安装、更新与发布
 
-从 [GitHub Releases](https://github.com/isitlive/pica/releases/latest) 下载与你的系统匹配的安装包。[最新版 v1.3.1 说明](releases/v1.3.1.md) · [首版下载表](releases/v1.0.0.md) 列出了各系统的文件和安装步骤。每个包都包含桌面程序、`pica` 命令行工具和离线导出运行时。
+从 [GitHub Releases](https://github.com/isitlive/pica/releases/latest) 下载与你的系统匹配的安装包。[最新版 v1.4.0 说明](releases/v1.4.0.md) · [首版下载表](releases/v1.0.0.md) 列出了各系统的文件和安装步骤。每个包都包含桌面程序、`pica` 命令行工具和离线导出运行时。
 
 ## 构建与发布
 
@@ -52,7 +52,7 @@ Linux 安装脚本只复制到用户明确选择的绝对路径前缀（默认 `
 
 ### Linux
 
-在 Debian 或 Ubuntu 上用系统软件包管理器安装 DEB，也可执行 `sudo apt install ./Pica-1.3.1-linux-amd64.deb`。以相同方式安装新版本。卸载使用 `sudo apt remove pica-desktop`。
+在 Debian 或 Ubuntu 上用系统软件包管理器安装 DEB，也可执行 `sudo apt install ./Pica-1.4.0-linux-amd64.deb`。以相同方式安装新版本。卸载使用 `sudo apt remove pica-desktop`。
 
 其他发行版或用户级安装可使用压缩包。安装脚本先在目标目录准备全部文件，替换失败时回滚此前的文件。升级时使用与原安装相同的路径。
 
@@ -104,4 +104,4 @@ bundle 以 `Alternate` 声明 Markdown、普通文本、音频、视频和普通
 
 ## 验证范围
 
-发布工作流检查原生桌面和 CLI 版本，并用含中文、公式、表格和图片的文档验证导出。macOS 挂载两种 DMG 分别校验应用签名和版本。Windows 验证 MSI 安装、跨版本升级、卸载和便携入口。Linux 验证 DEB、用户级安装、重复安装及故障回滚。对特定桌面环境的首次启动、权限对话框和系统默认应用选择，仍需在相应设备上确认。
+发布工作流检查原生桌面和 CLI 版本，并用含中文、公式、表格和图片的文档验证导出。macOS 挂载 Apple 芯片版 DMG，校验应用签名和版本。Windows 验证 MSI 安装、跨版本升级、卸载和便携入口。Linux 验证 DEB、用户级安装、重复安装及故障回滚。对特定桌面环境的首次启动、权限对话框和系统默认应用选择，仍需在相应设备上确认。
