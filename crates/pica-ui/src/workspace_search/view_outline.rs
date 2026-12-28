@@ -16,6 +16,16 @@ use super::{
     OUTLINE_COUNT_KEY, OUTLINE_KEY, OUTLINE_LIST_KEY, OUTLINE_REFRESH_KEY, OUTLINE_STATUS_KEY,
     outline_entry_key,
 };
+use crate::theme::WorkbenchTheme;
+
+/// Show the heading count once in the outline tab, beside its label.
+pub(crate) fn outline_count(count: usize, theme: WorkbenchTheme) -> El {
+    text(count.to_string())
+        .key(OUTLINE_COUNT_KEY)
+        .font(theme.caption)
+        .color(theme.muted)
+        .a11y_hidden()
+}
 
 /// Optional CST + math rendering context for [`outline_view_with_math`].
 #[derive(Clone, Copy)]
@@ -30,11 +40,13 @@ pub struct OutlineMathContext<'a> {
     pub scale: f32,
 }
 
-/// Like [`outline_view_with_math`], styled with an explicit [`SearchPalette`] and dynamic
+/// Like [`outline_view_with_math`], styled with the applied theme and dynamic
 /// live-host heading resolution so the caller can memoize the outline panel across body-text shifts.
-pub fn outline_view_with_palette_dynamic<S, E>(
+#[allow(clippy::too_many_arguments)]
+pub fn outline_view_with_theme_dynamic<S, E>(
     outline: &Outline,
-    palette: SearchPalette,
+    theme: WorkbenchTheme,
+    current: Option<usize>,
     math_ctx: Option<OutlineMathContext<'_>>,
     refresh: impl Fn(&mut S, &mut Tx) + 'static,
     open: impl Fn(&mut S, OpenRequest, &mut Tx) -> Result<(), E> + 'static,
@@ -45,9 +57,10 @@ where
     S: 'static,
     E: fmt::Display + 'static,
 {
-    outline_view_inner_palette(
+    outline_view_inner_theme(
         outline,
-        palette,
+        theme,
+        current,
         math_ctx,
         refresh,
         open,
@@ -59,9 +72,10 @@ where
 type OutlineResolveAny<S> = Rc<dyn Fn(&S, usize, &Tx) -> Option<OpenRequest>>;
 
 #[allow(clippy::too_many_arguments)]
-fn outline_view_inner_palette<S, E>(
+fn outline_view_inner_theme<S, E>(
     outline: &Outline,
-    palette: SearchPalette,
+    theme: WorkbenchTheme,
+    current: Option<usize>,
     math_ctx: Option<OutlineMathContext<'_>>,
     refresh: impl Fn(&mut S, &mut Tx) + 'static,
     open: impl Fn(&mut S, OpenRequest, &mut Tx) -> Result<(), E> + 'static,
@@ -72,7 +86,7 @@ where
     S: 'static,
     E: fmt::Display + 'static,
 {
-    let theme = crate::theme::WorkbenchTheme::new(palette.dark);
+    let palette = SearchPalette::from_theme(theme);
     let kit = theme.kit();
     let refresh: ScheduleAny<S> = Rc::new(refresh);
     let open: OpenAny<S> = Rc::new(move |state, request, tx| {
@@ -116,33 +130,34 @@ where
             body = body.child(loading(path, palette));
         }
         (Some(_), true, _) => body = body.child(no_headings(palette)),
-        (Some(path), false, _) if count > 64 => {
+        (Some(path), false, _) => {
             let document = std::sync::Arc::clone(&outline.document);
             let path_owned = path.clone();
             let math_owned =
                 math_ctx.map(|m| (m.rope.clone(), m.tree.clone(), m.math.clone(), m.scale));
-            let open_v = Rc::clone(&open);
-            let report_v = Rc::clone(&report);
-            let resolve_v = resolve_entry.as_ref().map(Rc::clone);
-            let entries_sig = {
-                use std::hash::{Hash as _, Hasher as _};
-                let mut h = std::collections::hash_map::DefaultHasher::new();
-                for entry in document.entries() {
-                    entry.level.hash(&mut h);
-                    entry.slug.hash(&mut h);
-                    entry.display_title().hash(&mut h);
-                }
-                h.finish()
-            };
+            // One set of keys for short and long notes. Rune brings the section
+            // into view only when the selection changes, preserving manual scroll.
+            let math_version = math_ctx.map(|m| (m.math.ready_epoch(), m.scale.to_bits()));
             body = col()
                 .key("outline-virtual-rows")
                 .motion(rune::Spring::NONE)
                 .w_full()
-                .virtual_rows_version((path, count, entries_sig))
+                .gap(2.0)
+                .virtual_rows_version((
+                    path,
+                    count,
+                    outline.rows_signature(),
+                    current,
+                    theme.dark,
+                    math_version,
+                ))
+                .virtual_keep_mounted_up_to(64)
+                .reveal_selected(true)
+                .virtual_selected_row(current.map(outline_entry_key).as_deref())
                 .virtual_rows(
                     count,
                     26.0,
-                    |_s: &S, index: usize| std::borrow::Cow::Owned(format!("outline-vrow-{index}")),
+                    |_s: &S, index: usize| std::borrow::Cow::Owned(outline_entry_key(index)),
                     move |_s: &S, index: usize| {
                         let Some(entry) = document.entries().get(index) else {
                             return col().w_full();
@@ -159,58 +174,17 @@ where
                             index,
                             count,
                             entry,
+                            current == Some(index),
                             &path_owned,
-                            palette,
+                            theme,
                             mctx,
-                            Rc::clone(&open_v),
-                            Rc::clone(&report_v),
-                            resolve_v.as_ref().map(Rc::clone),
+                            Rc::clone(&open),
+                            Rc::clone(&report),
+                            resolve_entry.as_ref().map(Rc::clone),
                         )
                     },
                 );
         }
-        (Some(path), false, _) => {
-            for (index, entry) in outline.entries().iter().enumerate() {
-                body = body.child(outline_row(
-                    index,
-                    count,
-                    entry,
-                    path,
-                    palette,
-                    math_ctx,
-                    Rc::clone(&open),
-                    Rc::clone(&report),
-                    resolve_entry.as_ref().map(Rc::clone),
-                ));
-            }
-        }
-    }
-
-    let mut header = row()
-        .w_full()
-        .h(36.0)
-        .px(12.0)
-        .items_center()
-        .justify_between()
-        .gap(6.0)
-        .child(
-            row()
-                .items_center()
-                .gap(6.0)
-                .child(
-                    text(crate::i18n::tr("panels.outline"))
-                        .font(theme.caption_strong)
-                        .color(palette.muted),
-                )
-                .child(
-                    text(format!("{count}"))
-                        .key(OUTLINE_COUNT_KEY)
-                        .font(theme.mono_xs)
-                        .color(palette.muted.alpha(0.62)),
-                ),
-        );
-    if let Some(btn) = retry_button {
-        header = header.child(btn);
     }
 
     let mut panel = col()
@@ -222,7 +196,8 @@ where
         .min_w(0.0)
         .min_h(0.0)
         .fill(palette.canvas)
-        .child(header);
+        .pt(8.0)
+        .children(retry_button);
     if let Some(status) = outline_status(outline) {
         let failed = matches!(outline.phase(), OutlinePhase::Failed(_));
         panel = panel.child(
@@ -266,8 +241,9 @@ fn outline_row<S: 'static>(
     index: usize,
     count: usize,
     entry: &OutlineEntry,
+    current: bool,
     path: &WorkspacePath,
-    palette: SearchPalette,
+    theme: WorkbenchTheme,
     math_ctx: Option<OutlineMathContext<'_>>,
     open: OpenAny<S>,
     report: ReportAny<S>,
@@ -276,85 +252,58 @@ fn outline_row<S: 'static>(
     let fallback_request = OpenRequest::new(path.clone(), Some(entry.caret_range()));
     let indent = f32::from(entry.level.saturating_sub(1)) * 12.0;
     let location = crate::i18n::tr_fmt!("outline.heading_level", level => entry.level);
-    let mut badge_theme = crate::theme::WorkbenchTheme::new(palette.dark);
-    badge_theme.accent = palette.accent;
-    let empty_title = entry.title.trim().is_empty();
-    let (font, ink) = match entry.level {
-        1 => (
-            badge_theme.ui_strong,
-            if empty_title {
-                palette.muted
-            } else {
-                palette.ink
-            },
-        ),
-        2 => (
-            badge_theme.detail,
-            if empty_title {
-                palette.muted
-            } else {
-                palette.ink.alpha(0.86)
-            },
-        ),
-        3 => (
-            TextStyle {
-                size: 11.5,
-                weight: 430.0,
-                ..badge_theme.caption.lh(16.0)
-            },
-            if empty_title {
-                palette.muted
-            } else {
-                palette.ink.alpha(0.76)
-            },
-        ),
-        _ => (
-            TextStyle {
-                size: 11.5,
-                weight: 400.0,
-                ..badge_theme.caption.lh(16.0)
-            },
-            palette.muted,
-        ),
+    // Reuse the exact face and ink used to pre-render heading math. Selection
+    // changes the row and weight without invalidating any equation images.
+    let (size, base_ink) = crate::rich_islands::outline_heading_style(entry.level, theme);
+    let font = TextStyle {
+        size,
+        weight: if current || entry.level == 1 {
+            620.0
+        } else {
+            430.0
+        },
+        ..theme.detail
     };
-
+    let ink = if entry.title.trim().is_empty() {
+        theme.muted
+    } else {
+        base_ink
+    };
     let title_el = build_outline_title(index, entry, font, ink, math_ctx);
-    let clamped_level = entry.level.clamp(1, 6);
-    let (_badge_fill, _badge_border, badge_ink) =
-        badge_theme.heading_badge_colors(clamped_level, false);
-    let level_tag = row()
-        .key(format!("outline-level-{index}"))
-        .w(20.0)
-        .h(16.0)
-        .shrink_by(0.0)
-        .center()
-        .child(
-            text(format!("H{clamped_level}"))
-                .font(badge_theme.mono_xs)
-                .color(badge_ink)
-                .a11y_hidden(),
-        );
 
     row()
-        .key(outline_entry_key(index))
         .role("option")
         .label(format!("{}: {}", entry.display_title(), location))
         .position_in_set(index + 1, count)
+        .focus_selected(current)
+        .a11y_selected(current)
         .focusable(true)
         .w_full()
         .min_w(0.0)
         .min_h(24.0)
-        .pl(8.0 + indent)
-        .pr(10.0)
+        .pl(10.0 + indent)
+        .pr(8.0)
         .py(3.0)
-        .gap(6.0)
+        .fill(if current {
+            theme.active_tab
+        } else {
+            Color::TRANSPARENT
+        })
+        .border_sides(
+            [0., 0., 0., 2.],
+            if current {
+                theme.accent
+            } else {
+                Color::TRANSPARENT
+            },
+        )
         .items_center()
         .radius(5.0)
         .clip_rounded(5.0)
         .cursor(Cursor::Pointer)
-        .hover(palette.hover)
-        .press(palette.active)
-        .focus_ring(1.5, 1.0, palette.accent)
+        .hover(theme.hover)
+        .press(theme.active_tab)
+        .focus_ring(1.5, 1.0, theme.accent)
         .on_press(move |host: &mut S, tx: &mut Tx| {
             let req = resolve_entry
                 .as_ref()
@@ -362,7 +311,6 @@ fn outline_row<S: 'static>(
                 .unwrap_or_else(|| fallback_request.clone());
             activate(host, req, &open, &report, tx);
         })
-        .child(level_tag)
         .child(title_el)
 }
 
@@ -527,9 +475,10 @@ where
     S: 'static,
     E: fmt::Display + 'static,
 {
-    outline_view_inner_palette(
+    outline_view_inner_theme(
         outline,
-        SearchPalette::new(dark),
+        WorkbenchTheme::new(dark),
+        None,
         math_ctx,
         refresh,
         move |s, request, tx| open(s, request, tx).map(drop),

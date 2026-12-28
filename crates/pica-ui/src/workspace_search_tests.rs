@@ -381,9 +381,14 @@ fn view_app(state: &ViewApp, cx: &mut Cx<ViewApp>) -> El {
             |state, message, _tx| state.reported = Some(message),
         )))
         .child(
-            el().key("outline-host")
+            rune::col()
+                .key("outline-host")
                 .w(330.0)
                 .h_full()
+                .child(outline_count(
+                    state.outline.entries().len(),
+                    crate::theme::WorkbenchTheme::new(cx.system_dark()),
+                ))
                 .child(outline_view(
                     &state.outline,
                     cx.system_dark(),

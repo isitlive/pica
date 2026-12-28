@@ -182,18 +182,6 @@ pub(crate) fn applied_typography(state: &impl WorkbenchRead) -> TypographySettin
         .with_applied(|settings| settings.typography.clone())
 }
 
-/// The applied theme preference, for surfaces with their own palettes that
-/// still honor the light/dark choice (the search and outline panels).
-#[must_use]
-pub(crate) fn applied_theme_preference(state: &impl WorkbenchRead) -> ThemeSetting {
-    env_theme_override().unwrap_or_else(|| {
-        state
-            .window()
-            .settings_panel
-            .with_applied(|settings| settings.appearance.theme)
-    })
-}
-
 /// Close the singleton tab as well as the settings panel. Otherwise the dock
 /// can still target Settings after the editor has regained focus.
 pub(crate) fn close_settings(state: &mut WorkbenchState, key: &str, tx: &mut rune::Tx) {

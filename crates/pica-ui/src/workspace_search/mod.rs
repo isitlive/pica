@@ -113,7 +113,8 @@ pub use self::search::{
     WorkspaceSearch, group_search_results,
 };
 #[allow(unused_imports)]
-pub use self::view_outline::{OutlineMathContext, outline_view_with_palette_dynamic};
+pub(crate) use self::view_outline::outline_count;
+pub use self::view_outline::{OutlineMathContext, outline_view_with_theme_dynamic};
 #[cfg(test)]
 #[allow(unused_imports)]
 pub use self::view_outline::{outline_view, outline_view_with_math};
