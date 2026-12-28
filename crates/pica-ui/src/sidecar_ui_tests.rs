@@ -664,9 +664,7 @@ fn bilingual_light_dark_and_narrow_layout_audit_with_comments_and_table_overlays
         poll_workbench(&mut rt);
 
         if w < crate::workbench_chrome::OUTLINE_INSPECTOR_MIN_VIEWPORT {
-            rt.click_settle(crate::window::INSPECTOR_TOGGLE_KEY);
-            rt.press_key(rune::Key::Text("workbench.toggle_comments".into()));
-            rt.press_key(rune::Key::Enter);
+            dispatch_effect(&mut rt, CommandEffect::ToggleComments);
         } else {
             rt.click_frame(COMMENTS_TOGGLE_KEY);
         }

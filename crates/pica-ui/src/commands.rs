@@ -51,6 +51,8 @@ pub const WORKSPACE_ONLY_REASON: &str = "Available only in Workspace mode.";
 pub const MARKDOWN_ONLY_REASON: &str = "Available only on Markdown documents.";
 /// Why mutating commands are unavailable while the active pane is read-only.
 pub const READ_ONLY_REASON: &str = "Not available in read-only mode.";
+/// Why code-language commands are unavailable outside a fenced code block.
+pub const NO_CODE_BLOCK_REASON: &str = "Place the cursor inside a fenced code block first.";
 
 /// Host work requested by the palette instead of performed by it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -87,8 +89,6 @@ pub enum CommandEffect {
     ReopenClosedTab,
     /// Toggle sidebar collapse.
     ToggleSidebar,
-    /// Toggle the persistent right Actions sidebar (#542).
-    ToggleActionsPanel,
     /// Toggle the right Outline inspector tab.
     ToggleOutline,
     /// Toggle distraction-free focus writing mode.
@@ -129,8 +129,6 @@ pub enum CommandEffect {
     ZoomReset,
     /// Restore keyboard focus to the originating surface after canceling an overlay (#542).
     RestoreFocus,
-    /// Browse the active document's folder explicitly in Gallery mode (#543).
-    BrowseCurrentFolderGallery,
     /// Toggle the Notification Center popover.
     ToggleNotifications,
     /// Open the Folder Browser view.
@@ -327,7 +325,6 @@ registry![
     FocusNextPane: "pane.focus_next", "Focus next pane", "切换分屏 next pane", ("⌥⌘→", "Ctrl+Alt+Right"), Some("menu.focus_next_pane"), 0, None, Some(CommandEffect::FocusNextPane);
     ReopenClosedTab: "tab.reopen_closed", "Reopen closed tab", "恢复标签 reopen tab", ("⇧⌘T", "Ctrl+Shift+T"), Some("menu.reopen_closed_tab"), NO_DOC, None, Some(CommandEffect::ReopenClosedTab);
     ToggleSidebar: "workbench.toggle_sidebar", "Toggle sidebar", "侧边栏 sidebar", ("⇧⌘B", "Ctrl+Shift+B"), Some("menu.toggle_sidebar"), WS_ONLY | NO_DOC, None, Some(CommandEffect::ToggleSidebar);
-    ToggleActionsPanel: wb_actions::TOGGLE_ACTIONS_PANEL_ID, "Toggle actions sidebar", "操作栏 右栏 面板 actions sidebar inspector", ("⌥⌘K", "Ctrl+Alt+K"), Some("menu.toggle_actions_panel"), WS_ONLY | NO_DOC, None, Some(CommandEffect::ToggleActionsPanel);
     ToggleOutline: wb_actions::TOGGLE_OUTLINE_ID, "Toggle outline", "大纲 目录 标题 outline toc", ("⌥⌘O", "Ctrl+Alt+O"), Some("menu.toggle_outline"), NO_DOC, None, Some(CommandEffect::ToggleOutline);
     FocusWriting: "workbench.focus_writing", "Focus writing", "专注写作 沉浸 无打扰 focus zen writing", ("", ""), Some("menu.focus_writing"), WS_ONLY, None, Some(CommandEffect::FocusWriting);
     ShowLauncher: "workbench.show_launcher", "Open launcher", "启动台 切换工作区 launcher welcome switch workspace", ("", ""), Some("menu.show_launcher"), NO_WS | NO_DOC, None, Some(CommandEffect::ShowLauncher);
@@ -347,7 +344,6 @@ registry![
     ZoomIn: "view.zoom_in", "Zoom in", "放大 zoom in", ("⌘+", "Ctrl++"), Some("menu.zoom_in"), NO_WS | NO_DOC, None, Some(CommandEffect::ZoomIn);
     ZoomOut: "view.zoom_out", "Zoom out", "缩小 zoom out", ("⌘-", "Ctrl+-"), Some("menu.zoom_out"), NO_WS | NO_DOC, None, Some(CommandEffect::ZoomOut);
     ZoomReset: "view.zoom_reset", "Actual size", "重置缩放 实际大小 zoom reset", ("⌘0", "Ctrl+0"), Some("menu.actual_size"), NO_WS | NO_DOC, None, Some(CommandEffect::ZoomReset);
-    BrowseCurrentFolderGallery: "workbench.browse_current_gallery", "Browse current folder in gallery", "画廊 当前目录 文件夹卡片 gallery current folder", ("", ""), Some("files.browse_current_gallery"), WS_ONLY | NO_DOC, None, Some(CommandEffect::BrowseCurrentFolderGallery);
     ToggleComments: wb_actions::TOGGLE_COMMENTS_ID, "Toggle comments", "批注 评论 侧栏 comments sidebar", ("", ""), Some("menu.toggle_comments"), NO_DOC, None, Some(CommandEffect::ToggleComments);
     AddComment: wb_actions::ADD_COMMENT_ID, "Add comment", "添加批注 新建批注 评论 add comment annotate", ("⇧⌘M", "Ctrl+Shift+M"), Some("menu.add_comment"), MD_ONLY, None, Some(CommandEffect::AddComment);
     ToggleSectionFold: wb_actions::TOGGLE_SECTION_FOLD_ID, "Toggle section fold", "折叠小节 展开小节 收起 toggle section fold collapse expand", ("⌥⌘/", "Ctrl+Alt+/"), Some("menu.toggle_section_fold"), MD_ONLY, None, Some(CommandEffect::ToggleSectionFold);
@@ -522,7 +518,7 @@ pub fn availability(state: &impl WorkbenchRead, command: CommandId) -> Result<()
         .is_none_or(pica_workspace::WorkspacePath::is_markdown);
     let doc_and_pane = active_id.and_then(|id| state.document_and_pane(id));
     let is_read_only = doc_and_pane.is_some_and(|(_, pane)| pane.projection().is_read_only());
-    let Some((document, _)) = doc_and_pane else {
+    let Some((document, pane)) = doc_and_pane else {
         if meta.flags & NO_DOC != 0 {
             return Ok(());
         }
@@ -548,6 +544,11 @@ pub fn availability(state: &impl WorkbenchRead, command: CommandId) -> Result<()
     match command {
         CommandId::Undo if !document.can_undo() => Err(NOTHING_TO_UNDO_REASON),
         CommandId::Redo if !document.can_redo() => Err(NOTHING_TO_REDO_REASON),
+        CommandId::SetCodeBlockLanguage
+            if crate::workbench_host::fenced_code_block_at_caret(document, pane).is_none() =>
+        {
+            Err(NO_CODE_BLOCK_REASON)
+        }
         _ => Ok(()),
     }
 }
@@ -620,7 +621,13 @@ pub(crate) fn execute_in<S: WindowHost>(
                 CommandId::ToggleBlockquote => ignore(window.toggle_blockquote()),
                 CommandId::InsertTable => ignore(window.insert_table(2, 3)),
                 CommandId::InsertCodeBlock => ignore(window.insert_code_block("")),
-                CommandId::InsertMathBlock => ignore(window.insert_math_block()),
+                CommandId::InsertMathBlock => {
+                    if window.insert_math_block()
+                        && window.projection() == Some(ProjectionPolicy::LiveWysiwyg)
+                    {
+                        let _ = crate::rich_editor::open_rich_editor_at_caret(window, tx);
+                    }
+                }
                 CommandId::InsertHorizontalRule => ignore(window.insert_horizontal_rule()),
                 _ => {}
             }

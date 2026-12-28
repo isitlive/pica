@@ -173,20 +173,37 @@ pub(super) fn titlebar(
             row().key("titlebar-studio-spacer")
         } else if prefs || tool || window.is_search_open() {
             crate::window::command_palette_button(state, compact_titlebar, theme).shrink_by(0.0)
-        } else if writing {
-            crate::workbench_chrome::actions::toggle(state, window, window_key, theme)
-                .shrink_by(0.0)
+        } else if writing && crate::workbench_chrome::actions::focused(window) {
+            let wk_leave = window_key.clone();
+            let leave_lbl = crate::i18n::tr("desk.leave_focus");
+            crate::ui_kit::button_base(
+                crate::window::INSPECTOR_TOGGLE_KEY,
+                leave_lbl.clone(),
+                theme,
+            )
+            .preserve_focus_on_press(true)
+            .h(28.0)
+            .px(10.0)
+            .items_center()
+            .radius(6.0)
+            .hover(theme.hover)
+            .on_press(wk_leave.on_win(|w| w.focus_writing = false))
+            .child(text(leave_lbl).font(theme.detail).color(theme.ink))
+            .shrink_by(0.0)
         } else {
             let comments_open = inspector_open
                 && window_view.window.right_inspector_tab
                     == crate::state::RightInspectorTab::Comments;
+            let outline_open = inspector_open
+                && window_view.window.right_inspector_tab
+                    == crate::state::RightInspectorTab::Outline;
             let open_comments_count = window_view
                 .window
                 .sub
                 .sidecar
                 .active()
                 .map_or(0, crate::sidecar_host::ActiveDocSidecar::open_comment_count);
-            let mut tr_row = row()
+            row()
                 .key("titlebar-window-tools")
                 .shrink_by(0.0)
                 .gap(4.0)
@@ -195,21 +212,13 @@ pub(super) fn titlebar(
                     state,
                     compact_titlebar,
                     theme,
-                ));
-            if window_view.window.sub.session_mode.is_workspace() {
-                tr_row = tr_row.child(crate::window::new_window_button(theme));
-            }
-            if !inspector_open {
-                tr_row = tr_row.child(crate::window::comments_inspector_button(
+                ))
+                .child(crate::window::comments_inspector_button(
                     comments_open,
                     open_comments_count,
                     theme,
-                ));
-            }
-            tr_row.child(crate::window::outline_inspector_button(
-                inspector_open,
-                theme,
-            ))
+                ))
+                .child(crate::window::outline_inspector_button(outline_open, theme))
         })
         .build(&kit)
 }

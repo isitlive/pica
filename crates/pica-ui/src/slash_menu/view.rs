@@ -118,11 +118,16 @@ pub(crate) fn mount_slash_menu_popover(
                 })
                 .hover(theme.hover)
                 .on_press(wk_click.on_tx(move |s: &mut WorkbenchState, k: &str, tx| {
-                    let _ = s.route(k, |w| {
-                        if execute_command(w, cmd_id) {
-                            tx.instant();
-                        }
-                    });
+                    let outcome = s
+                        .route(k, |w| {
+                            let outcome = execute_command(w, cmd_id, tx);
+                            if outcome != super::SlashOutcome::None {
+                                tx.instant();
+                            }
+                            outcome
+                        })
+                        .unwrap_or(super::SlashOutcome::None);
+                    super::finish_slash_outcome(s, k, outcome, tx);
                 }))
                 .child(
                     row()

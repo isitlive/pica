@@ -1,23 +1,14 @@
-//! Document-first contextual window chrome. Global command search lives solely
-//! in the centered `CommandPalette` (`Cmd/Ctrl+Shift+P` / `Cmd/Ctrl+K`).
+//! Document-first chrome visibility helpers and command invocation.
+//! Global command search lives solely in the centered `CommandPalette`
+//! (`Cmd/Ctrl+Shift+P` / `Cmd/Ctrl+K`); formatting lives in the selection bar.
 use super::*;
 use crate::commands::{self, CommandId as Cmd};
 use crate::state::{RightInspectorTab as Tab, WindowState};
-#[cfg(test)]
-use crate::view::EDITOR_KEY;
-use pica_workbench::actions::{SHOW_COMMAND_PALETTE_ID, TOGGLE_ACTIONS_PANEL_ID};
-use rune::ScrollSpec;
-use rune_kit::ScrollBar as _;
 
 static LIST: Icon = Icon {
     name: "action-list",
     view: 16.,
     body: r#"<path d="M2 4h12M2 8h9M2 12h6" stroke="currentColor" stroke-linecap="round" stroke-width="1.4"/>"#,
-};
-pub(crate) static COMMENT: Icon = Icon {
-    name: "action-comment",
-    view: 16.,
-    body: r#"<path d="M2 3h12v9H6l-4 2V3Z" stroke="currentColor" stroke-linejoin="round"/>"#,
 };
 
 pub(crate) fn writing(w: &WindowState) -> bool {
@@ -27,9 +18,11 @@ pub(crate) fn writing(w: &WindowState) -> bool {
         && !w.settings_panel.is_open()
         && matches!(effective_surface(w), ActiveSurface::Document)
 }
+
 pub(crate) fn focused(w: &WindowState) -> bool {
     writing(w) && w.focus_writing
 }
+
 /// These workbench tabs own their commands and share the compact task-page chrome.
 pub(crate) fn tool_tab(surface: &ActiveSurface) -> bool {
     matches!(
@@ -47,6 +40,7 @@ pub(crate) fn activity_visible(w: &WindowState) -> bool {
         && (!w.settings_panel.is_open() || w.settings_panel.show_files)
         && !focused(w)
 }
+
 pub(crate) fn leading(w: &WindowState, wk: &WinKey, sidebar_open: bool, t: WorkbenchTheme) -> El {
     let mut lead = row().items_center().gap(5.).shrink_by(0.);
     if !cfg!(target_os = "macos") {
@@ -84,12 +78,14 @@ pub(crate) fn leading(w: &WindowState, wk: &WinKey, sidebar_open: bool, t: Workb
     }
     lead
 }
+
 pub(crate) fn toggle_menu(w: &mut WindowState) {
     w.focus_writing = false;
     w.menu_expanded = !w.menu_expanded;
     w.sub.open_menu = None;
     w.sub.open_submenu = None;
 }
+
 pub(crate) fn show(w: &mut WindowState, tab: Tab) {
     w.focus_writing = false;
     w.set_search_open(false);
@@ -105,6 +101,7 @@ pub(crate) fn show(w: &mut WindowState, tab: Tab) {
     w.outline_inspector_open = true;
     w.right_inspector_tab = tab;
 }
+
 pub(crate) fn available_commands(s: &WorkbenchState, k: &str) -> commands::Palette {
     let mut palette = commands::Palette::default();
     if let Some(view) = s.view(Some(k)) {
@@ -113,145 +110,13 @@ pub(crate) fn available_commands(s: &WorkbenchState, k: &str) -> commands::Palet
     }
     palette
 }
+
 /// Opens the transient modal Command Palette without mutating Focus Mode or
 /// persistent right-sidebar layout (#542).
 pub(crate) fn invoke(s: &mut WorkbenchState, k: &str, tx: &mut Tx) {
     crate::window::open_command_palette(s, k, tx);
 }
 
-/// Explicitly shows or hides the persistent right Actions sidebar (#542).
-pub(crate) fn toggle_panel(s: &mut WorkbenchState, k: &str, tx: &mut Tx) {
-    let open_palette = {
-        let Some(w) = s.windows.get_mut(k) else {
-            return;
-        };
-        let active = outline_inspector_visible(w) && w.right_inspector_tab == Tab::Actions;
-        if active {
-            w.outline_inspector_open = false;
-            crate::window::shortcuts::restore_surface_focus(w, tx);
-            false
-        } else if writing(w) && document_tools_fit(w) {
-            w.agent_draft = None;
-            show(w, Tab::Actions);
-            false
-        } else {
-            true
-        }
-    };
-    if open_palette {
-        crate::window::open_command_palette(s, k, tx);
-    }
-}
-
-pub(crate) fn toggle(s: &WorkbenchState, w: &WindowState, wk: &WinKey, t: WorkbenchTheme) -> El {
-    let active = outline_inspector_visible(w) && w.right_inspector_tab == Tab::Actions;
-    let shortcut = s.app.keybindings.borrow().label(TOGGLE_ACTIONS_PANEL_ID);
-    let label = if focused(w) {
-        tr("desk.leave_focus")
-    } else {
-        tr("desk.actions")
-    };
-    button_base(crate::window::INSPECTOR_TOGGLE_KEY, label.clone(), t)
-        .preserve_focus_on_press(true)
-        .expanded(active)
-        .h(30.)
-        .gap(7.)
-        .px(10.)
-        .items_center()
-        .radius(6.)
-        .fill(if active {
-            t.accent.alpha(0.10)
-        } else {
-            Color::TRANSPARENT
-        })
-        .hover(t.hover)
-        .on_press(wk.on_tx(move |s, k, tx| {
-            let leave_focus = s.windows.get_mut(k).is_some_and(|w| {
-                if focused(w) {
-                    w.focus_writing = false;
-                    true
-                } else {
-                    false
-                }
-            });
-            if !leave_focus {
-                toggle_panel(s, k, tx);
-            }
-        }))
-        .child(icon(&LIST, 15.).color(if active { t.accent } else { t.muted }))
-        .child(text(label).font(t.ui_strong).color(t.ink))
-        .children(
-            shortcut
-                .filter(|_| w.sub.viewport_width > 1100. && !focused(w))
-                .map(|hint| text(hint).font(t.micro).color(t.muted).a11y_hidden()),
-        )
-}
-
-pub(crate) fn item(
-    key: impl Into<String>,
-    label: String,
-    glyph: &'static Icon,
-    hint: &str,
-    t: WorkbenchTheme,
-) -> El {
-    button_base(key, label.clone(), t)
-        .w_full()
-        .min_w(0.)
-        .h(34.)
-        .px(8.)
-        .gap(9.)
-        .radius(6.)
-        .items_center()
-        .preserve_focus_on_press(true)
-        .hover(t.hover)
-        .child(icon(glyph, 15.).color(t.muted).shrink_by(0.))
-        .child(
-            text(label)
-                .font(t.ui)
-                .color(t.ink)
-                .min_w(0.)
-                .grow(1.)
-                .truncate()
-                .a11y_hidden(),
-        )
-        .children((!hint.is_empty()).then(|| {
-            text(hint)
-                .font(t.micro)
-                .color(t.muted)
-                .shrink_by(0.)
-                .a11y_hidden()
-        }))
-}
-pub(crate) fn comment_item(
-    key: &'static str,
-    host: &WorkbenchState,
-    w: &WindowState,
-    t: WorkbenchTheme,
-) -> El {
-    let label = tr("menu.add_comment");
-    let hint = host
-        .app
-        .keybindings
-        .borrow()
-        .label(Cmd::AddComment.id())
-        .unwrap_or_default();
-    let show = right_inspector_width(w) >= 250. && hint.chars().count() <= 14;
-    let help = if hint.is_empty() {
-        label.clone()
-    } else {
-        format!("{label} ({hint})")
-    };
-    item(key, label, &COMMENT, if show { &hint } else { "" }, t).help(help)
-}
-
-pub(crate) fn group(label: &str, t: WorkbenchTheme) -> El {
-    row()
-        .w_full()
-        .pt(13.)
-        .pb(5.)
-        .px(8.)
-        .child(text(label).font(t.caption_strong).color(t.muted))
-}
 pub(crate) fn run(s: &mut WorkbenchState, k: &str, cmd: Cmd, tx: &mut Tx) {
     if s.view(Some(k))
         .is_none_or(|v| commands::availability(&v, cmd).is_err())
@@ -263,142 +128,3 @@ pub(crate) fn run(s: &mut WorkbenchState, k: &str, cmd: Cmd, tx: &mut Tx) {
         crate::workbench_host::dispatch_command_effect(s, k, effect, tx);
     }
 }
-pub(super) fn panel(
-    host: &WorkbenchState,
-    v: &WindowView<'_>,
-    wk: &WinKey,
-    t: WorkbenchTheme,
-) -> El {
-    let w = v.window;
-    if let Some(form) = super::agent::view(v, wk, t) {
-        return form;
-    }
-    let selected = v
-        .active_document()
-        .and_then(|id| v.document_and_pane(id))
-        .is_some_and(|(_, p)| !p.selections().primary().is_empty());
-    let (object, context) = crate::view::context_controls(host, v, wk, t)
-        .map_or((None, None), |(obj, el)| (obj, Some(el)));
-    let title = if let Some(key) = object {
-        tr(key)
-    } else if selected {
-        tr("desk.selection")
-    } else {
-        tr("desk.document")
-    };
-    let header = row().w_full().items_center().gap(6.).h(36.).pl(3.).child(
-        text(title)
-            .font(t.heading_sm)
-            .color(t.ink)
-            .grow(1.)
-            .min_w(0.)
-            .truncate(),
-    );
-    let panel = col()
-        .key("actions-panel")
-        .w_full()
-        .h_full()
-        .min_w(0.)
-        .min_h(0.)
-        .px(13.)
-        .py(10.)
-        .gap(6.)
-        .child(header);
-
-    let mut body = col()
-        .key("desk-body")
-        .w_full()
-        .min_w(0.)
-        .grow(1.)
-        .min_h(0.)
-        .scroll(ScrollSpec::default());
-
-    if (selected || object.is_some()) && context.is_some() {
-        body = body.children(context);
-    } else {
-        body = body.child(group(&tr("desk.common"), t));
-        if commands::availability(v, Cmd::AddComment).is_ok() {
-            body = body.child(
-                comment_item("desk-comment", host, w, t)
-                    .on_press(wk.on_tx(|s, k, tx| run(s, k, Cmd::AddComment, tx))),
-            );
-        }
-        if commands::availability(v, Cmd::FormatDocument).is_ok()
-            && !v.projection().is_some_and(|p| p.is_read_only())
-        {
-            body = body.child(
-                item(
-                    "format-doc-btn",
-                    tr("desk.format"),
-                    &crate::status_chrome::ICON_PENCIL,
-                    &host
-                        .app
-                        .keybindings
-                        .borrow()
-                        .label(Cmd::FormatDocument.id())
-                        .unwrap_or_default(),
-                    t,
-                )
-                .on_press(wk.on_tx(|s, k, tx| {
-                    format_active_document_with_feedback(s, k, tx);
-                })),
-            );
-        }
-        body = body
-            .child(
-                item(
-                    "history-open-btn",
-                    tr("desk.history"),
-                    &crate::local_history::ICON_HISTORY,
-                    &host
-                        .app
-                        .keybindings
-                        .borrow()
-                        .label(Cmd::LocalHistory.id())
-                        .unwrap_or_default(),
-                    t,
-                )
-                .on_press(wk.on_tx(|s, k, tx| run(s, k, Cmd::LocalHistory, tx))),
-            )
-            .children(context);
-        // Keep document management out of the tools for a specific selection.
-        body = body.child(group("Agent", t));
-        if commands::availability(v, Cmd::OpenReview).is_ok() {
-            let count = host.unified_review_pending_count(w);
-            let hint = if count > 0 {
-                crate::i18n::tr_fmt!("workbench.pending", count => count)
-            } else {
-                String::new()
-            };
-            body = body.child(
-                item("desk-review", tr("desk.review"), &glyphs::CHECK, &hint, t)
-                    .on_press(wk.on_tx(|s, k, tx| run(s, k, Cmd::OpenReview, tx))),
-            );
-        }
-        body = body
-            .child(group(&tr("desk.workspace_tools"), t))
-            .child(
-                item("desk-focus", tr("desk.focus"), &LIST, "", t).on_press(wk.on_win_tx(
-                    |w, tx| {
-                        w.focus_writing = true;
-                        w.menu_expanded = false;
-                        tx.focus(w.active_editor_key(), false);
-                    },
-                )),
-            )
-            .child({
-                let hint = host
-                    .app
-                    .keybindings
-                    .borrow()
-                    .label(SHOW_COMMAND_PALETTE_ID)
-                    .unwrap_or_default();
-                item("desk-all", tr("desk.all"), &LIST, &hint, t)
-                    .on_press(wk.on_tx(crate::window::open_command_palette))
-            });
-    }
-    panel.child(body.scroll_bar(&t.kit()))
-}
-
-#[cfg(test)]
-mod tests;

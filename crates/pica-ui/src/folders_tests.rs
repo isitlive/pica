@@ -35,18 +35,11 @@ fn gallery_and_list_switching_and_keyboard_shortcuts() {
     let mut browser = FolderBrowserState::new(&session);
 
     assert_eq!(browser.mode, FolderViewMode::Gallery);
-    assert_eq!(
-        FolderViewMode::ALL,
-        [FolderViewMode::Gallery, FolderViewMode::List]
-    );
+    assert_eq!(FolderViewMode::ALL, [FolderViewMode::Gallery]);
     assert_eq!(FolderViewMode::from_index(0), Some(FolderViewMode::Gallery));
-    assert_eq!(FolderViewMode::from_index(1), Some(FolderViewMode::List));
-    assert_eq!(FolderViewMode::from_index(2), None);
-
-    assert_eq!(browser.handle_key(&key(Key::Text("2".into()))), None);
-    assert_eq!(browser.mode, FolderViewMode::List);
+    assert_eq!(FolderViewMode::from_index(1), None);
     assert!(!browser.dispatch_key(&key(Key::Text("3".into()))).0);
-    assert_eq!(browser.mode, FolderViewMode::List);
+    assert_eq!(browser.mode, FolderViewMode::Gallery);
     assert_eq!(browser.handle_key(&key(Key::Text("1".into()))), None);
     assert_eq!(browser.mode, FolderViewMode::Gallery);
 
@@ -138,7 +131,7 @@ fn picaignore_include_gitignore_and_disable_rules_apply_identically_across_views
         ["论文.pdf"]
     );
 
-    browser.set_mode(FolderViewMode::List);
+    browser.set_mode(FolderViewMode::Gallery);
     assert_eq!(
         browser
             .entries
@@ -304,7 +297,7 @@ fn remembered_folder_place_round_trips_and_path_rebase() {
     let session = WorkspaceSession::open(dir.path(), WorkspaceConfig::default()).unwrap();
     let mut browser = FolderBrowserState::new(&session);
 
-    browser.set_mode(FolderViewMode::List);
+    browser.set_mode(FolderViewMode::Gallery);
     browser.set_sort(FolderSort::Recent);
     browser.scroll_live.snap(142.5);
     browser.open_folder(&session, "notes");
@@ -326,12 +319,12 @@ fn remembered_folder_place_round_trips_and_path_rebase() {
     assert_eq!(browser.selected_path(), Some("renamed/n.md"));
 
     browser.open_folder(&session, "");
-    assert_eq!(browser.mode, FolderViewMode::List);
+    assert_eq!(browser.mode, FolderViewMode::Gallery);
     assert_eq!(browser.sort, FolderSort::Recent);
     assert_eq!(browser.selected_path(), Some("renamed"));
     assert_eq!(
         browser.take_pending_scroll_restore(),
-        Some((FOLDER_LIST_SCROLL_KEY, 142.5))
+        Some((FOLDER_GALLERY_SCROLL_KEY, 142.5))
     );
 }
 
@@ -367,7 +360,7 @@ fn keyboard_navigation_and_parent_backspace() {
     browser.open_folder(&session, "sub");
     fs::write(dir.path().join("sub/inside.md"), "# Inside").unwrap();
     browser.refresh(&session);
-    browser.set_mode(FolderViewMode::List);
+    browser.set_mode(FolderViewMode::Gallery);
     assert_eq!(
         browser.handle_key(&key(Key::Enter)),
         Some(FolderAction::OpenFile {
@@ -519,16 +512,8 @@ fn headless_rune_runtime_renders_gallery_and_list_and_virtualizes_gallery() {
 
     rt.update(|_, tx| tx.focus(FOLDER_BROWSER_KEY, false));
     rt.frame(1.0 / 60.0);
-    rt.key(key(Key::Text("2".into())));
-    rt.frame(1.0 / 60.0);
-    assert_eq!(rt.state.browser.mode, FolderViewMode::List);
-    assert!(rt.find("folder-list-header").is_some());
-
-    rt.key(key(Key::Text("3".into())));
-    rt.frame(1.0 / 60.0);
-    assert_eq!(rt.state.browser.mode, FolderViewMode::List);
-
     rt.key(key(Key::Text("1".into())));
     rt.frame(1.0 / 60.0);
     assert_eq!(rt.state.browser.mode, FolderViewMode::Gallery);
+    assert!(rt.find("folder-list-header").is_none());
 }

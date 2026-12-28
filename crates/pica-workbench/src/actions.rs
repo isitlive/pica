@@ -46,8 +46,6 @@ pub const PREV_BOOKMARK_ID: &str = "editor.prev_bookmark";
 pub const LIST_BOOKMARKS_ID: &str = "workbench.list_bookmarks";
 /// Stable identifier of the command palette itself.
 pub const SHOW_COMMAND_PALETTE_ID: &str = "workbench.show_command_palette";
-/// Stable identifier of the persistent right Actions sidebar toggle (#542).
-pub const TOGGLE_ACTIONS_PANEL_ID: &str = "workbench.toggle_actions_panel";
 /// Stable identifier for toggling the Outline inspector tab.
 pub const TOGGLE_OUTLINE_ID: &str = "workbench.toggle_outline";
 /// Stable identifier of the workspace search command.

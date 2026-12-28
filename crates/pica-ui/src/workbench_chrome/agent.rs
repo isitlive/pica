@@ -11,103 +11,82 @@ use std::ops::Range;
 pub(crate) struct Draft {
     pub(crate) id: DocumentId,
     tree: pica_markdown::SyntaxId,
-    selection: pica_buffer::Selection,
-    source: Excerpt,
+    source: Range<BufferOffset>,
     rows: Vec<Range<usize>>,
 }
 
 #[derive(Debug, Clone)]
 pub(crate) enum Excerpt {
-    Alt(String),
     Range(Range<BufferOffset>),
 }
 
 impl Draft {
     fn current(&self, v: &WindowView<'_>) -> bool {
         v.active_document() == Some(self.id)
-            && v.document_and_pane(self.id).is_some_and(|(doc, pane)| {
-                doc.syntax().id() == self.tree && pane.selections().primary() == self.selection
-            })
+            && v.document_and_pane(self.id)
+                .is_some_and(|(doc, _)| doc.syntax().id() == self.tree)
     }
 
     fn row_text<'a>(&'a self, text: &'a Rope, idx: usize) -> Option<Cow<'a, str>> {
         let r = self.rows.get(idx)?;
-        match &self.source {
-            Excerpt::Alt(alt) => alt.get(r.clone()).map(Cow::Borrowed),
-            Excerpt::Range(_) => {
-                Some(text.slice(BufferOffset::new(r.start)..BufferOffset::new(r.end)))
-            }
-        }
+        Some(text.slice(BufferOffset::new(r.start)..BufferOffset::new(r.end)))
     }
 
     // Materialize the full selection only on an explicit copy, in one buffer.
     fn prompt(&self, text: &Rope, instruction: &str) -> String {
         let mut out = format!("{instruction}\n\n{}\n", tr("desk.excerpt"));
-        match &self.source {
-            Excerpt::Alt(alt) => out.push_str(alt),
-            Excerpt::Range(range) => {
-                out.reserve_exact(BufferOffset::range_len(range));
-                for part in text.chunks_in_range(range.clone()) {
-                    out.push_str(part);
-                }
-            }
+        out.reserve_exact(BufferOffset::range_len(&self.source));
+        for part in text.chunks_in_range(self.source.clone()) {
+            out.push_str(part);
         }
         out
     }
 }
 
-pub(crate) fn prepare(
-    wk: &WinKey,
+pub(crate) fn open_draft_for_excerpt(
+    s: &mut WorkbenchState,
+    k: &str,
     id: DocumentId,
     revision: pica_buffer::Revision,
     selection: pica_buffer::Selection,
     source: Excerpt,
-    t: WorkbenchTheme,
-) -> El {
-    super::actions::item("agent-prepare", tr("desk.prepare"), &glyphs::COPY, "", t)
-        .help(tr("desk.handoff"))
-        .child(icon(&glyphs::CHEVRON_RIGHT, 12.).color(t.muted))
-        .on_press(wk.on_tx(move |s, k, tx| {
-            let Some(v) = s.view(Some(k)) else {
-                return;
-            };
-            let Some((doc, pane)) = v.document_and_pane(id) else {
-                return;
-            };
-            if v.active_document() != Some(id)
-                || doc.revision() != revision
-                || pane.selections().primary() != selection
-            {
-                return;
-            }
-            let rows = match &source {
-                Excerpt::Alt(alt) => crate::preview_text::chunks(alt),
-                Excerpt::Range(range) => {
-                    crate::preview_text::rope_chunks(doc.text(), range.clone())
-                }
-            };
-            if rows.is_empty() {
-                return;
-            }
-            let draft = Draft {
-                id,
-                tree: doc.syntax().id(),
-                selection,
-                source: source.clone(),
-                rows,
-            };
-            s.with_window_mut(k, |w| {
-                w.agent_instructions.entry(id).or_default();
-                w.agent_draft = Some(draft);
-            });
-            tx.scroll_to_instant("agent-excerpt", 0., 0.);
-            tx.focus_when_shown("agent-instruction", false);
-        }))
+    tx: &mut Tx,
+) {
+    let Some(v) = s.view(Some(k)) else {
+        return;
+    };
+    let Some((doc, pane)) = v.document_and_pane(id) else {
+        return;
+    };
+    if v.active_document() != Some(id)
+        || doc.revision() != revision
+        || pane.selections().primary() != selection
+    {
+        return;
+    }
+    let Excerpt::Range(range) = source;
+    let rows = crate::preview_text::rope_chunks(doc.text(), range.clone());
+    if rows.is_empty() {
+        return;
+    }
+    let draft = Draft {
+        id,
+        tree: doc.syntax().id(),
+        source: range,
+        rows,
+    };
+    s.with_window_mut(k, |w| {
+        w.dismiss_competing_transient_modals(Some(crate::ui_layers::ActiveModalLayer::AgentDraft));
+        w.agent_instructions.entry(id).or_default();
+        w.agent_draft = Some(draft);
+    });
+    tx.scroll_to_instant("agent-excerpt", 0., 0.);
+    tx.focus_when_shown("agent-instruction", false);
 }
 
 fn preview(draft: &Draft, wk: &WinKey, t: WorkbenchTheme, width: f32) -> El {
     let mut hash = DefaultHasher::new();
-    (draft.tree, draft.selection, width.to_bits(), t.dark).hash(&mut hash);
+    (draft.tree, &draft.source, width.to_bits(), t.dark).hash(&mut hash);
     let version = hash.finish();
     let wk = wk.clone();
     crate::diff_ui::virtual_diff_list(
@@ -176,11 +155,37 @@ fn copy(s: &mut WorkbenchState, k: &str, tx: &mut Tx) {
     s.toast_success(k, tr("desk.prompt_copied"), tx);
 }
 
+pub(crate) fn modal_view(v: &WindowView<'_>, wk: &WinKey, t: WorkbenchTheme) -> Option<El> {
+    let body = view(v, wk, t)?;
+    let dismiss = wk.on_win_tx(|w, tx| {
+        w.agent_draft = None;
+        tx.focus(w.active_editor_key(), false);
+    });
+    let modal_w = (v.window.sub.viewport_width - 48.0).clamp(320.0, 520.0);
+    let modal_h = (v.window.sub.viewport_height - 48.0).clamp(320.0, 540.0);
+    let card = crate::theme::frosted_surface(body, t, 10.0)
+        .w(modal_w)
+        .h(modal_h)
+        .on_press(|_: &mut WorkbenchState| {});
+    Some(
+        col()
+            .key("agent-draft-overlay")
+            .role("dialog")
+            .label(tr("desk.excerpt_title"))
+            .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+            .center()
+            .fill(Color::BLACK.alpha(if t.dark { 0.45 } else { 0.25 }))
+            .modal(true, |_: &mut WorkbenchState| {})
+            .on_press(dismiss)
+            .child(card),
+    )
+}
+
 pub(super) fn view(v: &WindowView<'_>, wk: &WinKey, t: WorkbenchTheme) -> Option<El> {
     let draft = v.window.agent_draft.as_ref().filter(|d| d.current(v))?;
     let id = draft.id;
     let instruction = v.window.agent_instructions.get(&id)?;
-    let width = right_inspector_width(v.window);
+    let width = (v.window.sub.viewport_width - 48.0).clamp(320.0, 520.0) - 28.0;
     let input = rune::text_input(instruction, t.ui)
         .key("agent-instruction")
         .role("textbox")

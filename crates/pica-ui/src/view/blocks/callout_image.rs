@@ -19,9 +19,8 @@ pub(super) fn wrap_image_object_card(
         .state
         .window
         .sub
-        .rich_editor
-        .active_range_for(ctx.id)
-        .is_some_and(|r| r.start < embed.node_range.end && r.end > embed.node_range.start);
+        .image_props_popover()
+        .is_some_and(|p| p.doc_id == ctx.id && p.replace_range == embed.node_range);
     let node_start = embed.node_range.start;
     let can_edit = !ctx.policy.is_read_only();
     let raw_md = ctx
@@ -33,7 +32,10 @@ pub(super) fn wrap_image_object_card(
     let dest_copy_img = embed.destination.clone();
     let dest_export = embed.destination.clone();
     let doc_path_export = ctx.doc_path.cloned();
+    let anchor_edit = box_key.clone();
+    let anchor_dbl = box_key.clone();
     let wk_edit = ctx.wk.clone();
+    let wk_dbl = ctx.wk.clone();
     let wk_copy_img = ctx.wk.clone();
     let wk_copy = ctx.wk.clone();
     let wk_export = ctx.wk.clone();
@@ -48,7 +50,14 @@ pub(super) fn wrap_image_object_card(
             export_tip: crate::i18n::tr("editor.export_image"),
             on_edit: can_edit.then(|| {
                 wk_edit.on_tx(move |s, k, tx| {
-                    let _ = crate::rich_editor::open_rich_editor_at(s, k, blk_idx, node_start, tx);
+                    let _ = crate::image_popover::open_image_props_popover(
+                        s,
+                        k,
+                        blk_idx,
+                        node_start,
+                        anchor_edit.clone(),
+                        tx,
+                    );
                 })
             }),
             on_copy: Some(wk_copy.on_tx(move |s, k, tx| {
@@ -110,6 +119,18 @@ pub(super) fn wrap_image_object_card(
             ctx.theme.accent.alpha(0.08)
         } else {
             Color::TRANSPARENT
+        })
+        .on_double_press(move |s: &mut WorkbenchState, tx: &mut rune::Tx| {
+            if can_edit {
+                let _ = crate::image_popover::open_image_props_popover(
+                    s,
+                    &wk_dbl,
+                    blk_idx,
+                    node_start,
+                    anchor_dbl.clone(),
+                    tx,
+                );
+            }
         });
     if selected || edit_active {
         box_el = box_el.border(1.0, ctx.theme.accent.alpha(0.55));

@@ -1,4 +1,4 @@
-//! Z-axis in-app floating sheet UI for editing Math, Mermaid, Code, and Image blocks.
+//! Z-axis in-app floating sheet UI for editing Math and Mermaid blocks.
 //!
 //! Follows `#583` UI prohibitions: single calm sheet surface, crisp 1px hairlines,
 //! zero nested decorative cards, zero glow/glassmorphism noise, and draft-only
@@ -11,15 +11,11 @@ use crate::i18n::tr;
 use crate::rich_islands::math::block_math_preview_immediate;
 use crate::state::{WinKey, WindowView, WorkbenchState};
 use crate::theme::WorkbenchTheme;
-use crate::view::blocks::object_toolbar::{
-    ICON_COPY_IMAGE, ICON_EDIT_PEN, ICON_EXPORT_FILE, rich_icon_button,
-};
+use crate::view::blocks::object_toolbar::{ICON_EDIT_PEN, ICON_EXPORT_FILE, rich_icon_button};
 
-use super::code_view::build_code_body;
-use super::image_view::build_image_body;
 use super::{
     RichBlockDraft, RichDraftKind, apply_and_save_rich_editor, apply_rich_editor_draft,
-    copy_rich_editor_draft, copy_rich_editor_image, dismiss_rich_editor, export_rich_editor_draft,
+    copy_rich_editor_draft, dismiss_rich_editor, export_rich_editor_draft,
     force_discard_rich_editor, keep_editing_rich_editor, request_dismiss_rich_editor,
 };
 
@@ -43,7 +39,6 @@ pub(crate) fn mount_rich_block_editor_overlay(
     let dirty = draft.is_dirty();
     let confirming_discard = dirty && window_view.window.sub.rich_editor.confirming_discard;
     let pending_preview = draft.is_preview_pending();
-    let fixed_sheet_h = !matches!(draft.kind, RichDraftKind::Image(_));
 
     let header = build_header(draft, wk, dirty, pending_preview, theme);
     let discard_bar = confirming_discard.then(|| build_discard_confirm_bar(wk, theme));
@@ -65,16 +60,14 @@ pub(crate) fn mount_rich_block_editor_overlay(
 
     let wk_key = wk.clone();
     let wk_esc = wk.clone();
-    let mut dialog = col()
+    let dialog = col()
         .key("rich-editor-dialog")
         .role("dialog")
         .label(draft.title())
         .w(sheet_w)
         .max_w(sheet_w)
+        .h(sheet_max_h)
         .max_h(sheet_max_h);
-    if fixed_sheet_h {
-        dialog = dialog.h(sheet_max_h);
-    }
     let dialog = dialog
         .radius(10.0)
         .clip_rounded(10.0)
@@ -217,34 +210,23 @@ fn build_header(
         );
     }
 
-    let export_tip = match &draft.kind {
-        RichDraftKind::Math { .. } | RichDraftKind::Mermaid { .. } => tr("editor.export_svg"),
-        RichDraftKind::Image(_) => tr("editor.export_image"),
-        RichDraftKind::Code { .. } => tr("editor.export_file"),
-    };
-    let copy_tip = match &draft.kind {
-        RichDraftKind::Image(_) => tr("editor.copy_image_link"),
-        _ => tr("editor.copy_source"),
-    };
+    let export_tip = tr("editor.export_svg");
+    let copy_tip = tr("editor.copy_source");
 
     let wk_copy = wk.clone();
     let wk_export = wk.clone();
     let wk_cancel = wk.clone();
     let wk_apply = wk.clone();
 
-    let mut right = row().items_center().gap(6.0).shrink_by(0.0);
-    if matches!(draft.kind, RichDraftKind::Image(_)) {
-        let wk_copy_img = wk.clone();
-        right = right.child(rich_icon_button(
-            "rich-editor-copy-image".to_owned(),
-            &ICON_COPY_IMAGE,
-            tr("editor.copy_image"),
-            false,
-            theme,
-            wk_copy_img.on_tx(copy_rich_editor_image),
-        ));
-    }
-    right = right
+    let wk_png = wk.clone();
+    let png_name = match draft.kind {
+        RichDraftKind::Math { .. } => format!("formula-{}.png", draft.block_index + 1),
+        RichDraftKind::Mermaid { .. } => format!("diagram-{}.png", draft.block_index + 1),
+    };
+    let right = row()
+        .items_center()
+        .gap(6.0)
+        .shrink_by(0.0)
         .child(rich_icon_button(
             "rich-editor-copy".to_owned(),
             &glyphs::COPY,
@@ -260,18 +242,8 @@ fn build_header(
             false,
             theme,
             wk_export.on_tx(move |s, k, tx| export_rich_editor_draft(s, k, theme, tx)),
-        ));
-
-    if matches!(
-        draft.kind,
-        RichDraftKind::Math { .. } | RichDraftKind::Mermaid { .. }
-    ) {
-        let wk_png = wk.clone();
-        let png_name = match draft.kind {
-            RichDraftKind::Math { .. } => format!("formula-{}.png", draft.block_index + 1),
-            _ => format!("diagram-{}.png", draft.block_index + 1),
-        };
-        right = right.child(
+        ))
+        .child(
             Button::new("PNG")
                 .variant(ButtonVariant::GhostMuted)
                 .control_size(ControlSize::Small)
@@ -286,10 +258,7 @@ fn build_header(
                 .build(&kit)
                 .key("rich-editor-export-png")
                 .help(tr("editor.export_png")),
-        );
-    }
-
-    right = right
+        )
         .child(
             Button::new(tr("editor.rich_editor_cancel"))
                 .variant(ButtonVariant::GhostMuted)
@@ -559,20 +528,5 @@ fn build_body(
                     )
             }
         }
-        RichDraftKind::Code {
-            language, source, ..
-        } => build_code_body(language, source, wk, sheet_w, body_h, theme),
-        RichDraftKind::Image(img) => build_image_body(
-            state,
-            &img.alt,
-            &img.destination,
-            img.size_spec,
-            &img.custom_px,
-            &img.doc_rel,
-            wk,
-            sheet_w,
-            body_h,
-            theme,
-        ),
     }
 }

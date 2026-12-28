@@ -7,6 +7,7 @@ mod heights;
 mod margin_rail;
 mod popovers;
 mod review_bar;
+mod selection_bar;
 mod semantic;
 mod virtualized;
 
@@ -32,6 +33,7 @@ pub(crate) use self::review_bar::{
     REVIEW_CHANGES_POPOVER_KEY, REVIEW_CHANGES_TRIGGER_KEY, build_review_changes_popover_parts,
     should_show_unified_review_bar,
 };
+pub(crate) use self::selection_bar::mount_selection_bar;
 #[allow(unused_imports)]
 pub(super) use self::semantic::semantic_document;
 #[allow(unused_imports)]

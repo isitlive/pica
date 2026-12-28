@@ -50,8 +50,6 @@ pub(crate) enum LocationAction {
     ReturnBack,
     /// Step forward in navigation history (`Go -> Forward`).
     GoForward,
-    /// Open the Folder Browser at the clicked ancestor directory (`""` = root) restoring its remembered view.
-    OpenFolder(String),
     /// Toggle the frosted sibling-switcher dropdown anchored to a folder path (`""` = root).
     ToggleSiblings {
         /// Target workspace-relative directory (`""` = root).
@@ -175,28 +173,33 @@ pub(crate) fn view_with_projection<S: 'static>(
             if !compact {
                 let cb = on_action.clone();
                 let slash_color = theme.muted;
+                let root_key = format!("{pfx}location-crumb-root");
+                let root_anchor = root_key.clone();
                 left = left.child(
-                    button_base(
-                        format!("{pfx}location-crumb-root"),
-                        props.workspace_name.clone(),
-                        theme,
-                    )
-                    .px(5.0)
-                    .py(2.0)
-                    .radius(4.0)
-                    .min_w(0.0)
-                    .shrink()
-                    .on_press(move |s: &mut S, tx: &mut Tx| {
-                        cb(s, LocationAction::OpenFolder(String::new()), tx);
-                    })
-                    .child(
-                        text(&props.workspace_name)
-                            .font(theme.detail)
-                            .color(theme.muted)
-                            .min_w(0.0)
-                            .truncate()
-                            .a11y_hidden(),
-                    ),
+                    button_base(root_key, props.workspace_name.clone(), theme)
+                        .px(5.0)
+                        .py(2.0)
+                        .radius(4.0)
+                        .min_w(0.0)
+                        .shrink()
+                        .on_press(move |s: &mut S, tx: &mut Tx| {
+                            cb(
+                                s,
+                                LocationAction::ToggleSiblings {
+                                    dir: String::new(),
+                                    anchor_key: root_anchor.clone(),
+                                },
+                                tx,
+                            );
+                        })
+                        .child(
+                            text(&props.workspace_name)
+                                .font(theme.detail)
+                                .color(theme.muted)
+                                .min_w(0.0)
+                                .truncate()
+                                .a11y_hidden(),
+                        ),
                 );
                 let mut accum = String::new();
                 for (idx, segment) in dirs.iter().enumerate() {
@@ -206,6 +209,7 @@ pub(crate) fn view_with_projection<S: 'static>(
                     accum.push_str(segment);
                     let folder_path = accum.clone();
                     let crumb_key = format!("{pfx}location-crumb-{idx}");
+                    let crumb_anchor = crumb_key.clone();
                     let cb = on_action.clone();
                     left = left
                         .child(
@@ -223,7 +227,14 @@ pub(crate) fn view_with_projection<S: 'static>(
                                 .min_w(0.0)
                                 .shrink()
                                 .on_press(move |s: &mut S, tx: &mut Tx| {
-                                    cb(s, LocationAction::OpenFolder(folder_path.clone()), tx);
+                                    cb(
+                                        s,
+                                        LocationAction::ToggleSiblings {
+                                            dir: folder_path.clone(),
+                                            anchor_key: crumb_anchor.clone(),
+                                        },
+                                        tx,
+                                    );
                                 })
                                 .child(
                                     text(*segment)

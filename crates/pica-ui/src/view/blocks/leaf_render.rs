@@ -47,21 +47,8 @@ pub(super) fn render_default_leaf(
         };
     }
 
-    let is_locked_live_code = is_live
-        && matches!(leaf.kind, LeafKind::CodeBlock { .. })
-        && (!leaf_revealed
-            || crate::rich_editor::has_closing_code_fence(
-                ctx.document.text().slice(leaf.range.clone()).as_ref(),
-            ));
-    let effective_leaf_revealed = if is_locked_live_code {
-        false
-    } else {
-        leaf_revealed
-    };
-    let inline_tools = is_live
-        && !ctx.state.window.syntax_studio.is_open()
-        && !crate::workbench_chrome::actions::focused(ctx.state.window)
-        && (ctx.policy.is_read_only() || !object_inspector_visible(ctx.state.window));
+    let effective_leaf_revealed = leaf_revealed;
+    let inline_tools = is_live && !ctx.state.window.syntax_studio.is_open();
     let code_lang_picker = if inline_tools
         && !ctx.policy.is_read_only()
         && let LeafKind::CodeBlock { language } = &leaf.kind
@@ -94,43 +81,27 @@ pub(super) fn render_default_leaf(
         None
     };
     let code_rich_actions = if is_live && let LeafKind::CodeBlock { language } = &leaf.kind {
-        let blk_idx = block.index;
-        let target_off = leaf.content_range.start;
-        let edit_active = ctx
-            .state
-            .window
-            .sub
-            .rich_editor
-            .active_range_for(ctx.id)
-            .is_some_and(|r| r.start < leaf.range.end && r.end > leaf.range.start);
         let lang_picker_open = ctx
             .state
             .window
             .sub
             .code_lang_popover()
             .is_some_and(|p| p.doc_id == ctx.id && p.block_index == block.index);
-        let pinned = caret_here || edit_active || lang_picker_open;
-        let can_edit = !ctx.policy.is_read_only();
+        let pinned = caret_here || lang_picker_open;
         let body_export = extract_code_body_text(ctx.document, block.index, leaf);
         let ext = super::object_toolbar::code_language_extension(language.as_deref().unwrap_or(""));
         let export_name = format!("snippet-{}.{ext}", block.index + 1);
-        let wk_edit = ctx.wk.clone();
         let wk_export = ctx.wk.clone();
         let bar = super::object_toolbar::rich_object_icon_bar(
             super::object_toolbar::RichObjectBarSpec {
                 key_stem: format!("{}code-b{}-{}", ctx.key_prefix, block.index, leaf.index),
-                edit_active,
+                edit_active: false,
                 visible_at_rest: pinned,
                 copied: false,
                 edit_tip: crate::i18n::tr("editor.edit_object"),
                 copy_tip: crate::i18n::tr("editor.copy_source"),
                 export_tip: crate::i18n::tr("editor.export_file"),
-                on_edit: can_edit.then(|| {
-                    wk_edit.on_tx(move |s, k, tx| {
-                        let _ =
-                            crate::rich_editor::open_rich_editor_at(s, k, blk_idx, target_off, tx);
-                    })
-                }),
+                on_edit: None::<fn(&mut WorkbenchState, &mut rune::Tx)>,
                 on_copy: None::<fn(&mut WorkbenchState, &mut rune::Tx)>,
                 on_export: Some(wk_export.on_tx(move |_s, k, tx| {
                     crate::native_export::export_text_file(

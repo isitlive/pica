@@ -29,8 +29,8 @@ pub(in crate::workbench_host) use self::session_modes::{
     write_copy_file,
 };
 pub(crate) use self::session_modes::{
-    create_quick_blank_note_in_workspace, dispatch_inbox_action, open_recent_path,
-    open_save_as_dialog, open_single_file_mode, promote_single_file_to_workspace,
+    create_quick_blank_note_in_folder, create_quick_blank_note_in_workspace, dispatch_inbox_action,
+    open_recent_path, open_save_as_dialog, open_single_file_mode, promote_single_file_to_workspace,
     refresh_inbox_panel, scan_workspace_recent_markdown_notes, schedule_empty_stage_recent_notes,
     show_workspace_launcher, start_quick_note, sync_window_title,
 };

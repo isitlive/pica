@@ -35,16 +35,17 @@ pub fn key(state: &mut WorkbenchState, event: &KeyEvent, tx: &mut Tx) -> bool {
         return false;
     }
 
-    if state
+    if let Some(outcome) = state
         .route(&key, |w| {
-            let ok = crate::slash_menu::handle_key_before_editor(w, event, tx);
-            if ok {
+            let outcome = crate::slash_menu::handle_key_before_editor(w, event, tx);
+            if outcome.is_some() {
                 reveal_after_mutation(w, tx);
             }
-            ok
+            outcome
         })
-        .unwrap_or(false)
+        .flatten()
     {
+        crate::slash_menu::finish_slash_outcome(state, &key, outcome, tx);
         return true;
     }
 

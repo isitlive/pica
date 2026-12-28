@@ -8,44 +8,25 @@ use pica_workspace::{EntryKind, TreeEntry, is_importable_media_path};
 
 use crate::i18n::tr;
 
-/// Visual layout mode of the Folder Browser.
+/// Visual layout mode of the Folder Browser (Gallery-only; tree lives in left sidebar).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub(crate) enum FolderViewMode {
     #[default]
     Gallery,
-    List,
 }
 
 impl FolderViewMode {
-    /// All view modes in toolbar order (`1` / `2`).
-    pub(crate) const ALL: [Self; 2] = [Self::Gallery, Self::List];
-
-    /// Zero-based index matching [`Self::ALL`].
-    #[must_use]
-    pub(crate) const fn index(self) -> usize {
-        match self {
-            Self::Gallery => 0,
-            Self::List => 1,
-        }
-    }
+    /// All view modes in order.
+    pub(crate) const ALL: [Self; 1] = [Self::Gallery];
 
     /// Converts a zero-based segment index back to a view mode.
     #[cfg(test)]
     #[must_use]
     pub(crate) const fn from_index(index: usize) -> Option<Self> {
-        match index {
-            0 => Some(Self::Gallery),
-            1 => Some(Self::List),
-            _ => None,
-        }
-    }
-
-    /// Localization key in `ui.yml`.
-    #[must_use]
-    pub(crate) const fn i18n_key(self) -> &'static str {
-        match self {
-            Self::Gallery => "folders.gallery",
-            Self::List => "folders.list",
+        if index == 0 {
+            Some(Self::Gallery)
+        } else {
+            None
         }
     }
 }
@@ -119,19 +100,6 @@ impl FolderEntryKind {
                     Self::Other
                 }
             }
-        }
-    }
-
-    /// Localized human-readable kind name.
-    #[must_use]
-    pub(crate) fn label(self) -> String {
-        match self {
-            Self::Directory => tr("files.folder"),
-            Self::Markdown => tr("files.markdown_file"),
-            Self::Pdf => tr("folders.pdf"),
-            Self::Image => "Image".to_owned(),
-            Self::Media => "Media".to_owned(),
-            Self::Other => tr("folders.file"),
         }
     }
 }

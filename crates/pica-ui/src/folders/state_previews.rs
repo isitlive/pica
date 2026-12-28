@@ -74,7 +74,7 @@ impl FolderBrowserState {
     /// Queues an asynchronous batch of up to 4 missing Markdown/directory
     /// excerpts intersecting `range` via [`rune::task::spawn`] + [`Waker`].
     pub(crate) fn request_previews_for_range(&mut self, range: Range<usize>) {
-        if !self.visible || self.mode == FolderViewMode::List {
+        if !self.visible {
             return;
         }
         let start = range.start.min(self.entries.len());
@@ -175,10 +175,6 @@ impl FolderBrowserState {
         match &event.key {
             Key::Text(s) if s == "1" => {
                 self.set_mode(FolderViewMode::Gallery);
-                (true, None)
-            }
-            Key::Text(s) if s == "2" => {
-                self.set_mode(FolderViewMode::List);
                 (true, None)
             }
             Key::Enter => (true, self.activate_selected()),

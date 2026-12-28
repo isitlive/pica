@@ -1,4 +1,4 @@
-use rune::{Color, Cursor, El, KeyEvent, Tx, col, icon, row, text};
+use rune::{Color, El, KeyEvent, Tx, col, icon, row, text};
 use rune_kit::{Button, ButtonVariant, ControlSize, Kit, glyphs};
 
 use crate::i18n::{self, tr};
@@ -7,11 +7,11 @@ use crate::ui_kit::{Tone, button_base, notice_banner};
 
 use super::excerpt::parent_folder;
 use super::state::FolderBrowserState;
-use super::types::{FolderAction, FolderEntryKind, FolderViewMode, breadcrumb_segments};
-use super::view_items::{empty_folder_view, error_view, gallery_view, list_view};
+use super::types::{FolderAction, FolderEntryKind, breadcrumb_segments};
+use super::view_items::{empty_folder_view, error_view, gallery_view};
 use super::{
     FOLDER_BACK_KEY, FOLDER_BROWSER_KEY, FOLDER_FORWARD_KEY, FOLDER_GITIGNORED_KEY,
-    FOLDER_MODE_SWITCH_KEY, FOLDER_NEW_NOTE_KEY, FOLDER_SORT_KEY, FOLDER_UP_KEY, entry_key,
+    FOLDER_NEW_NOTE_KEY, FOLDER_SORT_KEY, FOLDER_UP_KEY, entry_key,
 };
 
 /// Builds the complete Rune-native Folder Browser view (header + Gallery / List
@@ -58,26 +58,15 @@ pub(crate) fn view_with_nav<S: 'static>(
     } else if browser.entries.is_empty() {
         empty_folder_view(&browser.folder, theme, &kit, on_action.clone())
     } else {
-        match browser.mode {
-            FolderViewMode::Gallery => gallery_view(
-                browser,
-                theme,
-                kit,
-                inner_width,
-                read,
-                write.clone(),
-                on_action.clone(),
-            ),
-            FolderViewMode::List => list_view(
-                browser,
-                theme,
-                kit,
-                inner_width,
-                read,
-                write.clone(),
-                on_action.clone(),
-            ),
-        }
+        gallery_view(
+            browser,
+            theme,
+            kit,
+            inner_width,
+            read,
+            write.clone(),
+            on_action.clone(),
+        )
     };
 
     col()
@@ -305,73 +294,6 @@ fn header_view<S: 'static>(
                 .a11y_hidden(),
         );
 
-    // Pure-tonal borderless segmented switcher (sleek 11.5px, recessed tray + lifted active pill).
-    let mut mode_switch = row()
-        .key(FOLDER_MODE_SWITCH_KEY)
-        .role("radiogroup")
-        .label(tr("folders.title"))
-        .h(26.0)
-        .px(2.0)
-        .py(2.0)
-        .gap(2.0)
-        .items_center()
-        .radius(7.0)
-        .fill(theme.sunken);
-    for mode in FolderViewMode::ALL {
-        let active = browser.mode == mode;
-        let label = tr(mode.i18n_key());
-        let mode_write = write.clone();
-        mode_switch = mode_switch.child(
-            row()
-                .key(format!("folder-mode-{}", mode.index()))
-                .role("radio")
-                .label(label.clone())
-                .checked(active)
-                .focusable(true)
-                .h(22.0)
-                .px(10.0)
-                .center()
-                .radius(5.0)
-                .cursor(Cursor::Pointer)
-                .fill(if active {
-                    if theme.dark {
-                        theme.raised
-                    } else {
-                        theme.paper
-                    }
-                } else {
-                    Color::TRANSPARENT
-                })
-                .hover_fill(if active {
-                    if theme.dark {
-                        theme.raised
-                    } else {
-                        theme.paper
-                    }
-                } else {
-                    theme.hover
-                })
-                .on_press(move |s: &mut S, tx: &mut Tx| {
-                    let fb = mode_write(s);
-                    if fb.set_mode(mode)
-                        && let Some(sel) = fb.selected_path()
-                    {
-                        tx.scroll_into_view(entry_key(sel));
-                    }
-                })
-                .child(
-                    text(label)
-                        .font(if active {
-                            theme.caption_strong
-                        } else {
-                            theme.caption
-                        })
-                        .color(if active { theme.ink } else { theme.muted })
-                        .a11y_hidden(),
-                ),
-        );
-    }
-
     let sort_label = tr(browser.sort.i18n_key());
     let sort_btn = button_base(FOLDER_SORT_KEY, sort_label.clone(), theme)
         .h(26.0)
@@ -426,15 +348,7 @@ fn header_view<S: 'static>(
                         .child(count_text)
                         .child(gitignore_btn),
                 )
-                .child(
-                    row()
-                        .min_w(0.0)
-                        .flex_wrap()
-                        .items_center()
-                        .gap(8.0)
-                        .child(mode_switch)
-                        .child(sort_btn),
-                ),
+                .child(sort_btn),
         );
 
     if let Some(diag) = &browser.rule_diagnostics {

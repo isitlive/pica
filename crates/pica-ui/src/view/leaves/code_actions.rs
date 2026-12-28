@@ -5,56 +5,13 @@ use std::ops::Range;
 use pica_buffer::BufferOffset;
 use pica_markdown::{RedNode, SyntaxKind, cst};
 use pica_workspace::DocumentId;
-use rune::{El, row, text};
+use rune::{El, text};
 
 use super::element::CodeBlockOverlayCtx;
 use crate::state::{WindowHost as _, WindowState, WorkbenchState};
 use crate::theme::WorkbenchTheme;
 use crate::ui_kit::button_base;
 use crate::view::blocks::{BlockControl, DisplayChange};
-
-pub(in crate::view) fn inspector(
-    window: &WindowState,
-    wk: &str,
-    doc: &pica_editor::DocumentSession,
-    id: DocumentId,
-    node: &RedNode,
-    theme: WorkbenchTheme,
-) -> Option<El> {
-    let range = node.range();
-    let idx = doc.syntax().top_level_index_at(range.start)?;
-    let block = doc.syntax().top_level_range(idx)?;
-    let mut actions = row()
-        .key("inspector-code")
-        .w_full()
-        .min_w(0.0)
-        .flex_wrap()
-        .items_center()
-        .gap(4.0);
-    if node.kind() == SyntaxKind::FencedCodeBlock {
-        let rel = range.start.get() - block.start.get();
-        let lang = cst::fenced_code_language(doc.text(), node).unwrap_or_default();
-        actions = actions.child(
-            language_button(
-                format!("code-lang-btn-b{idx}-{rel}"),
-                wk,
-                id,
-                idx,
-                rel,
-                lang,
-                theme,
-            )
-            .min_w(0.0)
-            .shrink(),
-        );
-    }
-    let ov = overlay(window, id, doc.revision(), idx, block.start, &range);
-    Some(
-        actions
-            .child(wrap_button("inspector-", wk, idx, &ov, true, theme))
-            .child(copy_button("inspector-", idx, &ov, true, theme)),
-    )
-}
 
 /// Resolve from the original revision on press. Neither a folded card nor a
 /// memoized header should keep its own copy of the block's source text.

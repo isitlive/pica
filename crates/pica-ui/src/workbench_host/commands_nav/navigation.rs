@@ -462,6 +462,43 @@ pub(crate) fn open_source_text_path(
     )
 }
 
+/// Locates the innermost fenced code block enclosing the pane's primary caret.
+/// Returns `(top_level_block_index, relative_byte_offset, language)`.
+pub(crate) fn fenced_code_block_at_caret(
+    doc: &pica_editor::DocumentSession,
+    pane: &pica_editor::PaneState,
+) -> Option<(usize, usize, String)> {
+    let head = pane.selections().primary().head;
+    let block_index = doc.syntax().top_level_index_at(head)?;
+    let block_node = doc.syntax().top_level_block(block_index)?;
+    let block_start = block_node.range().start.get();
+    let mut cur = block_node;
+    let mut fence_node = None;
+    loop {
+        if cur.kind() == pica_markdown::SyntaxKind::FencedCodeBlock {
+            fence_node = Some(cur.clone());
+        }
+        let next = cur
+            .child_nodes()
+            .find(|c| c.range().start <= head && head <= c.range().end);
+        match next {
+            Some(n) => cur = n,
+            None => break,
+        }
+    }
+    let fence = fence_node?;
+    let rel_offset = fence.range().start.get().saturating_sub(block_start);
+    let current_language = fence
+        .child_nodes()
+        .find(|c| c.kind() == pica_markdown::SyntaxKind::InfoString)
+        .map(|ci| {
+            let raw = doc.text().slice(ci.range());
+            raw.split_whitespace().next().unwrap_or("").to_owned()
+        })
+        .unwrap_or_default();
+    Some((block_index, rel_offset, current_language))
+}
+
 /// Opens the anchored code-block language picker for the fenced code block containing
 /// the active caret (used by Command Palette `editor.code_block.language`).
 pub(crate) fn open_code_lang_popover_at_caret(
@@ -478,34 +515,8 @@ pub(crate) fn open_code_lang_popover_at_caret(
             if pane.projection().is_read_only() {
                 return None;
             }
-            let head = pane.selections().primary().head;
-            let block_index = doc.syntax().top_level_index_at(head)?;
-            let block_node = doc.syntax().top_level_block(block_index)?;
-            let block_start = block_node.range().start.get();
-            let mut cur = block_node;
-            let mut fence_node = None;
-            loop {
-                if cur.kind() == pica_markdown::SyntaxKind::FencedCodeBlock {
-                    fence_node = Some(cur.clone());
-                }
-                let next = cur
-                    .child_nodes()
-                    .find(|c| c.range().start <= head && head <= c.range().end);
-                match next {
-                    Some(n) => cur = n,
-                    None => break,
-                }
-            }
-            let fence = fence_node?;
-            let rel_offset = fence.range().start.get().saturating_sub(block_start);
-            let current_language = fence
-                .child_nodes()
-                .find(|c| c.kind() == pica_markdown::SyntaxKind::InfoString)
-                .map(|ci| {
-                    let raw = doc.text().slice(ci.range());
-                    raw.split_whitespace().next().unwrap_or("").to_owned()
-                })
-                .unwrap_or_default();
+            let (block_index, rel_offset, current_language) =
+                fenced_code_block_at_caret(doc, pane)?;
             Some((doc_id, block_index, rel_offset, current_language))
         })
         .flatten();

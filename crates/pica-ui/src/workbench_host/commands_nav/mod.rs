@@ -9,12 +9,10 @@ mod panel_actions;
 
 pub(crate) use self::bookmarks_fold::{
     dispatch_bookmark_ui_action, resolved_bookmarks_for_doc, toggle_bookmarks_popover,
-    unfold_enclosing_at_offset,
+    toggle_line_bookmark, unfold_enclosing_at_offset,
 };
 #[cfg(test)]
-pub(crate) use self::bookmarks_fold::{
-    step_bookmark, toggle_current_section_fold, toggle_line_bookmark,
-};
+pub(crate) use self::bookmarks_fold::{step_bookmark, toggle_current_section_fold};
 pub(crate) use self::command_effect::dispatch_command_effect;
 pub(crate) use self::menu_dispatch::{dispatch_action_id, dispatch_menu_command};
 pub(crate) use self::menu_snapshot::{
@@ -23,8 +21,9 @@ pub(crate) use self::menu_snapshot::{
 #[cfg(test)]
 pub(in crate::workbench_host) use self::navigation::navigate_to_place;
 pub(crate) use self::navigation::{
-    open_folder_browser_mode, open_source_text_path, open_workspace_path,
-    open_workspace_path_interactive, record_current_nav_place, select_sidebar_tab,
+    fenced_code_block_at_caret, open_folder_browser_mode, open_source_text_path,
+    open_workspace_path, open_workspace_path_interactive, record_current_nav_place,
+    select_sidebar_tab,
 };
 pub(in crate::workbench_host) use self::navigation::{
     open_singleton_surface, open_workspace_path_inner,

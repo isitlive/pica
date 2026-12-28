@@ -61,8 +61,6 @@ pub(crate) enum StudioLaunchTarget {
     Default,
     /// Focus built-in syntax styles in Global scope.
     BuiltinStyles,
-    /// Open a focused style inspector alongside the actual note.
-    DocumentStyle(SyntaxStyleTarget),
     /// Focus custom syntax rules in the given scope.
     CustomRules(StudioScope),
 }

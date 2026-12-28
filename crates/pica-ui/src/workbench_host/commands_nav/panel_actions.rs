@@ -10,7 +10,7 @@ use super::navigation::{
 };
 use crate::dock::ReturnOrigin;
 use crate::feishu_panel::FeishuCommand;
-use crate::files_panel::{CreateKind, FilesAction};
+use crate::files_panel::FilesAction;
 use crate::folders::{FolderAction, FolderViewMode};
 use crate::menus::MenuCommand;
 use crate::pdf_viewer::PdfAction;
@@ -18,9 +18,9 @@ use crate::quick_open::QuickOpenAction;
 use crate::resource_viewer::ResourceAction;
 use crate::state::{WindowHost as _, WorkbenchState};
 use crate::workbench_host::{
-    SidebarTab, dispatch_feishu_command, mark_session_dirty, open_document_then,
-    open_export_for_active, open_heading, open_publish_wizard, rebase_renamed_path,
-    restore_shown_pane_scroll, source_text, start_github_docs_publish, start_site_export,
+    dispatch_feishu_command, mark_session_dirty, open_document_then, open_export_for_active,
+    open_heading, open_publish_wizard, rebase_renamed_path, restore_shown_pane_scroll, source_text,
+    start_github_docs_publish, start_site_export,
 };
 
 /// Dispatches an action emitted by [`crate::files_panel::FilesPanel`].
@@ -209,15 +209,12 @@ pub(crate) fn dispatch_folder_action(
             let dir = (!folder.is_empty())
                 .then(|| state.workspace.resolve(&folder).ok())
                 .flatten();
-            state.with_window_mut(window_key, |window| {
-                window.sub.sidebar_collapsed = false;
-                window.sub.sidebar_tab = SidebarTab::Files;
-                window
-                    .sub
-                    .files_panel
-                    .start_create(CreateKind::MarkdownFile, dir);
-            });
-            tx.focus_when_shown(crate::files_panel::FILES_DIALOG_INPUT_KEY, false);
+            crate::workbench_host::create_quick_blank_note_in_folder(
+                state,
+                window_key,
+                dir.as_ref(),
+                tx,
+            );
         }
         FolderAction::ToggleGitIgnored => {
             state.with_window_ctx(window_key, |ctx| {

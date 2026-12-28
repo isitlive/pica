@@ -1,6 +1,5 @@
 //! Z-axis in-app floating draft editor for atomic rich blocks in Live WYSIWYG mode:
-//! block math (`$$ ... $$`), Mermaid diagrams (```` ```mermaid ````), fenced code
-//! blocks (```` ```lang ````), and standalone images (`![alt](url)` / `<img ...>`).
+//! block math (`$$ ... $$`) and Mermaid diagrams (```` ```mermaid ````).
 //!
 //! Guarantees two strict invariants:
 //! 1. **Zero document reflow**: renders on `ActiveModalLayer::RichBlockEditor`
@@ -11,9 +10,7 @@
 //!    explicitly clicks Apply (`⌘↵`).
 
 pub(crate) mod actions;
-mod code_view;
 pub(crate) mod guard;
-mod image_view;
 mod markdown;
 pub(crate) mod view;
 
@@ -25,42 +22,23 @@ use pica_workspace::DocumentId;
 use rune::{TextEdit, Tx};
 
 use crate::i18n::tr;
-use crate::rich_islands::{ImageSizeSpec, rewrite_image_source_width};
 use crate::state::WorkbenchState;
 
 pub(crate) use self::actions::{
     apply_and_save_rich_editor, copy_image_to_clipboard, copy_rich_editor_draft,
-    copy_rich_editor_image, export_rich_editor_draft, force_discard_rich_editor,
-    keep_editing_rich_editor, request_dismiss_rich_editor,
+    export_rich_editor_draft, force_discard_rich_editor, keep_editing_rich_editor,
+    request_dismiss_rich_editor,
 };
-use self::markdown::{
-    build_draft_at, find_atomic_node_at, format_prefixed_fenced, min_fence_len, rewrite_html_img,
-};
+use self::markdown::{build_draft_at, find_atomic_node_at, format_prefixed_fenced, min_fence_len};
 pub(crate) use self::markdown::{
-    effective_image_size, has_closing_code_fence, has_closing_math_fence,
+    effective_image_size, has_closing_code_fence, has_closing_math_fence, rewrite_html_img,
 };
 
 /// Idle delay (seconds) before re-rendering the Math / Mermaid preview inside
 /// the floating editor after typing pauses, keeping CPU/GPU churn minimal.
 pub(crate) const PREVIEW_DEBOUNCE_SECS: f64 = 0.35;
 
-/// Boxed image draft fields to keep [`RichDraftKind`] compact across variants.
-#[derive(Clone, Debug)]
-pub(crate) struct RichImageDraft {
-    pub(crate) alt: TextEdit,
-    pub(crate) destination: TextEdit,
-    pub(crate) size_spec: Option<ImageSizeSpec>,
-    pub(crate) custom_px: TextEdit,
-    pub(crate) original_alt: String,
-    pub(crate) original_dest: String,
-    pub(crate) original_size: Option<ImageSizeSpec>,
-    pub(crate) original_raw: String,
-    pub(crate) doc_rel: String,
-    pub(crate) is_html: bool,
-}
-
 /// Active draft kind owned by [`RichBlockDraft`].
-#[allow(clippy::large_enum_variant)]
 #[derive(Clone, Debug)]
 pub(crate) enum RichDraftKind {
     Math {
@@ -83,17 +61,6 @@ pub(crate) enum RichDraftKind {
         preview_source: String,
         preview_dirty_since: Option<f64>,
     },
-    Code {
-        language: TextEdit,
-        source: TextEdit,
-        original_lang: String,
-        original_body: String,
-        line_prefix: String,
-        fence_char: char,
-        fence_len: usize,
-        is_fenced: bool,
-    },
-    Image(Box<RichImageDraft>),
 }
 
 /// Active Z-axis floating editor draft session targeting one atomic rich block.
@@ -113,24 +80,10 @@ impl RichBlockDraft {
         match &self.kind {
             RichDraftKind::Math {
                 source, original, ..
-            } => source.text.as_str() != original,
-            RichDraftKind::Mermaid {
+            }
+            | RichDraftKind::Mermaid {
                 source, original, ..
             } => source.text.as_str() != original,
-            RichDraftKind::Code {
-                language,
-                source,
-                original_lang,
-                original_body,
-                ..
-            } => language.text.trim() != original_lang || source.text.as_str() != original_body,
-            RichDraftKind::Image(img) => {
-                let effective_size =
-                    effective_image_size(img.size_spec, img.custom_px.text.as_str());
-                img.alt.text.as_str() != img.original_alt
-                    || img.destination.text.trim() != img.original_dest
-                    || effective_size != img.original_size
-            }
         }
     }
 
@@ -147,7 +100,6 @@ impl RichBlockDraft {
                 preview_source,
                 ..
             } => source.text.as_str() != preview_source.as_str(),
-            RichDraftKind::Code { .. } | RichDraftKind::Image(_) => false,
         }
     }
 
@@ -156,8 +108,6 @@ impl RichBlockDraft {
         match &self.kind {
             RichDraftKind::Math { .. } => tr("editor.rich_editor_math"),
             RichDraftKind::Mermaid { .. } => tr("editor.rich_editor_mermaid"),
-            RichDraftKind::Code { .. } => tr("editor.rich_editor_code"),
-            RichDraftKind::Image(_) => tr("editor.rich_editor_image"),
         }
     }
 
@@ -185,68 +135,15 @@ impl RichBlockDraft {
                 let open = format!("{delim}{info_string}");
                 format_prefixed_fenced(line_prefix, &open, &delim, source.text.as_str())
             }
-            RichDraftKind::Code {
-                language,
-                source,
-                line_prefix,
-                fence_char,
-                fence_len,
-                is_fenced,
-                ..
-            } => {
-                let lang = language.text.trim();
-                if *is_fenced || !lang.is_empty() {
-                    let len = (*fence_len)
-                        .max(3)
-                        .max(min_fence_len(source.text.as_str(), *fence_char));
-                    let delim: String = std::iter::repeat_n(*fence_char, len).collect();
-                    let open = if lang.is_empty() {
-                        delim.clone()
-                    } else {
-                        format!("{delim}{lang}")
-                    };
-                    format_prefixed_fenced(line_prefix, &open, &delim, source.text.as_str())
-                } else {
-                    source
-                        .text
-                        .lines()
-                        .map(|l| format!("{line_prefix}    {l}"))
-                        .collect::<Vec<_>>()
-                        .join("\n")
-                }
-            }
-            RichDraftKind::Image(img) => {
-                let eff_size = effective_image_size(img.size_spec, img.custom_px.text.as_str());
-                let dest = img.destination.text.trim();
-                let alt_clean = img.alt.text.trim();
-                if img.is_html {
-                    let mut rebuilt = rewrite_html_img(&img.original_raw, dest, alt_clean);
-                    if let Some(sized) = rewrite_image_source_width(&rebuilt, eff_size) {
-                        rebuilt = sized;
-                    }
-                    rebuilt
-                } else {
-                    let encoded_dest = if dest.contains(char::is_whitespace)
-                        && !(dest.starts_with('<') && dest.ends_with('>'))
-                    {
-                        format!("<{dest}>")
-                    } else {
-                        dest.to_owned()
-                    };
-                    let base = format!("![{alt_clean}]({encoded_dest})");
-                    rewrite_image_source_width(&base, eff_size).unwrap_or(base)
-                }
-            }
         }
     }
 
     #[must_use]
     pub(crate) fn copy_payload(&self) -> String {
         match &self.kind {
-            RichDraftKind::Math { source, .. }
-            | RichDraftKind::Mermaid { source, .. }
-            | RichDraftKind::Code { source, .. } => source.text.as_str().to_owned(),
-            RichDraftKind::Image(_) => self.build_replacement(),
+            RichDraftKind::Math { source, .. } | RichDraftKind::Mermaid { source, .. } => {
+                source.text.as_str().to_owned()
+            }
         }
     }
 }
@@ -316,7 +213,6 @@ impl RichBlockEditorState {
                 }
                 false
             }
-            RichDraftKind::Code { .. } | RichDraftKind::Image(_) => false,
         }
     }
 }
@@ -399,10 +295,6 @@ pub(crate) fn open_rich_editor_in_window(
     ) else {
         return false;
     };
-    let focus_container = match &draft.kind {
-        RichDraftKind::Image(_) => "rich-editor-img-alt",
-        _ => "rich-editor-source",
-    };
     if !window.sub.rich_editor.is_open() {
         crate::window::shortcuts::capture_overlay_origin(window, tx);
     }
@@ -413,8 +305,40 @@ pub(crate) fn open_rich_editor_in_window(
     window.sub.rich_editor.mermaid_zoom = rune_kit::ZoomPan::new();
     window.sub.rich_editor.confirming_discard = false;
     window.sub.rich_editor.active = Some(draft);
-    tx.focus_when_shown_in(focus_container, "input", false);
+    tx.focus_when_shown_in("rich-editor-source", "input", false);
     true
+}
+
+/// Opens the floating Math / Mermaid editor for the atomic block at the active caret.
+pub(crate) fn open_rich_editor_at_caret(
+    window_view: &mut crate::state::WindowViewMut<'_>,
+    tx: &mut Tx,
+) -> bool {
+    let Some(doc_id) = window_view.window.active_document_id() else {
+        return false;
+    };
+    let Some(pane_id) = window_view.window.active_pane_id(doc_id) else {
+        return false;
+    };
+    let target = window_view.workspace.document(doc_id).and_then(|doc| {
+        let pane = doc.pane(pane_id)?;
+        if pane.projection() != ProjectionPolicy::LiveWysiwyg {
+            return None;
+        }
+        let caret = pane.selections().primary().head;
+        let block_index = doc.syntax().top_level_index_at(caret)?;
+        Some((block_index, caret))
+    });
+    let Some((block_index, caret)) = target else {
+        return false;
+    };
+    open_rich_editor_in_window(
+        window_view.window,
+        window_view.workspace,
+        block_index,
+        caret,
+        tx,
+    )
 }
 
 /// Opens the Z-axis floating draft editor for the atomic rich block containing

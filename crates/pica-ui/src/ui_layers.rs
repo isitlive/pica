@@ -38,6 +38,7 @@ pub(crate) enum ActiveModalLayer {
     FilesDialog,
     SyntaxStudioGuard,
     RichBlockEditor,
+    AgentDraft,
     ExportDrawer,
     QuickOpen,
     CommandPalette,
@@ -53,6 +54,7 @@ pub(crate) enum ActivePopoverLayer {
     CodeLang,
     LocationSiblings,
     Bookmarks,
+    ImageProps,
     Definition,
     Spell,
     QuickFix,
@@ -168,6 +170,9 @@ impl WindowState {
         }
         if keep != Some(ActiveModalLayer::RichBlockEditor) {
             self.sub.rich_editor.cancel();
+        }
+        if keep != Some(ActiveModalLayer::AgentDraft) {
+            self.agent_draft = None;
         }
     }
 }

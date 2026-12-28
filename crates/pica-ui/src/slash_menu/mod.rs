@@ -31,6 +31,7 @@ pub(crate) enum SlashCommandId {
     MathBlock,
     Mermaid,
     CodeBlock,
+    Image,
     TaskList,
     BulletList,
     OrderedList,
@@ -128,6 +129,15 @@ pub(crate) const SLASH_COMMANDS: &[SlashCommandSpec] = &[
         title_zh: "代码块",
         badge: "</>",
         aliases: &["code", "fence", "snippet", "dm", "daima", "代码", "代码块"],
+    },
+    SlashCommandSpec {
+        id: SlashCommandId::Image,
+        title_en: "Image / Media",
+        title_zh: "图片 / 媒体",
+        badge: "▣",
+        aliases: &[
+            "image", "img", "media", "photo", "picture", "tp", "tupian", "图片", "媒体",
+        ],
     },
     SlashCommandSpec {
         id: SlashCommandId::TaskList,
@@ -343,6 +353,15 @@ pub(crate) fn active_query_for(
     Some(query)
 }
 
+/// Outcome of executing a slash command inside [`WindowViewMut`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum SlashOutcome {
+    None,
+    Done,
+    OpenMediaDialog,
+    ToggleBookmark,
+}
+
 /// Intercepts navigation/confirm keys when the slash menu is open and the OS
 /// IME is **not** actively composing. While `composition_text().is_some()`,
 /// always returns `false` so OS IME candidate selection stays 100% uninterrupted.
@@ -350,57 +369,59 @@ pub(crate) fn handle_key_before_editor(
     state: &mut WindowViewMut<'_>,
     event: &KeyEvent,
     tx: &mut Tx,
-) -> bool {
+) -> Option<SlashOutcome> {
     if !state.window.sub.slash_menu.is_open() {
-        return false;
+        return None;
     }
     if state.composition_text().is_some() {
-        return false;
+        return None;
     }
     if event.mods.cmd || event.mods.ctrl || event.mods.alt || event.mods.logo {
-        return false;
+        return None;
     }
     let Some(doc_id) = state.active_document() else {
         state.window.sub.slash_menu.close();
-        return false;
+        return None;
     };
     let query = {
         let Some((doc, pane)) = state.document_and_pane(doc_id) else {
             state.window.sub.slash_menu.close();
-            return false;
+            return None;
         };
         active_query_for(doc, pane, &state.window.sub.slash_menu, None)
     };
     let Some(query) = query else {
         state.window.sub.slash_menu.close();
-        return false;
+        return None;
     };
     let items = filter_commands(&query);
     match event.key {
         Key::Escape => {
             state.window.sub.slash_menu.close();
-            true
+            Some(SlashOutcome::Done)
         }
         Key::Down if !items.is_empty() => {
             let next = (state.window.sub.slash_menu.selected + 1) % items.len();
             state.window.sub.slash_menu.selected = next;
-            true
+            Some(SlashOutcome::Done)
         }
         Key::Up if !items.is_empty() => {
             let cur = state.window.sub.slash_menu.selected.min(items.len() - 1);
             state.window.sub.slash_menu.selected = if cur == 0 { items.len() - 1 } else { cur - 1 };
-            true
+            Some(SlashOutcome::Done)
         }
         Key::Enter | Key::Tab if !items.is_empty() => {
             let idx = state.window.sub.slash_menu.selected.min(items.len() - 1);
             let cmd = items[idx].id;
-            let inserted = execute_command(state, cmd);
-            if inserted {
+            let outcome = execute_command(state, cmd, tx);
+            if outcome != SlashOutcome::None {
                 tx.instant();
+                Some(outcome)
+            } else {
+                None
             }
-            inserted
         }
-        _ => false,
+        _ => None,
     }
 }
 
@@ -491,14 +512,18 @@ pub(crate) fn sync_after_input(state: &mut WindowViewMut<'_>, just_typed_slash: 
 }
 
 /// Replaces `/<query>` with the selected block template in one undoable transaction.
-pub(crate) fn execute_command(state: &mut WindowViewMut<'_>, cmd: SlashCommandId) -> bool {
+pub(crate) fn execute_command(
+    state: &mut WindowViewMut<'_>,
+    cmd: SlashCommandId,
+    tx: &mut Tx,
+) -> SlashOutcome {
     let menu = state.window.sub.slash_menu.clone();
     state.window.sub.slash_menu.close();
     if !menu.is_open() || state.is_read_only() {
-        return false;
+        return SlashOutcome::None;
     }
     let (Some(doc_id), Some(pane_id)) = (menu.doc_id, menu.pane_id) else {
-        return false;
+        return SlashOutcome::None;
     };
     state.ime_cancel();
     let (template, caret_delta) = command_template(cmd);
@@ -516,95 +541,41 @@ pub(crate) fn execute_command(state: &mut WindowViewMut<'_>, cmd: SlashCommandId
         )
     });
     let Some(edit_tx) = tx_opt else {
-        return false;
+        return SlashOutcome::None;
     };
     let ts = crate::state::monotonic_now_timestamp();
     if let Some(doc) = state.workspace.document_mut(doc_id)
         && doc.commit(Some(pane_id), &edit_tx, None, ts).is_ok()
     {
         state.note_document_mutated(doc_id);
-        if cmd == SlashCommandId::Bookmark {
-            toggle_bookmark_at_offset(state, doc_id, menu.slash_offset);
-        }
-        return true;
+        return match cmd {
+            SlashCommandId::Bookmark => SlashOutcome::ToggleBookmark,
+            SlashCommandId::Image => SlashOutcome::OpenMediaDialog,
+            SlashCommandId::MathBlock | SlashCommandId::Mermaid => {
+                let _ = crate::rich_editor::open_rich_editor_at_caret(state, tx);
+                SlashOutcome::Done
+            }
+            _ => SlashOutcome::Done,
+        };
     }
-    false
+    SlashOutcome::None
 }
 
-fn toggle_bookmark_at_offset(
-    state: &mut WindowViewMut<'_>,
-    doc_id: DocumentId,
-    offset: BufferOffset,
+pub(crate) fn finish_slash_outcome(
+    state: &mut crate::state::WorkbenchState,
+    window_key: &str,
+    outcome: SlashOutcome,
+    tx: &mut Tx,
 ) {
-    let Some(doc) = state.workspace.document(doc_id) else {
-        return;
-    };
-    let clamped = BufferOffset::new(offset.get().min(doc.text().len()));
-    let target_line = doc.text().offset_to_point(clamped).row as usize + 1;
-    let use_sidecar = state.window.sub.session_mode.is_workspace()
-        && state.window.sub.sidecar.for_document(doc_id).is_some();
-    let existing = if let Some(sc) = state.window.sub.sidecar.for_document(doc_id) {
-        sc.bookmarks.clone()
-    } else {
-        state
-            .window
-            .sub
-            .doc_ephemeral(doc_id)
-            .map_or_else(Vec::new, |eph| {
-                pica_workspace::resolve_bookmarks(&eph.ephemeral_bookmarks, doc.text())
-            })
-    };
-    let matching_ids: Vec<String> = existing
-        .iter()
-        .filter(|b| b.line == target_line)
-        .map(|b| b.record.id.clone())
-        .collect();
-    if !matching_ids.is_empty() {
-        if use_sidecar && let Some(path) = state.workspace.document_path(doc_id) {
-            let target = crate::sidecar_host::SidecarDocRef {
-                doc_id,
-                doc_rel: path.as_str(),
-                doc,
-            };
-            for id in &matching_ids {
-                let _ = state.window.sub.sidecar.delete_bookmark(target, id);
-            }
-        } else if let Some(eph) = state.window.sub.doc_ephemeral.get_mut(&doc_id) {
-            eph.ephemeral_bookmarks
-                .retain(|b| !matching_ids.iter().any(|id| id == &b.id));
+    match outcome {
+        SlashOutcome::OpenMediaDialog => {
+            crate::workbench_host::open_insert_media_dialog(state, window_key, tx);
         }
-        if state
-            .window
-            .sub
-            .doc_ephemeral(doc_id)
-            .and_then(|e| e.last_bookmark_id.as_deref())
-            .is_some_and(|last| matching_ids.iter().any(|id| id == last))
-        {
-            state.window.sub.doc_ephemeral_mut(doc_id).last_bookmark_id = None;
+        SlashOutcome::ToggleBookmark => {
+            crate::workbench_host::toggle_line_bookmark(state, window_key, None, tx);
         }
-        return;
+        SlashOutcome::None | SlashOutcome::Done => {}
     }
-    let now_ms = pica_workspace::sidecar::now_unix_ms();
-    let seed = format!("{doc_id:?}:{target_line}:{now_ms}");
-    let id = format!("bm-{}", &pica_workspace::sha1_hex(seed.as_bytes())[..12]);
-    let record =
-        pica_workspace::build_line_bookmark_record(id.clone(), target_line, doc.text(), now_ms);
-    if use_sidecar && let Some(path) = state.workspace.document_path(doc_id) {
-        let target = crate::sidecar_host::SidecarDocRef {
-            doc_id,
-            doc_rel: path.as_str(),
-            doc,
-        };
-        let _ = state.window.sub.sidecar.set_bookmark(target, record);
-    } else {
-        state
-            .window
-            .sub
-            .doc_ephemeral_mut(doc_id)
-            .ephemeral_bookmarks
-            .push(record);
-    }
-    state.window.sub.doc_ephemeral_mut(doc_id).last_bookmark_id = Some(id);
 }
 
 fn command_template(cmd: SlashCommandId) -> (String, usize) {
@@ -619,6 +590,7 @@ fn command_template(cmd: SlashCommandId) -> (String, usize) {
         SlashCommandId::MathBlock => ("$$\n\n$$\n".to_owned(), 3),
         SlashCommandId::Mermaid => ("```mermaid\ngraph TD\n    A --> B\n```\n".to_owned(), 11),
         SlashCommandId::CodeBlock => ("```\n\n```\n".to_owned(), 4),
+        SlashCommandId::Image => (String::new(), 0),
         SlashCommandId::TaskList => ("- [ ] ".to_owned(), 6),
         SlashCommandId::BulletList => ("- ".to_owned(), 2),
         SlashCommandId::OrderedList => ("1. ".to_owned(), 3),

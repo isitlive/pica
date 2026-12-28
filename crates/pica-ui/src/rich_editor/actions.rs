@@ -8,7 +8,6 @@ use crate::i18n::tr;
 use crate::rich_islands::{render_math_svg, render_mermaid_svg};
 use crate::state::WorkbenchState;
 use crate::theme::WorkbenchTheme;
-use crate::view::blocks::object_toolbar::code_language_extension;
 
 use super::{RichBlockDraft, RichDraftKind, apply_rich_editor_draft};
 
@@ -58,15 +57,12 @@ pub(crate) fn force_discard_rich_editor(state: &mut WorkbenchState, window_key: 
 /// Dismisses the inline discard confirmation strip and returns keyboard focus
 /// to the active draft input field.
 pub(crate) fn keep_editing_rich_editor(state: &mut WorkbenchState, window_key: &str, tx: &mut Tx) {
-    let container = state.windows.get_mut(window_key).and_then(|w| {
+    let has_active = state.windows.get_mut(window_key).is_some_and(|w| {
         w.sub.rich_editor.confirming_discard = false;
-        w.sub.rich_editor.active.as_ref().map(|d| match &d.kind {
-            RichDraftKind::Image(_) => "rich-editor-img-alt",
-            _ => "rich-editor-source",
-        })
+        w.sub.rich_editor.active.is_some()
     });
-    if let Some(host) = container {
-        tx.focus_when_shown_in(host, "input", false);
+    if has_active {
+        tx.focus_when_shown_in("rich-editor-source", "input", false);
     }
 }
 
@@ -168,24 +164,7 @@ pub(crate) fn copy_image_to_clipboard(
     }
 }
 
-/// Copies the active floating Image editor's image bitmap to the OS clipboard.
-pub(crate) fn copy_rich_editor_image(state: &mut WorkbenchState, window_key: &str, tx: &mut Tx) {
-    let Some((doc_id, dest)) = state
-        .windows
-        .get(window_key)
-        .and_then(|w| w.sub.rich_editor.active.as_ref())
-        .and_then(|d| match &d.kind {
-            RichDraftKind::Image(img) => Some((d.doc_id, img.destination.text.trim().to_owned())),
-            _ => None,
-        })
-    else {
-        return;
-    };
-    let _ = copy_image_to_clipboard(state, window_key, doc_id, &dest, tx);
-}
-
-/// Exports the active floating editor draft as SVG (Math / Mermaid), source file (Code),
-/// or local file copy (Image).
+/// Exports the active floating editor draft as SVG (Math / Mermaid).
 pub(crate) fn export_rich_editor_draft(
     state: &mut WorkbenchState,
     window_key: &str,
@@ -195,8 +174,6 @@ pub(crate) fn export_rich_editor_draft(
     enum ExportJob {
         Math(usize, String),
         Mermaid(usize, String),
-        Code(usize, String, String),
-        Image(DocumentId, String),
     }
     let Some(job) = state
         .windows
@@ -208,12 +185,6 @@ pub(crate) fn export_rich_editor_draft(
                 RichDraftKind::Math { source, .. } => ExportJob::Math(idx, source.text.to_string()),
                 RichDraftKind::Mermaid { source, .. } => {
                     ExportJob::Mermaid(idx, source.text.to_string())
-                }
-                RichDraftKind::Code {
-                    language, source, ..
-                } => ExportJob::Code(idx, language.text.to_string(), source.text.to_string()),
-                RichDraftKind::Image(img) => {
-                    ExportJob::Image(draft.doc_id, img.destination.text.trim().to_owned())
                 }
             }
         })
@@ -239,40 +210,5 @@ pub(crate) fn export_rich_editor_draft(
             ),
             Err(err) => state.toast_warning(window_key, err, tx),
         },
-        ExportJob::Code(idx, lang, src) => {
-            let ext = code_language_extension(&lang);
-            crate::native_export::export_text_file(
-                src,
-                format!("snippet-{idx}.{ext}"),
-                ext.to_owned(),
-                window_key.to_owned(),
-                tx,
-            );
-        }
-        ExportJob::Image(doc_id, dest) => {
-            let resolved = state.workspace.document_path(doc_id).and_then(|doc_path| {
-                let rel = crate::rich_islands::local_destination(&dest)?;
-                state
-                    .workspace
-                    .media_files(doc_path)
-                    .resolve_local_preview(rel)
-            });
-            if let Some(abs) = resolved {
-                let name = abs
-                    .file_name()
-                    .and_then(|n| n.to_str())
-                    .unwrap_or("image.png")
-                    .to_owned();
-                crate::native_export::export_local_file_copy(
-                    state,
-                    abs,
-                    name,
-                    window_key.to_owned(),
-                    tx,
-                );
-            } else {
-                state.toast_warning(window_key, tr("editor.export_image"), tx);
-            }
-        }
     }
 }

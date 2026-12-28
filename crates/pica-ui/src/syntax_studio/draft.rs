@@ -127,17 +127,6 @@ impl SyntaxStudioState {
                     self.selection = StudioSelection::Builtin(SyntaxStyleTarget::H1);
                 }
             }
-            StudioLaunchTarget::DocumentStyle(style) => {
-                // Never replace pending validation errors or a workspace draft.
-                if self.is_dirty() {
-                    return;
-                }
-                self.focused_style = true;
-                self.scope = StudioScope::Global;
-                self.selection = StudioSelection::Builtin(style);
-                self.preview_source = StudioPreviewSource::ActiveNote;
-                self.narrow_tab = StudioNarrowTab::Inspector;
-            }
             StudioLaunchTarget::BuiltinStyles => {
                 if !self.is_dirty() {
                     self.scope = StudioScope::Global;

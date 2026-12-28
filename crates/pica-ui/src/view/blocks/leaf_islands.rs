@@ -172,6 +172,8 @@ pub(super) fn render_math_block_leaf(
     if caret_here || edit_active {
         wrap = wrap.border(1.0, theme.accent.alpha(0.55));
     }
+    let wk_dbl = ctx.wk.clone();
+    let can_edit_math = !ctx.policy.is_read_only();
     wrap.child(
         row()
             .w_full()
@@ -187,6 +189,13 @@ pub(super) fn render_math_block_leaf(
             .cursor(Cursor::Pointer)
             .on_press(move |s: &mut WorkbenchState, tx: &mut rune::Tx| {
                 focus_block_offset(s, tx, blk_idx, rel_off);
+            })
+            .on_double_press(move |s: &mut WorkbenchState, tx: &mut rune::Tx| {
+                if can_edit_math {
+                    let _ = crate::rich_editor::open_rich_editor_at(
+                        s, &wk_dbl, blk_idx, target_off, tx,
+                    );
+                }
             })
             .child(math_inner),
     )
@@ -290,6 +299,7 @@ pub(super) fn render_mermaid_leaf(
             }),
             actions,
         );
+    let wk_dbl_m = ctx.wk.clone();
     let mut outer = col()
         .key(format!(
             "{}{}",
@@ -305,7 +315,13 @@ pub(super) fn render_mermaid_leaf(
         )
         .w_full()
         .min_w(0.0)
-        .radius(6.0);
+        .radius(6.0)
+        .on_double_press(move |s: &mut WorkbenchState, tx: &mut rune::Tx| {
+            if can_edit {
+                let _ =
+                    crate::rich_editor::open_rich_editor_at(s, &wk_dbl_m, blk_idx, target_off, tx);
+            }
+        });
     if caret_here || edit_active {
         outer = outer.border(1.0, theme.accent.alpha(0.55));
     }
@@ -355,7 +371,7 @@ pub(super) fn try_render_table_leaf(
     )
     .with_stable_block_id(stable_id, ctx.document.syntax(), ctx.key_prefix);
     let mut callbacks = make_table_callbacks(ctx.wk, ctx.id, ctx.pane_id, ctx.document.revision());
-    callbacks.inspector_trigger = object_inspector_visible(ctx.state.window);
+    callbacks.inspector_trigger = false;
     let table_math = ctx
         .math_enabled
         .then_some(crate::rich_islands::TableMathContext {

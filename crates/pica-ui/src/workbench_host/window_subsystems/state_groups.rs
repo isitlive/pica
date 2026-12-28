@@ -21,6 +21,7 @@ pub(crate) enum ActivePopover {
     CodeLang(Box<CodeLanguagePopover>),
     LocationSiblings(LocationSiblingPopover),
     Bookmarks(BookmarksPopoverState),
+    ImageProps(Box<crate::image_popover::ImagePropsPopover>),
     Definition(DefinitionPopover),
     QuickFix(QuickFixPopover),
     ProjectionMenu {
@@ -128,6 +129,26 @@ impl WindowSubsystems {
             Some(ActivePopover::Bookmarks(pop)) => Some(pop),
             _ => None,
         }
+    }
+
+    pub(crate) fn image_props_popover(&self) -> Option<&crate::image_popover::ImagePropsPopover> {
+        match &self.active_popover {
+            Some(ActivePopover::ImageProps(pop)) => Some(pop.as_ref()),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn image_props_popover_mut(
+        &mut self,
+    ) -> Option<&mut crate::image_popover::ImagePropsPopover> {
+        match &mut self.active_popover {
+            Some(ActivePopover::ImageProps(pop)) => Some(pop.as_mut()),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn clear_popover_take(&mut self) -> Option<ActivePopover> {
+        self.active_popover.take()
     }
 
     pub(crate) fn definition_popover(&self) -> Option<&DefinitionPopover> {

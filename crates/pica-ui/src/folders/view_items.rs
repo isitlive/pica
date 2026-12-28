@@ -2,7 +2,7 @@ use std::borrow::Cow;
 use std::ops::Range;
 
 use pica_editor::ListMarker;
-use rune::{Color, Cursor, El, GrowthSpec, ScrollSpec, Spring, Tx, col, el, oklch, row, text};
+use rune::{Cursor, El, ScrollSpec, Spring, Tx, col, el, oklch, row, text};
 use rune_kit::{Button, ButtonVariant, ControlSize, Kit, ScrollBar as _};
 
 use crate::i18n::tr;
@@ -15,8 +15,7 @@ use super::types::{
 };
 use super::view::{count_label, entry_icon_el, wire_entry_clicks};
 use super::{
-    FOLDER_GALLERY_SCROLL_KEY, FOLDER_GRID_KEY, FOLDER_LIST_KEY, FOLDER_LIST_SCROLL_KEY,
-    GALLERY_CARD_HEIGHT, GALLERY_CARD_WIDTH, LIST_ROW_HEIGHT, entry_key,
+    FOLDER_GALLERY_SCROLL_KEY, FOLDER_GRID_KEY, GALLERY_CARD_HEIGHT, GALLERY_CARD_WIDTH, entry_key,
 };
 
 pub(super) fn gallery_view<S: 'static>(
@@ -214,205 +213,6 @@ fn gallery_card<S: 'static>(
         on_action,
     )
     .child(body.a11y_hidden())
-}
-
-fn virtual_entry_list<S: 'static>(
-    browser: &FolderBrowserState,
-    scroll_key: &'static str,
-    list_key: &'static str,
-    row_height: f32,
-    kit: &Kit,
-    read: impl Fn(&S) -> &FolderBrowserState + Clone + 'static,
-    build_row: impl Fn(&FolderBrowserState, &FolderEntry) -> El + 'static,
-) -> El {
-    let (count, version) = (browser.entries.len(), browser.list_version);
-    let selected_key = browser.selected_path().map(entry_key);
-    let scroll_live = browser.scroll_live.clone();
-    let key_read = read.clone();
-
-    col()
-        .key(scroll_key)
-        .w_full()
-        .grow(1.0)
-        .min_h(0.0)
-        .scroll(ScrollSpec {
-            stick_bottom: false,
-        })
-        .on_scroll_offset(move |pos| {
-            scroll_live.set(pos.offset[1].max(0.0));
-        })
-        .child(
-            col()
-                .key(list_key)
-                .w_full()
-                .gap(2.0)
-                .growth(GrowthSpec::default())
-                .virtual_overscan(1.0, 0.5)
-                .virtual_rows_version(version)
-                .virtual_selected_row(selected_key.as_deref())
-                .virtual_rows(
-                    count,
-                    row_height,
-                    move |s: &S, i: usize| match key_read(s).entries.get(i) {
-                        Some(entry) => Cow::Owned(entry_key(&entry.path)),
-                        None => Cow::Owned(format!("folder-row-missing-{i}")),
-                    },
-                    move |s: &S, i: usize| {
-                        let fb = read(s);
-                        match fb.entries.get(i) {
-                            Some(entry) => build_row(fb, entry),
-                            None => el().w_full().h(row_height),
-                        }
-                    },
-                ),
-        )
-        .scroll_bar(kit)
-}
-
-pub(super) fn list_view<S: 'static>(
-    browser: &FolderBrowserState,
-    theme: WorkbenchTheme,
-    kit: Kit,
-    inner_width: f32,
-    read: impl Fn(&S) -> &FolderBrowserState + Clone + 'static,
-    write: impl Fn(&mut S) -> &mut FolderBrowserState + Clone + 'static,
-    on_action: impl Fn(&mut S, FolderAction, &mut Tx) + Clone + 'static,
-) -> El {
-    let show_modified = inner_width >= 420.0;
-    let show_kind = inner_width >= 340.0;
-    let show_size = inner_width >= 240.0;
-    let mut column_headers = row()
-        .key("folder-list-header")
-        .w_full()
-        .min_w(0.0)
-        .h(28.0)
-        .px(10.0)
-        .gap(10.0)
-        .items_center()
-        .border_sides([0.0, 0.0, 1.0, 0.0], theme.rule)
-        .child(
-            text(tr("folders.name"))
-                .grow(1.0)
-                .min_w(0.0)
-                .font(theme.detail)
-                .color(theme.muted)
-                .truncate(),
-        );
-    if show_kind {
-        column_headers = column_headers.child(
-            text(tr("folders.kind"))
-                .w(104.0)
-                .font(theme.detail)
-                .color(theme.muted),
-        );
-    }
-    if show_size {
-        column_headers = column_headers.child(
-            text(tr("media_vault.folder_size_col"))
-                .w(76.0)
-                .font(theme.detail)
-                .color(theme.muted),
-        );
-    }
-    if show_modified {
-        column_headers = column_headers.child(
-            text(tr("folders.modified"))
-                .w(88.0)
-                .font(theme.detail)
-                .color(theme.muted),
-        );
-    }
-
-    let mono_detail = theme.mono_sm;
-    let rows = virtual_entry_list(
-        browser,
-        FOLDER_LIST_SCROLL_KEY,
-        FOLDER_LIST_KEY,
-        LIST_ROW_HEIGHT,
-        &kit,
-        read,
-        move |fb, entry| {
-            let selected = fb.selected_path() == Some(entry.path.as_str());
-            let size_text = if entry.kind == FolderEntryKind::Directory {
-                entry
-                    .child_count
-                    .map_or_else(|| "—".to_owned(), |n| n.to_string())
-            } else {
-                entry
-                    .size_bytes
-                    .map_or_else(|| "—".to_owned(), format_size_bytes)
-            };
-            let mut item_row = row()
-                .role("option")
-                .label(entry.name.clone())
-                .w_full()
-                .min_w(0.0)
-                .h(LIST_ROW_HEIGHT)
-                .px(10.0)
-                .gap(10.0)
-                .radius(6.0)
-                .items_center()
-                .cursor(Cursor::Pointer)
-                .fill(if selected {
-                    theme.active_tab
-                } else {
-                    Color::TRANSPARENT
-                })
-                .hover_fill(theme.hover)
-                .child(entry_icon_el(entry.kind, 14.0, theme))
-                .child(
-                    text(&entry.name)
-                        .grow(1.0)
-                        .min_w(0.0)
-                        .font(theme.tree_row_font(selected))
-                        .color(theme.ink)
-                        .truncate()
-                        .a11y_hidden(),
-                );
-            if show_kind {
-                item_row = item_row.child(
-                    text(entry.kind.label())
-                        .w(104.0)
-                        .font(theme.detail)
-                        .color(theme.muted)
-                        .truncate()
-                        .a11y_hidden(),
-                );
-            }
-            if show_size {
-                item_row = item_row.child(
-                    text(size_text)
-                        .w(76.0)
-                        .font(mono_detail)
-                        .color(theme.muted)
-                        .a11y_hidden(),
-                );
-            }
-            if show_modified {
-                item_row = item_row.child(
-                    text(&entry.modified_label)
-                        .w(88.0)
-                        .font(mono_detail)
-                        .color(theme.muted)
-                        .a11y_hidden(),
-                );
-            }
-            wire_entry_clicks(
-                item_row,
-                entry.path.clone(),
-                write.clone(),
-                on_action.clone(),
-            )
-        },
-    );
-
-    col()
-        .w_full()
-        .grow(1.0)
-        .min_h(0.0)
-        .gap(4.0)
-        .child(column_headers)
-        .child(rows)
 }
 
 fn strip_numeric_prefix(name: &str) -> &str {

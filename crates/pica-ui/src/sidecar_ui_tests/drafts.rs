@@ -132,7 +132,7 @@ fn every_comment_control_stays_inside_the_resized_rail() {
             );
             assert!(!rt.has_key("desk-tasks"));
             let mut tab_y = vec![];
-            for key in ["inspector-tab-actions", "desk-outline", COMMENTS_TOGGLE_KEY] {
+            for key in ["desk-outline", "inspector-tab-comments"] {
                 let [x, y, b, _] = rt.element_rect(key);
                 assert!(
                     x >= left - 1. && x + b <= left + w + 1.,
@@ -141,9 +141,6 @@ fn every_comment_control_stays_inside_the_resized_rail() {
                 tab_y.push(y);
             }
             assert_eq!(tab_y[0], tab_y[1], "first row {lang:?} {width}");
-            if width >= 288. {
-                assert_eq!(tab_y[0], tab_y[2], "default rail {lang:?}");
-            }
             audit_runtime(&rt).assert_clean(&format!("sidecar-resized-{lang:?}-{width}"));
             let mut controls = vec![];
             for key in [

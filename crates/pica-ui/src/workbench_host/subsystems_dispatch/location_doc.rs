@@ -80,14 +80,6 @@ pub(crate) fn dispatch_location_action(
         LocationAction::GoForward => {
             dispatch_menu_command(state, window_key, MenuCommand::GoForward, tx);
         }
-        LocationAction::OpenFolder(folder) => {
-            state.with_window_mut(window_key, |w| {
-                if w.sub.location_siblings().is_some() {
-                    w.sub.clear_popover();
-                }
-            });
-            open_folder_browser_mode(state, window_key, Some(&folder), None, None, true, tx);
-        }
         LocationAction::ToggleSiblings { dir, anchor_key } => {
             toggle_location_siblings_popover(state, window_key, &dir, &anchor_key);
         }

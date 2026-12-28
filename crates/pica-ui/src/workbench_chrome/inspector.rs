@@ -16,8 +16,7 @@ pub(crate) fn outline_inspector_view(
     }
     let width = right_inspector_width(window);
     let is_narrow = window.sub.viewport_width < OUTLINE_INSPECTOR_MIN_VIEWPORT
-        || (!both_panels_fit(window)
-            && (window.sub.dock.pane_count() > 1 || window.right_inspector_tab == Tab::Actions));
+        || (!both_panels_fit(window) && window.sub.dock.pane_count() > 1);
     let k_read = wk.clone();
     let k_live = wk.clone();
     let k_commit = wk.clone();
@@ -54,7 +53,7 @@ pub(crate) fn outline_inspector_view(
     let show_plugins_tab =
         window.sub.external_plugins.has_panel_plugins() || active_tab == Tab::PluginPanel;
     let english = crate::i18n::current_locale() == crate::i18n::ENGLISH;
-    let entries = 3 + usize::from(show_plugins_tab);
+    let entries = 2 + usize::from(show_plugins_tab);
     // On narrow rails dedicate two equal cells to each pair of tabs when 4 tabs show.
     let paired = entries == 4 && width < if english { 266. } else { 220. };
     let compact = width < 310.;
@@ -136,14 +135,9 @@ pub(crate) fn outline_inspector_view(
         .pt(10.)
         .gap(3.)
         .items_center()
-        .child(make_tab(
-            "inspector-tab-actions",
-            tr("desk.actions"),
-            Tab::Actions,
-        ))
         .child(make_tab("desk-outline", tr("panels.outline"), Tab::Outline))
         .child(make_tab(
-            crate::window::COMMENTS_TOGGLE_KEY,
+            "inspector-tab-comments",
             tr("panels.comments"),
             Tab::Comments,
         ))
@@ -156,7 +150,6 @@ pub(crate) fn outline_inspector_view(
         }));
 
     let body = match active_tab {
-        crate::state::RightInspectorTab::Actions => actions::panel(host, window_view, &wk, theme),
         crate::state::RightInspectorTab::Outline => {
             crate::view::outline_section(host, window_view, cx, window_key)
         }

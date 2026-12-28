@@ -20,14 +20,9 @@ mod view_items;
 pub(crate) const FOLDER_BROWSER_KEY: &str = "folder-browser";
 /// Scroll viewport key for Gallery mode.
 pub(crate) const FOLDER_GALLERY_SCROLL_KEY: &str = "folder-browser-gallery-scroll";
-/// Scroll viewport key for List mode.
-pub(crate) const FOLDER_LIST_SCROLL_KEY: &str = "folder-browser-list-scroll";
 /// Virtual grid container key in Gallery mode.
 pub(crate) const FOLDER_GRID_KEY: &str = "folder-browser-grid";
-/// Virtual rows container key in List mode.
-pub(crate) const FOLDER_LIST_KEY: &str = "folder-browser-list";
 /// Toolbar control keys.
-pub(crate) const FOLDER_MODE_SWITCH_KEY: &str = "folder-mode-switch";
 pub(crate) const FOLDER_SORT_KEY: &str = "folder-sort-toggle";
 pub(crate) const FOLDER_NEW_NOTE_KEY: &str = "folder-new-note";
 pub(crate) const FOLDER_UP_KEY: &str = "folder-up";
@@ -44,7 +39,6 @@ const PREVIEW_MAX_BLOCKS: usize = 4;
 const PREVIEW_LINE_CHARS: usize = 160;
 const GALLERY_CARD_WIDTH: f32 = 248.0;
 const GALLERY_CARD_HEIGHT: f32 = 152.0;
-const LIST_ROW_HEIGHT: f32 = 32.0;
 const DEFAULT_GALLERY_COLUMNS: usize = 3;
 
 /// Stable Rune element key for a folder entry path (never contains `/`).
@@ -82,11 +76,8 @@ pub(crate) use crate::ui_kit::format_bytes as format_size_bytes;
 
 /// Active scroll viewport key for a given [`FolderViewMode`].
 #[must_use]
-pub(crate) const fn active_scroll_key(mode: FolderViewMode) -> &'static str {
-    match mode {
-        FolderViewMode::Gallery => FOLDER_GALLERY_SCROLL_KEY,
-        FolderViewMode::List => FOLDER_LIST_SCROLL_KEY,
-    }
+pub(crate) const fn active_scroll_key(_mode: FolderViewMode) -> &'static str {
+    FOLDER_GALLERY_SCROLL_KEY
 }
 
 #[cfg(test)]

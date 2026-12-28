@@ -10,9 +10,9 @@ use pica_markdown::{RedNode, SyntaxKind};
 use pica_workspace::DocumentId;
 use rune::TextEdit;
 
-use crate::rich_islands::{ImageSizeSpec, is_mermaid_language, parse_alt_with_size_spec};
+use crate::rich_islands::{ImageSizeSpec, is_mermaid_language};
 
-use super::{RichBlockDraft, RichDraftKind, RichImageDraft};
+use super::{RichBlockDraft, RichDraftKind};
 
 pub(crate) fn has_closing_math_fence(raw: &str) -> bool {
     let trimmed = raw.trim();
@@ -69,9 +69,9 @@ pub(super) fn find_atomic_node_at(
                 return Some(trimmed);
             }
         }
-        SyntaxKind::FencedCodeBlock => {
+        SyntaxKind::FencedCodeBlock if mermaid_enabled => {
             let info = fence_info_string(doc.text(), node);
-            if !is_mermaid_language(&info) || mermaid_enabled {
+            if is_mermaid_language(&info) {
                 let trimmed = trimmed_block_range(doc.text(), range);
                 let raw = doc.text().slice(trimmed.clone());
                 if has_closing_code_fence(raw.as_ref()) {
@@ -79,7 +79,6 @@ pub(super) fn find_atomic_node_at(
                 }
             }
         }
-        SyntaxKind::IndentedCodeBlock => return Some(trimmed_block_range(doc.text(), range)),
         SyntaxKind::Paragraph | SyntaxKind::HtmlBlock if media_enabled => {
             let embeds = crate::rich_islands::detect_in_range(
                 doc,
@@ -187,99 +186,24 @@ pub(super) fn build_draft_at(
                     },
                 });
             }
-            let lang = info_string.trim().to_owned();
             return Some(RichBlockDraft {
                 doc_id,
                 pane_id,
                 base_revision: rev,
                 block_index,
                 replace_range,
-                kind: RichDraftKind::Code {
-                    language: TextEdit::new(&lang),
+                kind: RichDraftKind::Mermaid {
                     source: TextEdit::new(&body),
-                    original_lang: lang,
-                    original_body: body,
+                    original: body.clone(),
                     line_prefix,
                     fence_char,
                     fence_len,
-                    is_fenced: true,
+                    info_string,
+                    last_seen_source: body.clone(),
+                    preview_source: body,
+                    preview_dirty_since: None,
                 },
             });
-        }
-        SyntaxKind::IndentedCodeBlock => {
-            let replace_range = trimmed_block_range(rope, range.clone());
-            let raw = rope.slice(replace_range.clone()).into_owned();
-            let body = raw
-                .lines()
-                .map(|l| {
-                    l.strip_prefix("    ")
-                        .or_else(|| l.strip_prefix('\t'))
-                        .unwrap_or(l)
-                })
-                .collect::<Vec<_>>()
-                .join("\n");
-            return Some(RichBlockDraft {
-                doc_id,
-                pane_id,
-                base_revision: rev,
-                block_index,
-                replace_range,
-                kind: RichDraftKind::Code {
-                    language: TextEdit::default(),
-                    source: TextEdit::new(&body),
-                    original_lang: String::new(),
-                    original_body: body,
-                    line_prefix: String::new(),
-                    fence_char: '`',
-                    fence_len: 3,
-                    is_fenced: false,
-                },
-            });
-        }
-        SyntaxKind::Paragraph | SyntaxKind::HtmlBlock if media_enabled => {
-            let embeds = crate::rich_islands::detect_in_range(
-                doc,
-                pica_editor::ProjectionPolicy::LiveWysiwyg,
-                block_index..block_index + 1,
-            );
-            let chosen = embeds
-                .iter()
-                .find(|e| target_offset >= e.node_range.start && target_offset <= e.node_range.end)
-                .cloned()
-                .or_else(|| {
-                    (embeds.len() == 1)
-                        .then(|| embeds.into_iter().next())
-                        .flatten()
-                });
-            if let Some(embed) = chosen {
-                let original_raw = rope.slice(embed.node_range.clone()).into_owned();
-                let is_html = original_raw.trim_start().starts_with('<');
-                let (clean_alt, _) = parse_alt_with_size_spec(&embed.alt);
-                let alt_str = clean_alt.to_owned();
-                let px_str = match embed.size_spec {
-                    Some(ImageSizeSpec::Pixels(px)) => format!("{}", px.round() as u32),
-                    _ => String::new(),
-                };
-                return Some(RichBlockDraft {
-                    doc_id,
-                    pane_id,
-                    base_revision: rev,
-                    block_index,
-                    replace_range: embed.node_range,
-                    kind: RichDraftKind::Image(Box::new(RichImageDraft {
-                        alt: TextEdit::new(&alt_str),
-                        destination: TextEdit::new(&embed.destination),
-                        size_spec: embed.size_spec,
-                        custom_px: TextEdit::new(&px_str),
-                        original_alt: alt_str,
-                        original_dest: embed.destination,
-                        original_size: embed.size_spec,
-                        original_raw,
-                        doc_rel: doc_rel.to_owned(),
-                        is_html,
-                    })),
-                });
-            }
         }
         _ => {}
     }
@@ -473,7 +397,7 @@ pub(crate) fn effective_image_size(
     preset
 }
 
-pub(super) fn rewrite_html_img(raw: &str, dest: &str, alt: &str) -> String {
+pub(crate) fn rewrite_html_img(raw: &str, dest: &str, alt: &str) -> String {
     let mut out = raw.to_owned();
     out = replace_or_insert_html_attr(&out, "src", dest);
     out = replace_or_insert_html_attr(&out, "alt", alt);

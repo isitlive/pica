@@ -198,7 +198,6 @@ pub(crate) struct CaretAffinityState {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub(crate) enum RightInspectorTab {
     #[default]
-    Actions,
     Outline,
     Comments,
     PluginPanel,
@@ -310,8 +309,6 @@ pub(crate) struct WindowState {
     pub(crate) outline_inspector_open: bool,
     /// Active tab inside the right-side collapsible inspector rail.
     pub(crate) right_inspector_tab: RightInspectorTab,
-    /// Expanded Markdown commands in the right inspector.
-    pub(crate) inspector_format_open: bool,
     pub(crate) selection_format_open: bool,
     /// User-resizable width in points of the right-side Outline inspector rail.
     pub(crate) outline_inspector_width: f32,
@@ -479,7 +476,7 @@ impl WindowState {
             display_scale: 1.0,
             last_system_dark: std::cell::Cell::new(false),
             outline_inspector_open: is_workspace,
-            right_inspector_tab: RightInspectorTab::Actions,
+            right_inspector_tab: RightInspectorTab::Outline,
             comparison: None,
             search_hit: None,
             agent_draft: None,
@@ -489,7 +486,6 @@ impl WindowState {
             launcher_digits: false,
             menu_expanded: false,
             focus_writing: false,
-            inspector_format_open: false,
             selection_format_open: false,
             outline_inspector_width: crate::workbench_chrome::OUTLINE_INSPECTOR_DEFAULT_W,
             sidebar_width_live: rune::Live::new(applied.layout.sidebar_width.clamp(

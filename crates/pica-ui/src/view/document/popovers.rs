@@ -190,18 +190,6 @@ pub(in crate::view) fn make_table_callbacks(
                 return;
             }
             s.route(&wk_t1, |w| {
-                // A secondary click can target a table far from the current caret.
-                // Move to that cell before the inspector supplies its menu anchor.
-                if crate::view::chrome_tabs::object_inspector_visible(w.window)
-                    && !w.window.sub.table_menu.is_open_for(&range)
-                    && let Some(doc) = w.workspace.document(doc_id)
-                    && let Some(table) = TableView::at(doc.syntax(), range.start)
-                    && let Some(at) = table.cell_range(cell.0, cell.1)
-                    && let Some(pane) = w.window.active_pane_id(doc_id).and_then(|id| doc.pane(id))
-                    && table.cell_at(pane.selections().primary().head) != Some(cell)
-                {
-                    w.select_buffer_range(at.start..at.start, false);
-                }
                 w.window.sub.table_menu.toggle_for(range, cell);
             });
         }),

@@ -588,42 +588,15 @@ pub(crate) fn mount_overlays(
         ));
     }
 
-    // 10b1. Z-axis In-App Floating Rich Block Draft Editor (Math, Mermaid, Code, Image)
-    if active_modal == Some(ActiveModalLayer::RichBlockEditor) {
-        crate::rich_editor::view::mount_rich_block_editor_overlay(
-            state,
-            window_view,
-            &wk,
-            theme,
-            overlays,
-        );
-    }
-
-    // 10b2. Document Location Breadcrumb Sibling Switcher Popover
-    if active_popover == Some(ActivePopoverLayer::LocationSiblings)
-        && let Some(popover) = window.sub.location_siblings()
-    {
-        mount_location_siblings_popover(popover, &wk, theme, overlays);
-    }
-
-    // 10b3. Code Block Language Picker Popover
-    if active_popover == Some(ActivePopoverLayer::CodeLang)
-        && let Some(popover) = window.sub.code_lang_popover()
-    {
-        mount_code_lang_popover(popover, &wk, theme, overlays);
-    }
-
-    // 10b3b. Document Location Line Bookmarks Popover
-    if active_popover == Some(ActivePopoverLayer::Bookmarks)
-        && let Some(popover) = window.sub.bookmarks_popover()
-    {
-        mount_bookmarks_popover_overlay(window_view, popover, &wk, theme, overlays);
-    }
-
-    // 10b4. Inline `/` Slash Block-Insert Menu (IME-safe caret-anchored popover)
-    if active_popover == Some(ActivePopoverLayer::SlashMenu) {
-        crate::slash_menu::view::mount_slash_menu_popover(window_view, &wk, theme, overlays);
-    }
+    mount_editor_popovers_and_bars(
+        state,
+        window_view,
+        &wk,
+        active_modal,
+        active_popover,
+        theme,
+        overlays,
+    );
 
     // 10c. Discard Recovery Draft, Unsaved Changes & Plugin Permission Approval (`DecisionCard`)
     if active_modal == Some(ActiveModalLayer::DiscardRecovery)

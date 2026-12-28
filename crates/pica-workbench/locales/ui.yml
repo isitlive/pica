@@ -25,61 +25,16 @@ desk:
   return_actions:
     en: "Back to actions"
     zh-CN: "返回操作"
-  table:
-    en: "Table"
-    zh-CN: "表格"
-  code:
-    en: "Code block"
-    zh-CN: "代码块"
-  image:
-    en: "Image"
-    zh-CN: "图片"
   menu:
     en: "Menu"
     zh-CN: "菜单"
-  actions:
-    en: "Actions"
-    zh-CN: "操作"
-  workspace_tools:
-    en: "Workbench"
-    zh-CN: "工作台"
-  document:
-    en: "Current document"
-    zh-CN: "当前文档"
-  selection:
-    en: "Selection"
-    zh-CN: "选中内容"
-  common:
-    en: "Common"
-    zh-CN: "常用"
-  format:
-    en: "Format document"
-    zh-CN: "格式化全文"
   history:
     en: "Local history"
     zh-CN: "本地历史"
-  review:
-    en: "Review changes"
-    zh-CN: "审阅修改"
-  focus:
-    en: "Focus writing"
-    zh-CN: "专注写作"
   leave_focus:
     en: "Exit focus"
     zh-CN: "退出专注"
-  all:
-    en: "All actions"
-    zh-CN: "全部操作"
 inspector:
-  global_style:
-    en: "Global style"
-    zh-CN: "全局样式"
-  more_format:
-    en: "More formatting"
-    zh-CN: "更多格式"
-  block_format:
-    en: "Paragraph format"
-    zh-CN: "段落格式"
   style:
     en: "Color & rendering"
     zh-CN: "颜色与渲染"
@@ -89,28 +44,9 @@ inspector:
   all_styles:
     en: "All styles"
     zh-CN: "全部样式"
-  image:
-    en: "Image width"
-    zh-CN: "图片宽度"
   natural:
     en: "Auto"
     zh-CN: "自适应"
-  table:
-    en: "Row %{row} · Column %{col}"
-    zh-CN: "第 %{row} 行 · 第 %{col} 列"
-  row_after:
-    en: "+ Row"
-    zh-CN: "添加行"
-  col_after:
-    en: "+ Column"
-    zh-CN: "添加列"
-  more:
-    en: "More"
-    zh-CN: "更多"
-  failed:
-    en: "The selection changed. Select the object again."
-    zh-CN: "选区已变化，请重新选择要调整的对象。"
-
 menu:
   settings:
     en: "Settings…"
@@ -160,9 +96,6 @@ menu:
   replace:
     en: "Find and Replace…"
     zh-CN: "查找和替换…"
-  search_selection:
-    en: "Find selection in workspace"
-    zh-CN: "查找选中内容"
   search_workspace:
     en: "Search in Workspace…"
     zh-CN: "在工作区中搜索…"
@@ -178,9 +111,6 @@ menu:
   starter_guide:
     en: "Interactive Starter Guide"
     zh-CN: "交互式上手活文档"
-  toggle_actions_panel:
-    en: "Toggle Actions Sidebar"
-    zh-CN: "显示/隐藏操作栏"
   format_document:
     en: "Format Document"
     zh-CN: "格式化文档"
@@ -473,9 +403,6 @@ editor:
   rich_editor_mermaid:
     en: "Edit Mermaid Diagram"
     zh-CN: "编辑 Mermaid 图"
-  rich_editor_code:
-    en: "Edit Code Block"
-    zh-CN: "编辑代码块"
   rich_editor_image:
     en: "Edit Image"
     zh-CN: "编辑图片"
@@ -500,9 +427,6 @@ editor:
   rich_editor_width:
     en: "Width"
     zh-CN: "显示宽度"
-  rich_editor_lang:
-    en: "Language"
-    zh-CN: "语言"
   rich_editor_conflict:
     en: "Document changed while editing; please reopen the block."
     zh-CN: "编辑期间文档已变化，请重新打开该块。"
@@ -715,9 +639,6 @@ history:
     zh-CN: "当前正文"
 
 frontmatter:
-  back_to_body:
-    en: "Return to body"
-    zh-CN: "回到正文"
   title:
     en: "Metadata"
     zh-CN: "元数据"
@@ -805,9 +726,6 @@ files:
   open_folder_gallery:
     en: "Browse in gallery"
     zh-CN: "在画廊中浏览"
-  browse_current_gallery:
-    en: "Browse current folder in gallery"
-    zh-CN: "在画廊中浏览当前目录"
   open_folder_gallery_target:
     en: "Browse %{name} in gallery"
     zh-CN: "在画廊中浏览「%{name}」"
@@ -5139,24 +5057,12 @@ folders:
   browse:
     en: "Browse workspace folders"
     zh-CN: "浏览工作区文件夹"
-  gallery:
-    en: "Gallery"
-    zh-CN: "画廊"
-  list:
-    en: "List"
-    zh-CN: "列表"
   up:
     en: "Up one level"
     zh-CN: "上一级"
   count:
     en: "%{count} items"
     zh-CN: "%{count} 项"
-  file:
-    en: "File"
-    zh-CN: "文件"
-  pdf:
-    en: "PDF"
-    zh-CN: "PDF"
   by_date:
     en: "Sort: modified"
     zh-CN: "排序：修改时间"
@@ -5172,15 +5078,6 @@ folders:
   empty:
     en: "This folder is empty"
     zh-CN: "这个文件夹是空的"
-  name:
-    en: "Name"
-    zh-CN: "名称"
-  kind:
-    en: "Kind"
-    zh-CN: "类型"
-  modified:
-    en: "Modified"
-    zh-CN: "修改时间"
   expand_tree:
     en: "Expand %{name}"
     zh-CN: "展开 %{name}"
@@ -6095,10 +5992,6 @@ media_vault:
   folder_hide_ignored:
     en: "Showing ignored"
     zh-CN: "已显示忽略项"
-  folder_size_col:
-    en: "Size"
-    zh-CN: "大小"
-
 workspace_clean:
   title:
     en: "Empty Folder Cleanup"

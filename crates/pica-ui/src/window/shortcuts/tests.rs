@@ -25,7 +25,7 @@ fn palette_command(rt: &mut TestRuntime, id: CommandId) {
 #[test]
 fn quick_open_owns_navigation_and_returns_to_its_origin() {
     let mut rt = note();
-    rt.click_settle("desk-focus");
+    palette_command(&mut rt, CommandId::FocusWriting);
     rt.press(cmd_key('p'));
     assert!(rt.settle_until(3000, 10, |r| has_live_key(r, "quick-open-row-1")));
     for key in ['n', 'p'] {
@@ -138,7 +138,7 @@ fn utility_tabs_and_reading_mode_never_edit_a_background_note() {
 fn comment_draft_follows_its_document_across_quick_open() {
     let mut rt = note();
     let first = rt.active_doc();
-    rt.click_settle("desk-comment");
+    palette_command(&mut rt, CommandId::AddComment);
     rt.press_key(Key::Text("Check source".into()));
     rt.settle();
     assert_eq!(
@@ -290,7 +290,7 @@ fn comment_binding_preserves_the_selection_and_follows_rebind_and_disable() {
     rt.select_range(2..7);
     let mut event = cmd_key('m');
     event.mods.shift = true;
-    let label = rt
+    let _label = rt
         .state
         .app
         .keybindings
@@ -298,7 +298,7 @@ fn comment_binding_preserves_the_selection_and_follows_rebind_and_disable() {
         .label(ADD_COMMENT_ID)
         .unwrap();
     rt.settle();
-    assert!(rt.has_text(&label));
+    assert!(rt.has_key("selection-comment"));
     rt.press(event.clone());
     rt.settle();
     let panel = &rt.main_win().sub.comments_panel;
@@ -308,7 +308,6 @@ fn comment_binding_preserves_the_selection_and_follows_rebind_and_disable() {
     );
     assert!(rt.element("comments-composer-input").focused);
     rt.click_settle("comments-composer-cancel");
-    rt.click_settle("inspector-tab-actions");
     let alt = if cfg!(target_os = "macos") {
         "cmd-alt-y"
     } else {
@@ -346,7 +345,7 @@ fn switching_notes_never_shares_the_agent_instruction_or_an_old_excerpt() {
     let mut rt = note();
     let first = rt.active_doc();
     rt.select_range(2..7);
-    rt.click_settle("agent-prepare");
+    rt.click_settle("selection-agent-prepare");
     rt.press_key(Key::Text("For first only".into()));
     rt.click_settle("agent-back");
     rt.press_cmd('p');
@@ -360,7 +359,7 @@ fn switching_notes_never_shares_the_agent_instruction_or_an_old_excerpt() {
     }));
     let second = rt.active_doc();
     rt.select_range(2..8);
-    rt.click_settle("agent-prepare");
+    rt.click_settle("selection-agent-prepare");
     assert_eq!(rt.main_win().agent_instructions[&second].text, "");
     assert_eq!(
         rt.main_win().agent_instructions[&first].text,
@@ -546,7 +545,7 @@ fn unsaved_defaults_to_cancel_and_activates_only_the_focused_choice() {
 #[test]
 fn unsent_comment_requires_explicit_discard_even_when_note_is_clean() {
     let mut rt = note();
-    rt.click_settle("desk-comment");
+    palette_command(&mut rt, CommandId::AddComment);
     rt.press_key(Key::Text("Check source".into()));
     rt.settle();
     rt.press_cmd('w');
@@ -588,7 +587,7 @@ fn comment_survives_cancelling_a_subsequent_document_prompt() {
     rt.focus_editor();
     rt.press_key(Key::Text("edited".into()));
     rt.settle();
-    rt.click_settle("desk-comment");
+    palette_command(&mut rt, CommandId::AddComment);
     rt.press_key(Key::Text("unsent".into()));
     rt.settle();
     rt.press_cmd('w');
@@ -611,7 +610,7 @@ fn closing_only_one_view_keeps_the_comment_without_prompting() {
     rt.press_cmd('\\');
     rt.settle();
     assert_eq!(rt.main_win().sub.dock.columns(), 2);
-    rt.click_settle("desk-comment");
+    palette_command(&mut rt, CommandId::AddComment);
     rt.press_key(Key::Text("unsent".into()));
     rt.settle();
     rt.press_cmd('w');
@@ -634,7 +633,7 @@ fn closing_only_one_view_keeps_the_comment_without_prompting() {
 fn only_nonblank_replies_block_native_window_close() {
     use crate::state::MAIN_WINDOW_KEY;
     let mut rt = note();
-    rt.click_settle("desk-comment");
+    palette_command(&mut rt, CommandId::AddComment);
     rt.with_tx(|s, _| {
         let panel = &mut s
             .windows

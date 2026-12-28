@@ -341,52 +341,60 @@ pub(super) fn render_surface(
             let is_md = window_view
                 .document_path(doc_id)
                 .is_some_and(|p| p.is_markdown());
-            let actions_panel_visible = outline_inspector_visible(window)
-                && window.right_inspector_tab == crate::state::RightInspectorTab::Actions;
-            let projection_slot = if is_md && pane_slot.is_none() && !actions::writing(window) {
-                let target = (doc_id, pane_slot);
-                let (proj, proj_ctrl) =
-                    crate::view::projection_control(wk, window_view, target, theme, overlays);
-                if is_focused
-                    && !actions_panel_visible
-                    && !window.sub.session_mode.is_quick_note()
-                    && !window.is_search_open()
-                {
-                    let compact_actions = estimated_pane_width(window, pane_slot) < 560.0;
-                    let is_read_only = matches!(proj, pica_editor::ProjectionPolicy::Reading);
-                    let mut right_tools = row().shrink_by(0.0).items_center().gap(4.0);
-                    if !is_read_only {
-                        let fmt_label = tr("shell.format_short");
-                        let fmt_shortcut = if cfg!(target_os = "macos") {
-                            "⌥⇧F"
-                        } else {
-                            "Alt+Shift+F"
-                        };
-                        right_tools = right_tools.child(location_tool_btn(
-                            "format-doc-btn",
-                            &crate::status_chrome::ICON_PENCIL,
-                            fmt_label.clone(),
-                            format!("{fmt_label} ({fmt_shortcut})"),
-                            compact_actions,
-                            theme,
-                            wk.on_tx(|s, k, tx| {
-                                format_active_document_with_feedback(s, k, tx);
-                            }),
-                        ));
+            let projection_slot = if is_md && pane_slot.is_none() {
+                let compact_actions = estimated_pane_width(window, pane_slot) < 560.0;
+                let hist_label = tr("history.button");
+                let hist_btn = location_tool_btn(
+                    "history-open-btn",
+                    &crate::local_history::ICON_HISTORY,
+                    hist_label.clone(),
+                    hist_label,
+                    compact_actions,
+                    theme,
+                    wk.on_tx(crate::workbench_host::open_local_history_dialog),
+                );
+                if !actions::writing(window) {
+                    let target = (doc_id, pane_slot);
+                    let (proj, proj_ctrl) =
+                        crate::view::projection_control(wk, window_view, target, theme, overlays);
+                    if is_focused
+                        && !window.sub.session_mode.is_quick_note()
+                        && !window.is_search_open()
+                    {
+                        let is_read_only = matches!(proj, pica_editor::ProjectionPolicy::Reading);
+                        let mut right_tools = row().shrink_by(0.0).items_center().gap(4.0);
+                        if !is_read_only {
+                            let fmt_label = tr("shell.format_short");
+                            let fmt_shortcut = if cfg!(target_os = "macos") {
+                                "⌥⇧F"
+                            } else {
+                                "Alt+Shift+F"
+                            };
+                            right_tools = right_tools.child(location_tool_btn(
+                                "format-doc-btn",
+                                &crate::status_chrome::ICON_PENCIL,
+                                fmt_label.clone(),
+                                format!("{fmt_label} ({fmt_shortcut})"),
+                                compact_actions,
+                                theme,
+                                wk.on_tx(|s, k, tx| {
+                                    format_active_document_with_feedback(s, k, tx);
+                                }),
+                            ));
+                        }
+                        Some(right_tools.child(hist_btn).child(proj_ctrl))
+                    } else {
+                        Some(
+                            row()
+                                .shrink_by(0.0)
+                                .items_center()
+                                .gap(4.0)
+                                .child(hist_btn)
+                                .child(proj_ctrl),
+                        )
                     }
-                    let hist_label = tr("history.button");
-                    let hist_btn = location_tool_btn(
-                        "history-open-btn",
-                        &crate::local_history::ICON_HISTORY,
-                        hist_label.clone(),
-                        hist_label,
-                        compact_actions,
-                        theme,
-                        wk.on_tx(crate::workbench_host::open_local_history_dialog),
-                    );
-                    Some(right_tools.child(hist_btn).child(proj_ctrl))
                 } else {
-                    Some(proj_ctrl)
+                    Some(hist_btn)
                 }
             } else {
                 None

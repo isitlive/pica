@@ -3,9 +3,7 @@
 #[allow(unused_imports)]
 use super::{blocks::*, document::*, launcher::*, leaves::*, *};
 
-mod selection_actions;
 mod tab_pills;
-pub(crate) use selection_actions::{context_controls, object_inspector_visible};
 pub(super) use tab_pills::{TAB_ITEM_WIDTH, surface_tab_view, tab_view};
 
 pub(crate) fn palette_view(state: &WindowView<'_>, cx: &mut Cx<WorkbenchState>) -> El {

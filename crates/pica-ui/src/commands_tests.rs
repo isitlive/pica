@@ -348,6 +348,22 @@ fn markdown_formatting_and_insert_commands_search_and_execute_end_to_end() {
     let after_table = state.document_text(id).unwrap();
     assert!(after_table.contains("| --- | --- | --- |"));
 
+    // Outside a fenced code block, SetCodeBlockLanguage is unavailable.
+    assert_eq!(
+        availability(&state, CommandId::SetCodeBlockLanguage),
+        Err(NO_CODE_BLOCK_REASON)
+    );
+    let end = state.document_text(id).unwrap().len();
+    state.route(crate::state::MAIN_WINDOW_KEY, |w| {
+        w.select_buffer_range(
+            pica_buffer::BufferOffset::new(end)..pica_buffer::BufferOffset::new(end),
+            false,
+        );
+    });
+    assert_eq!(
+        execute(&mut state, &mut tx, CommandId::InsertCodeBlock),
+        None
+    );
     assert_eq!(
         execute(&mut state, &mut tx, CommandId::SetCodeBlockLanguage),
         Some(CommandEffect::OpenCodeLanguagePicker)

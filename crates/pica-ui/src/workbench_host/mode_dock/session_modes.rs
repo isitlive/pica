@@ -176,6 +176,16 @@ pub(crate) fn create_quick_blank_note_in_workspace(
     window_key: &str,
     tx: &mut Tx,
 ) {
+    create_quick_blank_note_in_folder(state, window_key, None, tx);
+}
+
+/// Open a writable blank note inside `explicit_dir` (or active files panel folder).
+pub(crate) fn create_quick_blank_note_in_folder(
+    state: &mut WorkbenchState,
+    window_key: &str,
+    explicit_dir: Option<&pica_workspace::WorkspacePath>,
+    tx: &mut Tx,
+) {
     if !state.is_workspace_session(window_key) {
         start_quick_note(state, window_key, tx);
         return;
@@ -186,7 +196,9 @@ pub(crate) fn create_quick_blank_note_in_workspace(
     if w.sub.files_panel.has_active_dialog() || w.sub.unsaved_prompt.is_some() {
         return;
     }
-    let directory = w.sub.files_panel.creation_directory();
+    let directory = explicit_dir
+        .cloned()
+        .or_else(|| w.sub.files_panel.creation_directory());
     let (path, pending) = match state.workspace.reserve_timestamped_note(directory.as_ref()) {
         Ok(path) => path,
         Err(err) => return state.toast_error(window_key, err.to_string(), tx),

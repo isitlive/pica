@@ -282,9 +282,6 @@ pub(crate) fn dispatch_action_id(
         actions::SHOW_COMMAND_PALETTE_ID => {
             crate::workbench_chrome::actions::invoke(state, window_key, tx);
         }
-        actions::TOGGLE_ACTIONS_PANEL_ID => {
-            crate::workbench_chrome::actions::toggle_panel(state, window_key, tx);
-        }
         actions::TOGGLE_PROJECTION_ID => {
             state.route(window_key, |w| {
                 let next = match w.projection() {

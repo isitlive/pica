@@ -94,9 +94,9 @@ fn live_wysiwyg_locks_all_four_rich_block_types_and_raw_source_unlocks_them() {
     let doc_id = rt.active_doc();
     let original = rt.doc_text(doc_id);
 
-    // Caret touching each of the 4 closed blocks in LiveWysiwyg must NOT expose raw Markdown
-    // or permit stray typing, Tab, Backspace, Delete, or IME preedit/commit mutation.
-    for needle in ["E = mc^2", "A[Start]", "fn answer()", "diagram.svg"] {
+    // Caret touching Math, Mermaid, or standalone Image in LiveWysiwyg stays locked.
+    // Non-mermaid fenced code blocks edit directly in place.
+    for needle in ["E = mc^2", "A[Start]", "diagram.svg"] {
         rt.place_caret_at(needle);
         rt.focus_editor();
         settle_rich(&mut rt);
@@ -120,6 +120,19 @@ fn live_wysiwyg_locks_all_four_rich_block_types_and_raw_source_unlocks_them() {
             "LiveWysiwyg atomic lock failed to protect block containing {needle:?}"
         );
     }
+
+    // Non-mermaid fenced code block edits directly in place in LiveWysiwyg.
+    rt.place_caret_at("fn answer()");
+    rt.focus_editor();
+    settle_rich(&mut rt);
+    rt.press_key(Key::Text("// live".to_owned()));
+    assert!(
+        rt.doc_text(doc_id).contains("// live"),
+        "non-mermaid code block must edit in place in LiveWysiwyg"
+    );
+    assert!(rt.state.undo());
+    rt.step();
+    assert_eq!(rt.doc_text(doc_id), original);
 
     // Vertical Up/Down arrow navigation glides past locked blocks cleanly.
     rt.place_caret_at("E = mc^2");
@@ -166,7 +179,7 @@ fn top_icon_action_bars_mount_copy_and_edit_across_all_four_block_types() {
     assert!(rt.has_key_prefix("rich-obj-copy-mermaid-"));
     assert!(rt.has_key_prefix("rich-obj-export-mermaid-"));
 
-    assert!(rt.has_key_prefix("rich-obj-edit-code-"));
+    assert!(!rt.has_key_prefix("rich-obj-edit-code-"));
     assert!(rt.has_key_prefix("rich-obj-copy-code-") || rt.has_key_prefix("code-copy-btn-"));
     assert!(rt.has_key_prefix("rich-obj-export-code-"));
 
@@ -397,7 +410,7 @@ fn z_axis_floating_draft_editor_debounces_preview_commits_only_on_apply_and_undo
 }
 
 #[test]
-fn floating_editor_commits_mermaid_code_and_image_and_passes_layout_audit_all_viewports() {
+fn floating_editor_commits_mermaid_and_image_popover_edits_cleanly_all_viewports() {
     for (label, size, dark) in [
         ("wide-dark", (1280.0, 800.0), true),
         ("wide-light", (1280.0, 800.0), false),
@@ -426,33 +439,10 @@ fn floating_editor_commits_mermaid_code_and_image_and_passes_layout_audit_all_vi
         settle_rich(&mut rt);
         assert!(rt.doc_text(doc_id).contains("X[Draft] --> Y[Applied]"));
 
-        // 2. Code block language + body edit + Apply (including nested backtick fence widening!)
-        let code_edit = rt.find_key_prefix("rich-obj-edit-code-").unwrap();
-        rt.click_frame(&code_edit);
-        settle_rich(&mut rt);
-        assert_eq!(rt.element_rect("document-scroll"), scroll_before);
-        audit_runtime(&rt).assert_clean(&format!("floating-code-{label}"));
-        rt.with_tx(|s, _| {
-            let w = s.windows.get_mut(MAIN_WINDOW_KEY).unwrap();
-            if let Some(draft) = w.sub.rich_editor.active.as_mut()
-                && let RichDraftKind::Code {
-                    language, source, ..
-                } = &mut draft.kind
-            {
-                language.text = "python".to_owned();
-                source.text = "print('```nested```')".to_owned();
-            }
-        });
-        rt.frame(0.05);
-        rt.click_frame("rich-editor-apply");
-        settle_rich(&mut rt);
-        let after_code = rt.doc_text(doc_id);
-        assert!(
-            after_code.contains("````python\nprint('```nested```')\n````"),
-            "fence length must auto-widen when code body contains triple backticks: {after_code}"
-        );
+        // 2. Non-mermaid code block edits in place (no modal [Edit] button)
+        assert!(rt.find_key_prefix("rich-obj-edit-code-").is_none());
 
-        // 3. Standalone Image alt + size preset edit + Apply (scroll into view on narrow height)
+        // 3. Standalone Image uses anchored ImagePropsPopover instead of full-screen modal
         for _ in 0..8 {
             let visible = rt.elements().iter().any(|e| {
                 !e.exiting
@@ -470,18 +460,16 @@ fn floating_editor_commits_mermaid_code_and_image_and_passes_layout_audit_all_vi
         let img_edit = rt.find_key_prefix("rich-obj-edit-image-").unwrap();
         rt.click_frame(&img_edit);
         settle_rich(&mut rt);
-        assert_eq!(rt.element_rect("document-scroll"), scroll_before);
-        audit_runtime(&rt).assert_clean(&format!("floating-image-{label}"));
+        assert!(rt.has_key("image-props-popover"));
+        assert!(!rt.has_key("rich-editor-dialog"));
         rt.with_tx(|s, _| {
             let w = s.windows.get_mut(MAIN_WINDOW_KEY).unwrap();
-            if let Some(draft) = w.sub.rich_editor.active.as_mut()
-                && let RichDraftKind::Image(img) = &mut draft.kind
-            {
-                img.alt.text = "新架构图".to_owned();
+            if let Some(pop) = w.sub.image_props_popover_mut() {
+                pop.alt.text = "新架构图".to_owned();
             }
         });
-        rt.click_frame("rich-editor-img-size-75");
-        rt.click_frame("rich-editor-apply");
+        rt.click_frame("image-props-size-75");
+        rt.click_frame("image-props-apply");
         settle_rich(&mut rt);
         assert!(rt.doc_text(doc_id).contains("![新架构图|75%](diagram.svg)"));
     }
@@ -709,27 +697,24 @@ fn images_never_explode_to_raw_source_on_click_and_support_copy_image_and_copy_s
         Some("![独立图片](sample.png)")
     );
 
-    // 6. Floating Image editor also exposes Copy Image + Copy Source + Export + dimensions!
+    // 6. Image Edit button opens the lightweight ImagePropsPopover (not a full modal).
     let edit_btns = rt.keys_with_prefix("rich-obj-edit-image-");
     rt.click_frame(&edit_btns[0]);
     settle_rich(&mut rt);
-    assert!(rt.has_key("rich-editor-dialog"));
-    assert!(rt.has_key("rich-editor-copy-image"));
-    assert!(rt.has_key("rich-editor-copy"));
-    assert!(rt.has_key("rich-editor-export"));
-    audit_runtime(&rt).assert_clean("floating-image-editor-with-copy-image");
-
-    rt.click_frame("rich-editor-copy-image");
-    assert!(clip.content().and_then(|c| c.image().cloned()).is_some());
+    assert!(rt.has_key("image-props-popover"));
+    assert!(!rt.has_key("rich-editor-dialog"));
+    assert!(rt.has_key("image-props-apply"));
+    assert!(rt.has_key("image-props-cancel"));
 }
 
 #[test]
 fn floating_editor_focus_scoping_cmd_s_apply_save_and_atomic_boundary_guards() {
     let md = concat!(
-        "```rust\n",
-        "fn main() {}\n",
+        "```mermaid\n",
+        "graph TD\n",
+        "  A --> B\n",
         "```\n",
-        "After code\n",
+        "After diagram\n",
         "$$\n",
         "E = mc^2\n",
         "$$\n",
@@ -750,20 +735,20 @@ fn floating_editor_focus_scoping_cmd_s_apply_save_and_atomic_boundary_guards() {
     settle_rich(&mut rt);
     let doc_id = rt.active_doc();
 
-    // 1. Open Find bar in background, then open Code floating editor: typing MUST land in
-    //    `rich-editor-source`, NEVER in `rich-editor-code-lang` or background `find-query`!
+    // 1. Open Find bar in background, then open Mermaid floating editor: typing MUST land in
+    //    `rich-editor-source`, NEVER in background `find-query`!
     rt.press_cmd('f');
     settle_rich(&mut rt);
     assert!(rt.main_win().find.is_open());
 
-    let code_edit = rt.find_key_prefix("rich-obj-edit-code-").unwrap();
-    rt.click_frame(&code_edit);
+    let mermaid_edit = rt.find_key_prefix("rich-obj-edit-mermaid-").unwrap();
+    rt.click_frame(&mermaid_edit);
     settle_rich(&mut rt);
     assert!(rt.has_key("rich-editor-dialog"));
 
-    rt.press_key(rune::Key::Text("// ok\n".into()));
+    rt.press_key(rune::Key::Text("%% ok\n".into()));
     settle_rich(&mut rt);
-    let (lang_after, src_after) = match &rt
+    let src_after = match &rt
         .main_win()
         .sub
         .rich_editor
@@ -772,14 +757,11 @@ fn floating_editor_focus_scoping_cmd_s_apply_save_and_atomic_boundary_guards() {
         .expect("active draft")
         .kind
     {
-        RichDraftKind::Code {
-            language, source, ..
-        } => (language.text.clone(), source.text.clone()),
-        other => panic!("expected Code draft, got {other:?}"),
+        RichDraftKind::Mermaid { source, .. } => source.text.clone(),
+        other => panic!("expected Mermaid draft, got {other:?}"),
     };
-    assert_eq!(lang_after, "rust", "typing must not pollute language input");
     assert!(
-        src_after.contains("// ok"),
+        src_after.contains("%% ok"),
         "typing must land inside rich-editor-source, got {src_after:?}"
     );
     assert!(
@@ -804,7 +786,7 @@ fn floating_editor_focus_scoping_cmd_s_apply_save_and_atomic_boundary_guards() {
     settle_rich(&mut rt);
     assert!(!rt.has_key("rich-editor-dialog"));
     assert!(
-        rt.doc_text(doc_id).contains("// ok"),
+        rt.doc_text(doc_id).contains("%% ok"),
         "Cmd+S inside floating editor must apply draft before saving"
     );
     assert!(
@@ -812,9 +794,9 @@ fn floating_editor_focus_scoping_cmd_s_apply_save_and_atomic_boundary_guards() {
         "Cmd+S inside floating editor must persist the document"
     );
 
-    // 3. Adjacent Backspace at start of "After code" selects the code block instead of
+    // 3. Adjacent Backspace at start of "After diagram" selects the mermaid block instead of
     //    eating the newline onto the closing ``` fence!
-    rt.place_caret_at("After code");
+    rt.place_caret_at("After diagram");
     rt.focus_editor();
     let before_bs = rt.doc_text(doc_id);
     rt.press_key(rune::Key::Backspace);
@@ -822,7 +804,7 @@ fn floating_editor_focus_scoping_cmd_s_apply_save_and_atomic_boundary_guards() {
     assert_eq!(
         rt.doc_text(doc_id),
         before_bs,
-        "first Backspace right after a locked code block must select it instead of breaking ``` fence"
+        "first Backspace right after a locked mermaid block must select it instead of breaking ``` fence"
     );
     assert!(
         !rt.state
@@ -837,13 +819,13 @@ fn floating_editor_focus_scoping_cmd_s_apply_save_and_atomic_boundary_guards() {
         "first Backspace after locked block must select the whole block"
     );
 
-    // 4. Leading block 0 escape (`Up` on leading code block inserts blank line at offset 0).
-    rt.place_caret_at("fn main");
+    // 4. Leading block 0 escape (`Up` on leading mermaid block inserts blank line at offset 0).
+    rt.place_caret_at("graph TD");
     rt.focus_editor();
     rt.press_key(rune::Key::Up);
     settle_rich(&mut rt);
     assert!(
-        rt.doc_text(doc_id).starts_with("\n```rust"),
+        rt.doc_text(doc_id).starts_with("\n```mermaid"),
         "Up on leading block 0 must insert an editable line above it: {:?}",
         rt.doc_text(doc_id)
     );

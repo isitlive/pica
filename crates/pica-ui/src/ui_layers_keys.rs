@@ -53,11 +53,13 @@ pub(crate) enum OverlayKind {
     TableMenu = 35,
     MenubarMenu = 36,
     PublishCenter = 37,
+    ImagePropsPopover = 38,
+    AgentDraft = 39,
 }
 
 impl OverlayKind {
     /// All overlay variants in strict highest-to-lowest z-order.
-    pub(crate) const ALL_BY_Z_DESC: [Self; 38] = [
+    pub(crate) const ALL_BY_Z_DESC: [Self; 40] = [
         Self::TabOverflow,
         Self::TabContextMenu,
         Self::PluginApprovalModal,
@@ -67,6 +69,7 @@ impl OverlayKind {
         Self::CodeLangPopover,
         Self::LocationSiblings,
         Self::BookmarksPopover,
+        Self::ImagePropsPopover,
         Self::MoveToWorkspaceModal,
         Self::HistoryModal,
         Self::GlossaryBrowser,
@@ -89,6 +92,7 @@ impl OverlayKind {
         Self::FilesDialog,
         Self::SyntaxStudioGuard,
         Self::RichBlockEditor,
+        Self::AgentDraft,
         Self::ExportDrawer,
         Self::QuickOpen,
         Self::CommandPalette,
@@ -119,6 +123,7 @@ impl OverlayKind {
             Self::FilesDialog => ActiveModalLayer::FilesDialog,
             Self::SyntaxStudioGuard => ActiveModalLayer::SyntaxStudioGuard,
             Self::RichBlockEditor => ActiveModalLayer::RichBlockEditor,
+            Self::AgentDraft => ActiveModalLayer::AgentDraft,
             Self::ExportDrawer => ActiveModalLayer::ExportDrawer,
             Self::QuickOpen => ActiveModalLayer::QuickOpen,
             Self::CommandPalette => ActiveModalLayer::CommandPalette,
@@ -135,6 +140,7 @@ impl OverlayKind {
             Self::CodeLangPopover => ActivePopoverLayer::CodeLang,
             Self::LocationSiblings => ActivePopoverLayer::LocationSiblings,
             Self::BookmarksPopover => ActivePopoverLayer::Bookmarks,
+            Self::ImagePropsPopover => ActivePopoverLayer::ImageProps,
             Self::DefinitionPopover => ActivePopoverLayer::Definition,
             Self::SpellPopover => ActivePopoverLayer::Spell,
             Self::QuickFixPopover => ActivePopoverLayer::QuickFix,
@@ -171,6 +177,7 @@ impl OverlayKind {
                 | Self::SiteVisibility
                 | Self::FilesDialog
                 | Self::RichBlockEditor
+                | Self::AgentDraft
                 | Self::ExportDrawer
                 | Self::QuickOpen
                 | Self::CommandPalette
@@ -297,6 +304,7 @@ pub(crate) fn resolve_overlay_key(
             | OverlayKind::FileMenu => anchored_popover_rule(kind, input, false),
             OverlayKind::CodeLangPopover
             | OverlayKind::BookmarksPopover
+            | OverlayKind::ImagePropsPopover
             | OverlayKind::NotificationCenter => anchored_popover_rule(kind, input, true),
             OverlayKind::PluginApprovalModal
             | OverlayKind::UnsavedPrompt
@@ -326,7 +334,8 @@ pub(crate) fn resolve_overlay_key(
             OverlayKind::HistoryModal
             | OverlayKind::GlossaryBrowser
             | OverlayKind::PublishCenter
-            | OverlayKind::RichBlockEditor => {
+            | OverlayKind::RichBlockEditor
+            | OverlayKind::AgentDraft => {
                 if input.is_escape {
                     OverlayKeyResolution::CloseOverlay {
                         kind,
@@ -468,6 +477,10 @@ impl WindowState {
             doc_surface && sub.bookmarks_popover().is_some(),
         );
         set.set(
+            OverlayKind::ImagePropsPopover,
+            doc_surface && sub.image_props_popover().is_some(),
+        );
+        set.set(
             OverlayKind::MoveToWorkspaceModal,
             sub.move_to_workspace_modal.is_some(),
         );
@@ -555,6 +568,7 @@ impl WindowState {
             self.syntax_studio.pending_guard.is_some(),
         );
         set.set(OverlayKind::RichBlockEditor, sub.rich_editor.is_open());
+        set.set(OverlayKind::AgentDraft, self.agent_draft.is_some());
         set.set(OverlayKind::ExportDrawer, sub.export_panel.is_open());
         set.set(OverlayKind::QuickOpen, sub.quick_open.is_open());
         set.set(OverlayKind::CommandPalette, self.palette.is_open());

@@ -296,10 +296,7 @@ pub(super) fn memoized_block_row(
             is_read_only,
             shared.table_ops_enabled,
             block_index == 0 && shared.frontmatter.is_some(),
-            (
-                object_inspector_visible(window),
-                crate::workbench_chrome::actions::focused(window),
-            ),
+            (false, crate::workbench_chrome::actions::focused(window)),
             copied_start,
             code_lang_open_here,
             is_callout_toggled,

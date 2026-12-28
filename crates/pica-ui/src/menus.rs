@@ -258,7 +258,6 @@ fn plugin_actions_for(
                     actions::OPEN_SETTINGS_ID
                         | actions::NEW_WINDOW_ID
                         | actions::SHOW_COMMAND_PALETTE_ID
-                        | actions::TOGGLE_ACTIONS_PANEL_ID
                         | actions::TOGGLE_OUTLINE_ID
                         | actions::TOGGLE_PROJECTION_ID
                         | actions::WORKSPACE_SEARCH_ID
@@ -459,7 +458,6 @@ fn build_menu_specs(snapshot: &MenuSnapshot) -> Vec<MenuSpec> {
                 cmd_check "native-view-focus", tr("menu.focus_writing"), snapshot.is_workspace && has_doc, snapshot.focus_writing => Cmd::FocusWriting;
                 cmd "native-view-notifications", tr("menu.view_notifications"), true => Cmd::ToggleNotifications;
                 item "native-view-palette", tr("command_palette.title"), S::Action(actions::SHOW_COMMAND_PALETTE_ID), true => C::Action(actions::SHOW_COMMAND_PALETTE_ID);
-                item "native-view-actions-panel", tr("menu.toggle_actions_panel"), S::Action(actions::TOGGLE_ACTIONS_PANEL_ID), true => C::Action(actions::TOGGLE_ACTIONS_PANEL_ID);
                 sep;
                 item "native-view-projection", tr("menu.toggle_projection"), S::Action(actions::TOGGLE_PROJECTION_ID), snapshot.target.is_markdown() => C::Action(actions::TOGGLE_PROJECTION_ID);
                 item "native-view-theme", tr("menu.toggle_theme"), S::None, true => C::ToggleTheme;

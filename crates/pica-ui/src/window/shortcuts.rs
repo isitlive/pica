@@ -344,6 +344,7 @@ fn dismiss_overlay_kind(w: &mut WindowState, kind: crate::ui_layers::OverlayKind
         | OverlayKind::CodeLangPopover
         | OverlayKind::LocationSiblings
         | OverlayKind::BookmarksPopover
+        | OverlayKind::ImagePropsPopover
         | OverlayKind::DefinitionPopover
         | OverlayKind::QuickFixPopover
         | OverlayKind::ReviewChangesList
@@ -379,6 +380,9 @@ fn dismiss_overlay_kind(w: &mut WindowState, kind: crate::ui_layers::OverlayKind
         }
         OverlayKind::RichBlockEditor => {
             w.sub.rich_editor.cancel();
+        }
+        OverlayKind::AgentDraft => {
+            w.agent_draft = None;
         }
         OverlayKind::ExportDrawer => {
             w.sub.export_panel.close();

@@ -303,10 +303,7 @@ pub(crate) fn right_inspector_width(window: &crate::state::WindowState) -> f32 {
     }
     let max_w = if window.sub.viewport_width < OUTLINE_INSPECTOR_MIN_VIEWPORT {
         (window.sub.viewport_width * 0.36).max(OUTLINE_INSPECTOR_MIN_W)
-    } else if !both_panels_fit(window)
-        && (window.sub.dock.pane_count() > 1
-            || window.right_inspector_tab == crate::state::RightInspectorTab::Actions)
-    {
+    } else if !both_panels_fit(window) && window.sub.dock.pane_count() > 1 {
         244.
     } else {
         OUTLINE_INSPECTOR_MAX_W
@@ -452,7 +449,7 @@ pub(crate) fn status_bar_section(
     });
     let props = StatusBarProps {
         viewport_width: window.sub.viewport_width,
-        actions_visible: crate::view::object_inspector_visible(window),
+        actions_visible: false,
         tasks_reachable: window
             .sub
             .dock

@@ -487,3 +487,64 @@ pub(super) fn mount_review_changes_popover(
         overlays,
     );
 }
+
+pub(super) fn mount_editor_popovers_and_bars(
+    state: &WorkbenchState,
+    window_view: &WindowView<'_>,
+    wk: &WinKey,
+    active_modal: Option<crate::ui_layers::ActiveModalLayer>,
+    active_popover: Option<crate::ui_layers::ActivePopoverLayer>,
+    theme: WorkbenchTheme,
+    overlays: &mut Vec<El>,
+) {
+    use crate::ui_layers::{ActiveModalLayer, ActivePopoverLayer};
+    let window = window_view.window;
+    // Z-axis In-App Floating Rich Block Draft Editor (Math, Mermaid)
+    if active_modal == Some(ActiveModalLayer::RichBlockEditor) {
+        crate::rich_editor::view::mount_rich_block_editor_overlay(
+            state,
+            window_view,
+            wk,
+            theme,
+            overlays,
+        );
+    }
+    // Document Location Breadcrumb Sibling Switcher Popover
+    if active_popover == Some(ActivePopoverLayer::LocationSiblings)
+        && let Some(popover) = window.sub.location_siblings()
+    {
+        mount_location_siblings_popover(popover, wk, theme, overlays);
+    }
+    // Code Block Language Picker Popover
+    if active_popover == Some(ActivePopoverLayer::CodeLang)
+        && let Some(popover) = window.sub.code_lang_popover()
+    {
+        mount_code_lang_popover(popover, wk, theme, overlays);
+    }
+    // Document Location Line Bookmarks Popover
+    if active_popover == Some(ActivePopoverLayer::Bookmarks)
+        && let Some(popover) = window.sub.bookmarks_popover()
+    {
+        mount_bookmarks_popover_overlay(window_view, popover, wk, theme, overlays);
+    }
+    // Anchored Image Properties Popover
+    if active_popover == Some(ActivePopoverLayer::ImageProps)
+        && let Some(popover) = window.sub.image_props_popover()
+    {
+        crate::image_popover::mount_image_props_popover(popover, wk, theme, overlays);
+    }
+    // Inline `/` Slash Block-Insert Menu (IME-safe caret-anchored popover)
+    if active_popover == Some(ActivePopoverLayer::SlashMenu) {
+        crate::slash_menu::view::mount_slash_menu_popover(window_view, wk, theme, overlays);
+    }
+    // Floating selection formatting pill (`LiveWysiwyg` non-empty selection)
+    if active_modal.is_none() && active_popover.is_none() {
+        crate::view::mount_selection_bar(window_view, wk, theme, overlays);
+    }
+    // Prepare-for-Agent excerpt handoff modal
+    if active_modal == Some(ActiveModalLayer::AgentDraft)
+        && let Some(modal_el) = crate::workbench_chrome::agent::modal_view(window_view, wk, theme)
+    {
+        overlays.push(modal_el);
+    }
+}

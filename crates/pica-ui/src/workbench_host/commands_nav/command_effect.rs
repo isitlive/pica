@@ -12,7 +12,6 @@ use super::navigation::{
 };
 use crate::commands::CommandEffect;
 use crate::dock::PaneTab;
-use crate::folders::FolderViewMode;
 use crate::ipc_mcp_host::map_write_mode;
 use crate::menus::MenuCommand;
 use crate::state::WorkbenchState;
@@ -151,9 +150,6 @@ pub(crate) fn dispatch_command_effect(
         CommandEffect::SplitRight => dispatch_split_right(state, window_key, tx),
         CommandEffect::FocusNextPane => pane_tabs::focus_next_pane(state, window_key, tx),
         CommandEffect::ReopenClosedTab => reopen_closed_tab(state, window_key, tx),
-        CommandEffect::ToggleActionsPanel => {
-            crate::workbench_chrome::actions::toggle_panel(state, window_key, tx);
-        }
         CommandEffect::ToggleOutline => {
             state.with_window_mut(window_key, |w| {
                 let active = w.outline_inspector_open
@@ -238,35 +234,6 @@ pub(crate) fn dispatch_command_effect(
             state.with_window_mut(window_key, |w| {
                 crate::window::shortcuts::restore_surface_focus(w, tx);
             });
-        }
-        CommandEffect::BrowseCurrentFolderGallery => {
-            let target = state
-                .with_window(window_key, |w| {
-                    if let Some(doc_path) = w
-                        .active_document_id()
-                        .and_then(|id| state.workspace.document_path(id))
-                    {
-                        let dir = doc_path.parent().map(|p| p.as_str().to_owned());
-                        (dir, Some(doc_path.as_str().to_owned()))
-                    } else {
-                        let dir = w
-                            .sub
-                            .files_panel
-                            .target_gallery_dir()
-                            .map(|p| p.as_str().to_owned());
-                        (dir, None)
-                    }
-                })
-                .unwrap_or((None, None));
-            open_folder_browser_mode(
-                state,
-                window_key,
-                target.0.as_deref(),
-                Some(FolderViewMode::Gallery),
-                target.1.as_deref(),
-                true,
-                tx,
-            );
         }
         CommandEffect::ToggleSidebar => {
             if state.is_workspace_session(window_key) {

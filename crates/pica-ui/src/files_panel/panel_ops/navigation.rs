@@ -54,8 +54,8 @@ impl FilesPanel {
         self.select_or_open(path, open_action, click_count == 1, session)
     }
 
-    /// Activates `path` via keyboard (`Enter`): in Tree mode opens folders in the
-    /// main pane (matching clicking the folder name, #543/#544) and opens files.
+    /// Activates `path` via keyboard (`Enter`): toggles expand/collapse for folders
+    /// and opens files.
     pub(crate) fn activate_row(
         &mut self,
         path: &WorkspacePath,
@@ -63,7 +63,8 @@ impl FilesPanel {
     ) -> Option<FilesAction> {
         let kind = self.kind_of(path)?;
         if kind == EntryKind::Directory {
-            self.select_or_open(path, None, true, session)
+            self.toggle_directory(path, session);
+            None
         } else {
             self.select_or_open(path, Some(FilesAction::OpenFile), false, session)
         }
@@ -252,13 +253,9 @@ impl FilesPanel {
         self.close_menus();
         match row.entry.kind {
             EntryKind::Directory if browse_folder => {
-                if !row.expanded {
-                    self.tree.toggle(&row.entry.path, session);
-                    self.rebuild_row_hidden(session);
-                }
-                Some(FilesAction::OpenFolderBrowser(Some(
-                    row.entry.path.as_str().to_owned(),
-                )))
+                self.tree.toggle(&row.entry.path, session);
+                self.rebuild_row_hidden(session);
+                None
             }
             EntryKind::Markdown | EntryKind::Pdf | EntryKind::Other => {
                 open_file.map(|make| make(row.entry.path.as_str().to_owned()))

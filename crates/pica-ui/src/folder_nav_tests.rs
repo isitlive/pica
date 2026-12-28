@@ -107,9 +107,7 @@ fn issue_543_sidebar_and_location_gallery_entries_always_visible_and_force_galle
         FolderViewMode::Gallery
     );
 
-    // Switch `课程` to List via `2`, open `第一讲.md`, then verify `1`/`2` inside editor types digits.
-    rt.press_key(Key::Text("2".into()));
-    assert_eq!(rt.main_win().sub.folder_browser.mode, FolderViewMode::List);
+    // Gallery is the sole folder-browser mode; typing digits inside the editor types text.
     rt.with_tx(|s, tx| {
         let _ = crate::workbench_host::open_workspace_path(
             s,
@@ -124,18 +122,12 @@ fn issue_543_sidebar_and_location_gallery_entries_always_visible_and_force_galle
     assert!(rt.active_text().contains('1'));
     assert_eq!(rt.main_win().sub.active_surface, ActiveSurface::Document);
 
-    // Normal open via ancestor breadcrumb (`location-crumb-0` = `课程`) restores remembered `List`.
+    // Clicking an ancestor breadcrumb opens the sibling switcher popover instead of navigating away.
     rt.click_settle("location-crumb-0");
-    assert_eq!(
-        rt.main_win().sub.active_surface,
-        ActiveSurface::FolderBrowser
-    );
-    assert_eq!(rt.main_win().sub.folder_browser.folder, "课程");
-    assert_eq!(
-        rt.main_win().sub.folder_browser.mode,
-        FolderViewMode::List,
-        "Normal breadcrumb open must restore remembered List mode"
-    );
+    assert_eq!(rt.main_win().sub.active_surface, ActiveSurface::Document);
+    assert!(rt.main_win().sub.location_siblings().is_some());
+    rt.press_key(Key::Escape);
+    rt.settle();
 
     // Return to `课程/第一讲.md`, then verify clicking the single Files toolbar Gallery button
     // enters Gallery without duplicating tabs.
@@ -185,7 +177,7 @@ fn issue_543_sidebar_and_location_gallery_entries_always_visible_and_force_galle
     assert_eq!(rt.main_win().sub.folder_browser.folder, "空目录");
     assert!(rt.has_key(FOLDER_NEW_NOTE_KEY));
 
-    // 4. Tree mode Enter on a directory opens the folder page (matching click).
+    // 4. Tree mode Enter on a directory only toggles expand/collapse (never hijacks editor).
     rt.with_tx(|s, tx| {
         let _ = crate::workbench_host::open_workspace_path(
             s,
@@ -210,10 +202,9 @@ fn issue_543_sidebar_and_location_gallery_entries_always_visible_and_force_galle
     rt.press_key(Key::Enter);
     assert_eq!(
         rt.main_win().sub.active_surface,
-        ActiveSurface::FolderBrowser,
-        "Enter on a directory in Tree mode must open that folder page"
+        ActiveSurface::Document,
+        "Enter on a directory in Tree mode must only toggle expand/collapse"
     );
-    assert_eq!(rt.main_win().sub.folder_browser.folder, "课程");
 }
 
 #[test]
