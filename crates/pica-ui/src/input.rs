@@ -170,17 +170,36 @@ pub fn key(state: &mut WorkbenchState, event: &KeyEvent, tx: &mut Tx) -> bool {
 }
 
 /// The IBus XIM bridge may swallow Escape without notifying the editor. Rune
-/// finishes preedit before a pointer press by synthesizing a commit. Its input
-/// stamp is exactly the pointer's, while a real candidate arrives independently.
+/// flushes its cached preedit on window blur and pointer presses. A synthetic
+/// pointer commit has the exact same input stamp as the press.
 #[derive(Clone, Default)]
-pub(crate) struct IbusPress(std::sync::Arc<std::sync::Mutex<Option<std::time::Instant>>>);
+pub(crate) struct IbusPreeditGuard(std::sync::Arc<std::sync::Mutex<Option<std::time::Instant>>>);
 
-impl IbusPress {
+impl IbusPreeditGuard {
+    // Follow Rune's primary XIM selection. Explicit modifiers (including
+    // @im=none) take precedence over GTK and Qt module hints.
+    fn uses_ibus(modifiers: &str, gtk: &str, qt: &str) -> bool {
+        if !modifiers.trim().is_empty() {
+            return modifiers.trim().split('@').any(|m| m == "im=ibus");
+        }
+        [gtk.trim(), qt.trim()]
+            .into_iter()
+            .find(|s| matches!(*s, "ibus" | "fcitx" | "fcitx5"))
+            == Some("ibus")
+    }
+
     pub(crate) fn for_session() -> Option<Self> {
-        (cfg!(target_os = "linux")
-            && std::env::var_os("DISPLAY").is_some()
-            && std::env::var_os("WAYLAND_DISPLAY").is_none_or(|s| s.is_empty())
-            && std::env::var("XMODIFIERS").is_ok_and(|s| s.split('@').any(|m| m == "im=ibus")))
+        if !cfg!(target_os = "linux")
+            || std::env::var_os("DISPLAY").is_none_or(|s| s.is_empty())
+            || std::env::var_os("WAYLAND_DISPLAY").is_some_and(|s| !s.is_empty())
+        {
+            return None;
+        }
+        Self::uses_ibus(
+            &std::env::var("XMODIFIERS").unwrap_or_default(),
+            &std::env::var("GTK_IM_MODULE").unwrap_or_default(),
+            &std::env::var("QT_IM_MODULE").unwrap_or_default(),
+        )
         .then(Self::default)
     }
 
@@ -537,7 +556,7 @@ fn ime_window(state: &mut WindowViewMut<'_>, event: &Ime, tx: &mut Tx) -> bool {
             if state.composition_text() == Some(text.as_str())
                 && state
                     .window
-                    .ibus_press
+                    .ibus_preedit
                     .as_ref()
                     .is_some_and(|press| press.matches(tx.input_time()))
             {

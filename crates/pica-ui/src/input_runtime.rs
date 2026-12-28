@@ -302,14 +302,49 @@ fn runtime_preserves_graphemes_and_crlf_across_editing_and_save() {
 }
 
 #[test]
+fn ibus_window_blur_drops_only_unconfirmed_preedit() {
+    let (temp, mut state, ids) = TestWorkbench::new()
+        .with_files(&[("note.md", "原文")])
+        .open_markdown("note.md")
+        .into_state_and_ids();
+    state.windows.get_mut(MAIN_WINDOW_KEY).unwrap().ibus_preedit =
+        Some(input::IbusPreeditGuard::default());
+    let mut rt = TestRuntime::boot_app(Some(temp), state, (900.0, 650.0), true, false);
+    let id = ids[0];
+    rt.focus_editor();
+    rt.window_focus(true);
+    rt.frame(FRAME_DT);
+    rt.ime_frame(Ime::Enabled);
+    rt.ime_frame(Ime::Preedit("你好".into(), None, Vec::new()));
+    rt.window_focus(false);
+    rt.frame(FRAME_DT);
+    assert_eq!(rt.active_text(), "原文");
+    assert!(!rt.state.is_dirty());
+    assert_eq!(rt.state.composition_text(), None);
+    assert_eq!(
+        rt.state.document_and_pane(id).unwrap().1.marked_range(),
+        None
+    );
+
+    rt.window_focus(true);
+    rt.frame(FRAME_DT);
+    rt.ime_frame(Ime::Commit("！".into()));
+    rt.ime_frame(Ime::Preedit("你好".into(), None, Vec::new()));
+    rt.ime_frame(Ime::Commit("你好".into()));
+    rt.window_focus(false);
+    rt.frame(FRAME_DT);
+    assert_eq!(rt.active_text(), "！你好原文");
+}
+
+#[test]
 fn ibus_pointer_flush_discards_only_the_cached_preedit() {
     let (mut rt, id) = boot_single("原文");
     let revision = rt.state.document_revision(id);
-    let press = input::IbusPress::default();
+    let press = input::IbusPreeditGuard::default();
     let stamp = std::time::Instant::now();
     press.record(Some(stamp));
     rt.update(|s, _| {
-        s.windows.get_mut(MAIN_WINDOW_KEY).unwrap().ibus_press = Some(press);
+        s.windows.get_mut(MAIN_WINDOW_KEY).unwrap().ibus_preedit = Some(press);
     });
     rt.ime_frame(Ime::Enabled);
     rt.ime_frame(Ime::Preedit("你好".into(), None, Vec::new()));

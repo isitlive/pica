@@ -9,6 +9,18 @@ use super::*;
 use crate::test_support::{TestWorkbench, cmd_key, platform_primary_mods, shortcut_shift_key};
 
 #[test]
+fn ibus_guard_follows_the_primary_xim_backend() {
+    let uses_ibus = IbusPreeditGuard::uses_ibus;
+    assert!(uses_ibus("@im=ibus", "fcitx", ""));
+    assert!(uses_ibus("", "ibus", "fcitx5"));
+    assert!(uses_ibus(" ", "xim", " ibus "));
+    assert!(!uses_ibus("@im=fcitx", "ibus", "ibus"));
+    assert!(!uses_ibus("@im=none", "ibus", "ibus"));
+    assert!(!uses_ibus("", "fcitx5", "ibus"));
+    assert!(!uses_ibus("", "", ""));
+}
+
+#[test]
 fn tab_unknown_chords_and_paste_command_are_not_reported_as_edits() {
     let (_temp, mut state) = TestWorkbench::new()
         .with_file("note.md", "same")
