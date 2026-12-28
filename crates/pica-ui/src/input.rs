@@ -169,6 +169,40 @@ pub fn key(state: &mut WorkbenchState, event: &KeyEvent, tx: &mut Tx) -> bool {
         .unwrap_or(false)
 }
 
+/// The IBus XIM bridge may swallow Escape without notifying the editor. Rune
+/// finishes preedit before a pointer press by synthesizing a commit. Its input
+/// stamp is exactly the pointer's, while a real candidate arrives independently.
+#[derive(Clone, Default)]
+pub(crate) struct IbusPress(std::sync::Arc<std::sync::Mutex<Option<std::time::Instant>>>);
+
+impl IbusPress {
+    pub(crate) fn for_session() -> Option<Self> {
+        (cfg!(target_os = "linux")
+            && std::env::var_os("DISPLAY").is_some()
+            && std::env::var_os("WAYLAND_DISPLAY").is_none_or(|s| s.is_empty())
+            && std::env::var("XMODIFIERS").is_ok_and(|s| s.split('@').any(|m| m == "im=ibus")))
+        .then(Self::default)
+    }
+
+    pub(crate) fn observer(self) -> impl FnMut(&rune::WindowPointerEvent) + Send {
+        move |event| {
+            if event.kind() == rune::WindowPointerKind::Down {
+                self.record(event.input_time());
+            }
+        }
+    }
+
+    pub(crate) fn record(&self, stamp: Option<std::time::Instant>) {
+        if let Ok(mut last) = self.0.lock() {
+            *last = stamp;
+        }
+    }
+
+    fn matches(&self, stamp: Option<std::time::Instant>) -> bool {
+        stamp.is_some() && self.0.lock().is_ok_and(|last| *last == stamp)
+    }
+}
+
 /// Routes IME composition to the originating window's own Pica pane.
 pub fn ime(state: &mut WorkbenchState, event: &Ime, tx: &mut Tx) -> bool {
     let key = WorkbenchState::event_key(tx).to_owned();
@@ -500,6 +534,19 @@ fn ime_window(state: &mut WindowViewMut<'_>, event: &Ime, tx: &mut Tx) -> bool {
             true
         }
         Ime::Commit(text) => {
+            if state.composition_text() == Some(text.as_str())
+                && state
+                    .window
+                    .ibus_press
+                    .as_ref()
+                    .is_some_and(|press| press.matches(tx.input_time()))
+            {
+                // This event is the pending flush. Accept the next native
+                // commit even when it has no preceding preedit.
+                state.ime_cancel();
+                state.window.ime_cancelled_waiting_reset = false;
+                return true;
+            }
             if state.window.ime_cancelled_waiting_reset && !composing {
                 state.window.ime_cancelled_waiting_reset = false;
                 return true;

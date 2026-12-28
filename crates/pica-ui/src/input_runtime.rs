@@ -302,6 +302,42 @@ fn runtime_preserves_graphemes_and_crlf_across_editing_and_save() {
 }
 
 #[test]
+fn ibus_pointer_flush_discards_only_the_cached_preedit() {
+    let (mut rt, id) = boot_single("原文");
+    let revision = rt.state.document_revision(id);
+    let press = input::IbusPress::default();
+    let stamp = std::time::Instant::now();
+    press.record(Some(stamp));
+    rt.update(|s, _| {
+        s.windows.get_mut(MAIN_WINDOW_KEY).unwrap().ibus_press = Some(press);
+    });
+    rt.ime_frame(Ime::Enabled);
+    rt.ime_frame(Ime::Preedit("你好".into(), None, Vec::new()));
+    rt.update(|s, tx| {
+        tx.input_time = Some(stamp);
+        assert!(input::ime(s, &Ime::Commit("你好".into()), tx));
+    });
+    assert_eq!(rt.state.composition_text(), None);
+    assert_eq!(
+        rt.state.document_and_pane(id).unwrap().1.marked_range(),
+        None
+    );
+    assert_eq!(rt.active_text(), "原文");
+    assert_eq!(rt.state.document_revision(id), revision);
+    assert!(!rt.state.is_dirty());
+
+    // An independent candidate may legitimately match the preedit exactly.
+    rt.ime_frame(Ime::Commit("！".into()));
+    rt.ime_frame(Ime::Preedit("你好".into(), None, Vec::new()));
+    rt.update(|s, tx| {
+        tx.input_time = Some(stamp + std::time::Duration::from_micros(1));
+        assert!(input::ime(s, &Ime::Commit("你好".into()), tx));
+    });
+    assert_eq!(rt.active_text(), "！你好原文");
+    assert!(rt.state.is_dirty());
+}
+
+#[test]
 fn app_runtime_ime_preedit_is_transient_commit_is_single_and_disabled_cancels() {
     let (mut rt, ids) = boot_input_docs(&[("ime.md", "原🙂")], 0);
     let id = ids[0];

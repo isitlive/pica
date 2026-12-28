@@ -78,6 +78,10 @@ pub(crate) fn app(mut state: WorkbenchState) -> App<WorkbenchState> {
     spec.setup = Some(crate::state::setup);
     spec.poll = Some(crate::state::poll);
     let register_global_hotkey = !state.isolated && !rune::is_headless();
+    let ibus_press = state
+        .windows
+        .get(MAIN_WINDOW_KEY)
+        .and_then(|w| w.ibus_press.clone());
     let mut app = App::new(spec)
         .init(move || state)
         .window_options(rune::WindowOptions::default().min_size(initial_min_size))
@@ -110,6 +114,9 @@ pub(crate) fn app(mut state: WorkbenchState) -> App<WorkbenchState> {
         .on_close(primary_window_closed)
         .on_reopen(reopen_request)
         .on_quit_request_with_reason(quit_request);
+    if let Some(press) = ibus_press {
+        app = app.on_window_pointer(press.observer());
+    }
     if start_background {
         app = app
             .windowless()
@@ -624,5 +631,10 @@ pub(crate) fn open_workspace_window_with_path(
     if let Some(path) = initial_path {
         let _ = crate::workbench_host::open_workspace_path(state, &key, path, false, tx);
     }
-    tx.open_shared_window(shared_window(key));
+    let ibus_press = state.windows.get(&key).and_then(|w| w.ibus_press.clone());
+    let mut spec = shared_window(key);
+    if let Some(press) = ibus_press {
+        spec = spec.on_window_pointer(press.observer());
+    }
+    tx.open_shared_window(spec);
 }
