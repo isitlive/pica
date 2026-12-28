@@ -100,7 +100,11 @@ pub(crate) fn view_with_nav<S: 'static>(
 }
 
 pub(super) fn count_label(count: usize) -> String {
-    i18n::tr_fmt!("folders.count", count => count)
+    if count == 1 {
+        i18n::tr("folders.single_item")
+    } else {
+        i18n::tr_fmt!("folders.count", count => count)
+    }
 }
 
 pub(super) fn entry_icon_el(kind: FolderEntryKind, size: f32, theme: WorkbenchTheme) -> El {

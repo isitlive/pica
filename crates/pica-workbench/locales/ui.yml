@@ -906,15 +906,12 @@ files:
     zh-CN: "从侧栏打开一个 Markdown 或 PDF 文件。"
 
 search:
-  sources:
-    en: "Sources"
-    zh-CN: "来源"
   compare:
-    en: "Read alongside"
-    zh-CN: "并读"
+    en: "Read alongside · %{name}"
+    zh-CN: "并读 %{name}"
   replace_comparison:
-    en: "Switch comparison"
-    zh-CN: "换一篇"
+    en: "Switch to %{name}"
+    zh-CN: "换成 %{name}"
   end_comparison:
     en: "End comparison"
     zh-CN: "结束并读"
@@ -941,7 +938,7 @@ search:
     zh-CN: "搜索中…"
   summary:
     en: "%{hits}%{more} results in %{files} files"
-    zh-CN: "在 %{files} 个文件中有 %{hits}%{more} 个结果"
+    zh-CN: "%{files} 个文件，%{hits}%{more} 处匹配"
   regex:
     en: "Use Regular Expression"
     zh-CN: "使用正则表达式"
@@ -5039,6 +5036,9 @@ folders:
   up:
     en: "Up one level"
     zh-CN: "上一级"
+  single_item:
+    en: "1 item"
+    zh-CN: "1 项"
   count:
     en: "%{count} items"
     zh-CN: "%{count} 项"
