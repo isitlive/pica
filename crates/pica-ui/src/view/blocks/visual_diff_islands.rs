@@ -42,7 +42,7 @@ pub(super) enum DiffSide {
 }
 
 /// Shared rendering context passed into visual block diff builders.
-pub(super) struct VisualDiffEnv<'a> {
+pub(crate) struct VisualDiffEnv<'a> {
     pub host: &'a WorkbenchState,
     pub sheet: &'a DocumentStyleSheet,
     pub theme: WorkbenchTheme,
@@ -543,12 +543,40 @@ fn render_visual_table(
         ))
     });
 
+    render_table_grid(
+        env,
+        scope_key,
+        &model,
+        other_model.as_ref(),
+        side,
+        pane_width,
+        style,
+    )
+}
+
+pub(super) fn render_table_grid(
+    env: &VisualDiffEnv<'_>,
+    scope_key: &str,
+    model: &TableModel,
+    other_model: Option<&TableModel>,
+    side: DiffSide,
+    pane_width: f32,
+    style: EditorialDiffStyle,
+) -> El {
+    let inline = side == DiffSide::Neutral && other_model.is_some();
+    let reading = side == DiffSide::Neutral;
+    let col_pad = if reading { 8. } else { 5. };
+    let table_font = if reading {
+        env.theme.ui
+    } else {
+        env.theme.detail
+    };
     let cols = model.header.len().max(1);
     let cell_w = ((pane_width - 20.0) / cols as f32).clamp(90.0, 260.0);
     let total_w = cell_w * cols as f32;
     let tint_bg = match side {
-        DiffSide::Before => style.del_bg.alpha(0.55),
-        DiffSide::After => style.ins_bg.alpha(0.55),
+        DiffSide::Before => style.del_bg,
+        DiffSide::After => style.ins_bg,
         DiffSide::Neutral => Color::TRANSPARENT,
     };
 
@@ -564,19 +592,22 @@ fn render_visual_table(
     for (ci, cell_text) in model.header.iter().enumerate() {
         let changed = side != DiffSide::Neutral
             && other_model
-                .as_ref()
                 .is_none_or(|om| om.header.get(ci).map(String::as_str) != Some(cell_text.as_str()));
         let mut cell = col()
             .grow(1.0)
             .shrink()
             .min_w(cell_w)
             .px(8.0)
-            .py(5.0)
+            .py(col_pad)
             .child(
                 text(cell_text.clone())
                     .w_full()
                     .min_w(0.0)
-                    .font(env.theme.caption_strong)
+                    .font(if reading {
+                        env.theme.ui_strong
+                    } else {
+                        env.theme.caption_strong
+                    })
                     .color(env.theme.ink)
                     .wrap_anywhere(),
             );
@@ -594,24 +625,33 @@ fn render_visual_table(
             .border_sides([0.0, 0.0, 1.0, 0.0], env.theme.rule.alpha(0.30));
         for ci in 0..cols {
             let val = rcells.get(ci).map(String::as_str).unwrap_or("");
-            let changed = side != DiffSide::Neutral
-                && other_model.as_ref().is_none_or(|om| {
-                    om.body.get(ri).and_then(|r| r.get(ci)).map(String::as_str) != Some(val)
-                });
+            let previous = other_model
+                .and_then(|om| om.body.get(ri)?.get(ci))
+                .map(String::as_str);
+            let changed = side != DiffSide::Neutral && previous != Some(val);
+            let value = if inline
+                && let Some(old) = previous
+                && old != val
+            {
+                super::revision::replacement(old, val, env, style)
+                    .key(format!("{scope_key}-cell-{ri}-{ci}"))
+                    .font(table_font)
+            } else {
+                text(if val.is_empty() { " " } else { val })
+                    .key(format!("{scope_key}-cell-{ri}-{ci}"))
+                    .w_full()
+                    .min_w(0.0)
+                    .font(table_font)
+                    .color(env.theme.ink)
+                    .wrap_anywhere()
+            };
             let mut cell = col()
                 .grow(1.0)
                 .shrink()
                 .min_w(cell_w)
                 .px(8.0)
-                .py(5.0)
-                .child(
-                    text(if val.is_empty() { " " } else { val })
-                        .w_full()
-                        .min_w(0.0)
-                        .font(env.theme.detail)
-                        .color(env.theme.ink)
-                        .wrap_anywhere(),
-                );
+                .py(col_pad)
+                .child(value);
             if changed {
                 cell = cell.fill(tint_bg);
             }

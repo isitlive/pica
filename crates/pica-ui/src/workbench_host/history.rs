@@ -128,7 +128,7 @@ fn restore(
     let pane = win.active_pane_id(id)?;
     let path = state.workspace.document_path(id)?.as_str().to_owned();
     let ui = &win.sub.history_ui;
-    if !ui.is_for(id, &path) || doc.pane(pane)?.projection().is_read_only() {
+    if !ui.is_for(id, &path) || ui.needs_review() || doc.pane(pane)?.projection().is_read_only() {
         return None;
     }
     let comparison = ui.ready(id, doc.revision())?.clone();
@@ -151,9 +151,17 @@ fn restore(
     if !committed {
         return None;
     }
+    let revision = state.workspace.document(id)?.revision();
     state.with_window_mut(k, |w| {
         record_history_rope(w, &path, prior, HistoryReason::BeforeRestore, false);
-        if hunk.is_none() {
+        if let Some(index) = hunk {
+            // Preserve the reader's place. Our own restore needs no extra
+            // acknowledgement, but a subsequent edit by anyone else does.
+            w.sub
+                .history_ui
+                .acknowledge(crate::local_history::HistoryTarget { revision, ..target });
+            w.sub.history_ui.focused = index;
+        } else {
             w.sub.history_ui.dismiss();
             crate::window::shortcuts::restore_surface_focus(w, tx);
         }
@@ -210,8 +218,59 @@ pub(crate) fn handle_history_action(
             });
         }
         HistoryAction::SetMode(mode) => {
-            tx.scroll_to_instant("history-diff-scroll", 0., 0.);
-            state.with_window_mut(window_key, |w| w.sub.history_ui.diff_mode = mode);
+            state.with_window_mut(window_key, |w| {
+                let ui = &mut w.sub.history_ui;
+                ui.diff_mode = mode;
+                ui.detail = crate::local_history::Detail::Revision;
+                ui.reveal_focus(tx);
+            });
+        }
+        HistoryAction::Recheck(target) => {
+            state.with_window_ctx(window_key, |ctx| {
+                if ctx.window.active_document_id() != Some(target.document) {
+                    return;
+                }
+                let Some(doc) = ctx.workspace.document(target.document) else {
+                    return;
+                };
+                let ui = &mut ctx.window.sub.history_ui;
+                if ui
+                    .ready(target.document, doc.revision())
+                    .is_some_and(|p| p.target == target)
+                {
+                    ui.acknowledge(target);
+                    ui.reveal_focus(tx);
+                }
+            });
+        }
+        HistoryAction::Inspect {
+            target,
+            hunk,
+            detail,
+        } => {
+            state.with_window_ctx(window_key, |ctx| {
+                let w = &mut *ctx.window;
+                if w.active_document_id() != Some(target.document) {
+                    return;
+                }
+                let Some(doc) = ctx.workspace.document(target.document) else {
+                    return;
+                };
+                let ui = &mut w.sub.history_ui;
+                let Some(prepared) = ui.ready(target.document, doc.revision()) else {
+                    return;
+                };
+                if prepared.target != target {
+                    return;
+                }
+                if hunk >= prepared.hunks.len() {
+                    return;
+                }
+                tx.instant();
+                ui.focused = hunk;
+                ui.detail = detail;
+                ui.reveal_focus(tx);
+            });
         }
         HistoryAction::SaveManualSnapshot => {
             let Some(doc_id) = state.active_doc_id(window_key) else {

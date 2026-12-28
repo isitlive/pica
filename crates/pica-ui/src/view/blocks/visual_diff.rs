@@ -67,6 +67,38 @@ pub(super) fn render_visual_proposal_body(
         };
     }
 
+    if mode == InlineDiffViewMode::Inline {
+        let key = format!(
+            "{}agent-proposal-body-{}-{}",
+            env.key_prefix, prop.proposal_id, prop.edit_index
+        );
+        if let Some(change) =
+            super::revision::inline(env, &key, &prop.block_before, &prop.block_after, false)
+        {
+            return col().key(key).w_full().min_w(0.0).child(change);
+        }
+        let target = ReviewNavTarget::ProposalEdit {
+            proposal_id: prop.proposal_id,
+            edit_index: prop.edit_index,
+        };
+        if let Some(rewrite) = super::revision::rewrite(
+            env,
+            &key,
+            &prop.block_before,
+            &prop.block_after,
+            if env.host.app.inline_review.is_compare_expanded(target) {
+                super::revision::Rewrite::Current
+            } else {
+                super::revision::Rewrite::Both
+            },
+            move |s: &mut WorkbenchState, tx| {
+                tx.instant();
+                crate::workbench_host::inline_review_toggle_compare_expanded(s, target);
+            },
+        ) {
+            return col().key(key).w_full().min_w(0.0).child(rewrite);
+        }
+    }
     let plan = compute_visual_block_diff(&prop.block_before, &prop.block_after);
     if plan.is_plain_single_paragraph || plan.hunks.is_empty() {
         let ops = diff_editorial_tokens(&prop.before_text, &prop.after_text);

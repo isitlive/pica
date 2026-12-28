@@ -566,6 +566,27 @@ impl InlineReviewStore {
         computed
     }
 
+    /// Precise, pending changes take precedence over the short-lived full
+    /// edit flash. A separate navigation highlight elsewhere may still show.
+    pub(crate) fn visible_highlights(
+        &self,
+        id: DocumentId,
+        revision: u64,
+        hunks: &[InlineHunkSnapshot],
+        transient: Vec<crate::editor_decorations::AgentDecorationSnapshot>,
+    ) -> Vec<Range<BufferOffset>> {
+        let mut ranges = self.inserted_buffer_ranges_cached(id, revision, hunks);
+        if transient.is_empty() {
+            return ranges;
+        }
+        ranges.extend(transient.into_iter().map(|s| s.range).filter(|range| {
+            // snapshots_for_doc returns sorted, non-overlapping live hunks.
+            let i = hunks.partition_point(|h| h.range.end <= range.start);
+            hunks.get(i).is_none_or(|h| h.range.start >= range.end)
+        }));
+        crate::editor_decorations::merge_non_overlapping_ranges(ranges)
+    }
+
     /// Maps each pending inline hunk in `hunks` to its exact word/CJK-level
     /// newly inserted/replaced byte ranges inside the live buffer.
     ///
@@ -589,6 +610,16 @@ impl InlineReviewStore {
                 continue;
             }
             let ops = diff_editorial_tokens(&hunk.before_text, &hunk.after_text);
+            // A rewrite has a margin marker and a separate original. Tinting
+            // every word in the editable text defeats the clean reading view.
+            if self.view_mode == InlineDiffViewMode::Inline
+                && ops
+                    .iter()
+                    .any(|op| matches!(op,DiffOp::Delete(s) if !s.trim().is_empty()))
+                && super::adaptive::change_ratio(&ops) >= super::adaptive::HEAVY_REWRITE_THRESHOLD
+            {
+                continue;
+            }
             let mut cursor = 0usize;
             for op in ops {
                 match op {

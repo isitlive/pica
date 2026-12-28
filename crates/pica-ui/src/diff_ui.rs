@@ -41,6 +41,20 @@ pub(crate) struct EditorialDiffStyle {
 }
 
 impl EditorialDiffStyle {
+    /// Rendered revisions always carry a stroke as well as a color.
+    pub(crate) fn rendered(theme: WorkbenchTheme) -> Self {
+        let ins_color = if theme.dark {
+            rune::oklch(0.81, 0.098, 162.0)
+        } else {
+            rune::oklch(0.46, 0.096, 162.0)
+        };
+        Self {
+            ins_color,
+            ins_bg: ins_color.alpha(if theme.dark { 0.15 } else { 0.09 }),
+            ..Self::history(theme)
+        }
+    }
+
     /// Editorial diff palette for the Local History Timeline modal.
     #[must_use]
     pub(crate) fn history(theme: WorkbenchTheme) -> Self {

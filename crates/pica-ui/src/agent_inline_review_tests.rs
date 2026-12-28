@@ -857,6 +857,24 @@ fn open_editorial_review_highlights_only_inserted_words_and_eliminates_duplicate
         vec!["且零抖动".to_owned(), "新增尾巴".to_owned()]
     );
 
+    let flash = rt
+        .main_win()
+        .sub
+        .agent_decorations
+        .snapshots_for_doc(doc_id, doc);
+    assert!(!flash.is_empty());
+    let current_revision = doc.revision().get();
+    let visible = rt.state.app.inline_review.visible_highlights(
+        doc_id,
+        current_revision,
+        &snaps,
+        flash.clone(),
+    );
+    assert_eq!(
+        visible, ins_ranges,
+        "transient paragraph flash masked the exact inserted characters"
+    );
+
     // Pure insertion hunks (zero deletions) must render ZERO `agent-hunk-diff-*` deletion strip!
     assert!(
         rt.keys_with_prefix("agent-hunk-diff-").is_empty(),
@@ -870,6 +888,14 @@ fn open_editorial_review_highlights_only_inserted_words_and_eliminates_duplicate
             .app
             .inline_review
             .inserted_buffer_ranges(&snaps)
+            .is_empty()
+    );
+
+    assert!(
+        rt.state
+            .app
+            .inline_review
+            .visible_highlights(doc_id, current_revision, &snaps, flash)
             .is_empty()
     );
 
@@ -1700,4 +1726,83 @@ fn issue_585_auto_apply_concurrent_distinct_agents_auto_3way_merge() {
     let on_disk = std::fs::read_to_string(dir.path().join("plan.md")).unwrap();
     assert!(on_disk.contains("New alpha by Claude."));
     assert!(on_disk.contains("New beta by Codex."));
+}
+
+#[test]
+fn a_five_byte_time_edit_keeps_the_table_in_both_review_paths() {
+    use crate::state::MAIN_WINDOW_KEY;
+    use crate::test_support::TestWorkbench;
+    use crate::workbench_host::handle_cli_command;
+    let before = "# 渡口\n\n| 船次 | 抵达 |\n| --- | --- |\n| 早班 | 06:15 |\n| 午班 | 12:15 |\n\n保留船票。\n";
+    let start = before.find("06:15").unwrap();
+    for mode in ["inline-review", "review-required"] {
+        let mut rt = TestWorkbench::new()
+            .with_file("time.md", before)
+            .open_markdown("time.md")
+            .live()
+            .boot_strict((1200., 760.), false);
+        let root = rt.state.workspace.root().to_path_buf();
+        rt.update(|s, tx| {
+            let rev = handle_cli_command(
+                s,
+                MAIN_WINDOW_KEY,
+                Some(&root),
+                "doc_read",
+                json!({"path": "time.md"}),
+                Some("Pica Demo"),
+                None,
+                tx,
+            )
+            .unwrap()["revision"]
+                .as_u64()
+                .unwrap();
+            handle_cli_command(
+                s,
+                MAIN_WINDOW_KEY,
+                Some(&root),
+                "doc_apply_edits",
+                json!({
+                    "path": "time.md", "expected_revision": rev,
+                    "edits": [{"range": {"start": start, "end": start + 5}, "replacement": "06:20"}]
+                }),
+                Some("Pica Demo"),
+                Some(mode),
+                tx,
+            )
+            .unwrap();
+        });
+        rt.settle();
+        let inline = mode == "inline-review";
+        assert!(
+            rt.has_text("06:15 → 06:20") && rt.has_text("12:15"),
+            "{mode}"
+        );
+        assert!(!rt.has_text(&crate::i18n::tr("review.heavy_rewrite_note")));
+        assert_eq!(fs::read_to_string(root.join("time.md")).unwrap(), before);
+        let after = before.replace("06:15", "06:20");
+        assert_eq!(
+            rt.active_text(),
+            if inline { after.as_str() } else { before }
+        );
+        let toggle = rt.keys_with_prefix(if inline {
+            "agent-hunk-view-toggle-"
+        } else {
+            "agent-proposal-view-toggle-"
+        })[0]
+            .clone();
+        rt.click_settle(&toggle);
+        assert!(!rt.has_text("06:15 → 06:20"));
+        rt.click_settle(&toggle);
+        assert!(rt.has_text("06:15 → 06:20"));
+        let accept = rt.keys_with_prefix(if inline {
+            "agent-hunk-keep-"
+        } else {
+            "agent-proposal-accept-"
+        })[0]
+            .clone();
+        rt.click_settle(&accept);
+        assert_eq!(rt.active_text(), after);
+        assert!(rt.state.undo());
+        assert_eq!(rt.active_text(), before);
+    }
 }

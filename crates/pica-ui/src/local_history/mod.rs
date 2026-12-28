@@ -87,6 +87,15 @@ pub(crate) struct HistorySnapshot {
     pub char_count: usize,
 }
 
+/// Only the selected change can show its original text or Markdown.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub(crate) enum Detail {
+    #[default]
+    Revision,
+    Original,
+    Source,
+}
+
 /// Presentation style inside the Local History Diff stage.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub(crate) enum HistoryDiffMode {
@@ -97,6 +106,8 @@ pub(crate) enum HistoryDiffMode {
     Split,
     /// Clean read-only view of the full snapshot content.
     Snapshot,
+    /// Read-only rendering of this exact live revision.
+    Current,
 }
 
 /// One changed paragraph-level hunk between a historical snapshot and live text.
@@ -114,6 +125,7 @@ pub(crate) struct HistoryHunk {
 
 mod artifact_view;
 mod preview;
+mod review;
 mod view;
 pub(crate) use preview::{HistoryTarget, LocalHistoryUiState};
 pub(crate) use view::local_history_overlay_view;
@@ -322,6 +334,12 @@ pub(crate) enum HistoryAction {
     SetSourceTab(HistorySourceTab),
     Select(u64),
     SetMode(HistoryDiffMode),
+    Recheck(HistoryTarget),
+    Inspect {
+        target: HistoryTarget,
+        hunk: usize,
+        detail: Detail,
+    },
     SaveManualSnapshot,
     Restore {
         target: HistoryTarget,

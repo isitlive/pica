@@ -572,17 +572,24 @@ pub(crate) fn mount_overlays(
                     .and_then(|pid| doc.pane(pid))
                     .is_some_and(|p| p.projection() == pica_editor::ProjectionPolicy::Reading)
             });
-            overlays.push(crate::local_history::local_history_overlay_view::<
-                WorkbenchState,
-            >(
+            overlays.push(crate::local_history::local_history_overlay_view(
                 &doc_title,
                 active_live.map(|(id, _, doc)| (id, doc)),
-                (&window.sub.local_history, rel_str),
+                (
+                    &window.sub.local_history,
+                    rel_str,
+                    active_live.is_some_and(|(_, p, _)| p.is_markdown()),
+                ),
                 &window.sub.artifacts,
                 window.sub.viewport_width,
                 &window.sub.history_ui,
                 read_only,
                 theme,
+                crate::settings_host::applied_stylesheet(
+                    window_view,
+                    window.last_system_dark.get(),
+                ),
+                window.display_scale.max(1.0),
                 wk.read(|w| &w.sub.artifacts),
                 wk.on_win_tx(|w, tx| {
                     w.sub.history_ui.dismiss();

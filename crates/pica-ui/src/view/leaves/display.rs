@@ -32,6 +32,7 @@ pub(in crate::view) fn leaf_display(
     selection: &Range<BufferOffset>,
     find_matches: &FindHighlights,
     agent_ranges: &[Range<BufferOffset>],
+    review_insertions: bool,
     comment_highlights: &[crate::sidecar_host::CommentHighlight],
     leaf_diags: &[(
         usize,
@@ -479,7 +480,13 @@ pub(in crate::view) fn leaf_display(
         }
         cur.agents(rs, re, |agent_range| {
             if let Some(a) = map_buf_range(agent_range, &content) {
-                highlights.push((a, theme.agent_highlight));
+                if review_insertions {
+                    let style = crate::diff_ui::EditorialDiffStyle::rendered(theme);
+                    spans.push(Span::new(a.start, a.end).underline(style.ins_color));
+                    highlights.push((a, style.ins_bg));
+                } else {
+                    highlights.push((a, theme.agent_highlight));
+                }
             }
         });
         if is_live {
