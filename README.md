@@ -101,9 +101,9 @@ pica ui changes --live --workspace "$WS" --json
 
 ### 预编译包
 
-Pica 的打包流程支持 macOS（Apple 芯片 / Intel）、Windows x64（MSI / ZIP）和 Linux x86_64（DEB / tar.gz）。安装包包含桌面应用、`pica` CLI 与离线导出运行时。
+Pica 的打包流程支持 macOS（仅 Apple 芯片 / M 系列 `arm64`）、Windows x64（MSI / ZIP）和 Linux x86_64（DEB / tar.gz）。安装包包含桌面应用、`pica` CLI 与离线导出运行时。
 
-**macOS 零成本安装 / 原地更新**（自动校验 SHA-256、识别 Apple Silicon / Intel、安装桌面应用与 `pica` CLI，免 Gatekeeper 弹窗）：
+**macOS 零成本安装 / 原地更新**（仅支持 Apple Silicon，自动校验 SHA-256、安装桌面应用与 `pica` CLI，免 Gatekeeper 弹窗）：
 
 ```bash
 # 方式一：Homebrew Cask（推荐，安装与升级一步到位）
@@ -155,13 +155,13 @@ Pica 的 19 个 Workspace Crate 保持严格单向依赖。首页只保留最重
 
 | 工作流 | 触发条件 | 作用与关键情况 |
 | --- | --- | --- |
-| [CI](.github/workflows/ci.yml) (`ci.yml`) | 每日定时（UTC `18:00` / 北京时间 `02:00`）、推送 `v*` 标签、手动触发 | 并行执行 Linux 全量门禁（[scripts/check.sh](scripts/check.sh) + 脚本单测）、Windows 平台检查，以及 macOS 检查（ARM64 优先，排队超时或不可用自动回退 Intel 交叉检查） |
+| [CI](.github/workflows/ci.yml) (`ci.yml`) | 每日定时（UTC `18:00` / 北京时间 `02:00`）、手动触发 | 并行执行 Linux 全量门禁（[scripts/check.sh](scripts/check.sh) + 脚本单测）、Windows 平台检查，以及 macOS ARM64 检查（排队超时或不可用自动回退 Intel runner 交叉检查 `arm64`） |
 | [Upstream Rune canary](.github/workflows/rune-canary.yml) (`rune-canary.yml`) | 每日定时（UTC `17:00` / 北京时间 `01:00`）、手动触发 | 先用约 5 秒比对 `Cargo.toml` 锁定的 `anomalyco/rune` SHA 与上游 `HEAD`，无变化直接跳过；有更新则在 Linux 验证 `clippy` + `pica-ui --lib` + `pica-desktop` 构建，通过后自动创建/更新 `chore/rune-sync` PR（不直推 `main`） |
-| [Desktop release matrix](.github/workflows/desktop-release.yml) (`desktop-release.yml`) | 推送 `v*` 标签、手动触发 | 先跑一次 `preflight` 校验，再并行构建并验收 6 个三端安装包及 `.sha256`（macOS `arm64` 排队超时自动回退 Intel 交叉编译）；仅 `v*` 标签会公开 GitHub Release 并触发 Homebrew Tap 更新，手动触发只打包验证不发布 |
-| [macOS ARM64 worker](.github/workflows/macos-arm-worker.yml) (`macos-arm-worker.yml`) | 仅 `workflow_dispatch`（由 `ci.yml` / `desktop-release.yml` 通过 [scripts/macos_arm_dispatch.py](scripts/macos_arm_dispatch.py) 自动调用） | 在 Apple Silicon（`macos-15`）上执行 `ci`（原生检查 + Intel 交叉检查）或 `release`（原生打包验收 `arm64` DMG） |
+| [Desktop release matrix](.github/workflows/desktop-release.yml) (`desktop-release.yml`) | 推送 `v*` 标签、手动触发 | 先跑一次 `preflight` 校验，再并行构建并验收 5 个三端安装包及 `.sha256`（仅 Apple Silicon `arm64` macOS，排队超时自动回退 Intel runner 交叉编译）；仅 `v*` 标签会公开 GitHub Release 并触发 Homebrew Tap 更新，手动触发只打包验证不发布 |
+| [macOS ARM64 worker](.github/workflows/macos-arm-worker.yml) (`macos-arm-worker.yml`) | 仅 `workflow_dispatch`（由 `ci.yml` / `desktop-release.yml` 通过 [scripts/macos_arm_dispatch.py](scripts/macos_arm_dispatch.py) 自动调用） | 在 Apple Silicon（`macos-15`）上执行 `ci`（原生 ARM64 检查）或 `release`（原生打包验收 `arm64` DMG） |
 | [Docs Site](.github/workflows/docs-site.yml) (`docs-site.yml`) | 推送 `main` 且修改 `website/**`、[scripts/install-macos.sh](scripts/install-macos.sh) 或工作流本身、手动触发 | 同步 `install-macos.sh`、构建 VitePress 文档站并部署至 GitHub Pages |
 
-- **为什么不是每次 push/PR 都跑 CI**：日常开发由本地 `RUST_TEST_THREADS=4 bash scripts/check.sh` 兜底，云端仅在每日定时、发版打 tag 或手动触发时跑三端，节省 runner 队列与分钟数。
+- **为什么不是每次 push/PR 都跑 CI**：日常开发由本地 `RUST_TEST_THREADS=4 bash scripts/check.sh` 兜底，云端仅在每日定时或手动触发时跑三端 CI，不再在发版打 `v*` tag 时与发布流水线争抢 `macos-15` runner。
 - **macOS ARM64 自动降级机制**：`ci.yml`（默认等 480 秒）与 `desktop-release.yml`（默认等 600 秒）优先派发 Apple Silicon runner；若排队超时、配额不可用或基础设施取消，自动取消该 worker 并降级到 `macos-15-intel` 执行 `aarch64-apple-darwin` 交叉检查 / 交叉编译（并用 `lipo -archs` 核验架构）。
 - **发版保护与 Homebrew 同步**：手动触发 `desktop-release.yml` 只做全平台打包与校验，不会改写正式 Release；推 `v*` 标签前需确保与 `Cargo.toml` 版本一致，未配置 `HOMEBREW_TAP_TOKEN` 时不报错失败，由 `isitlive/homebrew-tap` 定时自动同步。
 

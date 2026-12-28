@@ -591,7 +591,6 @@ fn target_for(os: &str, arch: &str, installed: bool) -> Option<Target> {
     use PackageKind::{Debian, LinuxTar, MacDmg, WindowsMsi, WindowsZip};
     let (kind, arch) = match (os, arch, installed) {
         ("macos", "aarch64", _) => (MacDmg, "arm64"),
-        ("macos", "x86_64", _) => (MacDmg, "x86_64"),
         ("windows", "x86_64", true) => (WindowsMsi, "x86_64"),
         ("windows", "x86_64", false) => (WindowsZip, "x86_64"),
         ("linux", "x86_64", true) => (Debian, "amd64"),

@@ -153,4 +153,4 @@ python3 -I -m unittest discover -s scripts -p 'test_*.py' -v
 
 说明：
 - 本地 Linux 工作站也可按层级使用 `bash scripts/ci-local.sh --tier fast|pr`。
-- 云端 `.github/workflows/ci.yml` 按**每日定时、`v*` 发版 tag 或手动触发**运行（Linux 全量门禁 + Windows 平台检查 + macOS ARM64 优先并在排队超时时回退 `macos-15-intel` 交叉检查）。
+- 云端 `.github/workflows/ci.yml` 按**每日定时或手动触发**运行（Linux 全量门禁 + Windows 平台检查 + macOS ARM64 优先并在排队超时时回退 `macos-15-intel` 交叉检查 `arm64`）。

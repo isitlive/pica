@@ -427,7 +427,6 @@ fn response(assets: &[serde_json::Value]) -> String {
 fn native_packages_match_their_own_architecture_and_installation_type() {
     let cases = [
         ("macos", "aarch64", false, "Pica-1.0.0-arm64.dmg"),
-        ("macos", "x86_64", true, "Pica-1.0.0-x86_64.dmg"),
         ("windows", "x86_64", true, "Pica-1.0.0-windows-x86_64.msi"),
         ("windows", "x86_64", false, "Pica-1.0.0-windows-x86_64.zip"),
         ("linux", "x86_64", true, "Pica-1.0.0-linux-amd64.deb"),
@@ -447,6 +446,10 @@ fn native_packages_match_their_own_architecture_and_installation_type() {
             assert!(check.package.is_none());
         }
     }
+    assert!(target_for("macos", "x86_64", false).is_none());
+    let intel_check = evaluate_for("0.9.0", &json, target_for("macos", "x86_64", false)).unwrap();
+    assert!(intel_check.is_update_available());
+    assert!(intel_check.package.is_none());
     for os in ["freebsd", "windows", "linux"] {
         let target = target_for(os, "aarch64", false);
         let check = evaluate_for("0.9.0", &json, target).unwrap();

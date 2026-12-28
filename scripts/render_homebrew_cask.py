@@ -26,15 +26,12 @@ def read_sidecar_sha(path: pathlib.Path, expected_name: str) -> str:
     return m.group(1)
 
 
-def render_cask(version: str, sha_arm64: str, sha_x86_64: str) -> str:
+def render_cask(version: str, sha_arm64: str) -> str:
     return f'''cask "pica" do
-  arch arm: "arm64", intel: "x86_64"
-
   version "{version}"
-  sha256 arm:   "{sha_arm64}",
-         intel: "{sha_x86_64}"
+  sha256 "{sha_arm64}"
 
-  url "https://github.com/isitlive/pica/releases/download/v#{{version}}/Pica-#{{version}}-#{{arch}}.dmg"
+  url "https://github.com/isitlive/pica/releases/download/v#{{version}}/Pica-#{{version}}-arm64.dmg"
   name "Pica"
   desc "Local-first native GPU Markdown knowledge workbench & AI Agent CLI control plane"
   homepage "https://isitlive.github.io/pica/"
@@ -44,6 +41,7 @@ def render_cask(version: str, sha_arm64: str, sha_x86_64: str) -> str:
     strategy :github_latest
   end
 
+  depends_on arch: :arm64
   depends_on macos: :monterey
 
   app "Pica.app"
@@ -79,10 +77,8 @@ def main(argv: list[str]) -> int:
     version = tag[1:]
     assets_dir = pathlib.Path(argv[2])
     arm_name = f"Pica-{version}-arm64.dmg"
-    x64_name = f"Pica-{version}-x86_64.dmg"
     sha_arm64 = read_sidecar_sha(assets_dir / f"{arm_name}.sha256", arm_name)
-    sha_x86_64 = read_sidecar_sha(assets_dir / f"{x64_name}.sha256", x64_name)
-    sys.stdout.write(render_cask(version, sha_arm64, sha_x86_64))
+    sys.stdout.write(render_cask(version, sha_arm64))
     return 0
 
 

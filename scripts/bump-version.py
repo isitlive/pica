@@ -30,7 +30,6 @@ VERSION_KV_RE = re.compile(r'^(\s*version\s*=\s*")([^"]+)(".*)$')
 
 PACKAGE_SUFFIXES = (
     ("macOS · Apple 芯片", "DMG · arm64", "arm64.dmg", "打开镜像，将 Pica 拖入“应用程序”，或执行 `brew upgrade --cask pica`"),
-    ("macOS · Intel", "DMG · x86_64", "x86_64.dmg", "在“关于本机”中确认处理器类型"),
 )
 
 
@@ -205,7 +204,6 @@ Pica {version} 发布说明草稿（请补充重点变更摘要与英文对照�
 | 系统 | 安装包 | 使用方式 |
 | --- | --- | --- |
 | macOS · Apple 芯片 | [DMG · arm64](https://github.com/isitlive/pica/releases/download/v{version}/Pica-{version}-arm64.dmg) | 打开镜像，将 Pica 拖入“应用程序”，或执行 `brew upgrade --cask pica` |
-| macOS · Intel | [DMG · x86_64](https://github.com/isitlive/pica/releases/download/v{version}/Pica-{version}-x86_64.dmg) | 在“关于本机”中确认处理器类型 |
 | Windows · x64 | [MSI 安装版](https://github.com/isitlive/pica/releases/download/v{version}/Pica-{version}-windows-x86_64.msi) · [ZIP 便携版](https://github.com/isitlive/pica/releases/download/v{version}/Pica-{version}-windows-x86_64.zip) | 通常选 MSI。便携版解压后运行 `pica-desktop.exe` |
 | Linux · x86_64 | [DEB 安装版](https://github.com/isitlive/pica/releases/download/v{version}/Pica-{version}-linux-amd64.deb) · [tar.gz 便携版](https://github.com/isitlive/pica/releases/download/v{version}/Pica-{version}-linux-x86_64.tar.gz) | Debian / Ubuntu 优先选 DEB。压缩包解压后运行 `bin/pica-desktop` 或 `./install.sh` |
 

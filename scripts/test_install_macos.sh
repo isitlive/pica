@@ -20,6 +20,13 @@ if PICA_INSTALL_OS=Linux bash "${SCRIPT}" --dry-run >/dev/null 2>&1; then
   exit 1
 fi
 
+# 2b. Rejects Intel macOS cleanly.
+if intel_err="$(PICA_INSTALL_OS=Darwin PICA_INSTALL_ARCH=x86_64 bash "${SCRIPT}" --dry-run 2>&1)"; then
+  echo "expected Intel macOS (x86_64) to fail" >&2
+  exit 1
+fi
+grep -Fq "Apple Silicon" <<< "${intel_err}"
+
 # 3. Rejects malformed version tag.
 if PICA_INSTALL_OS=Darwin PICA_INSTALL_ARCH=arm64 bash "${SCRIPT}" --version "1.0.4" --dry-run >/dev/null 2>&1; then
   echo "expected malformed version tag without v prefix to fail" >&2

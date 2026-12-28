@@ -1,6 +1,6 @@
 # 安装、更新与快速开始
 
-Pica 为 **macOS（Apple Silicon / Intel）**、**Windows x64** 与 **Linux x86_64** 提供原生安装包，均自带桌面程序 `pica-desktop`、`pica` 命令行工具以及离线导出运行时（Pandoc、Typst 与配套字体）。
+Pica 为 **macOS（仅 Apple Silicon / M 系列 `arm64`）**、**Windows x64** 与 **Linux x86_64** 提供原生安装包，均自带桌面程序 `pica-desktop`、`pica` 命令行工具以及离线导出运行时（Pandoc、Typst 与配套字体）。
 
 ---
 
@@ -11,7 +11,7 @@ Pica 的 macOS 发布包当前使用本地 ad-hoc 签名（未购买 Apple Devel
 **方式一：Homebrew Cask（推荐，自动同步安装桌面应用与 `pica` CLI）**
 
 ```bash
-# 安装（首次自动添加 isitlive/homebrew-tap，校验双架构 SHA-256 并自动清理 quarantine）
+# 安装（首次自动添加 isitlive/homebrew-tap，校验 arm64 SHA-256 并自动清理 quarantine）
 brew install --cask isitlive/tap/pica
 
 # 后续原地升级
@@ -26,7 +26,7 @@ curl -fsSL https://isitlive.github.io/pica/install-macos.sh | bash
 
 脚本源码完全公开于仓库 [scripts/install-macos.sh](https://github.com/isitlive/pica/blob/main/scripts/install-macos.sh)，执行流程严格透明：
 
-1. 自动识别本机是 `arm64`（Apple 芯片）还是 `x86_64`（Intel）；
+1. 校验本机为 Apple 芯片（`arm64`；Intel Mac 最终支持版本为 `v1.3.0`）；
 2. 仅通过 HTTPS 请求官方 `isitlive/pica` GitHub Releases 最新稳定版（跳过 draft 与 prerelease），校验下载地址前缀；
 3. 自动检测已安装的 `/Applications/Pica.app` 版本，已是最新则直接跳过；
 4. 下载 `.dmg` 与 `.sha256` 校验文件，**严格比对 SHA-256 摘要与 GitHub API digest**，任一不符立即中止；

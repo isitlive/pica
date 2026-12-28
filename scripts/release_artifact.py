@@ -106,7 +106,7 @@ def package_names(tag):
     if not re.fullmatch(r"v(?:0|[1-9][0-9]*)(?:\.(?:0|[1-9][0-9]*)){2}", tag):
         raise ArtifactError("expected a stable vMAJOR.MINOR.PATCH tag")
     return {f"Pica-{tag[1:]}-{suffix}" for suffix in (
-        "arm64.dmg", "x86_64.dmg",
+        "arm64.dmg",
         "windows-x86_64.msi", "windows-x86_64.zip",
         "linux-amd64.deb", "linux-x86_64.tar.gz",
     )}

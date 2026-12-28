@@ -202,36 +202,6 @@ jobs:
             dist/Pica-*-windows-*.msi.sha256
           if-no-files-found: error
 
-  macos-x86_64:
-    name: macOS x86_64 (Intel)
-    needs: preflight
-    runs-on: macos-15-intel
-    timeout-minutes: 120
-    env:
-      MACOSX_DEPLOYMENT_TARGET: "12.0"
-    steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: x86_64-apple-darwin
-      - uses: Swatinem/rust-cache@v2
-        with:
-          cache-on-failure: "true"
-      - name: Build the macOS x86_64 DMG
-        run: bash scripts/package-macos.sh --arch x86_64
-      - name: Verify checksum and signed application bundle
-        env:
-          PICA_CONFIG_DIR: ${{ runner.temp }}/pica-ci-config
-          PICA_DATA_DIR: ${{ runner.temp }}/pica-ci-data
-        run: bash scripts/verify-macos-dmg.sh --arch x86_64
-      - uses: actions/upload-artifact@v4
-        with:
-          name: pica-macos-x86_64
-          path: |
-            dist/Pica-*-x86_64.dmg
-            dist/Pica-*-x86_64.dmg.sha256
-          if-no-files-found: error
-
   macos-arm64-dispatch:
     name: macOS arm64 (native ARM64 dispatch)
     needs: preflight
@@ -307,12 +277,11 @@ jobs:
 
   verify-release:
     name: Verify the complete release set
-    needs: [linux, windows, macos-x86_64, macos-arm64-dispatch, macos-arm64-fallback]
+    needs: [linux, windows, macos-arm64-dispatch, macos-arm64-fallback]
     if: >-
       always() &&
       needs.linux.result == 'success' &&
       needs.windows.result == 'success' &&
-      needs.macos-x86_64.result == 'success' &&
       needs.macos-arm64-dispatch.result == 'success' &&
       (
         (needs.macos-arm64-dispatch.outputs.fallback != 'true' && needs.macos-arm64-fallback.result == 'skipped') ||
@@ -327,7 +296,7 @@ jobs:
         with:
           path: release-assets
           merge-multiple: true
-      - name: Require six native packages and their SHA-256 sidecars
+      - name: Require five native packages and their SHA-256 sidecars
         run: |
           version="$(python3 -I -c 'import tomllib; print(tomllib.load(open("Cargo.toml", "rb"))["workspace"]["package"]["version"])')"
           if [[ "$GITHUB_REF_TYPE" == tag && "$GITHUB_REF_NAME" != "v$version" ]]; then

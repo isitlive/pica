@@ -4,9 +4,6 @@ on:
   schedule:
     # Daily full check at 18:00 UTC (02:00 CST)
     - cron: '0 18 * * *'
-  push:
-    tags:
-      - 'v*'
   workflow_dispatch:
     inputs:
       macos_queue_timeout_secs:

@@ -4,7 +4,7 @@
 Checks four invariants without touching the network:
   1. Version parity across Cargo.toml, README.md badge, website/package.json,
      website/package-lock.json (root only), website/{,en/}getting-started.md,
-     and docs/releases/vX.Y.Z.md (including all 6 native download URLs).
+     and docs/releases/vX.Y.Z.md (including all 5 native download URLs).
   2. Code-derived count parity (OFFICIAL_PLUGINS.len() and workspace crate count)
      across README.md, CONTRIBUTING.md, CLAUDE.md, docs/README.md,
      docs/feature-status.zh-CN.md, and website/ guide & architecture pages.
@@ -25,7 +25,6 @@ from typing import List, Optional, Sequence, Tuple
 RELEASE_BASE_URL = "https://github.com/isitlive/pica/releases/download"
 PACKAGE_SUFFIXES = (
     "arm64.dmg",
-    "x86_64.dmg",
     "windows-x86_64.msi",
     "windows-x86_64.zip",
     "linux-amd64.deb",

@@ -104,7 +104,7 @@ fi
 
 case "${ARCH_NAME}" in
   arm64|aarch64) DMG_ARCH="arm64" ;;
-  x86_64) DMG_ARCH="x86_64" ;;
+  x86_64) die "Pica for macOS requires Apple Silicon (M-series / arm64); Intel Macs are no longer supported (last Intel release: v1.3.0)" ;;
   *) die "unsupported macOS architecture: ${ARCH_NAME}" ;;
 esac
 

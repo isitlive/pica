@@ -118,7 +118,7 @@ class ReleaseSetTests(unittest.TestCase):
         self.path = Path(tmp.name)
         self.tag = "v1.0.0"
         names = release.package_names(self.tag)
-        self.assertEqual(len(names), 6)
+        self.assertEqual(len(names), 5)
         for name in names:
             path = self.path / name
             path.write_bytes(name.encode("ascii"))
@@ -147,7 +147,7 @@ class ReleaseSetTests(unittest.TestCase):
         with self.assertRaises(release.ArtifactError):
             release.verify_release(self.tag, self.path, self.remote, "published")
 
-    def test_missing_intel_build_bad_checksums_extras_and_wrong_tag_fail(self):
+    def test_missing_arm64_build_bad_checksums_extras_and_wrong_tag_fail(self):
         for tag in ("v1", "1.0.0", "v1.0.0-beta.1", "v01.0.0", "v1.0.1", "v1.0.0\n"):
             with self.subTest(tag=tag), self.assertRaises(release.ArtifactError):
                 release.verify_release(tag, self.path)
@@ -156,11 +156,11 @@ class ReleaseSetTests(unittest.TestCase):
         with self.assertRaises(release.ArtifactError):
             release.verify_release(self.tag, self.path)
         extra.unlink()
-        intel = self.path / "Pica-1.0.0-x86_64.dmg"
-        intel.write_bytes(b"other")
+        arm64 = self.path / "Pica-1.0.0-arm64.dmg"
+        arm64.write_bytes(b"other")
         with self.assertRaises(release.ArtifactError):
             release.verify_release(self.tag, self.path)
-        intel.unlink()
+        arm64.unlink()
         with self.assertRaises(release.ArtifactError):
             release.verify_release(self.tag, self.path)
 
@@ -240,10 +240,10 @@ class DesktopWorkflowTests(unittest.TestCase):
         expected_uploads = {
             "linux": "name: pica-linux-x86_64",
             "windows": "name: pica-windows-x86_64",
-            "macos-x86_64": "name: pica-macos-x86_64",
             "macos-arm64-dispatch": "name: pica-macos-arm64",
             "macos-arm64-fallback": "name: pica-macos-arm64",
         }
+        self.assertNotIn("macos-x86_64", sections)
         for job, upload_name in expected_uploads.items():
             with self.subTest(job=job):
                 self.assertIn(job, sections, f"missing job {job}")
@@ -256,8 +256,6 @@ class DesktopWorkflowTests(unittest.TestCase):
         dispatch_text = "\n".join(sections["macos-arm64-dispatch"])
         self.assertIn("scripts/macos_arm_dispatch.py", dispatch_text)
         self.assertIn("macos-arm-worker.yml", dispatch_text)
-        intel_text = "\n".join(sections["macos-x86_64"])
-        self.assertIn("verify-macos-dmg.sh --arch x86_64", intel_text)
         fallback_text = "\n".join(sections["macos-arm64-fallback"])
         self.assertIn("runs-on: macos-15-intel", fallback_text)
         self.assertIn("package-macos.sh --arch arm64", fallback_text)
@@ -292,7 +290,7 @@ class DesktopWorkflowTests(unittest.TestCase):
         self.assertNotIn("\n  pull_request:", ci_text)
         self.assertNotIn("branches:\n      - main", ci_text)
         self.assertIn("schedule:", ci_text)
-        self.assertIn("tags:", ci_text)
+        self.assertNotIn("tags:", ci_text)
         self.assertIn("workflow_dispatch:", ci_text)
         self.assertIn("scripts/macos_arm_dispatch.py", ci_text)
         self.assertIn("macos-arm-worker.yml", ci_text)

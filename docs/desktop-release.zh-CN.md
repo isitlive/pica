@@ -8,7 +8,7 @@ Cargo 工作区版本是发布版本的来源。`pica --version`、`pica-desktop
 
 | 系统 | 构建命令 | 产物 |
 | --- | --- | --- |
-| macOS | `bash scripts/package-macos.sh`（可选 `--arch arm64` / `--arch x86_64`） | Apple 芯片和 Intel 分开构建 DMG（支持在 Intel macOS 上交叉构建 arm64） |
+| macOS | `bash scripts/package-macos.sh --arch arm64` | 仅构建 Apple 芯片（M 系列 / `arm64`）DMG（Intel Mac 最终版本为 `v1.3.0`） |
 | Windows x64 | `./scripts/package-windows.ps1 -Installer` | MSI 和便携 ZIP，构建 MSI 需要 WiX 3 |
 | Linux x86_64 | `bash scripts/package-linux.sh --deb` | DEB 和便携 tar.gz，构建 DEB 需要 dpkg-dev |
 
@@ -17,8 +17,8 @@ Windows 省略 `-Installer`、Linux 省略 `--deb` 时只构建便携包。每�
 ### 维护者发布步骤
 
 1. 运行 `python3 -I scripts/bump-version.py X.Y.Z` 一键同步版本号（`Cargo.toml`、`Cargo.lock`、`apps/pica-desktop/macos/Info.plist`、`README.md` 徽标、`website/package.json`、`website/package-lock.json` 根版本、`website/{,en/}agents/index.md`、`website/{,en/}getting-started.md`、`docs/desktop-release.zh-CN.md` 与重新生成的 `skills/pica/SKILL.md`），并完善其生成的 `docs/releases/vX.Y.Z.md`。随后运行 `python3 -I scripts/check_skill_version.py --cargo-check-cli`、`python3 -I scripts/check_docs_parity.py`、`bash scripts/check.sh` 和 `python3 -I -m unittest discover -s scripts -p 'test_*.py'`；发布流水线在构建三端产物前同样强制运行版本与文档一致性门禁，任一漂移立即阻断发布。
-2. 在主分支运行 `gh workflow run desktop-release.yml --ref main`。手动运行只上传构建产物。检查原生测试、安装验证和六个包的校验结果。
-3. 对验收过的提交推送与工作区版本匹配的 `vX.Y.Z` 标签。工作流优先派发 Apple 芯片（`macos-15`）构建 `arm64` DMG，若排队超时则自动取消并回退至 `macos-15-intel` 交叉编译 `arm64`（详见 `.github/workflows/macos-arm-worker.yml` 与 `scripts/macos_arm_dispatch.py`），与 Linux、Windows、macOS Intel 并行校验完整清单后创建草稿。发布前再次比对所有上传文件的 SHA-256 和字节数。公开后检查下载地址。已有版本或草稿不会被覆盖。
+2. 在主分支运行 `gh workflow run desktop-release.yml --ref main`。手动运行只上传构建产物。检查原生测试、安装验证和五个包的校验结果。
+3. 对验收过的提交推送与工作区版本匹配的 `vX.Y.Z` 标签。工作流优先派发 Apple 芯片（`macos-15`）构建 `arm64` DMG，若排队超时则自动取消并回退至 `macos-15-intel` 交叉编译 `arm64`（详见 `.github/workflows/macos-arm-worker.yml` 与 `scripts/macos_arm_dispatch.py`），与 Linux、Windows 并行校验完整清单（5 个安装包 + 5 个 `.sha256`）后创建草稿。发布前再次比对所有上传文件的 SHA-256 和字节数。公开后检查下载地址。已有版本或草稿不会被覆盖。
 4. 发布后核对 GitHub 的 latest 接口和实际下载。若草稿校验失败，保留草稿供检查。已经公开的包需要修订时递增补丁版本。
 
 ## 导出运行时与安装边界
@@ -82,7 +82,7 @@ brew install --cask isitlive/tap/pica
 brew upgrade --cask pica
 ```
 
-Cask 定义托管在 `isitlive/homebrew-tap`（`Casks/pica.rb`），发版流水线支持在配置 `HOMEBREW_TAP_TOKEN` 后通过 `scripts/render_homebrew_cask.py` 自动同步双架构 SHA-256。
+Cask 定义托管在 `isitlive/homebrew-tap`（`Casks/pica.rb`），发版流水线支持在配置 `HOMEBREW_TAP_TOKEN` 后通过 `scripts/render_homebrew_cask.py` 自动同步 Apple Silicon（`arm64`）SHA-256。
 
 **方式二：零依赖终端一键安装与原地更新（安装与升级共用同一条命令）**：
 
@@ -90,7 +90,7 @@ Cask 定义托管在 `isitlive/homebrew-tap`（`Casks/pica.rb`），发版流水
 curl -fsSL https://isitlive.github.io/pica/install-macos.sh | bash
 ```
 
-该脚本（源码见 [scripts/install-macos.sh](../scripts/install-macos.sh)）自动识别 Apple 芯片 / Intel，通过 HTTPS 拉取官方 GitHub Releases 最新稳定版 DMG 并核验 `.sha256` 与 GitHub API digest，校验 `codesign` 完整性后原子替换 `/Applications/Pica.app`（支持 `--dry-run`、`--version vX.Y.Z`、`--uninstall`），并自动将 `pica` CLI 链接至 PATH；由于不经浏览器下载，不会写入 `com.apple.quarantine` 属性，因此无需购买 Apple Developer 证书即可直接打开与升级。
+该脚本（源码见 [scripts/install-macos.sh](../scripts/install-macos.sh)）仅支持 Apple 芯片（`arm64`；Intel Mac 最终支持版本为 `v1.3.0`），通过 HTTPS 拉取官方 GitHub Releases 最新稳定版 DMG 并核验 `.sha256` 与 GitHub API digest，校验 `codesign` 完整性后原子替换 `/Applications/Pica.app`（支持 `--dry-run`、`--version vX.Y.Z`、`--uninstall`），并自动将 `pica` CLI 链接至 PATH；由于不经浏览器下载，不会写入 `com.apple.quarantine` 属性，因此无需购买 Apple Developer 证书即可直接打开与升级。
 
 若手动从浏览器下载 DMG：打开 DMG，将 `Pica.app` 拖入 Applications。未公证的 ad-hoc 签名构建首次可能被 Gatekeeper 阻止；确认 `.sha256` 校验通过后，可执行 `xattr -dr com.apple.quarantine /Applications/Pica.app` 或按系统提示显式打开，不应绕过来源不明的包。桌面端「设置 → 关于」内下载的更新包已通过应用内 SHA-256 校验，亦提供一键复制终端更新命令。CLI 在 `Pica.app/Contents/MacOS/pica`。
 

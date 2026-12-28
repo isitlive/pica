@@ -1,6 +1,6 @@
 # Install, Update & Quick Start
 
-Pica ships native packages for **macOS (Apple Silicon / Intel)**, **Windows x64**, and **Linux x86_64**. Every package bundles `pica-desktop`, the `pica` CLI, and the offline export runtime (Pandoc, Typst, and fonts).
+Pica ships native packages for **macOS (Apple Silicon / `arm64` only)**, **Windows x64**, and **Linux x86_64**. Every package bundles `pica-desktop`, the `pica` CLI, and the offline export runtime (Pandoc, Typst, and fonts).
 
 ---
 
@@ -11,7 +11,7 @@ Pica's macOS builds currently use ad-hoc signing (not Apple notarized). Download
 **Option 1 — Homebrew Cask (recommended; installs both `Pica.app` and the `pica` CLI)**
 
 ```bash
-# Install (verifies dual-arch SHA-256 and clears quarantine in postflight)
+# Install (verifies arm64 SHA-256 and clears quarantine in postflight)
 brew install --cask isitlive/tap/pica
 
 # Upgrade in place later
@@ -26,7 +26,7 @@ curl -fsSL https://isitlive.github.io/pica/install-macos.sh | bash
 
 The script source is auditable in [scripts/install-macos.sh](https://github.com/isitlive/pica/blob/main/scripts/install-macos.sh) and performs these exact steps:
 
-1. Detects `arm64` (Apple Silicon) vs. `x86_64` (Intel) automatically.
+1. Verifies the host is Apple Silicon (`arm64`; the last Intel macOS release is `v1.3.0`).
 2. Queries official `isitlive/pica` GitHub Releases over HTTPS only (rejecting drafts, prereleases, and non-matching URLs).
 3. Checks the currently installed `/Applications/Pica.app` version and exits cleanly if already up to date.
 4. Downloads the `.dmg` and `.sha256` sidecar and **strictly verifies SHA-256 against both the sidecar and GitHub API digest**.

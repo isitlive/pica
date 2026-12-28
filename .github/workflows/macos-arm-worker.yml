@@ -46,20 +46,18 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: clippy
-          targets: x86_64-apple-darwin
 
       - uses: Swatinem/rust-cache@v2
         with:
           cache-on-failure: "true"
           key: macos-arm64-${{ inputs.mode }}
 
-      - name: Run CI checks (native ARM64 + Intel cross-check)
+      - name: Run CI checks (native ARM64)
         if: inputs.mode == 'ci'
         shell: bash
         run: |
           set -euo pipefail
           cargo clippy --locked --workspace --all-targets -- -D warnings
-          cargo check --locked --workspace --target x86_64-apple-darwin
           cargo test --locked -p pica-ipc -p pica-settings -p pica-workspace -p pica-sync -p pica-publish -p pica-git -p pica-cli -p pica-desktop
           cargo test --locked -p pica-ui --lib titlebar_clears_macos_traffic_lights
 
