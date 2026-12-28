@@ -37,6 +37,10 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           cache-on-failure: "true"
+      - name: Install D-Bus dev headers for pica-github keyring test
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libdbus-1-dev pkg-config
       - name: Run release metadata, parity, and installer tests
         run: |
           cargo test --locked -p pica-github release::
