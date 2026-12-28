@@ -595,6 +595,30 @@ fn deep_blockquotes_nested_callouts_and_container_combinations() {
 }
 
 #[test]
+fn single_line_display_math_closes_the_preceding_paragraph_without_losing_source() {
+    let pica = DialectFlags::pica();
+    for source in [
+        "text\n\\[x\\]\n",
+        "公式如下。\r\n\\[ α + β \\]  \r\n后文。\r\n",
+        "- item\n  \\[x\\]\n- next\n",
+        "> before\n> \\[xy\\]\n> after\n",
+        "* a\n*\n\n* c\n    \\[```\\]\n",
+        "before\n\\[x\\]\n\\[y\\]",
+    ] {
+        assert_matrix_invariants("single-line display math", source, pica);
+        let tree = SyntaxTree::parse(source, pica);
+        let blocks = find_all(&tree.root(), SyntaxKind::MathBlock);
+        assert_eq!(blocks.len(), source.matches("\\[").count(), "{source:?}");
+        for block in blocks {
+            assert!(text_of(&block, source).contains("\\]"));
+        }
+        let plain = SyntaxTree::parse(source, DialectFlags::commonmark());
+        assert_lossless(&plain, source);
+        assert_eq!(count_block_kind(&plain.root(), SyntaxKind::MathBlock), 0);
+    }
+}
+
+#[test]
 fn code_blocks_math_tables_escaped_pipes_and_thematic_breaks_in_containers() {
     let pica = DialectFlags::pica();
 
