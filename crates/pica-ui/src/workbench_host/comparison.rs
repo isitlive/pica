@@ -22,8 +22,24 @@ pub(crate) struct SearchHit {
 }
 
 impl WindowState {
-    /// Open only the matching fold while the exact search selection survives.
-    /// User selections, edits, and independent panes do not inherit this state.
+    /// The highlight belongs only to the pane, revision and automatic
+    /// selection that opened it. Manual selections have their own actions.
+    pub(crate) fn workspace_hit_highlights(
+        &self,
+        id: DocumentId,
+        slot: Option<PaneSlotId>,
+        pane: &pica_editor::PaneState,
+        revision: pica_buffer::Revision,
+    ) -> Option<&pica_editor::FindHighlights> {
+        let hit = self.search_hit.as_ref()?;
+        (!self.find.is_open()
+            && hit.id == id
+            && hit.revision == revision
+            && Some(hit.pane) == self.pane_id_for_slot(slot, id)
+            && hit.highlights.active_range() == Some(&pane.selections().primary().range()))
+        .then_some(&hit.highlights)
+    }
+
     pub(crate) fn search_highlights(
         &self,
         id: DocumentId,
@@ -31,16 +47,19 @@ impl WindowState {
         pane: &pica_editor::PaneState,
         revision: pica_buffer::Revision,
     ) -> pica_editor::FindHighlights {
-        if !self.find.is_open()
-            && let Some(hit) = &self.search_hit
+        self.workspace_hit_highlights(id, slot, pane, revision)
+            .cloned()
+            .unwrap_or_else(|| self.find.highlights(pane, revision))
+    }
+
+    /// Selecting the same word again is deliberate, even if the bytes match.
+    pub(crate) fn clear_active_search_hit(&mut self, id: DocumentId) {
+        if let Some(hit) = &self.search_hit
             && hit.id == id
-            && hit.revision == revision
-            && Some(hit.pane) == self.pane_id_for_slot(slot, id)
-            && hit.highlights.active_range() == Some(&pane.selections().primary().range())
+            && Some(hit.pane) == self.active_pane_id(id)
         {
-            return hit.highlights.clone();
+            self.search_hit = None;
         }
-        self.find.highlights(pane, revision)
     }
 
     pub(crate) fn comparison_pair(&self) -> Option<Pair> {

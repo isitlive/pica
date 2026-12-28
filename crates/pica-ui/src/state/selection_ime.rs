@@ -167,6 +167,7 @@ impl WindowViewMut<'_> {
         let changed = moved != selections;
         if changed && let Some(pane) = self.active_pane_mut(id) {
             pane.set_selections(moved);
+            self.window.clear_active_search_hit(id);
         }
         if changed {
             if let Some(doc) = self.workspace.document_mut(id) {
@@ -217,6 +218,7 @@ impl WindowViewMut<'_> {
             return false;
         }
         let changed = pane.selections() != &selections;
+        self.window.clear_active_search_hit(id);
         if changed && let Some(pane) = self.active_pane_mut(id) {
             pane.set_selections(selections);
         }
