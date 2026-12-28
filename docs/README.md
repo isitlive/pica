@@ -1,6 +1,6 @@
 # Pica 技术文档索引
 
-本目录只保留与当前 `main`（`v1.3.0`，**19 个 Workspace Crate**，**5 个官方内置插件**）严格一致的活文档。过期快照与早期重复文档已按奥卡姆剃刀原则清理，历史记录保留在 git 中（旧 GPUI 版本归档于分支 `archive/main-gpui` / 标签 `archive-gpui-main`）。
+本目录只保留与当前 `main`（`v1.4.0`，**19 个 Workspace Crate**，**5 个官方内置插件**）严格一致的活文档。过期快照与早期重复文档已按奥卡姆剃刀原则清理，历史记录保留在 git 中（旧 GPUI 版本归档于分支 `archive/main-gpui` / 标签 `archive-gpui-main`）。
 
 文档中「必须 / 不得」表示强架构约束，「可以」表示允许替换的实现方式。
 
@@ -15,7 +15,7 @@
 7. **编译期依赖与安全隔离**：零 GPUI、零 MPL-2.0；仅 `pica-ui` 与 `pica-desktop` 链接 Rune；全部 19 个 Workspace Crate 强制 `unsafe_code = "forbid"`。
 8. **精简务实的测试与文档**：优先用类型与单一入口消除 bug，用 Rune 无头 `--snap` 真图 + AI 看图验收 UI，不再维护万行防御性几何或抽象状态图猴子套件。
 
-## 文档目录（共 8 份活文档）
+## 文档目录
 
 1. [维护与 UI 自查指南](maintenance-and-ui-check.zh-CN.md) — **改完 UI 或核心代码必看**：4 步闭环、轻量运行时底线、`--features tooling` 无头 `--snap/--script/--tree`、AI 看图清单、真机边界与提交前门禁。
 2. [系统架构与核心契约](architecture.zh-CN.md) — 19 个 Crate 单向分层、模块所有权、改动入口速查表、核心不变量（`C-1`–`C-10`）、5 个官方插件边界、媒体/备份/导出安全契约与 Rune 固定策略。
@@ -25,4 +25,4 @@
 6. [桌面发布、打包与更新检查](desktop-release.zh-CN.md) — 三平台安装包布局、校验和与安全更新检查（随 Linux/Windows 安装包附带）。
 7. [用户意图与第一性原理决策规范](user-intent-ux.zh-CN.md) — 双向第一性原理决策框架（自上而下用户意图与认知瓶颈 × 自下而上底层四连拷问）、三项交互铁律、五大意图流与收敛路线图。
 
-相关入口：[最新发布说明 v1.3.0](releases/v1.3.0.md) · [协作与开发指南](../CONTRIBUTING.md) · [Agent CLI Skill](../skills/pica/SKILL.md)。
+相关入口：[最新发布说明 v1.4.0](releases/v1.4.0.md) · [协作与开发指南](../CONTRIBUTING.md) · [Agent CLI Skill](../skills/pica/SKILL.md)。

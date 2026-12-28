@@ -2,7 +2,7 @@
 
 本页如实说明 Pica 当前「已经能用、做了一半、正在规划」的全部功能。桌面端「设置 → 关于 → 打开能力状态页」链接指向本文件在 `main` 分支上的最新版本。
 
-> **本次核对** 2026-12-28（`v1.3.0`）。
+> **本次核对** 2026-12-28（`v1.4.0`）。
 > 旧 GPUI 历史版本已归档于分支 `archive/main-gpui`（标签 `archive-gpui-main`）。
 
 ### 状态含义
@@ -95,7 +95,7 @@
 
 | 能力 | 状态 | 说明 |
 | --- | --- | --- |
-| [桌面发布与版本更新](desktop-release.zh-CN.md) | 已实装 | 双架构 macOS DMG、Windows MSI / ZIP、Linux DEB / tar.gz。GitHub Releases 稳定版检查、可选启动检查、按安装类型下载、后台完成提示、SHA-256 校验和确认后打开系统安装包。由用户完成安装，macOS 使用临时签名，未配置 Apple 公证或 Windows 签名 |
+| [桌面发布与版本更新](desktop-release.zh-CN.md) | 已实装 | Apple 芯片 macOS DMG、Windows MSI / ZIP、Linux DEB / tar.gz。GitHub Releases 稳定版检查、可选启动检查、按安装类型下载、后台完成提示、SHA-256 校验和确认后打开系统安装包。由用户完成安装，macOS 使用临时签名，未配置 Apple 公证或 Windows 签名 |
 | 12 场景自动化 GPU 视觉与性能门禁（`pica-visual-check.py`） | 已实装 | 每次迭代自动检验深浅色极性、macOS 交通灯零重叠、零空闲重绘、零无键兄弟位移与长文档布局节点上限，覆盖分屏、统计页、批注、语法工作台和 400 行表格查找 |
 | 性能与内存专项（CST ≤ 4 B/char、真机内存治理） | 部分实装 | #592 已根治 ~1.5 GiB `pica-sync` 快照常驻内存膨胀（10,000 文件 × 15 快照下启动快照堆占用 `0 B`，隔离桌面冷启动 Footprint `24.7 MiB`），接入 Rune `ImageCache` GPU 预算；CST ≤ 4 B/char 与上游字体占用基线继续跟踪于 [#419](https://github.com/isitlive/pica/issues/419) |
 | Rune 深度特性接入（局部刷新、PDF 选字、80+ 语言高亮等） | 已实装 | 已接入 `region_with`、`prewarm_gpu`/`on_ready`、PDF `positioned_text`、纯 Rust `rune-highlights`（80+ 语言）、`sticky_top`、`capture_subtree`、`rune::print` 与按需 `--features tooling` 无头截图工具（详见 [系统架构](architecture.zh-CN.md) 与 [维护与 UI 自查指南](maintenance-and-ui-check.zh-CN.md)） |
