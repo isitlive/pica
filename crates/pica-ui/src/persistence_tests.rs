@@ -2,6 +2,138 @@ use super::*;
 use crate::state::MAIN_WINDOW_KEY;
 use pica_workspace::{RecoveryDraft, RecoveryStore};
 
+fn save_as(rt: &mut crate::test_support::TestRuntime, name: &str) -> Result<(), String> {
+    let id = rt.active_doc();
+    let dest = rt.state.workspace.root().join(name);
+    let mut result = None;
+    rt.with_tx(|s, tx| {
+        result = Some(crate::workbench_host::save_document_as_path(
+            s,
+            MAIN_WINDOW_KEY,
+            id,
+            &dest,
+            tx,
+        ));
+    });
+    rt.wait_for_saves();
+    result.expect("save callback ran")
+}
+
+#[test]
+fn standalone_save_as_only_retires_the_current_draft_after_a_successful_copy() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("note.md");
+    let drafts = dir.path().join("recovery");
+    let store = RecoveryStore::new(drafts.clone());
+    std::fs::write(&path, "saved").unwrap();
+    let state = crate::state::WorkbenchState::open_single_file_for_tests(&path).unwrap();
+    let mut rt = crate::test_support::TestRuntime::from_state(state, (900., 640.), false);
+    rt.with_tx(crate::workbench_host::on_app_ready);
+    let id = rt.active_doc();
+    let state = &mut rt.state;
+    assert!(state.insert_text("previous "));
+    let previous = RecoveryDraft::capture(&state.workspace, id, 1)
+        .unwrap()
+        .unwrap();
+    store.save(&previous).unwrap();
+    state.windows.get_mut(MAIN_WINDOW_KEY).unwrap().sub.recovery = RecoveryController::open(drafts);
+    assert!(state.insert_text("current "));
+    let recovery = &mut state.windows.get_mut(MAIN_WINDOW_KEY).unwrap().sub.recovery;
+    assert!(recovery.save_backup_now(&state.workspace, id));
+    assert!(save_as(&mut rt, "note.md/blocked.md").is_err());
+    assert_eq!(store.scan_index().unwrap().drafts.len(), 2);
+    save_as(&mut rt, "copy.md").unwrap();
+    assert_eq!(std::fs::read_to_string(path).unwrap(), "saved");
+    assert_eq!(
+        std::fs::read_to_string(dir.path().join("copy.md")).unwrap(),
+        "previous current saved"
+    );
+    let remaining = store.scan_index().unwrap().drafts;
+    assert_eq!(remaining.len(), 1);
+    assert_eq!(
+        store.load_entry(&remaining[0]).unwrap().content,
+        previous.content
+    );
+}
+
+#[test]
+fn save_as_preserves_bom_and_line_endings_and_rejects_another_open_note() {
+    let original = "\u{feff}# 周记\r\n\r\n🙂\r\n";
+    let mut rt = crate::test_support::TestWorkbench::new()
+        .unwatched()
+        .with_file("a.md", original)
+        .open_markdown("a.md")
+        .boot((1200., 800.), false);
+    let root = rt.state.workspace.root().to_path_buf();
+    save_as(&mut rt, "副本.md").expect("copy");
+    assert_eq!(
+        std::fs::read(root.join("副本.md")).unwrap(),
+        original.as_bytes()
+    );
+    rt.ime_frame(rune::Ime::Commit("edit".into()));
+    assert!(save_as(&mut rt, "a.md").is_err());
+    assert_eq!(
+        std::fs::read(root.join("a.md")).unwrap(),
+        original.as_bytes()
+    );
+    assert!(
+        rt.state
+            .workspace
+            .document(rt.active_doc())
+            .unwrap()
+            .is_dirty()
+    );
+}
+
+#[test]
+#[cfg(unix)]
+fn save_as_respects_existing_file_permissions() {
+    use std::os::unix::fs::PermissionsExt;
+    let mut rt = crate::test_support::TestWorkbench::new()
+        .unwatched()
+        .with_file("a.md", "new")
+        .with_file("b.md", "original")
+        .open_markdown("a.md")
+        .boot((1200., 800.), false);
+    let dest = rt.state.workspace.root().join("b.md");
+    std::fs::set_permissions(&dest, std::fs::Permissions::from_mode(0o444)).unwrap();
+    assert!(save_as(&mut rt, "b.md").is_err());
+    assert_eq!(std::fs::read_to_string(&dest).unwrap(), "original");
+    std::fs::set_permissions(&dest, std::fs::Permissions::from_mode(0o640)).unwrap();
+    save_as(&mut rt, "b.md").expect("replace writable destination");
+    assert_eq!(std::fs::read_to_string(&dest).unwrap(), "new");
+    assert_eq!(
+        std::fs::metadata(&dest).unwrap().permissions().mode() & 0o777,
+        0o640
+    );
+}
+
+#[test]
+fn save_as_to_current_path_marks_the_written_revision_and_checks_external_changes() {
+    let mut rt = crate::test_support::TestWorkbench::new()
+        .unwatched()
+        .with_file("a.md", "base")
+        .open_markdown("a.md")
+        .boot((1200., 800.), false);
+    let id = rt.active_doc();
+    let file = rt.state.workspace.root().join("a.md");
+    rt.ime_frame(rune::Ime::Commit("first ".into()));
+    save_as(&mut rt, "a.md").expect("same file");
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), "first base");
+    assert!(!rt.state.workspace.document(id).unwrap().is_dirty());
+    rt.ime_frame(rune::Ime::Commit("second ".into()));
+    std::fs::write(&file, "external edit").unwrap();
+    save_as(&mut rt, "a.md").expect("queue save");
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), "external edit");
+    assert!(rt.state.workspace.document(id).unwrap().is_dirty());
+    assert!(rt.main_win().sub.autosave.is_conflicted(id));
+    std::fs::remove_file(&file).unwrap();
+    save_as(&mut rt, "a.md").expect("recreate missing original");
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), "first second base");
+    assert!(!rt.state.workspace.document(id).unwrap().is_dirty());
+    assert!(!rt.main_win().sub.autosave.is_conflicted(id));
+}
+
 #[test]
 fn autosave_respects_conflicts_and_ime_composition() {
     let mut auto = AutosaveController::default();

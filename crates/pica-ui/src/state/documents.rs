@@ -346,11 +346,8 @@ impl WindowViewMut<'_> {
                 &content,
                 crate::local_history::HistoryReason::Saved,
             );
-            if let crate::workbench_host::WindowSessionMode::QuickNote {
-                session_placeholders,
-            } = &mut self.window.sub.session_mode
-            {
-                session_placeholders.remove(&rel_path);
+            if self.window.sub.session_mode.is_quick_note() {
+                self.window.sub.promote_quick_note(self.workspace, rel);
                 let root = self.workspace.root().to_path_buf();
                 self.window.sub.inbox_panel.refresh_sync(&root);
             }

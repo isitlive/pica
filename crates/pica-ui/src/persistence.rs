@@ -554,18 +554,6 @@ impl SessionPersistence {
         starred
     }
 
-    /// Updates a starred note path after rename/move.
-    pub(crate) fn rename_pinned_note(&mut self, workspace_root: &Path, old: &str, new: &str) {
-        self.app_state.rename_pinned_note(workspace_root, old, new);
-        self.save_app_state_async();
-    }
-
-    /// Removes a deleted note from the workspace's starred list.
-    pub(crate) fn remove_pinned_note(&mut self, workspace_root: &Path, rel: &str) {
-        self.app_state.remove_pinned_note(workspace_root, rel);
-        self.save_app_state_async();
-    }
-
     /// Saves global `AppState` on the serial background I/O worker when running interactively.
     pub(crate) fn save_app_state_async(&mut self) {
         let Some(path) = self.state_file.clone() else {

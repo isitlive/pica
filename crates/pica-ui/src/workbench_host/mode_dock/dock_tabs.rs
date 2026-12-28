@@ -571,6 +571,11 @@ pub(crate) fn rebase_renamed_path(state: &mut WorkbenchState, from: &str, to: &s
             *p = next;
         }
 
+        window
+            .sub
+            .session_persistence
+            .app_state
+            .rename_workspace_entry(state.workspace.root(), from, to);
         window.sub.dock.rebase_path(&state.workspace, from, to);
         window.sub.folder_browser.rebase_path(from, to);
         window.sub.folder_browser.refresh(&state.workspace);

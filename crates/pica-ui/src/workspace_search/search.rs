@@ -1,5 +1,5 @@
 use super::DEFAULT_SEARCH_LIMIT;
-use pica_buffer::{BufferOffset, Revision};
+use pica_buffer::{BufferOffset, Revision, Rope, TextSource};
 use pica_editor::FindOptions;
 use pica_workspace::{
     DocumentId, SearchCancel, SearchHit, SearchQuery, SearchResults, WorkspaceError, WorkspacePath,
@@ -306,6 +306,59 @@ impl WorkspaceSearch {
         self.generation
     }
 
+    /// A closed file can change between the scan and opening it, even before
+    /// the file watcher reports the write. Check the actual text before using
+    /// a result as an editable selection.
+    pub(crate) fn hit_matches(&self, request: &OpenRequest, text: &Rope) -> bool {
+        let Some(range) = &request.range else {
+            return true;
+        };
+        if !text.is_char_boundary(range.start) || !text.is_char_boundary(range.end) {
+            return false;
+        }
+        let Some((line, preview)) = self.rows().iter().find_map(|row| match row {
+            SearchRow::Hit {
+                path,
+                range: hit,
+                line,
+                preview,
+            } if path == &request.path && hit == range => Some((*line, preview)),
+            _ => None,
+        }) else {
+            return false;
+        };
+        let Some(row) = text.line_range(line) else {
+            return false;
+        };
+        if range.start < row.start || range.end > row.end {
+            return false;
+        }
+        let matched = &preview.text[preview.match_range.clone()];
+        if !self.options.regex
+            && !self.options.whole_word
+            && matched.len() == BufferOffset::range_len(range)
+        {
+            return text.slice(range.clone()) == matched;
+        }
+        // Regex anchors and word boundaries depend on the surrounding text.
+        // Recheck just this row, also covering hits clipped in the preview.
+        let Ok(job) = pica_editor::FindState::new().begin_query(self.query(), self.options) else {
+            return false;
+        };
+        let mut found = false;
+        job.visit_line_matches(
+            text.chunks_in_range(row.clone()),
+            || false,
+            |hit| {
+                let local = hit.local_range();
+                found =
+                    range.start == row.start + local.start && range.end == row.start + local.end;
+                row.start + local.start < range.start
+            },
+        );
+        found
+    }
+
     pub(crate) fn comparison_request(
         &self,
         source: Option<&WorkspacePath>,
@@ -365,6 +418,14 @@ impl WorkspaceSearch {
     /// A blank query clears the panel and returns `None`. Starting a search
     /// cancels the previous task and discards its result on arrival.
     pub fn begin(&mut self, snapshot: WorkspaceSnapshot) -> Option<SearchTask> {
+        self.expanded.clear();
+        self.invalidate_results();
+        self.start_pending(snapshot)
+    }
+
+    /// Make old offsets unreachable while waiting to rescan the same query.
+    /// Preserve expanded groups, but never carry a row index across revisions.
+    pub(crate) fn invalidate_results(&mut self) {
         self.generation = self.generation.wrapping_add(1);
         if let Some(cancel) = self.cancel.take() {
             cancel.cancel();
@@ -372,17 +433,19 @@ impl WorkspaceSearch {
         self.display = Arc::default();
         self.compared_selection = false;
         self.selected_hit = None;
-        self.expanded.clear();
         self.truncated = false;
         self.skipped.clear();
         self.open_revisions.clear();
+        self.phase = SearchPhase::Searching;
+    }
+
+    pub(crate) fn start_pending(&mut self, snapshot: WorkspaceSnapshot) -> Option<SearchTask> {
         if self.query.text.trim().is_empty() {
             self.phase = SearchPhase::Idle;
             return None;
         }
         let cancel = SearchCancel::new();
         self.cancel = Some(cancel.clone());
-        self.phase = SearchPhase::Searching;
         Some(SearchTask {
             generation: self.generation,
             snapshot,
@@ -397,18 +460,9 @@ impl WorkspaceSearch {
 
     /// Cancels the active scan and clears the visible result.
     pub fn clear(&mut self) {
-        self.generation = self.generation.wrapping_add(1);
-        if let Some(cancel) = self.cancel.take() {
-            cancel.cancel();
-        }
+        self.invalidate_results();
         self.phase = SearchPhase::Idle;
-        self.display = Arc::default();
-        self.compared_selection = false;
-        self.selected_hit = None;
         self.expanded.clear();
-        self.truncated = false;
-        self.skipped.clear();
-        self.open_revisions.clear();
     }
 
     /// Publishes one worker result.

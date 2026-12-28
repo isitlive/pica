@@ -41,6 +41,40 @@ fn visible(rt: &TestRuntime, key: &str) {
 }
 
 #[test]
+fn editing_a_hit_opened_from_disk_refreshes_visible_results_and_undo_restores_them() {
+    let mut rt = search(2, true);
+    let hit = "search-hit-notes/n000.md-0";
+    rt.pointer_click(hit);
+    rt.settle();
+    assert_eq!(rt.state.selected_text().as_deref(), Some("tide"));
+    rt.press_key(Key::Text("wave".to_owned()));
+    assert_eq!(rt.active_text(), "wave 000");
+    assert!(rt.settle_until(3000, 2, |r| {
+        r.find(hit).is_none() && r.find("search-hit-notes/n001.md-0").is_some()
+    }));
+    rt.press_cmd('z');
+    assert_eq!(rt.active_text(), "tide 000");
+    assert!(rt.settle_until(3000, 2, |r| r.find(hit).is_some()));
+    rt.pointer_click(hit);
+    assert_eq!(rt.state.selected_text().as_deref(), Some("tide"));
+}
+
+#[test]
+fn a_disk_hit_changed_before_the_file_watcher_fires_never_selects_unrelated_text() {
+    let mut rt = search(2, true);
+    let target = rt.state.workspace.root().join("notes/n000.md");
+    std::fs::write(target, "wave 000").unwrap();
+    rt.pointer_click("search-hit-notes/n000.md-0");
+    rt.settle();
+    assert_eq!(rt.active_text(), "wave 000");
+    assert!(rt.state.selected_text().is_none_or(|s| s.is_empty()));
+    assert!(rt.settle_until(3000, 2, |r| {
+        r.find("search-hit-notes/n000.md-0").is_none()
+            && r.find("search-hit-notes/n001.md-0").is_some()
+    }));
+}
+
+#[test]
 fn many_sources_and_expanded_notes_support_wraparound_and_open_the_exact_hit() {
     let profile = std::env::var_os("PICA_SEARCH_PROFILE").is_some();
     let count = if profile { 500 } else { 84 };

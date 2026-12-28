@@ -94,6 +94,36 @@ fn hit_rows(search: &WorkspaceSearch) -> Vec<(WorkspacePath, Range<BufferOffset>
 }
 
 #[test]
+fn opening_a_result_rechecks_word_boundaries_anchors_and_clipped_matches() {
+    use pica_buffer::Rope;
+
+    let fixture = Fixture::new(&[("a.md", "😃\r\ncat\r\n")]);
+    for pattern in ["cat", "^cat$"] {
+        let mut search = search_with(pattern);
+        if pattern == "cat" {
+            search.toggle_whole_word();
+        } else {
+            search.toggle_regex();
+        }
+        let task = search.begin(fixture.session.snapshot()).unwrap();
+        publish_search(&fixture, &mut search, task);
+        let req = search.selected_request().unwrap();
+        assert!(search.hit_matches(&req, &Rope::from("😃\r\ncat\r\n")));
+        assert!(!search.hit_matches(&req, &Rope::from("😃\r\ncats\r\n")));
+    }
+
+    let long = "字".repeat(400);
+    let fixture = Fixture::new(&[("a.md", &long)]);
+    let mut search = search_with(&long);
+    let task = search.begin(fixture.session.snapshot()).unwrap();
+    publish_search(&fixture, &mut search, task);
+    let req = search.selected_request().unwrap();
+    assert!(search.hit_matches(&req, &Rope::from(long.as_str())));
+    let changed = "字".repeat(399) + "新";
+    assert!(!search.hit_matches(&req, &Rope::from(changed.as_str())));
+}
+
+#[test]
 fn search_finds_unsaved_open_text_with_utf8_offsets_and_preview() {
     let mut fixture = Fixture::new(&[
         ("笔记/旅行 🙂.md", "# 磁盘\n\n旧内容\n"),

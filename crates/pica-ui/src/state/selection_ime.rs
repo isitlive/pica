@@ -483,12 +483,8 @@ impl WindowViewMut<'_> {
         let files = &self.window.settings_panel.applied_settings().files;
         self.window.sub.autosave.note_edit(id, files, now);
         self.window.sub.recovery.schedule(id, now);
-        if let crate::workbench_host::WindowSessionMode::QuickNote {
-            session_placeholders,
-        } = &mut self.window.sub.session_mode
-            && let Some(rel) = self.workspace.document_path(id)
-        {
-            session_placeholders.remove(rel.as_str());
+        if let Some(rel) = self.workspace.document_path(id) {
+            self.window.sub.promote_quick_note(self.workspace, rel);
         }
         let sub = &mut self.window.sub;
         sub.problems

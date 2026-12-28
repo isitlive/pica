@@ -124,6 +124,11 @@ impl<S: 'static, E: EditHook<S>, A: ActionHook<S>> PanelHooks<S, E, A> {
         on_change: fn(&mut FilesPanel, &WorkspaceSession),
     ) -> El {
         let (ed_in, ed_chg) = (self.edit.clone(), self.edit.clone());
+        let label = if key == FILES_MOVE_FILTER_KEY {
+            placeholder.clone()
+        } else {
+            tr("files.name_label")
+        };
         single_line_input(
             key,
             &panel.dialog_input,
@@ -133,6 +138,7 @@ impl<S: 'static, E: EditHook<S>, A: ActionHook<S>> PanelHooks<S, E, A> {
             theme,
             move |s: &mut S| &mut ed_in(s).0.dialog_input,
         )
+        .label(label)
         .on_input_change(move |s: &mut S, _tx| {
             let (p, ws) = ed_chg(s);
             on_change(p, ws);

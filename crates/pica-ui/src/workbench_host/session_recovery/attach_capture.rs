@@ -46,10 +46,15 @@ pub(super) fn finalize_attached_markdown_doc(
                 .problems
                 .set_active_document(Some(id), ctx.workspace);
         }
-        ctx.window
-            .sub
-            .session_persistence
-            .record_recent(abs, RecentKind::File);
+        if !matches!(&ctx.window.sub.session_mode,
+            WindowSessionMode::QuickNote { session_placeholders }
+                if session_placeholders.contains(resolved.as_str()))
+        {
+            ctx.window
+                .sub
+                .session_persistence
+                .record_recent(abs, RecentKind::File);
+        }
         ctx.window.settings_panel.persist_layout(
             ctx.window.sub.sidebar_width,
             ctx.window.sub.sidebar_collapsed,

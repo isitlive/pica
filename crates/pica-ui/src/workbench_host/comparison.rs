@@ -77,6 +77,17 @@ impl Request {
         let Some(range) = &self.target.range else {
             return;
         };
+        if let Some(window) = state.windows.get_mut(key)
+            && let Some(doc) = state.workspace.document(id)
+            && !window.search_host.search().query().is_empty()
+            && !window
+                .search_host
+                .search()
+                .hit_matches(&self.target, doc.text())
+        {
+            window.search_host.schedule_search(&state.workspace);
+            return;
+        }
         super::unfold_enclosing_at_offset(state, key, id, range.start);
         state.route(key, |w| {
             let search = w.window.search_host.search();

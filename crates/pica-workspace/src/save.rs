@@ -15,7 +15,7 @@ use std::path::PathBuf;
 use pica_buffer::{BufferMetadata, Revision, Rope};
 
 use crate::RecoveryBase;
-use crate::atomic::write_atomic_with;
+use crate::atomic::{WriteMode, write_atomic_with};
 use crate::disk::{Fingerprint, open_regular};
 use crate::error::WorkspaceError;
 use crate::registry::{DocumentId, FileId, file_id};
@@ -117,9 +117,28 @@ impl SavePlan {
     /// Returns the same errors as the normal save, comparing against the
     /// reviewed disk version even if the size and mtime have not changed.
     pub fn write_if_matches(self, reviewed: RecoveryBase) -> Result<SaveReceipt, WorkspaceError> {
+        self.write_checked(Some(reviewed))
+    }
+
+    /// Recreate a missing original only after the user explicitly chose its path in Save As.
+    ///
+    /// # Errors
+    ///
+    /// Returns the same errors as a normal save and [`WorkspaceError::DiskChanged`]
+    /// if the file reappears before the atomic commit.
+    pub fn write_if_missing(self) -> Result<SaveReceipt, WorkspaceError> {
+        self.write_checked(None)
+    }
+
+    fn write_checked(self, reviewed: Option<RecoveryBase>) -> Result<SaveReceipt, WorkspaceError> {
         let target = sandbox::save_target(&self.root, &self.canonical)?;
         write_atomic_with(
             &target,
+            if reviewed.is_some() {
+                WriteMode::Replace
+            } else {
+                WriteMode::CreateNew
+            },
             |file| {
                 let mut writer = BufWriter::with_capacity(self.text.len().min(64 * 1024), file);
                 for bytes in self.metadata.encoded_chunks(&self.text) {
@@ -134,6 +153,10 @@ impl SavePlan {
                 if sandbox::save_target(&self.root, &self.canonical)? != target {
                     return Err(changed());
                 }
+                let Some(reviewed) = reviewed else {
+                    // persist_noclobber performs the final absence check atomically.
+                    return Ok(());
+                };
                 let (file, metadata) = match open_regular(&target, &self.shown) {
                     Err(WorkspaceError::NotFound { .. }) => return Err(changed()),
                     result => result?,

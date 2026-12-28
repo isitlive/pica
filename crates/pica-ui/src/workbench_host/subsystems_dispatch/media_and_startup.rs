@@ -18,9 +18,9 @@ use crate::publish_panel::WizardLaunch;
 use crate::site_export::{SaveAllOutcome, SiteExportCommand, prompt_output_folder};
 use crate::state::{WindowHost as _, WorkbenchState};
 use crate::workbench_host::{
-    PreparedSessionRestore, WindowCtx, WindowSessionMode, open_export_for_document,
-    open_workspace_path, open_workspace_path_interactive, restore_session_state,
-    schedule_empty_stage_recent_notes, sync_window_title,
+    PreparedSessionRestore, WindowCtx, WindowSessionMode, cleanup_untouched_quick_note,
+    open_export_for_document, open_workspace_path, open_workspace_path_interactive,
+    restore_session_state, schedule_empty_stage_recent_notes, sync_window_title,
 };
 
 /// Opens a native file dialog to pick images/audio/video and imports them into the active Markdown note.
@@ -216,6 +216,8 @@ pub(in crate::workbench_host) fn return_to_launcher_if_standalone_empty(
     if !should_return {
         return;
     }
+    // Ctrl+N may have parked other untouched notes in this Inbox session.
+    cleanup_untouched_quick_note(state, window_key);
     if window_key == crate::state::MAIN_WINDOW_KEY {
         if state.return_to_launcher().is_ok() {
             sync_window_title(state, window_key, tx);

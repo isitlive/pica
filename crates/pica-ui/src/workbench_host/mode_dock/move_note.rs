@@ -6,7 +6,8 @@ use pica_workspace::DocumentId;
 use rune::Tx;
 
 use super::session_modes::{
-    refresh_inbox_panel, schedule_empty_stage_recent_notes, sync_window_title,
+    cleanup_untouched_quick_note, refresh_inbox_panel, schedule_empty_stage_recent_notes,
+    sync_window_title,
 };
 use crate::state::WorkbenchState;
 use crate::workbench_host::session_recovery::close_document_cleanly;
@@ -260,10 +261,21 @@ pub(crate) fn confirm_move_to_workspace_with_hook(
     match pica_workspace::commit_note_handoff_with_hooks(&plan, hook) {
         Ok(report) => {
             for w in state.windows.values_mut() {
-                w.sub.recovery.discard(&source_root, &source_wp);
+                w.sub
+                    .recovery
+                    .discard_before_switch(&source_root, &source_wp);
             }
+            let source_abs = state.workspace.absolute(&source_wp);
             state.with_window_mut(window_key, |w| {
                 w.sub.move_to_workspace_modal = None;
+                let session = &mut w.sub.session_persistence;
+                if report.removed_source && session.recents().iter().any(|r| r.path == source_abs) {
+                    session.relocate_recent(
+                        &source_abs,
+                        report.target_abs_path.clone(),
+                        pica_settings::RecentKind::File,
+                    );
+                }
                 if let WindowSessionMode::QuickNote {
                     session_placeholders,
                 } = &mut w.sub.session_mode
@@ -280,6 +292,7 @@ pub(crate) fn confirm_move_to_workspace_with_hook(
             let total_assets = report.migrated_media + report.migrated_files;
 
             if modal.open_target {
+                cleanup_untouched_quick_note(state, window_key);
                 if state.force_switch_workspace(&target_workspace).is_ok() {
                     let _ =
                         open_workspace_path_interactive(state, window_key, &final_rel, false, tx);
@@ -290,26 +303,22 @@ pub(crate) fn confirm_move_to_workspace_with_hook(
             } else if is_quick_note {
                 close_document_cleanly(state, window_key, doc_id, true);
                 refresh_inbox_panel(state, window_key);
+                // The desktop scan is asynchronous. Its previous first row
+                // often still points at the note we just moved.
                 let next_rel = state
                     .with_window(window_key, |w| {
                         w.sub
                             .inbox_panel
                             .entries()
-                            .first()
+                            .iter()
+                            .find(|e| !report.removed_source || e.rel_path != source_rel)
                             .map(|e| e.rel_path.clone())
                     })
-                    .flatten();
-                if let Some(rel) = next_rel {
-                    if open_workspace_path(state, window_key, &rel, false, tx).is_ok() {
-                        state.with_window_mut(window_key, |w| {
-                            w.sub.inbox_panel.set_active_rel(Some(rel));
-                        });
-                    }
-                } else {
-                    state.with_window_mut(window_key, |w| {
-                        w.sub.inbox_panel.set_active_rel(None);
-                    });
-                }
+                    .flatten()
+                    .filter(|rel| open_workspace_path(state, window_key, rel, false, tx).is_ok());
+                state.with_window_mut(window_key, |w| {
+                    w.sub.inbox_panel.set_active_rel(next_rel);
+                });
                 sync_window_title(state, window_key, tx);
             } else {
                 let _ = state.return_to_launcher();

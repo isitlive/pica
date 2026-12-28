@@ -137,12 +137,14 @@ pub(crate) enum FilesAction {
     /// A file or directory was renamed or moved with reference updates applied.
     Renamed {
         /// Workspace-relative path before the rename/move.
-        from: String,
+        from: WorkspacePath,
         /// Workspace-relative path after the rename/move.
-        to: String,
+        to: WorkspacePath,
         /// Open document IDs relocated or edited by the reference plan.
         changed_documents: Vec<DocumentId>,
     },
+    /// A file or folder was successfully moved to the system trash.
+    Trashed(WorkspacePath),
     /// Workspace entries were created, renamed, moved, imported, deleted, or toggled.
     FilesMutated,
     /// Toggle ★ star/pin state for a workspace-relative Markdown note.

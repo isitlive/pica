@@ -112,11 +112,8 @@ pub(super) fn handle_save_outcome(
                 } else {
                     ctx.window.sub.recovery.discard(ctx.workspace.root(), &rel);
                 }
-                if let WindowSessionMode::QuickNote {
-                    session_placeholders,
-                } = &mut ctx.window.sub.session_mode
-                {
-                    session_placeholders.remove(rel.as_str());
+                if ctx.window.sub.session_mode.is_quick_note() {
+                    ctx.window.sub.promote_quick_note(ctx.workspace, &rel);
                     let prefer_sync = ctx.isolated || cfg!(test) || rune::is_headless();
                     ctx.window
                         .sub

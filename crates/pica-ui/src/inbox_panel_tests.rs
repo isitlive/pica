@@ -303,6 +303,33 @@ fn workspace_new_note_uses_selected_folder_and_avoids_read_only_default() {
 }
 
 #[test]
+fn closing_the_last_quick_note_discards_only_unused_placeholders_and_keeps_real_recents() {
+    let inbox = TempDir::new().unwrap();
+    let historical = inbox.path().join("historical.md");
+    fs::write(&historical, "").unwrap();
+    let state = WorkbenchState::open_quick_note_for_tests(inbox.path()).unwrap();
+    let mut rt = TestRuntime::from_state(state, NOTEBOOK_DEFAULT_SIZE, false);
+    let unused = inbox.path().join(active_rel(&rt));
+    rt.press_cmd('n');
+    let keep = rt.state.workspace.root().join(active_rel(&rt));
+    assert!(rt.main_win().sub.session_persistence.recents().is_empty());
+    rt.press_key(rune::Key::Text("今天的总结".into()));
+    rt.press_cmd('s');
+    rt.wait_for_saves();
+    rt.press_cmd('n');
+    let last = inbox.path().join(active_rel(&rt));
+    let recents = rt.main_win().sub.session_persistence.recents();
+    assert_eq!(recents.len(), 1);
+    assert_eq!(recents[0].path, keep);
+    rt.press_cmd('w');
+    rt.settle();
+    assert!(!rt.state.has_workspace);
+    assert!(!last.exists() && !unused.exists());
+    assert!(historical.exists());
+    assert_eq!(fs::read_to_string(keep).unwrap(), "今天的总结");
+}
+
+#[test]
 fn virtualized_inbox_navigation_dirty_guard_and_historical_empty_file_protection() {
     let inbox = TempDir::new().unwrap();
     let historical_empty = inbox.path().join("historical-empty.md");
@@ -509,6 +536,29 @@ fn media_only_insertion_marks_dirty_protects_placeholder_and_schedules_autosave_
 }
 
 #[test]
+fn opening_the_moved_note_cleans_up_only_unused_quick_note_placeholders() {
+    let inbox = TempDir::new().unwrap();
+    let target = TempDir::new().unwrap();
+    let historical = inbox.path().join("historical.md");
+    fs::write(&historical, "").unwrap();
+    let state = WorkbenchState::open_quick_note_for_tests(inbox.path()).unwrap();
+    let mut rt = TestRuntime::from_state(state, NOTEBOOK_DEFAULT_SIZE, false);
+    configure_test_inbox(&mut rt, inbox.path());
+    let unused = inbox.path().join(active_rel(&rt));
+    rt.press_cmd('n');
+    rt.state.insert_text("# 购物清单");
+    rt.main_win_mut()
+        .sub
+        .session_persistence
+        .record_recent(target.path().to_path_buf(), RecentKind::Folder);
+    rt.with_tx(|s, tx| crate::workbench_host::open_move_to_workspace_modal(s, MAIN_WINDOW_KEY, tx));
+    rt.click_frame("move-ws-confirm");
+    assert_eq!(active_rel(&rt), "购物清单.md");
+    assert!(historical.exists());
+    assert!(!unused.exists());
+}
+
+#[test]
 fn handoff_guards_preflight_blocking_autosuffix_recovery_cleanup_and_cleanup_warning() {
     let inbox = TempDir::new().unwrap();
     let target_ws = TempDir::new().unwrap();
@@ -614,6 +664,14 @@ fn handoff_guards_preflight_blocking_autosuffix_recovery_cleanup_and_cleanup_war
     );
     rt.click_frame("move-ws-open-target");
     assert!(
+        rt.main_win()
+            .sub
+            .session_persistence
+            .recents()
+            .iter()
+            .any(|r| r.path == source_path)
+    );
+    assert!(
         !rt.main_win()
             .sub
             .move_to_workspace_modal
@@ -644,6 +702,13 @@ fn handoff_guards_preflight_blocking_autosuffix_recovery_cleanup_and_cleanup_war
         "# Existing Note\n"
     );
     assert!(!inbox.path().join(src_wp.as_str()).exists());
+    let recents = rt.main_win().sub.session_persistence.recents();
+    assert!(!recents.iter().any(|r| r.path == source_path));
+    assert!(
+        recents
+            .iter()
+            .any(|r| r.path == target_ws.path().join("会议纪要-2.md"))
+    );
     // Source recovery draft must be discarded from disk.
     wait_until(
         5,
@@ -680,6 +745,7 @@ fn handoff_guards_preflight_blocking_autosuffix_recovery_cleanup_and_cleanup_war
     );
     configure_test_inbox(&mut rt_warn, inbox.path());
     rt_warn.state.insert_text("# 清理失败告警测试\n\nBody.\n");
+    let retained_source = rt_warn.state.workspace.root().join(active_rel(&rt_warn));
     rt_warn
         .main_win_mut()
         .sub
@@ -712,6 +778,16 @@ fn handoff_guards_preflight_blocking_autosuffix_recovery_cleanup_and_cleanup_war
         );
     });
     assert!(target_ws.path().join("清理失败告警测试.md").is_file());
+    assert!(retained_source.is_file());
+    assert!(
+        rt_warn
+            .main_win()
+            .sub
+            .session_persistence
+            .recents()
+            .iter()
+            .any(|r| r.path == retained_source)
+    );
     let last_toast = rt_warn
         .main_win()
         .sub

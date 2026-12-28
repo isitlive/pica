@@ -165,6 +165,63 @@ fn stale_search_results_reschedule_until_the_revision_settles() {
 }
 
 #[test]
+fn git_metadata_does_not_reset_search_but_ignore_rules_and_notes_do() {
+    let fixture = Fixture::new(&[]);
+    let changed = |paths: &[&str]| {
+        search_inputs_changed(&FileChanges::Paths(
+            paths
+                .iter()
+                .map(|p| fixture.session.resolve(p).unwrap())
+                .collect(),
+        ))
+    };
+    assert!(!changed(&[".git/index.lock", "sub/.git/logs/HEAD"]));
+    assert!(changed(&[".git/HEAD", "note.md"]));
+    assert!(changed(&[".gitignore"]));
+    assert!(changed(&["sub/.git/info/exclude"]));
+    assert!(changed(&["docs.git/notes.md"]));
+}
+
+#[test]
+fn live_search_coalesces_typing_and_refreshes_after_discard() {
+    let mut fixture = Fixture::new(&[("note.md", "cat\n")]);
+    let mut host = SearchHost::new();
+    host.search_mut().set_query("cat");
+    host.schedule_search(&fixture.session);
+    drain_until(&mut host, &fixture.session, search_ready);
+    let (_, id) = fixture.open("note.md");
+    let now = Instant::now();
+    assert!(!host.poll_search(&fixture.session, now));
+    assert!(host.refresh_deadline().is_none());
+
+    fixture.append(id, "c");
+    assert!(host.poll_search(&fixture.session, now));
+    assert!(host.search().selected_request().is_none());
+    let first = host.refresh_deadline().unwrap();
+    fixture.append(id, "at");
+    host.poll_search(&fixture.session, first);
+    let next = host.refresh_deadline().unwrap();
+    assert!(next > first);
+    assert_eq!(host.running_workers(), 0);
+    assert!(host.poll_search(&fixture.session, next));
+    assert_eq!(host.running_workers(), 1);
+    drain_until(&mut host, &fixture.session, search_ready);
+    assert_eq!(
+        host.search().phase(),
+        &SearchPhase::Ready { hits: 2, files: 1 }
+    );
+
+    fixture.session.close_document(id).unwrap();
+    assert!(host.poll_search(&fixture.session, next));
+    assert!(host.poll_search(&fixture.session, host.refresh_deadline().unwrap()));
+    drain_until(&mut host, &fixture.session, search_ready);
+    assert_eq!(
+        host.search().phase(),
+        &SearchPhase::Ready { hits: 1, files: 1 }
+    );
+}
+
+#[test]
 fn blank_queries_spawn_no_worker_and_clear_the_panel() {
     let fixture = Fixture::new(&[("note.md", "RUNE\n")]);
     let mut host = SearchHost::new();

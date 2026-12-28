@@ -326,17 +326,40 @@ impl RecoveryController {
         Some((self.store.clone()?, self.draft_ref(root, path)?.clone()))
     }
 
-    #[cfg(test)]
-    /// Captures and writes an immediate recovery backup of `document` (used before
-    /// destructive Load Disk so overwritten unsaved edits remain restorable).
+    /// A rename keeps the document ID, but recovery files are keyed by path.
+    /// Retire the old slot only once the current text is safe at its new path.
+    pub(crate) fn relocate_draft(
+        &mut self,
+        workspace: &WorkspaceSession,
+        document: DocumentId,
+        old: &WorkspacePath,
+    ) {
+        let root = workspace.root();
+        if self.backing_up(document)
+            || !self
+                .live_slots
+                .contains_key(&(root.to_owned(), old.clone()))
+        {
+            return;
+        }
+        if workspace
+            .document(document)
+            .is_some_and(|doc| doc.is_dirty())
+            && !self.save_backup_now(workspace, document)
+        {
+            self.request_immediate(document, Instant::now());
+            return;
+        }
+        self.discard_before_switch(root, old);
+    }
+
+    /// Serialize the snapshot with any pending background writes before retiring an old path.
     pub(crate) fn save_backup_now(
         &mut self,
         workspace: &WorkspaceSession,
         document: DocumentId,
     ) -> bool {
-        // Cancel any pending debounced recovery check for this document so a
-        // subsequent clean-buffer poll never discards the conflict backup we
-        // are deliberately preserving here.
+        // This snapshot supersedes any pending debounced check.
         self.pending.remove(&document);
         let Ok(Some(snapshot)) = RecoverySnapshot::capture(workspace, document, updated_at_ms())
         else {
@@ -353,6 +376,16 @@ impl RecoveryController {
     /// Clean only the version produced by this session, never a startup draft
     /// the user has not resolved yet.
     pub(crate) fn discard(&mut self, root: &Path, path: &WorkspacePath) {
+        self.discard_live(root, path, self.async_io);
+    }
+
+    /// A new window scans recovery immediately. Serialize this cleanup with
+    /// queued writes before replacing the old recovery controller.
+    pub(crate) fn discard_before_switch(&mut self, root: &Path, path: &WorkspacePath) {
+        self.discard_live(root, path, false);
+    }
+
+    fn discard_live(&mut self, root: &Path, path: &WorkspacePath, background: bool) {
         if self.backup.holds(root, path) {
             return;
         }
@@ -364,10 +397,10 @@ impl RecoveryController {
         };
         let store = store.in_slot(slot);
         let job = Job::Discard(root.to_owned(), path.clone());
-        if self.async_io {
+        if background {
             self.worker.submit(store, slot, job);
-        } else {
-            let _ = self.worker.write_now(&store, slot, job);
+        } else if let Err(error) = self.worker.write_now(&store, slot, job) {
+            self.startup_issue = Some(error.to_string());
         }
     }
 

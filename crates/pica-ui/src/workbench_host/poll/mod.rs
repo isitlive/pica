@@ -143,6 +143,12 @@ pub(crate) fn poll_all(
         }
         ctx.app.usage_tracker.tick_activity(now_inst, false);
         changed |= ctx.window.sub.rich_editor.poll_debounce(now, tx);
+        if ctx.window.is_search_open() {
+            changed |= ctx.window.search_host.poll_search(ctx.workspace, now_inst);
+            if let Some(deadline) = ctx.window.search_host.refresh_deadline() {
+                schedule_instant_wake(tx, now, now_inst, deadline);
+            }
+        }
         changed |= ctx.window.search_host.drain(ctx.workspace);
         changed |= ctx.window.settings_panel.poll();
         if let Some(notice) = ctx.window.settings_panel.take_update_notice() {
@@ -454,6 +460,9 @@ pub(super) fn poll_islands_and_scroll(
         };
         tx.wake_at((scroll_settle_deadline + 0.005).min(periodic_due));
     }
+    if tx.window_visible() && state.app.islands.media.has_pending_image_decode() {
+        tx.wake_after(Duration::from_millis(33));
+    }
     if state.app.islands.media.has_active_player() && tx.window_visible() {
         let any_focused = state.windows.values().any(|w| w.window_focused);
         let cadence = if any_focused { 1.0 / 30.0 } else { 1.0 / 15.0 };
@@ -548,7 +557,11 @@ pub(super) fn poll_github_and_fs(
             .flatten();
         let prefer_sync_inbox = state.isolated || cfg!(test) || rune::is_headless();
         let ws_root_for_inbox = state.workspace.root().to_path_buf();
+        let search_inputs_changed = crate::search_host::search_inputs_changed(&fs_update.changes);
         for window in state.windows.values_mut() {
+            if search_inputs_changed {
+                window.search_host.invalidate_search(now_inst);
+            }
             window
                 .sub
                 .files_panel

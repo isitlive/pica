@@ -50,6 +50,58 @@ fn settle(store: &MediaIslandStore) {
 }
 
 #[test]
+fn decoded_images_render_without_a_gpu_uploader() {
+    // Rune's GPU budget is process-wide. Exercise the desktop setting on a
+    // CPU-only runtime without changing other concurrently running tests.
+    const CHILD: &str = "PICA_TEST_DEFERRED_IMAGE_UPLOAD";
+    if std::env::var_os(CHILD).is_none() {
+        let test = std::thread::current();
+        let result = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", test.name().unwrap(), "--nocapture"])
+            .env(CHILD, "1")
+            .output()
+            .unwrap();
+        assert!(
+            result.status.success(),
+            "{}\n{}",
+            String::from_utf8_lossy(&result.stdout),
+            String::from_utf8_lossy(&result.stderr)
+        );
+        return;
+    }
+    rune::ImageCache::set_gpu_budget(Some(rune::GpuBudget {
+        resident: 96 * 1024 * 1024,
+        volatile: 32 * 1024 * 1024,
+    }));
+    let mut rt = TestWorkbench::new()
+        .unwatched()
+        .with_file("shot.png", PNG_1X1)
+        .with_file("note.md", "# Note\n\n![shot](shot.png)\n")
+        .open_markdown("note.md")
+        .live()
+        .boot_strict((1100., 780.), false);
+    assert!(rt.settle_until(3000, 5, |r| matches!(
+        r.state.app.islands.media.snapshot("note.md", "shot.png"),
+        Some(MediaSlot::ImageReady { size: [1, 1], .. })
+    )));
+    rt.with_tx(|state, tx| {
+        crate::workbench_host::open_workspace_path(
+            state,
+            crate::state::MAIN_WINDOW_KEY,
+            "shot.png",
+            false,
+            tx,
+        )
+        .unwrap();
+    });
+    assert!(rt.settle_until(3000, 5, |r| r.elements().iter().any(|el| {
+        el.key
+            .as_deref()
+            .is_some_and(|key| key.ends_with("resource-image-pixels"))
+    })));
+}
+
+#[test]
 fn multi_window_raw_source_never_evicts_another_windows_live_images() {
     let (_temp, _session, media) = workspace(&[("assets/cat.png", PNG_1X1)]);
     let (doc, pane) = doc_at_end("![猫 🙂](assets/cat.png)\n");
