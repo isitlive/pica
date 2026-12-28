@@ -35,13 +35,25 @@ pub(crate) fn write_atomic_checked(
     bytes: &[u8],
     check: impl FnOnce() -> Result<(), WorkspaceError>,
 ) -> Result<(), WorkspaceError> {
-    write_atomic_with(real, |file| file.write_all(bytes), check)
+    write_atomic_with(
+        real,
+        WriteMode::Replace,
+        |file| file.write_all(bytes),
+        check,
+    )
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum WriteMode {
+    Replace,
+    CreateNew,
 }
 
 /// Write into the sibling temporary file incrementally. The same permissions,
 /// durability and last-moment disk check apply to both byte and stream writes.
 pub(crate) fn write_atomic_with(
     real: &Path,
+    mode: WriteMode,
     write: impl FnOnce(&mut std::fs::File) -> std::io::Result<()>,
     check: impl FnOnce() -> Result<(), WorkspaceError>,
 ) -> Result<(), WorkspaceError> {
@@ -55,6 +67,11 @@ pub(crate) fn write_atomic_with(
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
         Err(error) => return Err(io(error)),
     };
+    if mode == WriteMode::CreateNew && existing.is_some() {
+        return Err(WorkspaceError::DiskChanged {
+            path: real.to_path_buf(),
+        });
+    }
     if existing
         .as_ref()
         .is_some_and(|meta| meta.permissions().readonly())
@@ -80,7 +97,20 @@ pub(crate) fn write_atomic_with(
     }
     temp.as_file().sync_all().map_err(io)?;
     check()?;
-    persist_atomic(temp, real).map_err(io)?;
+    match mode {
+        WriteMode::Replace => persist_atomic(temp, real).map_err(io)?,
+        WriteMode::CreateNew => {
+            temp.persist_noclobber(real).map_err(|error| {
+                if error.error.kind() == std::io::ErrorKind::AlreadyExists {
+                    WorkspaceError::DiskChanged {
+                        path: real.to_path_buf(),
+                    }
+                } else {
+                    io(error.error)
+                }
+            })?;
+        }
+    }
     sync_directory(directory);
     Ok(())
 }
@@ -128,6 +158,24 @@ pub(crate) fn sync_directory(directory: &Path) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn recreating_a_missing_note_never_overwrites_a_concurrent_writer() {
+        let dir = tempfile::tempdir().expect("dir");
+        let target = dir.path().join("note.md");
+        let result = write_atomic_with(
+            &target,
+            WriteMode::CreateNew,
+            |file| file.write_all(b"my draft"),
+            || {
+                std::fs::write(&target, "other writer").expect("racing write");
+                Ok(())
+            },
+        );
+        assert!(matches!(result, Err(WorkspaceError::DiskChanged { .. })));
+        assert_eq!(std::fs::read(&target).expect("read"), b"other writer");
+        assert_eq!(std::fs::read_dir(dir.path()).expect("list").count(), 1);
+    }
 
     #[test]
     fn replacement_keeps_content_names_and_leaves_no_temp_file() {

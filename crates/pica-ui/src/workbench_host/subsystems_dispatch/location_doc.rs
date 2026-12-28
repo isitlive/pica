@@ -331,7 +331,8 @@ pub(crate) fn dispatch_comparison_resolution(
                 };
                 tx.save_file(options, move |host: &mut WorkbenchState, result, tx| {
                     if let Ok(Some(dest)) = result
-                        && let Err(err) = write_copy_file(host, &key, &dest, &content, tx)
+                        && let Err(err) =
+                            write_copy_file(host, &key, &dest, content.as_bytes(), None, tx)
                     {
                         host.toast_error(&key, err, tx);
                     }

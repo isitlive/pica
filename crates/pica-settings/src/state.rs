@@ -2,7 +2,7 @@
 //! places opened recently. It lives next to the user data, apart from
 //! `settings.toml`, and is disposable: a corrupt file loads as empty.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
@@ -157,6 +157,54 @@ impl AppState {
         self.recents.retain(|entry| entry.path != path);
     }
 
+    /// Update recent paths and stars after a successful move inside a workspace.
+    /// Preserve list order even when the destination already has a stale entry.
+    pub fn rename_workspace_entry(&mut self, root: &Path, from: &str, to: &str) {
+        self.rename_pinned_note(root, from, to);
+        let old = root.join(from);
+        let new = root.join(to);
+        let rebase = |path: &mut PathBuf| {
+            if let Ok(suffix) = path.strip_prefix(&old) {
+                *path = if suffix.as_os_str().is_empty() {
+                    new.clone()
+                } else {
+                    new.join(suffix)
+                };
+            }
+        };
+        let mut seen = HashSet::new();
+        self.recents.retain_mut(|entry| {
+            rebase(&mut entry.path);
+            seen.insert(entry.path.clone())
+        });
+        seen.clear();
+        self.pinned_workspaces.retain_mut(|path| {
+            rebase(path);
+            seen.insert(path.clone())
+        });
+        // A subfolder may also have been opened as its own workspace.
+        let nested = self
+            .pinned_notes
+            .extract_if(.., |path, _| path.starts_with(&old))
+            .collect::<Vec<_>>();
+        for (mut path, notes) in nested {
+            rebase(&mut path);
+            let list = self.pinned_notes.entry(path).or_default();
+            list.extend(notes);
+            let mut seen = HashSet::new();
+            list.retain(|item| seen.insert(item.clone()));
+        }
+    }
+
+    /// Forget only the entry explicitly trashed by the user and its descendants.
+    pub fn forget_workspace_entry(&mut self, root: &Path, rel: &str) {
+        let path = root.join(rel);
+        self.recents.retain(|entry| !entry.path.starts_with(&path));
+        self.pinned_workspaces.retain(|p| !p.starts_with(&path));
+        self.pinned_notes.retain(|p, _| !p.starts_with(&path));
+        self.remove_pinned_note(root, rel);
+    }
+
     /// Forgets every recent place.
     pub fn clear_recents(&mut self) {
         self.recents.clear();
@@ -253,23 +301,25 @@ impl AppState {
         }
     }
 
-    /// Updates a starred note's relative path when renamed or moved within a workspace.
+    /// Updates starred paths when a note or its parent directory moves.
     pub fn rename_pinned_note(&mut self, workspace_root: &Path, old_rel: &str, new_rel: &str) {
         if let Some(list) = self.pinned_notes.get_mut(workspace_root) {
             for item in list.iter_mut() {
-                if item == old_rel {
-                    *item = new_rel.to_owned();
+                if let Some(rest) = item.strip_prefix(old_rel)
+                    && (rest.is_empty() || rest.starts_with('/'))
+                {
+                    *item = format!("{new_rel}{rest}");
                 }
             }
-            let mut seen = std::collections::HashSet::new();
+            let mut seen = HashSet::new();
             list.retain(|item| seen.insert(item.clone()));
         }
     }
 
-    /// Removes a deleted note from a workspace's starred list.
+    /// Removes a deleted note or directory from a workspace's starred list.
     pub fn remove_pinned_note(&mut self, workspace_root: &Path, rel: &str) {
         if let Some(list) = self.pinned_notes.get_mut(workspace_root) {
-            list.retain(|item| item != rel);
+            list.retain(|item| !Path::new(item).starts_with(rel));
             if list.is_empty() {
                 self.pinned_notes.remove(workspace_root);
             }
@@ -303,6 +353,39 @@ mod tests {
 
     fn folder(rel: &str) -> (PathBuf, RecentKind) {
         (abs(rel), RecentKind::Folder)
+    }
+
+    #[test]
+    fn workspace_moves_and_trash_update_only_affected_history_and_stars() {
+        let mut state = AppState::default();
+        let root = abs("notes");
+        let old = root.join("docs");
+        let new = root.join("archive");
+        let neighbor = root.join("docs-old/missing.md");
+        let file = "子目录/周 计划.md";
+        state.push_recent(new.join(file), RecentKind::File);
+        state.push_recent(old.clone(), RecentKind::Folder);
+        state.push_recent(neighbor.clone(), RecentKind::File);
+        state.push_recent(old.join(file), RecentKind::File);
+        state.toggle_pinned_workspace(old.clone());
+        state.toggle_pinned_note(&old, file);
+        state.toggle_pinned_note(&root, "docs-old/missing.md");
+        state.toggle_pinned_note(&root, &format!("docs/{file}"));
+
+        state.rename_workspace_entry(&root, "docs", "archive");
+        let paths: Vec<_> = state.recents().iter().map(|e| e.path.clone()).collect();
+        assert_eq!(paths, [new.join(file), neighbor.clone(), new.clone()]);
+        assert_eq!(state.recents()[2].kind, RecentKind::Folder);
+        assert!(state.is_workspace_pinned(&new));
+        assert!(state.is_note_pinned(&new, file));
+        assert!(state.is_note_pinned(&root, &format!("archive/{file}")));
+
+        state.forget_workspace_entry(&root, "archive");
+        assert_eq!(state.recents().len(), 1);
+        assert_eq!(state.recents()[0].path, neighbor);
+        assert!(state.pinned_workspaces().is_empty());
+        assert!(state.pinned_notes(&new).is_empty());
+        assert_eq!(state.pinned_notes(&root), &["docs-old/missing.md"]);
     }
 
     #[test]

@@ -124,24 +124,28 @@ pub(crate) fn dispatch_files_action(
             });
         }
         FilesAction::ToggleSiteVisibility(_) | FilesAction::FilesMutated => {
+            // A direct rename or trash invalidates result paths even when the
+            // workspace watcher is unavailable or has not delivered its batch.
+            if matches!(action, FilesAction::FilesMutated) {
+                let now = std::time::Instant::now();
+                for window in state.windows.values_mut() {
+                    window.search_host.invalidate_search(now);
+                }
+            }
             state.with_window_ctx(window_key, |ctx| {
                 ctx.window.sub.folder_browser.refresh(ctx.workspace);
-                let root = ctx.workspace.root().to_path_buf();
-                let stale: Vec<String> = ctx
-                    .window
+            });
+        }
+        FilesAction::Trashed(path) => {
+            for window in state.windows.values_mut() {
+                window
                     .sub
                     .session_persistence
-                    .pinned_notes(&root)
-                    .iter()
-                    .filter(|rel| !root.join(rel).exists())
-                    .cloned()
-                    .collect();
-                for rel in stale {
-                    ctx.window
-                        .sub
-                        .session_persistence
-                        .remove_pinned_note(&root, &rel);
-                }
+                    .app_state
+                    .forget_workspace_entry(state.workspace.root(), path.as_str());
+            }
+            state.with_window_mut(window_key, |w| {
+                w.sub.session_persistence.save_app_state_async();
             });
         }
         FilesAction::FeishuAction(action_id, target) => {
@@ -160,15 +164,37 @@ pub(crate) fn dispatch_files_action(
             });
             mark_session_dirty(state, window_key);
         }
-        FilesAction::Renamed { from, to, .. } => {
-            state.with_window_ctx(window_key, |ctx| {
-                ctx.window.sub.session_persistence.rename_pinned_note(
-                    ctx.workspace.root(),
-                    &from,
-                    &to,
-                );
+        FilesAction::Renamed {
+            from,
+            to,
+            changed_documents,
+        } => {
+            rebase_renamed_path(state, from.as_str(), to.as_str());
+            for id in changed_documents {
+                // The rename plan can also edit links in other open notes.
+                if state
+                    .workspace
+                    .document(id)
+                    .is_some_and(|doc| doc.is_dirty())
+                {
+                    state.notify_document_mutated(window_key, id);
+                }
+                if let Some(old) = state
+                    .workspace
+                    .document_path(id)
+                    .and_then(|p| p.rebase(&to, &from))
+                {
+                    for window in state.windows.values_mut() {
+                        window
+                            .sub
+                            .recovery
+                            .relocate_draft(&state.workspace, id, &old);
+                    }
+                }
+            }
+            state.with_window_mut(window_key, |w| {
+                w.sub.session_persistence.save_app_state_async();
             });
-            rebase_renamed_path(state, &from, &to);
         }
         FilesAction::ToggleStar(rel) => {
             state.with_window_ctx(window_key, |ctx| {

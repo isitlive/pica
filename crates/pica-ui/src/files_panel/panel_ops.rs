@@ -317,7 +317,7 @@ impl FilesPanel {
                 self.reload_site_marks(session);
                 self.sync_open_documents(session);
                 self.rebuild_row_hidden(session);
-                vec![FilesAction::FilesMutated]
+                vec![FilesAction::Trashed(delete.path), FilesAction::FilesMutated]
             }
             Err(error) => {
                 let msg = path_error(
@@ -523,8 +523,8 @@ impl FilesPanel {
                 self.rebuild_row_hidden(session);
                 Ok(vec![
                     FilesAction::Renamed {
-                        from: from.as_str().to_owned(),
-                        to: to.as_str().to_owned(),
+                        from: from.clone(),
+                        to,
                         changed_documents,
                     },
                     FilesAction::FilesMutated,

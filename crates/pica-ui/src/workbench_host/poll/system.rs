@@ -385,15 +385,13 @@ pub(super) fn poll_active_doc_and_channels(
     }
     // Defensive sync: any session-created Quick Note placeholder that became non-empty or
     // dirty is immediately promoted out of `session_placeholders` so it is never auto-deleted.
-    if let WindowSessionMode::QuickNote {
-        session_placeholders,
-    } = &mut ctx.window.sub.session_mode
+    if ctx.window.sub.session_mode.is_quick_note()
         && let Some(id) = active_id
         && let Some(path) = active_path
         && let Some(doc) = ctx.workspace.document(id)
         && (pica_buffer::TextSource::end(doc.text()).get() > 0 || doc.is_dirty())
     {
-        session_placeholders.remove(path.as_str());
+        ctx.window.sub.promote_quick_note(ctx.workspace, path);
     }
     changed
 }

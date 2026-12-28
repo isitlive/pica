@@ -17,6 +17,88 @@ use crate::view::EDITOR_KEY;
 use crate::workbench_host::{ActiveSurface, dispatch_menu_command};
 
 #[test]
+fn renaming_a_starred_note_then_its_folder_keeps_recent_and_star_paths_current() {
+    let recovery = tempfile::tempdir().unwrap();
+    let store = pica_workspace::RecoveryStore::new(recovery.path().to_path_buf());
+    let mut rt = TestWorkbench::new()
+        .unwatched()
+        .with_file("start.md", "# Start\n")
+        .with_file("docs/plan.md", "# Plan\n")
+        .open_markdown("start.md")
+        .live()
+        .boot_strict((1200., 800.), false);
+    let root = rt.state.workspace.root().to_path_buf();
+    rt.open_navigation();
+    rt.click_settle("files-row-docs");
+    rt.click_settle("files-star-files-row-docs%2Fplan.md");
+    rt.click_settle("files-row-docs%2Fplan.md");
+    let id = rt.active_doc();
+    rt.main_win_mut().sub.recovery =
+        crate::persistence::RecoveryController::open(recovery.path().to_path_buf());
+    assert!(rt.state.insert_text("unsaved "));
+    rt.with_tx(|s, _| {
+        let controller = &mut s.windows.get_mut(MAIN_WINDOW_KEY).unwrap().sub.recovery;
+        assert!(controller.save_backup_now(&s.workspace, id));
+    });
+    for (name, expected) in [("周 计划", "docs/周 计划.md"), ("存档", "存档/周 计划.md")]
+    {
+        if name == "存档" {
+            rt.click_settle("files-row-docs");
+        }
+        rt.press_key(Key::Function(2));
+        rt.settle();
+        rt.ime_frame(rune::Ime::Commit(name.to_owned()));
+        rt.press_key(Key::Enter);
+        rt.settle();
+        assert!(root.join(expected).exists());
+        let persistence = &rt.main_win().sub.session_persistence;
+        assert_eq!(persistence.pinned_notes(&root), &[expected]);
+        assert!(
+            persistence
+                .recents()
+                .iter()
+                .any(|e| e.path == root.join(expected))
+        );
+        assert!(persistence.recents().iter().all(|e| e.path.exists()));
+        let drafts = store.scan().unwrap().drafts;
+        assert_eq!(drafts.len(), 1);
+        assert_eq!(drafts[0].path.as_str(), expected);
+        assert_eq!(drafts[0].content, rt.doc_text(id));
+    }
+    rt.press_cmd('s');
+    rt.wait_for_saves();
+    assert!(store.scan().unwrap().drafts.is_empty());
+}
+
+#[test]
+fn renaming_a_link_target_schedules_recovery_for_the_open_referrer() {
+    let recovery = tempfile::tempdir().unwrap();
+    let mut rt = TestWorkbench::new()
+        .unwatched()
+        .with_file("index.md", "[plan](plan.md)")
+        .with_file("plan.md", "# Plan\n")
+        .open_markdown("index.md")
+        .live()
+        .boot_strict((1200., 800.), false);
+    let index = rt.active_doc();
+    rt.main_win_mut().sub.recovery =
+        crate::persistence::RecoveryController::open(recovery.path().to_path_buf());
+    rt.open_navigation();
+    rt.click_settle("files-row-plan.md");
+    rt.press_key(Key::Function(2));
+    rt.settle();
+    assert_eq!(
+        rt.element(crate::files_panel::FILES_DIALOG_INPUT_KEY).label,
+        Some(crate::i18n::tr("files.name_label"))
+    );
+    rt.ime_frame(rune::Ime::Commit("weekly".into()));
+    rt.press_key(Key::Enter);
+    rt.settle();
+    assert_eq!(rt.doc_text(index), "[plan](weekly.md)");
+    assert!(rt.main_win().sub.recovery.has_pending(index));
+}
+
+#[test]
 fn issue_543_sidebar_and_location_gallery_entries_always_visible_and_force_gallery() {
     let mut wb = TestWorkbench::new()
         .unwatched()

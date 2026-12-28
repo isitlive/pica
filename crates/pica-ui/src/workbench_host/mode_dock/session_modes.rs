@@ -235,6 +235,25 @@ pub(in crate::workbench_host) fn resolve_active_inbox_dir(
     pica_workspace::resolve_inbox_dir(custom)
 }
 
+impl crate::workbench_host::WindowSubsystems {
+    /// A reserved blank note can disappear on exit. Only add it to Recents
+    /// once it becomes a lasting note, without evicting real files on Ctrl+N.
+    pub(crate) fn promote_quick_note(
+        &mut self,
+        workspace: &pica_workspace::WorkspaceSession,
+        path: &pica_workspace::WorkspacePath,
+    ) {
+        if let WindowSessionMode::QuickNote {
+            session_placeholders,
+        } = &mut self.session_mode
+            && session_placeholders.remove(path.as_str())
+        {
+            self.session_persistence
+                .record_recent(workspace.absolute(path), pica_settings::RecentKind::File);
+        }
+    }
+}
+
 fn is_untouched_empty_placeholder(state: &WorkbenchState, note_rel: &str) -> bool {
     let abs = state.workspace.root().join(note_rel);
     let buffer_empty_and_clean = state
@@ -451,43 +470,92 @@ pub(crate) fn save_document_as_path(
     dest: &Path,
     tx: &mut Tx,
 ) -> Result<(), String> {
+    let source = state
+        .workspace
+        .document_path(doc_id)
+        .ok_or_else(|| "document is no longer open".to_owned())?;
+    let target = std::fs::canonicalize(dest);
+    if state.workspace.absolute(source) == dest
+        || target.as_ref().is_ok_and(|real| {
+            state
+                .workspace
+                .sandboxed_real_path(source)
+                .is_ok_and(|path| path == *real)
+        })
+    {
+        // The existing tab owns this path. Save through its normal revision,
+        // conflict, history and recovery handling even when Save As was used.
+        let flow = &mut state.app.save_flow;
+        let result = if target.is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound) {
+            flow.recreate_missing(&mut state.workspace, doc_id)
+        } else {
+            flow.start(&mut state.workspace, doc_id)
+        };
+        return result.map(|_| ()).map_err(|err| err.to_string());
+    }
     let content = state
         .workspace
         .document(doc_id)
         .ok_or_else(|| "document is no longer open".to_owned())?
-        .text()
-        .to_string();
-    write_copy_file(state, window_key, dest, &content, tx)
+        .to_bytes();
+    write_copy_file(state, window_key, dest, &content, Some(doc_id), tx)
 }
 
 pub(in crate::workbench_host) fn write_copy_file(
     state: &mut WorkbenchState,
     window_key: &str,
     dest: &Path,
-    content: &str,
+    content: &[u8],
+    copied_document: Option<DocumentId>,
     tx: &mut Tx,
 ) -> Result<(), String> {
     let parent = dest
         .parent()
         .ok_or_else(|| "destination has no parent folder".to_owned())?;
     std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
-    let tmp = parent.join(format!(
-        ".pica-save-as-{}.tmp",
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map_or(0, |d| d.as_nanos())
-    ));
-    std::fs::write(&tmp, content.as_bytes()).map_err(|e| e.to_string())?;
-    if let Err(err) = std::fs::rename(&tmp, dest) {
-        let _ = std::fs::remove_file(&tmp);
-        return Err(err.to_string());
+    let canonical_dest = match std::fs::canonicalize(dest) {
+        Ok(real) => real,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            let name = dest.file_name().ok_or_else(|| error.to_string())?;
+            std::fs::canonicalize(parent)
+                .map_err(|e| e.to_string())?
+                .join(name)
+        }
+        Err(error) => return Err(error.to_string()),
+    };
+    if let Some(path) = canonical_dest
+        .to_str()
+        .and_then(|p| state.workspace.resolve(p).ok())
+        && (state.workspace.find_open(&path).is_some()
+            || state
+                .workspace
+                .open_documents()
+                .any(|(_, open)| *open == path))
+    {
+        return Err(crate::i18n::tr("files.err_document_open"));
     }
+    pica_workspace::write_atomic(&canonical_dest, content).map_err(|error| match error {
+        pica_workspace::WorkspaceError::ReadOnly { .. } => crate::i18n::tr("files.err_read_only"),
+        other => other.to_string(),
+    })?;
 
-    let canonical_dest = std::fs::canonicalize(dest).unwrap_or_else(|_| dest.to_path_buf());
     let is_standalone = state
         .with_window(window_key, |w| !w.sub.session_mode.is_workspace())
         .unwrap_or(false);
-    if is_standalone {
+    // Exporting a recovery draft must not close a different, unsaved buffer.
+    let can_switch =
+        copied_document.is_some() || !state.window_is_dirty(window_key).unwrap_or(false);
+    if is_standalone && can_switch {
+        // In a workspace the original tab remains open and needs its draft.
+        // A standalone Save As replaces that tab with the saved copy.
+        if let Some(source) = copied_document.and_then(|id| state.workspace.document_path(id)) {
+            for window in state.windows.values_mut() {
+                window
+                    .sub
+                    .recovery
+                    .discard_before_switch(state.workspace.root(), source);
+            }
+        }
         cleanup_untouched_quick_note(state, window_key);
         if let (Some(dest_parent), Some(dest_name)) = (
             canonical_dest.parent().map(Path::to_path_buf),
@@ -509,7 +577,8 @@ pub(in crate::workbench_host) fn write_copy_file(
             let _ = open_workspace_path(state, window_key, &dest_name, false, tx);
             sync_window_title(state, window_key, tx);
         }
-    } else if state.has_workspace
+    } else if !is_standalone
+        && state.has_workspace
         && let Ok(rel) = canonical_dest.strip_prefix(state.workspace.root())
         && let Some(rel_str) = rel.to_str()
     {
