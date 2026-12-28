@@ -68,9 +68,9 @@ fn a_valid_draft_previews_and_saves_through_the_store() {
         .replace_text("20");
     assert!(panel.preview_draft());
     assert_eq!(session.borrow().applied().typography.font_size, 20.0);
-    assert_eq!(session.borrow().settings().typography.font_size, 16.0);
-    assert_eq!(session.borrow().preview_owner(), Some("main"));
-    assert!(panel.dirty());
+    assert_eq!(session.borrow().settings().typography.font_size, 20.0);
+    assert_eq!(session.borrow().preview_owner(), None);
+    assert!(!panel.dirty());
 
     assert!(panel.save());
     assert_eq!(session.borrow().settings().typography.font_size, 20.0);
@@ -143,16 +143,19 @@ fn preview_ownership_transfers_and_only_the_owner_can_cancel() {
     let mut second = panel("workspace-2", &session);
 
     assert!(first.set_theme(ThemeSetting::Dark));
-    assert_eq!(session.borrow().preview_owner(), Some("workspace-1"));
+    assert_eq!(session.borrow().preview_owner(), None);
     assert_eq!(
         session.borrow().applied().appearance.theme,
         ThemeSetting::Dark
     );
+    assert_eq!(
+        session.borrow().settings().appearance.theme,
+        ThemeSetting::Dark
+    );
 
     assert!(second.set_theme(ThemeSetting::System));
-    assert_eq!(session.borrow().preview_owner(), Some("workspace-2"));
+    assert_eq!(session.borrow().preview_owner(), None);
     first.reload();
-    assert_eq!(session.borrow().preview_owner(), Some("workspace-2"));
     assert_eq!(
         session.borrow().applied().appearance.theme,
         ThemeSetting::System
@@ -162,7 +165,7 @@ fn preview_ownership_transfers_and_only_the_owner_can_cancel() {
     assert_eq!(session.borrow().preview_owner(), None);
     assert_eq!(
         session.borrow().applied().appearance.theme,
-        Settings::default().appearance.theme
+        ThemeSetting::System
     );
 }
 
@@ -208,9 +211,13 @@ fn immediate_prompt_save_preserves_unsaved_preview() {
     let mut templates = panel("templates", &shared);
     assert!(editor.set_theme(ThemeSetting::Dark));
     assert!(templates.create_prompt_template());
-    assert_eq!(shared.borrow().preview_owner(), Some("editor"));
+    assert_eq!(shared.borrow().preview_owner(), None);
     assert_eq!(
         shared.borrow().applied().appearance.theme,
+        ThemeSetting::Dark
+    );
+    assert_eq!(
+        shared.borrow().settings().appearance.theme,
         ThemeSetting::Dark
     );
     assert!(
@@ -228,10 +235,7 @@ fn immediate_prompt_save_preserves_unsaved_preview() {
     );
     editor.reload();
     assert!(editor.draft().ai_prompts.find("custom-template").is_some());
-    assert_eq!(
-        editor.draft().appearance.theme,
-        Settings::default().appearance.theme
-    );
+    assert_eq!(editor.draft().appearance.theme, ThemeSetting::Dark);
 }
 
 #[test]
@@ -358,8 +362,9 @@ fn invalid_delay_is_revealed_on_save_and_does_not_block_other_autosave_modes() {
         .replace_text("1.5");
     p.search_edit().replace_text("general");
     let mut rt = runtime(p);
-    assert!(!rt.state.panel.save());
-    rt.state.panel.set_active_section(SettingsSection::Files);
+    rt.update(|s, tx| {
+        assert!(!s.panel.save_interactive(tx));
+    });
     settle(&mut rt);
     assert!(has_live_key(&rt, "settings-autosave-delay-ms-error"));
     assert!(element(&rt, "settings-autosave-delay-ms/value/input").focused);
@@ -501,7 +506,7 @@ fn all_settings_aggregate_page_is_removed_in_en_and_zh_and_search_stays_single_s
         }
         assert_eq!(
             mounted_section_cards(&rt),
-            vec!["settings-card-appearance".to_owned()],
+            vec!["settings-card-general".to_owned()],
             "Settings must render strictly one concrete section card at a time"
         );
 
@@ -547,7 +552,7 @@ fn all_settings_aggregate_page_is_removed_in_en_and_zh_and_search_stays_single_s
         settle(&mut rt);
         assert!(rt.state.panel.search_query().is_empty());
         assert!(!has_live_key(&rt, "settings-clear-search"));
-        assert!(has_live_key(&rt, "settings-nav-statistics"));
+        assert!(has_live_key(&rt, "settings-nav-files"));
     }
 }
 
@@ -695,7 +700,7 @@ fn unified_setting_items_handle_boolean_segmented_number_field_disabled_reason_a
     settle(&mut rt);
     assert_eq!(rt.state.panel.draft().typography.font_size, 17.0);
     assert_eq!(session.borrow().applied().typography.font_size, 17.0);
-    assert_eq!(session.borrow().settings().typography.font_size, 16.0);
+    assert_eq!(session.borrow().settings().typography.font_size, 17.0);
 
     rt.click("settings-font-size/stepper/decrement");
     settle(&mut rt);
@@ -758,7 +763,7 @@ fn unified_setting_items_handle_boolean_segmented_number_field_disabled_reason_a
     rt.key(KeyEvent::from(Key::Enter));
     settle(&mut rt);
     assert_eq!(rt.state.panel.draft().typography.font_size, 32.0);
-    assert_eq!(session.borrow().settings().typography.font_size, 16.0);
+    assert_eq!(session.borrow().settings().typography.font_size, 32.0);
 
     // Typing non-numeric text shows inline alert without corrupting committed settings.
     rt.state
@@ -769,10 +774,10 @@ fn unified_setting_items_handle_boolean_segmented_number_field_disabled_reason_a
     rt.invalidate();
     settle(&mut rt);
     assert!(has_live_key(&rt, "settings-font-size-error"));
-    assert_eq!(session.borrow().settings().typography.font_size, 16.0);
+    assert_eq!(session.borrow().settings().typography.font_size, 32.0);
     rt.state.panel.reload();
     settle(&mut rt);
-    assert_eq!(rt.state.panel.draft().typography.font_size, 16.0);
+    assert_eq!(rt.state.panel.draft().typography.font_size, 32.0);
     assert!(!has_live_key(&rt, "settings-font-size-error"));
 
     // 4. Files section: disabled state + explicit disabled reason when AutoSave is Off,
@@ -815,7 +820,7 @@ fn unified_setting_items_handle_boolean_segmented_number_field_disabled_reason_a
     assert!(!rt.state.panel.save());
     assert_eq!(
         session.borrow().settings().files.auto_save_delay_ms,
-        default_delay
+        default_delay + 500
     );
 
     // Valid integer input saves cleanly to settings.toml.

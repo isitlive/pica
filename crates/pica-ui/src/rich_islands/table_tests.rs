@@ -445,7 +445,11 @@ fn table_same_position_in_split_panes_has_distinct_grid_and_cell_keys() {
     assert_eq!(after, entries);
     rt.press_key(rune::Key::Escape);
     let before = rt.main_win().sub.dock.active_pane;
-    let other = cells.iter().find(|k| !k.starts_with("rich-table")).unwrap();
+    let active_prefix = rt.main_win().active_pane_key_prefix();
+    let other = cells
+        .iter()
+        .find(|k| !k.starts_with(&active_prefix))
+        .expect("cell in inactive split pane");
     rt.pointer_click(other);
     assert_ne!(rt.main_win().sub.dock.active_pane, before);
     rt.press_key(rune::Key::Text("Q".into()));

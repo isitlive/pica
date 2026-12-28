@@ -456,6 +456,14 @@ pub(crate) fn dispatch_command_effect(
             state.app.github.open_create_repo(root, folder);
         }
         CommandEffect::GitHubOpenManager => open_github_manager(state, window_key),
+        CommandEffect::GitPull if state.is_workspace_session(window_key) => {
+            open_github_manager(state, window_key);
+            state.app.github.open_sync_and_pull();
+        }
+        CommandEffect::GitPush if state.is_workspace_session(window_key) => {
+            open_github_manager(state, window_key);
+            state.app.github.open_sync_and_push();
+        }
         CommandEffect::Feishu(cmd) => dispatch_feishu_command(state, window_key, cmd, None, tx),
         CommandEffect::ToggleSectionFold => toggle_current_section_fold(state, window_key, tx),
         CommandEffect::ToggleBookmark => toggle_line_bookmark(state, window_key, None, tx),
@@ -479,7 +487,9 @@ pub(crate) fn dispatch_command_effect(
         | CommandEffect::ManageSiteVisibility
         | CommandEffect::PublishSite
         | CommandEffect::PublishGitHubDocs
-        | CommandEffect::GitHubCreateRepo => {}
+        | CommandEffect::GitHubCreateRepo
+        | CommandEffect::GitPull
+        | CommandEffect::GitPush => {}
     }
 }
 

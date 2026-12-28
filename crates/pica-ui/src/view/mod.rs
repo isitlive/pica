@@ -507,20 +507,16 @@ pub(crate) fn view(state: &WorkbenchState, cx: &mut Cx<WorkbenchState>) -> El {
                                             false
                                         }
                                     })
-                                    .child(
-                                        row()
-                                            .w_full()
-                                            .h(28.0)
-                                            .px(10.0)
-                                            .items_center()
-                                            .justify_between()
-                                            .border_sides([0.0, 0.0, 1.0, 0.0], theme.rule)
-                                            .child(
-                                                text(crate::i18n::tr("panels.problems"))
-                                                    .font(theme.caption_strong)
-                                                    .color(theme.ink),
-                                            )
-                                            .child(crate::ui_kit::icon_button_tx(
+                                    .child(el().w_full().grow(1.0).min_h(0.0).child(
+                                        crate::problems::view::<WorkbenchState>(
+                                            state,
+                                            theme,
+                                            window.sub.viewport_width,
+                                            move |s| &s.windows[k_get.as_str()].sub.problems,
+                                            window_key.on_action_tx(
+                                                crate::workbench_host::dispatch_problems_command,
+                                            ),
+                                            Some(crate::ui_kit::icon_button_tx(
                                                 "problems-drawer-close",
                                                 "×",
                                                 crate::i18n::tr("definitions.close"),
@@ -539,16 +535,6 @@ pub(crate) fn view(state: &WorkbenchState, cx: &mut Cx<WorkbenchState>) -> El {
                                                     });
                                                 },
                                             )),
-                                    )
-                                    .child(el().w_full().grow(1.0).min_h(0.0).child(
-                                        crate::problems::view::<WorkbenchState>(
-                                            state,
-                                            theme,
-                                            window.sub.viewport_width,
-                                            move |s| &s.windows[k_get.as_str()].sub.problems,
-                                            window_key.on_action_tx(
-                                                crate::workbench_host::dispatch_problems_command,
-                                            ),
                                         ),
                                     ))
                             }),

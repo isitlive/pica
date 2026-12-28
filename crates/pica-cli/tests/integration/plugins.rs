@@ -51,12 +51,12 @@ slots = ["command.palette"]
         .filter(|p| p["layer"] == "official")
         .collect();
     assert_eq!(official.len(), pica_settings::OFFICIAL_PLUGINS.len());
-    assert_eq!(official.len(), 6);
-    let gh_manager = official
+    assert_eq!(official.len(), 5);
+    let gh = official
         .iter()
-        .find(|p| p["id"] == "github_manager")
-        .expect("github_manager official plugin");
-    assert_eq!(gh_manager["enabled"], true);
+        .find(|p| p["id"] == "github")
+        .expect("github official plugin");
+    assert_eq!(gh["enabled"], false);
     for (entry, canonical) in official.iter().zip(pica_settings::OFFICIAL_PLUGINS.iter()) {
         assert_eq!(entry["id"], canonical.id);
         assert_eq!(entry["category"], canonical.category.slug());

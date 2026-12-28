@@ -106,7 +106,7 @@ impl GitHubManagerState {
         });
     }
 
-    pub(in super::super) fn pull_local(&mut self, service: Arc<dyn GitHubService>) {
+    pub(in crate::github_panel) fn pull_local(&mut self, service: Arc<dyn GitHubService>) {
         if self.busy {
             return;
         }
@@ -155,6 +155,20 @@ impl GitHubManagerState {
                 auth_error,
             }
         });
+    }
+
+    pub(crate) fn open_sync_and_pull(&mut self, service: Arc<dyn GitHubService>) {
+        self.tab = crate::github_panel::ManagerTab::Sync;
+        if self.git_status.is_some() {
+            self.pull_local(service);
+        }
+    }
+
+    pub(crate) fn open_sync_and_push(&mut self, service: Arc<dyn GitHubService>) {
+        self.tab = crate::github_panel::ManagerTab::Sync;
+        if self.git_status.is_some() {
+            self.commit_and_push_local(false, true, service);
+        }
     }
 
     pub(in crate::github_panel) fn run_sync_primary(&mut self, service: Arc<dyn GitHubService>) {

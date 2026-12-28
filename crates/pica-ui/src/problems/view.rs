@@ -6,7 +6,7 @@ use rune_kit::{Button, ButtonVariant, ControlSize, Kit, Loader, ScrollBar as _, 
 
 use crate::i18n::{tr, tr_fmt};
 use crate::theme::{TNUM, WorkbenchTheme};
-use crate::workbench_editorial::{editorial_empty_state, editorial_page_header};
+use crate::workbench_editorial::editorial_empty_state;
 
 use super::state::ProblemsState;
 use super::types::{DisplayRowKind, ProblemFilter, ProblemsCommand, WorkspaceFixNotice};
@@ -20,6 +20,7 @@ pub(crate) fn view<S: 'static>(
     width: f32,
     get: impl Fn(&S) -> &ProblemsState + Clone + 'static,
     on_command: impl Fn(&mut S, ProblemsCommand, &mut Tx) + Clone + 'static,
+    close_button: Option<El>,
 ) -> El {
     let kit = Rc::new(theme.kit());
     let panel = get(state);
@@ -149,52 +150,70 @@ pub(crate) fn view<S: 'static>(
         .build(&kit)
         .key("problems-filter");
 
+    let title_group = row()
+        .min_w(0.)
+        .shrink()
+        .gap(8.)
+        .items_center()
+        .child(
+            text(tr("problems.workspace_title"))
+                .font(theme.ui_strong)
+                .color(theme.ink)
+                .min_w(0.)
+                .shrink()
+                .truncate(),
+        )
+        .child(
+            text(visible_count.to_string())
+                .key("problems-visible-count")
+                .font(theme.mono_xs.features(TNUM))
+                .color(count_color),
+        );
+
     let header = if compact {
+        let mut top_row = row()
+            .w_full()
+            .min_w(0.)
+            .items_center()
+            .justify_between()
+            .gap(6.)
+            .child(title_group);
+        if let Some(close) = close_button {
+            top_row = top_row.child(close);
+        }
         col()
             .key("problems-header")
             .w_full()
             .min_w(0.)
             .px(10.)
-            .py(8.)
-            .gap(6.)
+            .py(5.)
+            .gap(4.)
             .fill(theme.paper)
-            .child(
-                row()
-                    .w_full()
-                    .min_w(0.)
-                    .gap(8.)
-                    .items_center()
-                    .child(
-                        text(tr("problems.workspace_title"))
-                            .font(theme.ui_strong)
-                            .color(theme.ink)
-                            .min_w(0.)
-                            .shrink()
-                            .truncate(),
-                    )
-                    .child(
-                        text(visible_count.to_string())
-                            .key("problems-visible-count")
-                            .font(theme.mono_xs.features(TNUM))
-                            .color(count_color),
-                    ),
-            )
+            .border_sides([0.0, 0.0, 1.0, 0.0], theme.rule.alpha(0.55))
+            .child(top_row)
             .child(actions_bar.w_full().min_w(0.))
     } else {
-        editorial_page_header(
-            "problems-header",
-            tr("problems.eyebrow"),
-            tr("problems.workspace_title"),
-            Some((
-                visible_count.to_string(),
-                Some("problems-visible-count"),
-                count_color,
-            )),
-            Some(tr("problems.workspace_description")),
-            actions_bar,
-            None,
-            theme,
-        )
+        let mut right_group = row()
+            .items_center()
+            .gap(8.)
+            .shrink_by(0.)
+            .child(actions_bar);
+        if let Some(close) = close_button {
+            right_group = right_group.child(close);
+        }
+        row()
+            .key("problems-header")
+            .w_full()
+            .min_w(0.)
+            .px(10.)
+            .py(6.)
+            .gap(8.)
+            .items_center()
+            .justify_between()
+            .fill(theme.paper)
+            .border_sides([0.0, 0.0, 1.0, 0.0], theme.rule.alpha(0.55))
+            .child(title_group)
+            .child(right_group)
     };
 
     let mut sub_bar = row()
@@ -205,8 +224,8 @@ pub(crate) fn view<S: 'static>(
         .items_center()
         .justify_between()
         .gap(if compact { 4. } else { 10. })
-        .px(if compact { 8. } else { 24. })
-        .py(if compact { 5. } else { 8. })
+        .px(10.)
+        .py(4.)
         .fill(theme.canvas)
         .border_sides([0.0, 0.0, 1.0, 0.0], theme.rule.alpha(0.55))
         .child(filter_control);

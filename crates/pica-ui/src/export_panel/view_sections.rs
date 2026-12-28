@@ -52,7 +52,15 @@ pub(super) fn runtime_section<S: 'static>(
             .items_center()
             .justify_between()
             .gap(8.0)
-            .child(Badge::new(badge_label).variant(badge_variant).build(kit)),
+            .child(Badge::new(badge_label).variant(badge_variant).build(kit))
+            .child(
+                Button::new(i18n::tr("export.recheck"))
+                    .variant(ButtonVariant::Ghost)
+                    .control_size(ControlSize::Small)
+                    .on_press(move |state: &mut S| lens(state).recheck())
+                    .build(kit)
+                    .key(EXPORT_RECHECK_BUTTON_KEY),
+            ),
     )
     .child(
         text(status_text)
@@ -69,26 +77,14 @@ pub(super) fn runtime_section<S: 'static>(
                 theme,
             ))
             .child(
-                row()
-                    .w_full()
-                    .items_center()
-                    .gap(8.0)
-                    .child(
-                        Button::new(i18n::tr("export.runtime_settings"))
-                            .variant(ButtonVariant::Outline)
-                            .control_size(ControlSize::Small)
-                            .on_press(move |state: &mut S, tx: &mut Tx| open_settings(state, tx))
-                            .build(kit)
-                            .key(EXPORT_SETTINGS_BUTTON_KEY),
-                    )
-                    .child(
-                        Button::new(i18n::tr("export.recheck"))
-                            .variant(ButtonVariant::Ghost)
-                            .control_size(ControlSize::Small)
-                            .on_press(move |state: &mut S| lens(state).recheck())
-                            .build(kit)
-                            .key(EXPORT_RECHECK_BUTTON_KEY),
-                    ),
+                row().w_full().items_center().gap(8.0).child(
+                    Button::new(i18n::tr("export.runtime_settings"))
+                        .variant(ButtonVariant::Outline)
+                        .control_size(ControlSize::Small)
+                        .on_press(move |state: &mut S, tx: &mut Tx| open_settings(state, tx))
+                        .build(kit)
+                        .key(EXPORT_SETTINGS_BUTTON_KEY),
+                ),
             );
     }
     box_el

@@ -143,7 +143,7 @@ Pica 的 20 个 Workspace Crate 保持严格单向依赖。首页只保留最重
 | --- | --- | --- |
 | 文本与语法 | `pica-buffer` · `pica-markdown` · `pica-editor` | Rope、事务与撤销、无损增量 CST、文档会话与视图投影 |
 | 工作区与输出 | `pica-workspace` · `pica-export` · `pica-sync` | 文件与索引、媒体库、导出、发布和内容寻址备份 |
-| 应用核心 | `pica-workbench` | 标签、分屏、历史、任务、动作、i18n 与 6 个官方插件；零 UI 框架依赖 |
+| 应用核心 | `pica-workbench` | 标签、分屏、历史、任务、动作、i18n 与 5 个官方插件；零 UI 框架依赖 |
 | Agent 控制面 | `pica-cli` · `pica-ipc` · `pica-mcp` | CLI、进程间通信与语义事务；`pica-mcp` 不是对外 MCP JSON-RPC 服务端 |
 | 原生桌面 | `pica-ui` · `pica-desktop` | 唯一的 Rune GPU 宿主，直接渲染文档与异步富媒体组件 |
 

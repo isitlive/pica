@@ -385,7 +385,8 @@ pub(super) fn try_render_table_leaf(
             doc_rel: ctx.doc_rel,
         });
     let table_selection = (!ctx.selection_buffer.is_empty()).then_some(&ctx.selection_buffer);
-    let allow_operations = ctx.table_ops_enabled && ctx.key_prefix.is_empty();
+    let is_active_pane = ctx.key_prefix == ctx.state.window.active_pane_key_prefix();
+    let allow_operations = ctx.table_ops_enabled && is_active_pane;
     let table_pres = if ctx.host.is_workspace_session(ctx.wk) {
         ctx.state
             .window
@@ -410,7 +411,7 @@ pub(super) fn try_render_table_leaf(
         None
     };
     let inactive_menu = crate::rich_islands::TableMenuState::default();
-    let table_menu = if ctx.key_prefix.is_empty() {
+    let table_menu = if is_active_pane {
         &ctx.state.window.sub.table_menu
     } else {
         &inactive_menu

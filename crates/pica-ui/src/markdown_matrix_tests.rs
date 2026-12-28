@@ -181,8 +181,7 @@ fn tab_and_shift_tab_never_steal_editor_focus_across_all_blocks_and_ime() {
                 Some((0, "中文拼音".len())),
                 Vec::new(),
             ));
-            let locked_code = policy == ProjectionPolicy::LiveWysiwyg && site == "code";
-            let expected_preedit = (!locked_code).then_some("中文拼音");
+            let expected_preedit = Some("中文拼音");
             rt.press_key(Key::Tab);
             assert_eq!(
                 rt.state.composition_text(),
@@ -472,19 +471,13 @@ fn runtime_keyboard_flows_lists_left_arrow_tables_shortcuts_and_cjk_smart_pairs(
         assert_eq!(prt.doc_text(pid), "");
     }
 
-    // In LiveWysiwyg, typing ``` + Enter creates the paired fence and opens the Z-axis
-    // floating draft editor so the user is never stuck inside a locked empty code card.
+    // In LiveWysiwyg, typing ``` + Enter creates the paired fence for direct in-place editing.
     prt.press_key(Key::Text("`".to_owned()));
     prt.press_key(Key::Text("`".to_owned()));
     prt.press_key(Key::Text("`".to_owned()));
     assert_eq!(prt.doc_text(pid), "```");
     prt.press_key(Key::Enter);
     assert_eq!(prt.doc_text(pid), "```\n\n```");
-    assert!(
-        prt.has_key("rich-editor-dialog"),
-        "creating a fenced code block in LiveWysiwyg should open the floating draft editor"
-    );
-    prt.press_key(Key::Escape);
     assert!(!prt.has_key("rich-editor-dialog"));
 
     // In RawSource, fenced-code auto-pairing + backtick non-pairing + atomic backspace run directly.

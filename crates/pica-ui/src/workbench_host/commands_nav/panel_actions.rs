@@ -19,8 +19,7 @@ use crate::resource_viewer::ResourceAction;
 use crate::state::{WindowHost as _, WorkbenchState};
 use crate::workbench_host::{
     dispatch_feishu_command, mark_session_dirty, open_document_then, open_export_for_active,
-    open_heading, open_publish_wizard, rebase_renamed_path, restore_shown_pane_scroll, source_text,
-    start_github_docs_publish, start_site_export,
+    open_heading, rebase_renamed_path, restore_shown_pane_scroll, source_text,
 };
 
 /// Dispatches an action emitted by [`crate::files_panel::FilesPanel`].
@@ -111,14 +110,19 @@ pub(crate) fn dispatch_files_action(
                 open_export_for_active(state, key);
             });
         }
-        FilesAction::ExportSite => start_site_export(state, window_key, tx),
+        FilesAction::OpenPublish => {
+            crate::workbench_host::dispatch_command_effect(
+                state,
+                window_key,
+                crate::commands::CommandEffect::OpenPublish,
+                tx,
+            );
+        }
         FilesAction::CleanEmptyFolders => {
             state.with_window_mut(window_key, |w| {
                 w.sub.workspace_stats.start_clean_empty_dirs();
             });
         }
-        FilesAction::PublishSite => open_publish_wizard(state, window_key, None),
-        FilesAction::PublishGitHubDocs => start_github_docs_publish(state, window_key),
         FilesAction::ToggleSiteVisibility(_) | FilesAction::FilesMutated => {
             state.with_window_ctx(window_key, |ctx| {
                 ctx.window.sub.folder_browser.refresh(ctx.workspace);

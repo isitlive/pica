@@ -49,7 +49,6 @@ pub(crate) struct SettingsPanel {
     pub(super) recorders: BTreeMap<String, ShortcutRecorderState>,
     pub(super) recorders_generation: u64,
     pub(super) pending_conflict: Option<(String, KeyChord, String)>,
-    pub(super) expanded_plugin: Option<&'static str>,
     pub(super) expanded_plugin_tech: std::collections::BTreeSet<String>,
     pub(super) plugin_doctor_cache: Option<pica_workbench::plugin_doctor::PluginDoctorReport>,
     // Runtime state can differ from the stored default, especially for sandbox workers.
@@ -119,7 +118,6 @@ impl SettingsPanel {
             recorders,
             recorders_generation,
             pending_conflict: None,
-            expanded_plugin: None,
             expanded_plugin_tech: std::collections::BTreeSet::new(),
             plugin_doctor_cache: None,
             preview_plugins: BTreeMap::new(),
@@ -556,20 +554,6 @@ impl SettingsPanel {
         drop(kb);
         self.pending_conflict = None;
         self.status = Some(crate::i18n::tr("settings.kb_reset_all_done"));
-    }
-
-    /// Currently expanded plugin config card ID, if any.
-    pub(crate) fn expanded_plugin(&self) -> Option<&'static str> {
-        self.expanded_plugin
-    }
-
-    /// Toggles an inline plugin configuration card.
-    pub(crate) fn toggle_expanded_plugin(&mut self, id: &'static str) {
-        self.expanded_plugin = if self.expanded_plugin == Some(id) {
-            None
-        } else {
-            Some(id)
-        };
     }
 
     /// Persists sidebar width and collapsed state into `Settings.layout`.

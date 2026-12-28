@@ -54,9 +54,6 @@ pub(crate) fn plugins_section<S: 'static>(
             let plugin_desc = tr(plugin.description_key);
             let enabled = panel.draft().plugins.enabled(id);
             let toggle_lens = Rc::clone(&lens);
-            let has_config = id == plugin_ids::FEISHU;
-            let expanded = panel.expanded_plugin() == Some(id);
-
             let mut right = row().items_center().gap(6.0);
             if id == plugin_ids::BACKUP_SYNC && enabled {
                 let open_backup_lens = Rc::clone(&lens);
@@ -83,21 +80,6 @@ pub(crate) fn plugins_section<S: 'static>(
                         panel.clear_search();
                         panel.set_active_section(SettingsSection::AiPrompts);
                         tx.scroll_to_instant(crate::settings::SETTINGS_BODY_KEY, 0.0, 0.0);
-                    },
-                ));
-            }
-            if has_config && enabled {
-                let expand_lens = Rc::clone(&lens);
-                right = right.child(small_button(
-                    format!("settings-plugin-cfg-{id}"),
-                    if expanded {
-                        tr("settings.plugin_hide_settings")
-                    } else {
-                        tr("settings.plugin_show_settings")
-                    },
-                    theme,
-                    move |host, _tx| {
-                        expand_lens(host).toggle_expanded_plugin(id);
                     },
                 ));
             }
@@ -145,7 +127,7 @@ pub(crate) fn plugins_section<S: 'static>(
                         .child(right),
                 );
 
-            if expanded && enabled && id == plugin_ids::FEISHU {
+            if enabled && id == plugin_ids::FEISHU {
                 card = card.child(feishu_config_card(panel, theme, Rc::clone(&lens)));
             }
             block = block.child(card);

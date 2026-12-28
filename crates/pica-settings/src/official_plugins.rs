@@ -1,4 +1,4 @@
-//! Single-source catalog of Pica's 6 official bundled plugins shared by
+//! Single-source catalog of Pica's 5 official bundled plugins shared by
 //! `pica-workbench`, `pica-ui`, and `pica-cli`.
 //!
 //! Every plugin ID matches the persisted key in [`crate::PluginSettings`], and
@@ -60,15 +60,13 @@ pub mod ids {
     pub const SITE_PUBLISHING: &str = "site_publishing";
     /// Content-addressed automatic backup and 3-way workspace sync (`pica-sync`).
     pub const BACKUP_SYNC: &str = "backup_sync";
-    /// GitHub account, repository creation, and HTTPS auth.
+    /// GitHub account, repository creation, docs sites, sync, and Git branches.
     pub const GITHUB: &str = "github";
-    /// GitHub Manager for published docs sites, repo files, sync overwrites, and Git branches.
-    pub const GITHUB_MANAGER: &str = "github_manager";
     /// AI Markdown publish templates and writing prompts (`pica prompt` / `pica artifact`).
     pub const AI_PROMPTS: &str = "ai_prompts";
 }
 
-/// Unified contribution point slots shared by all 6 official built-in plugins
+/// Unified contribution point slots shared by all 5 official built-in plugins
 /// and Layer 1 third-party sandbox plugins.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum ContributionPoint {
@@ -117,13 +115,11 @@ impl PluginDescriptor {
     /// Whether this plugin is enabled in `settings`.
     #[must_use]
     pub fn enabled(&self, settings: &PluginSettings) -> bool {
-        settings
-            .explicit_enabled(self.id)
-            .unwrap_or(self.default_enabled)
+        settings.enabled(self.id)
     }
 }
 
-/// Complete canonical catalog of all 6 bundled official plugins.
+/// Complete canonical catalog of all 5 bundled official plugins.
 pub const OFFICIAL_PLUGINS: &[PluginDescriptor] = &[
     PluginDescriptor {
         id: ids::SITE_PUBLISHING,
@@ -161,31 +157,17 @@ pub const OFFICIAL_PLUGINS: &[PluginDescriptor] = &[
         id: ids::GITHUB,
         title_key: "settings.plugin_github",
         description_key: "settings.plugin_github_description",
-        cli_description: "GitHub device sign-in and repository creation",
+        cli_description: "GitHub sign-in, repo creation, docs sites, sync, and Git branches",
         category: PluginCategory::Connections,
         use_hint_key: "settings.plugin_github_use",
-        default_enabled: true,
+        default_enabled: false,
         panels: &[],
         actions: &[
             "github.sign_in",
             "github.sign_out",
             "github.create_repository",
+            "github.open_manager",
         ],
-        contributions: &[
-            ContributionPoint::CommandPalette,
-            ContributionPoint::ExternalAdapter,
-        ],
-    },
-    PluginDescriptor {
-        id: ids::GITHUB_MANAGER,
-        title_key: "settings.plugin_github_manager",
-        description_key: "settings.plugin_github_manager_description",
-        cli_description: "GitHub Manager for published docs sites, public/private repo files, protected sync overwrite, and Git branches",
-        category: PluginCategory::Connections,
-        use_hint_key: "settings.plugin_github_manager_use",
-        default_enabled: true,
-        panels: &[],
-        actions: &["github.open_manager"],
         contributions: &[
             ContributionPoint::Menu,
             ContributionPoint::CommandPalette,
@@ -238,8 +220,8 @@ pub fn plugin_by_id(id: &str) -> Option<&'static PluginDescriptor> {
 /// Returns the default activation state for `id` when no explicit override
 /// exists in `settings.toml`.
 ///
-/// Official plugins use [`PluginDescriptor::default_enabled`] (`backup_sync`,
-/// `github` and `github_manager` are `true`; the other 3 default to `false`). External packs, actions, and
+/// Official plugins use [`PluginDescriptor::default_enabled`] (`backup_sync` is
+/// `true`; the other 4 default to `false`). External packs, actions, and
 /// third-party plugins always default to `false` until explicitly enabled by
 /// the user.
 #[must_use]
@@ -285,15 +267,15 @@ mod tests {
     use std::collections::BTreeSet;
 
     #[test]
-    fn official_catalog_has_6_unique_entries_and_the_default_on_set() {
-        assert_eq!(OFFICIAL_PLUGINS.len(), 6);
+    fn official_catalog_has_5_unique_entries_and_the_default_on_set() {
+        assert_eq!(OFFICIAL_PLUGINS.len(), 5);
         let mut seen = BTreeSet::new();
         for plugin in OFFICIAL_PLUGINS {
             assert!(seen.insert(plugin.id), "duplicate id {}", plugin.id);
             assert!(!plugin.cli_description.trim().is_empty());
             assert!(!plugin.contributions.is_empty());
             // The manager opens from the `github` account button, so both ship on.
-            let on = [ids::BACKUP_SYNC, ids::GITHUB, ids::GITHUB_MANAGER].contains(&plugin.id);
+            let on = plugin.id == ids::BACKUP_SYNC;
             assert_eq!(plugin.default_enabled, on, "{}", plugin.id);
             assert_eq!(default_enabled_for_plugin(plugin.id), on);
             // Settings must agree with the catalog, and an explicit choice wins.

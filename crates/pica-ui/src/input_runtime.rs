@@ -598,7 +598,7 @@ fn dirty_close_click_keeps_the_real_view_until_save_then_closes() {
     );
     assert_eq!(
         rt.element("status-message").text.as_deref(),
-        Some("save changes before closing: dirty.md")
+        Some("Unsaved changes")
     );
     assert_eq!(rt.element("document-status").role, "status");
     assert!(rt.main_win().sub.unsaved_prompt.is_some());

@@ -482,8 +482,8 @@ fn headless_rune_runtime_renders_gallery_and_list_and_virtualizes_gallery() {
     rt.frame(0.0);
     rt.frame(1.0 / 60.0);
 
-    assert!(rt.find("folder-mode-0").is_some());
-    assert!(rt.find("folder-mode-1").is_some());
+    assert!(rt.find("folder-mode-0").is_none());
+    assert!(rt.find("folder-mode-1").is_none());
     assert!(rt.find("folder-mode-2").is_none());
 
     let mounted_cards = rt

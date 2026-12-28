@@ -1119,12 +1119,6 @@ problems:
   workspace_title:
     en: "Workspace problems"
     zh-CN: "工作区问题"
-  eyebrow:
-    en: "DIAGNOSTICS"
-    zh-CN: "工作区诊断"
-  workspace_description:
-    en: "Scan every listed Markdown file. Open documents use their current in-memory text; safe fixes are validated again before each per-file transaction."
-    zh-CN: "扫描所有列出的 Markdown 文件。打开的文档使用当前内存文本；安全修复会在每个文件事务前重新校验。"
   scan_short:
     en: "Scan"
     zh-CN: "扫描"
@@ -2441,9 +2435,6 @@ settings:
   plugin_github:
     en: "GitHub"
     zh-CN: "GitHub"
-  plugin_github_manager:
-    en: "GitHub Manager"
-    zh-CN: "GitHub 管理中心"
   plugin_backup_sync:
     en: "Backup & Sync"
     zh-CN: "备份与同步"
@@ -2460,11 +2451,8 @@ settings:
     en: "Backup & Sync"
     zh-CN: "备份与同步"
   plugin_github_description:
-    en: "Connect an account and create repositories on GitHub."
-    zh-CN: "连接账号并在 GitHub 上创建仓库。"
-  plugin_github_manager_description:
-    en: "Manage published GitHub docs sites, public and private repository files, protected local/remote sync overwrites, and Git branches"
-    zh-CN: "管理已发布的 GitHub 文档站、公开与私有仓库文件、受保护的本地/远程覆盖同步以及 Git 分支合并"
+    en: "Connect GitHub accounts, create repositories, manage published docs sites, repo files, sync overwrites, and Git branches."
+    zh-CN: "连接 GitHub 账号、创建仓库，并管理已发布的文档站、仓库文件、受保护的同步覆盖与 Git 分支。"
   plugin_ai_prompts:
     en: "AI Publish Templates"
     zh-CN: "AI 发布模板与提示词"
@@ -2483,12 +2471,6 @@ settings:
   plugins_category_agents:
     en: "Agents and review"
     zh-CN: "Agent 与审阅"
-  plugin_show_settings:
-    en: "Show settings"
-    zh-CN: "展开设置"
-  plugin_hide_settings:
-    en: "Hide settings"
-    zh-CN: "收起设置"
   plugin_feishu_use:
     en: "File tree menu and linked-note status"
     zh-CN: "文件树菜单及已关联笔记的状态栏"
@@ -2498,9 +2480,6 @@ settings:
   plugin_github_use:
     en: "Account button at the bottom of the sidebar"
     zh-CN: "左侧底部的账号按钮"
-  plugin_github_manager_use:
-    en: "Click the GitHub avatar in the Activity Bar and choose \"GitHub Manager…\" (requires the GitHub Account plugin)"
-    zh-CN: "点击活动栏中的 GitHub 头像并选择「GitHub 管理中心…」（需同时开启 GitHub 账号插件）"
   plugin_ai_prompts_use:
     en: "Settings → AI Publish Templates"
     zh-CN: "设置 → AI 发布模板与提示词"

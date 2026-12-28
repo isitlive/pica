@@ -64,8 +64,7 @@ fn startup_checks_are_opt_in_and_throttled_across_launches() {
     assert!(matches!(panel.update_check(), UpdateCheckState::Idle));
     assert!(!panel.updates.check.is_running());
     panel.set_check_updates_on_startup(true);
-    assert!(panel.dirty());
-    assert!(panel.save());
+    assert!(!panel.dirty());
     assert!(panel.committed().general.check_updates_on_startup);
     let dir = tempfile::tempdir().unwrap();
     assert!(claim_daily_check(dir.path()).unwrap());

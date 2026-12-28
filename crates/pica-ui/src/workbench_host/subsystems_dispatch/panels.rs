@@ -315,6 +315,9 @@ pub(crate) fn dispatch_github_action(
         GitHubHostAction::ManageSiteVisibility => {
             dispatch_command_effect(state, window_key, CommandEffect::ManageSiteVisibility, tx);
         }
+        GitHubHostAction::ReturnToPublishCenter => {
+            dispatch_command_effect(state, window_key, CommandEffect::OpenPublish, tx);
+        }
     }
 }
 
@@ -350,6 +353,16 @@ pub(crate) fn dispatch_publish_action(
         PublishHostAction::LaunchGitHubDocsSite => {
             state.with_window_mut(window_key, |w| w.sub.publish_sidebar.close());
             start_github_docs_publish(state, window_key);
+        }
+        PublishHostAction::ExportLocalSite => {
+            state.with_window_mut(window_key, |w| w.sub.publish_sidebar.close());
+            super::media_and_startup::start_site_export(state, window_key, tx);
+        }
+        PublishHostAction::ReturnToCenter => {
+            state.with_window_mut(window_key, |w| {
+                w.sub.publish_wizard.cancel_and_close();
+            });
+            dispatch_command_effect(state, window_key, CommandEffect::OpenPublish, tx);
         }
         PublishHostAction::ManageSiteVisibility => {
             dispatch_command_effect(state, window_key, CommandEffect::ManageSiteVisibility, tx);

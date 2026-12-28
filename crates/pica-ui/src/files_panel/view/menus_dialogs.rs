@@ -103,12 +103,28 @@ pub(in crate::files_panel) fn build_context_menu<S: 'static, E: EditHook<S>, A: 
         );
 
         if config.plugins.enabled(plugin_ids::FEISHU) && entry.is_markdown() {
+            let is_linked = config.feishu_linked_paths.contains(&entry_str);
             menu = menu.separator();
             for (action_id, label_key) in FEISHU_NOTE_COMMANDS {
-                menu = menu.item(hooks.action_item(
-                    tr(label_key),
-                    FilesAction::FeishuAction(action_id, Some(entry_str.clone())),
-                ));
+                let show = if is_linked {
+                    matches!(
+                        action_id,
+                        actions::FEISHU_SYNC_ID
+                            | actions::FEISHU_DIFF_ID
+                            | actions::FEISHU_UNLINK_ID
+                    )
+                } else {
+                    matches!(
+                        action_id,
+                        actions::FEISHU_LINK_ID | actions::FEISHU_CREATE_ID
+                    )
+                };
+                if show {
+                    menu = menu.item(hooks.action_item(
+                        tr(label_key),
+                        FilesAction::FeishuAction(action_id, Some(entry_str.clone())),
+                    ));
+                }
             }
         }
 
@@ -226,9 +242,7 @@ pub(in crate::files_panel) fn append_workspace_plugin_items<
     if plugins.enabled(plugin_ids::SITE_PUBLISHING) {
         menu = menu
             .separator()
-            .item(hooks.action_item(tr("files.export_site"), FilesAction::ExportSite))
-            .item(hooks.action_item(tr("github.publish_docs"), FilesAction::PublishGitHubDocs))
-            .item(hooks.action_item(tr("site_publish.title"), FilesAction::PublishSite));
+            .item(hooks.action_item(tr("publish_center.panel"), FilesAction::OpenPublish));
     }
     if plugins.enabled(plugin_ids::FEISHU) {
         menu = menu.separator().item(hooks.action_item(

@@ -39,6 +39,8 @@ pub(crate) struct FilesViewConfig {
     pub recent_notes: Vec<(String, String)>,
     /// Workspace-relative folder currently open in Gallery mode (`Some("")` = root), if any.
     pub gallery_active_folder: Option<String>,
+    /// Workspace-relative paths of notes currently linked to Feishu (`feishu` plugin).
+    pub feishu_linked_paths: std::collections::BTreeSet<String>,
 }
 
 pub(in crate::files_panel) trait EditHook<S>:

@@ -19,7 +19,7 @@ mod tests {
 
     #[test]
     fn all_official_plugins_have_valid_unique_ids_actions_and_keys() {
-        assert_eq!(OFFICIAL_PLUGINS.len(), 6);
+        assert_eq!(OFFICIAL_PLUGINS.len(), 5);
         let mut seen_ids = std::collections::BTreeSet::new();
         for plugin in OFFICIAL_PLUGINS {
             assert!(

@@ -385,7 +385,12 @@ mod tests {
 
         // The newly rendered table still works after replacing the source.
         rt.place_caret_at("test");
-        rt.click_frame("inspector-add-row");
+        let trigger = rt
+            .find_key_suffix("-actions-trigger")
+            .expect("table actions trigger");
+        rt.click_frame(&trigger);
+        let add_row = trigger.replace("-actions-trigger", "-actions-op-1");
+        rt.click_frame(&add_row);
         assert_eq!(rt.doc_text(id).lines().count(), 4);
     }
 }

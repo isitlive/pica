@@ -31,9 +31,9 @@ Pica 的可定制能力建立在「**不破坏排版安全、不拖慢启动、�
 
 ---
 
-## 6 个官方内置插件
+## 5 个官方内置插件
 
-核心写作与阅读能力（格式化、代码高亮、Mermaid、公式、表格、Markdown 检查、PDF 阅读、媒体预览、笔记媒体、工作区工具、单篇导出、统一行内审阅）均已内建常开。打开 **设置 → 插件**，可按需热启停以下 6 个可选/外部集成插件，并查看 `plugin_doctor` 健康体检（命令行：`pica plugins doctor --json`）：
+核心写作与阅读能力（格式化、代码高亮、Mermaid、公式、表格、Markdown 检查、PDF 阅读、媒体预览、笔记媒体、工作区工具、单篇导出、统一行内审阅）均已内建常开。打开 **设置 → 插件**，可按需热启停以下 5 个可选/外部集成插件，并查看 `plugin_doctor` 健康体检（命令行：`pica plugins doctor --json`）：
 
 - `backup_sync`（本地备份与同步）、`github`（账号）与 `github_manager`（GitHub 管理中心）默认开启；
 - `site_publishing`（静态站点发布）、`feishu`（飞书同步）与 `ai_prompts`（AI 发布模板与提示词）默认关闭，可随时一键开关。

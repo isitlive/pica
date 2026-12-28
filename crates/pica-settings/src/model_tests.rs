@@ -23,14 +23,15 @@ fn plugin_migrations_preserve_opt_in_defaults_and_explicit_choices() {
     assert!(!defaults.enabled("feishu"));
     for &(_, ids) in PLUGIN_MIGRATIONS {
         for &id in ids {
-            // `github` later became default-on together with the GitHub Manager.
-            assert_eq!(
-                defaults.enabled(id),
-                id == "github",
-                "{id} default on fresh install"
-            );
+            assert!(!defaults.enabled(id), "{id} default off on fresh install");
         }
     }
+    // Legacy `settings.toml` `github_manager` choice acts as fallback when `github` is unset.
+    let mut legacy = PluginSettings::default();
+    legacy.set_enabled("github_manager", true);
+    assert!(legacy.enabled("github"));
+    legacy.set_enabled("github", false);
+    assert!(!legacy.enabled("github"));
 
     // Pre-v8 without `[plugins]` enables feishu; explicit false choices stay false.
     let v7 = Settings::from_toml("version = 7\n[feishu]\ncli_path = ''\n").expect("v7 settings");

@@ -171,8 +171,12 @@ pub enum CommandEffect {
     GitHubSignIn,
     /// Open Create GitHub Repo modal.
     GitHubCreateRepo,
-    /// Open unified 4-tab GitHub Manager dialog.
+    /// Open unified GitHub Manager dialog.
     GitHubOpenManager,
+    /// Open GitHub Manager Sync tab and pull from remote (`github` plugin).
+    GitPull,
+    /// Open GitHub Manager Sync tab and push to remote (`github` plugin).
+    GitPush,
     /// Dispatch a Feishu command (`feishu.*`).
     Feishu(FeishuCommand),
     /// Print the active Markdown or PDF document via Rune's OS print dialog.
@@ -401,7 +405,9 @@ registry![
     PublishGitHubDocs: wb_actions::SITE_PUBLISH_GITHUB_DOCS_ID, "Publish GitHub docs", "发布文档 github pages", ("", ""), None, WS_ONLY | NO_DOC, Some(plugin_ids::SITE_PUBLISHING), Some(CommandEffect::PublishGitHubDocs);
     GitHubSignIn: wb_actions::GITHUB_SIGN_IN_ID, "Sign in to GitHub", "登录账号 github auth", ("", ""), None, NO_WS | NO_DOC, Some(plugin_ids::GITHUB), Some(CommandEffect::GitHubSignIn);
     GitHubCreateRepo: wb_actions::GITHUB_CREATE_REPOSITORY_ID, "Create GitHub repository", "创建仓库 github repo", ("", ""), None, WS_ONLY | NO_DOC, Some(plugin_ids::GITHUB), Some(CommandEffect::GitHubCreateRepo);
-    GitHubOpenManager: wb_actions::GITHUB_OPEN_MANAGER_ID, "GitHub Manager", "github manager 管理中心 仓库 站点 分支 同步", ("", ""), None, NO_WS | NO_DOC, Some(plugin_ids::GITHUB_MANAGER), Some(CommandEffect::GitHubOpenManager);
+    GitHubOpenManager: wb_actions::GITHUB_OPEN_MANAGER_ID, "GitHub Manager", "github manager 管理中心 仓库 站点 分支 同步", ("", ""), None, NO_WS | NO_DOC, Some(plugin_ids::GITHUB), Some(CommandEffect::GitHubOpenManager);
+    GitPull: "github.pull", "Git: Pull", "拉取 pull git github sync 同步", ("", ""), Some("github_manager.sync_pull"), WS_ONLY | NO_DOC, Some(plugin_ids::GITHUB), Some(CommandEffect::GitPull);
+    GitPush: "github.push", "Git: Push", "推送 push git github sync 同步", ("", ""), Some("github_manager.sync_push"), WS_ONLY | NO_DOC, Some(plugin_ids::GITHUB), Some(CommandEffect::GitPush);
     FeishuImport: wb_actions::FEISHU_IMPORT_ID, "Feishu: Import doc", "飞书导入 feishu lark import", ("", ""), None, NO_DOC, Some(plugin_ids::FEISHU), Some(CommandEffect::Feishu(FeishuCommand::Import));
     FeishuLink: wb_actions::FEISHU_LINK_ID, "Feishu: Link note", "飞书关联 feishu lark link", ("", ""), None, 0, Some(plugin_ids::FEISHU), Some(CommandEffect::Feishu(FeishuCommand::Link));
     FeishuCreate: wb_actions::FEISHU_CREATE_ID, "Feishu: Create online doc", "飞书创建 feishu lark create", ("", ""), None, 0, Some(plugin_ids::FEISHU), Some(CommandEffect::Feishu(FeishuCommand::Create));

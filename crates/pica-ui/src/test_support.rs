@@ -197,7 +197,7 @@ pub(crate) fn enable_all_plugins(state: &mut WorkbenchState) {
         state.app.github.set_github_manager_enabled(
             applied
                 .plugins
-                .enabled(pica_workbench::plugins::ids::GITHUB_MANAGER),
+                .enabled(pica_workbench::plugins::ids::GITHUB),
         );
         for w in state.windows.values_mut() {
             w.sub.apply_plugin_transition(
@@ -471,7 +471,7 @@ fn apply_workbench_settings(
         state.app.github.set_github_manager_enabled(
             applied
                 .plugins
-                .enabled(pica_workbench::plugins::ids::GITHUB_MANAGER),
+                .enabled(pica_workbench::plugins::ids::GITHUB),
         );
         for w in state.windows.values_mut() {
             w.sub.apply_plugin_transition(

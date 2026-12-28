@@ -235,6 +235,7 @@ pub(crate) fn mount_overlays(
                             .plugins
                             .enabled(plugin_ids::SITE_PUBLISHING);
                         ctx.window.sub.site_export.on_visibility_saved();
+                        ctx.window.sub.publish_sidebar.refresh();
                         ctx.window
                             .sub
                             .publish_wizard

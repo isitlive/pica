@@ -126,12 +126,8 @@ pub(crate) enum FilesAction {
     CleanEmptyFolders,
     /// Export the chosen Markdown file.
     ExportFile(String),
-    /// Export the workspace as a static website.
-    ExportSite,
-    /// Publish the workspace website to a Git remote.
-    PublishSite,
-    /// Publish the workspace as GitHub docs.
-    PublishGitHubDocs,
+    /// Open the unified Publish Center modal.
+    OpenPublish,
     /// Website visibility in `.pica-site.toml` was toggled for this path.
     ToggleSiteVisibility(String),
     /// Trigger a Feishu command (`actions::FEISHU_*_ID`) on an optional path.

@@ -47,6 +47,7 @@ pub(crate) fn sidebar_view(
                 pinned_notes,
                 recent_notes,
                 gallery_active_folder,
+                feishu_linked_paths: window.sub.feishu.linked_paths(),
             };
             let k_read = wk.clone();
             let k_edit = wk.clone();

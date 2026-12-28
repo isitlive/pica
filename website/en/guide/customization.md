@@ -31,9 +31,9 @@ Open **Settings → Custom Syntax → Open Syntax Studio** to tune elements via 
 
 ---
 
-## 6 Official Built-in Plugins
+## 5 Official Built-in Plugins
 
-All 12 core writing and reading capabilities (formatter, syntax highlighting, Mermaid, math preview, table operations, Markdown checks, PDF reader, media preview, note media, workspace search/outline, single-document export, and unified inline review) are always-on built-ins. Open **Settings → Plugins** to toggle the remaining 6 optional/external integration plugins on or off at runtime and inspect unified health reports via `plugin_doctor` (CLI: `pica plugins doctor --json`):
+All 12 core writing and reading capabilities (formatter, syntax highlighting, Mermaid, math preview, table operations, Markdown checks, PDF reader, media preview, note media, workspace search/outline, single-document export, and unified inline review) are always-on built-ins. Open **Settings → Plugins** to toggle the remaining 5 optional/external integration plugins on or off at runtime and inspect unified health reports via `plugin_doctor` (CLI: `pica plugins doctor --json`):
 
 - `backup_sync` (local deduplicated backup & sync), `github` (account), and `github_manager` (GitHub Manager) are enabled by default.
 - `site_publishing` (static site publishing), `feishu` (Feishu/Lark sync), and `ai_prompts` (AI publish templates) are disabled by default and can be toggled in one click.

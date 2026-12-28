@@ -132,6 +132,10 @@ pub(crate) enum PublishHostAction {
         values: ConfigValues,
         preview_now: bool,
     },
+    /// Return from the publish wizard back to the unified Publish Center home.
+    ReturnToCenter,
+    /// Export the workspace as a local static website.
+    ExportLocalSite,
     /// Hand off to the guided GitHub Docs Site flow (`GITHUB_PAGES_KIND`).
     LaunchGitHubDocsSite,
     /// Open the workspace site visibility manager (`.pica-site.toml` / front matter).

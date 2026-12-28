@@ -333,6 +333,7 @@ impl super::panel::SettingsPanel {
             files.asset_directory,
             files.auto_save,
             files.auto_save_delay_ms,
+            files.auto_clean_orphan_media,
             feishu.cli_path,
             mcp.write_mode,
             typography.font_family,

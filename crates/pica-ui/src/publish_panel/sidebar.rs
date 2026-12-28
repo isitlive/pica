@@ -418,7 +418,7 @@ impl PublishSidebarState {
             let name = target
                 .title()
                 .map_or_else(|| target.kind.clone(), str::to_owned);
-            let (a_close, a_cancel, a_confirm) = (access.clone(), access.clone(), access);
+            let (a_close, a_cancel, a_confirm) = (access.clone(), access.clone(), access.clone());
             crate::ui_kit::confirm_dialog_view(
                 crate::ui_kit::ConfirmDialogConfig {
                     key: PUBLISH_REMOVE_DIALOG_KEY,
@@ -449,6 +449,65 @@ impl PublishSidebarState {
             );
         }
 
+        let a_local = access.clone();
+        let a_pages = access.clone();
+        let a_git = access.clone();
+        let a_vis = access.clone();
+        let destinations = row()
+            .key("publish-destinations")
+            .w_full()
+            .flex_wrap()
+            .px(12.0)
+            .py(10.0)
+            .gap(6.0)
+            .border_sides([1.0, 0.0, 0.0, 0.0], theme.rule.alpha(0.55))
+            .child(
+                Button::new(i18n::tr("files.export_site"))
+                    .variant(ButtonVariant::Outline)
+                    .control_size(ControlSize::Small)
+                    .on_press(move |s: &mut S| {
+                        a_local(s).actions.push(PublishHostAction::ExportLocalSite);
+                    })
+                    .build(&kit)
+                    .key("publish-dest-local"),
+            )
+            .child(
+                Button::new(i18n::tr("github.publish_docs"))
+                    .variant(ButtonVariant::Outline)
+                    .control_size(ControlSize::Small)
+                    .on_press(move |s: &mut S| {
+                        a_pages(s)
+                            .actions
+                            .push(PublishHostAction::LaunchGitHubDocsSite);
+                    })
+                    .build(&kit)
+                    .key("publish-dest-github-pages"),
+            )
+            .child(
+                Button::new(i18n::tr("site_publish.title"))
+                    .variant(ButtonVariant::Outline)
+                    .control_size(ControlSize::Small)
+                    .on_press(move |s: &mut S| {
+                        a_git(s)
+                            .actions
+                            .push(PublishHostAction::OpenNewTargetWizard);
+                    })
+                    .build(&kit)
+                    .key("publish-dest-git-remote"),
+            )
+            .child(
+                Button::new(i18n::tr("site_visibility.manage"))
+                    .variant(ButtonVariant::Ghost)
+                    .control_size(ControlSize::Small)
+                    .on_press(move |s: &mut S| {
+                        a_vis(s)
+                            .actions
+                            .push(PublishHostAction::ManageSiteVisibility);
+                    })
+                    .build(&kit)
+                    .key("publish-manage-visibility"),
+            );
+
         col()
             .key(PUBLISH_SIDEBAR_KEY)
             .w_full()
@@ -456,6 +515,7 @@ impl PublishSidebarState {
             .min_h(0.0)
             .child(header)
             .child(body)
+            .child(destinations)
     }
 
     fn target_card_view<S: 'static, F>(

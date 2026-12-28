@@ -110,12 +110,12 @@ impl AppSubsystems {
                 GitHubClient::new(GitHubEndpoints::github()),
                 None,
             )));
-            gh.set_github_manager_enabled(settings.plugins.enabled(plugin_ids::GITHUB_MANAGER));
+            gh.set_github_manager_enabled(settings.plugins.enabled(plugin_ids::GITHUB));
             gh
         } else {
             let mut gh = GitHubHostState::production();
             gh.set_site_publishing_enabled(settings.plugins.enabled(plugin_ids::SITE_PUBLISHING));
-            gh.set_github_manager_enabled(settings.plugins.enabled(plugin_ids::GITHUB_MANAGER));
+            gh.set_github_manager_enabled(settings.plugins.enabled(plugin_ids::GITHUB));
             gh
         };
         let single_instance = if isolated {

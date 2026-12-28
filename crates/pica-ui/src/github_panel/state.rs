@@ -76,6 +76,7 @@ pub(crate) enum GitHubHostAction {
     OpenCreateRepoRequested,
     OpenPublishDocsRequested,
     OpenManagerRequested,
+    ReturnToPublishCenter,
     OpenWorkspaceFile(PathBuf),
     RepositoryCreated(Repo),
     DocsSitePublished { url: String, repository: String },
@@ -272,6 +273,16 @@ impl GitHubHostState {
     pub(crate) fn install_waker(&mut self, waker: Waker) {
         self.events.install_waker(waker.clone());
         self.manager.install_waker(waker);
+    }
+
+    /// Opens GitHub Manager directly on Sync and pulls if a repo snapshot is loaded.
+    pub(crate) fn open_sync_and_pull(&mut self) {
+        self.manager.open_sync_and_pull(Arc::clone(&self.service));
+    }
+
+    /// Opens GitHub Manager directly on Sync and pushes if a repo snapshot is loaded.
+    pub(crate) fn open_sync_and_push(&mut self) {
+        self.manager.open_sync_and_push(Arc::clone(&self.service));
     }
 
     /// Records the window key that initiated the active GitHub menu or modal dialog (#556).

@@ -97,23 +97,42 @@ impl PublishWizardState {
         F: for<'a> Fn(&'a mut S) -> &'a mut Self + Clone + 'static,
     {
         match &self.step {
-            WizardStep::SelectTarget | WizardStep::Completed(_) => None,
+            WizardStep::Completed(_) => None,
+            WizardStep::SelectTarget => Some(
+                Button::new(i18n::tr("site_publish.back"))
+                    .variant(ButtonVariant::Ghost)
+                    .on_press(move |s: &mut S| {
+                        let w = access(s);
+                        w.error = None;
+                        w.actions.push(PublishHostAction::ReturnToCenter);
+                    })
+                    .build(kit)
+                    .key("publish-wizard-back"),
+            ),
             WizardStep::ConfigureForm => {
                 let multiple = self
                     .service
                     .as_ref()
                     .is_some_and(|s| s.registry().iter().count() > 1);
-                multiple.then(|| {
-                    Button::new(i18n::tr("publish_center.change_target"))
-                        .variant(ButtonVariant::Ghost)
-                        .on_press(move |s: &mut S| {
-                            let w = access(s);
-                            w.error = None;
+                Some(
+                    Button::new(i18n::tr(if multiple {
+                        "publish_center.change_target"
+                    } else {
+                        "site_publish.back"
+                    }))
+                    .variant(ButtonVariant::Ghost)
+                    .on_press(move |s: &mut S| {
+                        let w = access(s);
+                        w.error = None;
+                        if multiple {
                             w.set_step(WizardStep::SelectTarget);
-                        })
-                        .build(kit)
-                        .key("publish-wizard-back")
-                })
+                        } else {
+                            w.actions.push(PublishHostAction::ReturnToCenter);
+                        }
+                    })
+                    .build(kit)
+                    .key("publish-wizard-back"),
+                )
             }
             WizardStep::OfflinePreview(_) | WizardStep::ReviewPlan { .. } => Some(
                 Button::new(i18n::tr("site_publish.back"))

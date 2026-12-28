@@ -619,7 +619,7 @@ pub(super) fn apply_deferred_transitions_and_actions(
         state
             .app
             .github
-            .set_github_manager_enabled(applied.plugins.enabled(plugin_ids::GITHUB_MANAGER));
+            .set_github_manager_enabled(applied.plugins.enabled(plugin_ids::GITHUB));
         if transition.is_disabled(plugin_ids::GITHUB) {
             state.app.github.teardown();
         }

@@ -373,6 +373,12 @@ impl FeishuHostState {
         }
     }
 
+    /// Returns workspace-relative paths of all notes currently linked to Feishu.
+    #[must_use]
+    pub(crate) fn linked_paths(&self) -> std::collections::BTreeSet<String> {
+        self.links.keys().map(|p| p.as_str().to_owned()).collect()
+    }
+
     /// Computes the status-bar [`FeishuLinkStatus`] for `document`.
     #[must_use]
     pub(crate) fn link_status(

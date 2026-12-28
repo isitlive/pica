@@ -152,7 +152,6 @@ default_markdown_view = "live"
 [plugins]
 backup_sync = true
 github = true
-github_manager = true
 site_publishing = true
 feishu = true
 ai_prompts = true
@@ -517,7 +516,7 @@ def main() -> int:
                 cfg_zh,
                 "dark",
                 [
-                    {"t": 0.12, "type": "click", "key": "desk-all"},
+                    {"t": 0.12, "type": "click", "key": "open-command-palette"},
                 ],
                 55,
             ),
@@ -545,7 +544,7 @@ def main() -> int:
                 "math-table-outline.md",
                 cfg_zh,
                 "dark",
-                [{"t": 0.15, "type": "click", "key": "desk-outline"}],
+                [{"t": 0.15, "type": "click", "key": "toggle-outline-inspector"}],
                 40,
             ),
             (
@@ -577,7 +576,7 @@ def main() -> int:
                 "math-table-outline.md",
                 cfg_zh,
                 "dark",
-                [{"t": 0.12, "type": "click", "key": "desk-comment"}],
+                [{"t": 0.12, "type": "click", "key": "toggle-comments-inspector"}],
                 60,
             ),
             (

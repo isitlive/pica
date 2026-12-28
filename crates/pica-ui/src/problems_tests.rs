@@ -261,6 +261,7 @@ fn headless_rune_view_renders_virtual_rows_and_handles_commands() {
                 let actions = s.problems.handle_command(cmd, &mut s.workspace);
                 s.actions.extend(actions);
             },
+            None,
         )
     }
 
@@ -496,15 +497,14 @@ fn narrow_problems_pane_keeps_rows_visible_and_can_reveal_the_last_diagnostic() 
     });
     assert!(rt.settle_until(4000, 10, |r| has_live_key(r, "problem-jump-0-0")));
     rt.settle();
-    let slot = rt.main_win().sub.dock.active_pane.key();
-    let [x, _, w, _] = rt.element_rect(&format!("{slot}-tabs"));
-    let [tab_x, _, tab_w, _] = rt.element_rect(&format!("{slot}-tab-page:problems"));
+    assert!(has_live_key(&rt, "problems-drawer"));
+    let [dx, dy, dw, dh] = rt.element_rect("problems-drawer");
     assert!(
-        tab_x >= x - 1. && tab_x + tab_w <= x + w + 1.,
-        "{tab_x}+{tab_w} in {x}+{w}"
+        dx >= -1. && dy >= -1. && dx + dw <= 561. && dy + dh <= 401.,
+        "drawer {dx},{dy} {dw}×{dh}"
     );
     let [_, top, width, height] = rt.element_rect(PROBLEMS_SCROLL_KEY);
-    assert!(width < 300. && height > 90., "{width}×{height}");
+    assert!(width > 100. && height > 90., "{width}×{height}");
     assert!(rt.element(PROBLEMS_PAGE_KEY).focused);
     for (key, index) in [
         (rune::Key::End, 27),

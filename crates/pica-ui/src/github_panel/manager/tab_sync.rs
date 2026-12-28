@@ -217,7 +217,27 @@ where
     } else {
         action_row = action_row.child(spacer());
     }
-    root.child(action_row.children(primary_button(host, primary, theme, access)))
+    let has_remote_branch = mgr
+        .git_status
+        .as_ref()
+        .is_some_and(|s| s.remote_name.is_some() && s.branch.is_some());
+    let pull_btn = (has_remote_branch && !matches!(primary, SyncPrimary::Pull)).then(|| {
+        Button::new(i18n::tr("github_manager.sync_pull"))
+            .variant(ButtonVariant::Outline)
+            .disabled(mgr.busy || mgr.git_loading)
+            .on_press(move |s: &mut S| {
+                let gh = access(s);
+                let svc = Arc::clone(&gh.service);
+                gh.manager.pull_local(svc);
+            })
+            .build(&theme.kit())
+            .key("gh-mgr-sync-pull")
+    });
+    root.child(
+        action_row
+            .children(pull_btn)
+            .children(primary_button(host, primary, theme, access)),
+    )
 }
 
 /// Plain-language sync state besides the file list, if there is any.

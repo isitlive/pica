@@ -567,6 +567,11 @@ impl PluginSettings {
     #[must_use]
     pub fn enabled(&self, id: &str) -> bool {
         self.explicit_enabled(id)
+            .or_else(|| {
+                (id == crate::official_plugins::ids::GITHUB)
+                    .then(|| self.explicit_enabled("github_manager"))
+                    .flatten()
+            })
             .unwrap_or_else(|| crate::default_enabled_for_plugin(id))
     }
 

@@ -300,6 +300,17 @@ impl GitHubHostState {
                 }
                 footer = footer
                     .child(
+                        Button::new(i18n::tr("site_publish.back"))
+                            .variant(ButtonVariant::Ghost)
+                            .on_press(move |s: &mut S| {
+                                let gh = access(s);
+                                gh.close_docs_dialog();
+                                gh.actions.push(GitHubHostAction::ReturnToPublishCenter);
+                            })
+                            .build(&kit)
+                            .key("github-docs-back"),
+                    )
+                    .child(
                         Button::new(i18n::tr("github.docs_back_to_editor"))
                             .on_press(move |s: &mut S| access(s).close_docs_dialog())
                             .build(&kit)
