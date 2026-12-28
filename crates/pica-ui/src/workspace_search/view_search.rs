@@ -1,19 +1,18 @@
-mod results;
-use std::fmt;
-use std::rc::Rc;
-
-#[cfg(test)]
-use pica_workspace::DocumentId;
-use pica_workspace::WorkspacePath;
-use rune::{Color, El, InputMode, ScrollSpec, Span, TextStyle, Tx, col, row, text, text_input};
-use rune_kit::ScrollBar as _;
-
 use super::search::{OpenRequest, SearchPhase, SearchRow, WorkspaceSearch};
 use super::{
     OUTLINE_EMPTY_KEY, OUTLINE_LOADING_KEY, OUTLINE_NO_DOCUMENT_KEY, SEARCH_CASE_KEY,
     SEARCH_EMPTY_KEY, SEARCH_FIELD_KEY, SEARCH_IDLE_KEY, SEARCH_KEY, SEARCH_REGEX_KEY,
     SEARCH_RESULTS_KEY, SEARCH_STATUS_KEY, SEARCH_WORD_KEY, search_file_key, search_hit_key,
 };
+use crate::workspace_search::search::Item;
+#[cfg(test)]
+use pica_workspace::DocumentId;
+use pica_workspace::WorkspacePath;
+use rune::{Color, El, InputMode, ScrollSpec, Span, TextStyle, Tx, col, row, text, text_input};
+use rune_kit::ScrollBar as _;
+use std::fmt;
+use std::rc::Rc;
+use std::sync::Arc;
 
 /// Rune-native colours and type for the two panels.
 ///
@@ -155,7 +154,7 @@ where
         _ => {}
     }
     if !search.display.items.is_empty() {
-        body = results::view(search, palette, Rc::clone(&lens), open, report);
+        body = view(search, palette, Rc::clone(&lens), open, report);
     }
 
     let opts = search.options();
@@ -568,4 +567,114 @@ where
         move |s, request, tx| open(s, request, tx).map(drop),
         report,
     )
+}
+
+// ── results.rs ─────────────────────────────────────────────────────────────────
+// Search keeps a single heading, its matching excerpts, and an optional
+// disclosure in keyboard order. Only build visible rows for long lists.
+
+fn view<S: 'static>(
+    search: &WorkspaceSearch,
+    palette: SearchPalette,
+    lens: SearchLens<S>,
+    open: OpenAny<S>,
+    report: ReportAny<S>,
+) -> El {
+    let display = Arc::clone(&search.display);
+    let count = display.items.len();
+    let version = (search.search_generation(), display.version);
+    let selected = search.selected_hit;
+    let keys = Arc::clone(&display);
+    let estimates = Arc::clone(&display);
+    let build = move |index: usize| {
+        let Some(&item) = display.items.get(index) else {
+            return col().w_full();
+        };
+        let mut group = col().w_full().min_w(0.).radius(8.);
+        let SearchRow::File { path, count } = &display.rows[item.file] else {
+            return group;
+        };
+        if selected.is_some_and(|s| item.file < s && s <= item.file + count) {
+            group = group.fill(palette.accent.alpha(0.09));
+        }
+        let content = if let Some(expanded) = item.disclosure {
+            disclosure(path, *count, expanded, palette, Rc::clone(&lens))
+        } else {
+            if item.file == item.source {
+                group = group.pt(3.);
+            }
+            let result = result_row(
+                &display.rows[item.source],
+                item.ordinal,
+                display.count,
+                palette,
+                Rc::clone(&open),
+                Rc::clone(&report),
+            );
+            if selected == Some(item.source) {
+                result.a11y_selected(true).fill(palette.accent.alpha(0.07))
+            } else {
+                result
+            }
+        };
+        let mut outer = col().w_full().min_w(0.);
+        if item.last {
+            group = group.pb(3.);
+            outer = outer.pb(6.);
+        }
+        outer.child(group.child(content))
+    };
+    let mut body = col().key("workspace-search-list").w_full().min_w(0.);
+    if count <= 48 {
+        for (index, item) in keys.items.iter().enumerate() {
+            body = body.child(build(index).key(item.key()));
+        }
+        return body;
+    }
+    body.growth(rune::GrowthSpec::default())
+        .virtual_rows_version(version)
+        .virtual_row_estimates_version(version)
+        .virtual_row_estimates(move |_: &S, index| {
+            estimates.items.get(index).copied().map(Item::estimate)
+        })
+        .virtual_rows(
+            count,
+            44.,
+            move |_: &S, index| std::borrow::Cow::Owned(keys.items[index].key()),
+            move |_: &S, index| build(index),
+        )
+}
+
+fn disclosure<S: 'static>(
+    path: &WorkspacePath,
+    count: usize,
+    expanded: bool,
+    palette: SearchPalette,
+    lens: SearchLens<S>,
+) -> El {
+    let target = path.clone();
+    let title = if expanded {
+        crate::i18n::tr("search.collapse_hits")
+    } else {
+        crate::i18n::tr_fmt!("search.more_hits", count => count - 1)
+    };
+    row()
+        .key(format!("search-more-{}", path.as_str()))
+        .role("button")
+        .label(title.clone())
+        .focusable(true)
+        .preserve_focus_on_press(true)
+        .min_h(26.0)
+        .px(10.0)
+        .items_center()
+        .radius(5.0)
+        .hover(palette.hover)
+        .focus_ring(1.5, 1.0, palette.accent)
+        .on_press(move |s: &mut S| lens(s).toggle_group(&target))
+        .child(
+            text(title)
+                .font(palette.detail)
+                .color(palette.accent)
+                .a11y_hidden(),
+        )
 }

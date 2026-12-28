@@ -10,20 +10,19 @@
 //!   `editorial_split_diff_el`) for Local History and live inline Agent review
 //! - Shared diff hunk headers & `+N / −M` stat indicators (`hunk_header_bar`, `diff_stat_badges`).
 
-use std::borrow::Cow;
-use std::ops::Range;
-use std::rc::Rc;
-
+use crate::agent_inline_review::{DiffOp, diff_editorial_tokens};
+use crate::async_slot::TaskSlot;
+use crate::i18n::tr;
+use crate::theme::WorkbenchTheme;
 use rune::{
     Color, El, GrowthSpec, ScrollSpec, Span, TextHighlight, TextStyle, Tx, Waker, col, el, row,
     text,
 };
 use rune_kit::{Kit, ScrollBar as _, SegmentedControl};
 use similar::{ChangeTag, TextDiff};
-
-use crate::agent_inline_review::{DiffOp, diff_editorial_tokens};
-use crate::i18n::tr;
-use crate::theme::WorkbenchTheme;
+use std::borrow::Cow;
+use std::ops::Range;
+use std::rc::Rc;
 
 /// Visual styling preset for word/CJK-level editorial diffs.
 #[derive(Clone, Copy, Debug)]
@@ -622,9 +621,6 @@ pub(crate) fn compute_line_diff(
     }
 }
 
-mod worker;
-pub(crate) use worker::BackgroundDiffWorker;
-
 /// One diffed file backed by [`ComputedLineDiff`] (100% `Send + Sync`, zero `Rc`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct VirtualDiffFile {
@@ -1137,6 +1133,47 @@ pub(crate) fn virtual_diff_view_tracked<S: 'static>(
 #[must_use]
 pub(crate) fn empty_virtual_row(est_h: f32) -> El {
     el().h(est_h)
+}
+
+// ── worker.rs ─────────────────────────────────────────────────────────────────
+
+/// Latest-wins off-thread diff worker backed by [`TaskSlot`].
+#[derive(Default)]
+pub(crate) struct BackgroundDiffWorker {
+    slot: TaskSlot<(String, ComputedLineDiff)>,
+}
+
+impl BackgroundDiffWorker {
+    /// Installs the UI runtime waker so completed diffs trigger `poll()`.
+    pub(crate) fn install_waker(&mut self, waker: Waker) {
+        self.slot.install_waker(waker);
+    }
+
+    /// Submits a diff job off the UI thread, superseding any older in-flight job.
+    pub(crate) fn request(
+        &mut self,
+        path: String,
+        before: String,
+        after: String,
+        context_lines: usize,
+    ) -> u64 {
+        self.slot
+            .start("pica-diff-compute", move || {
+                let diff = compute_line_diff(&before, &after, context_lines);
+                (path, diff)
+            })
+            .unwrap_or_else(|_| self.slot.generation())
+    }
+
+    /// Ignore an unfinished diff when the viewer is closed or replaced.
+    fn cancel(&mut self) {
+        self.slot.cancel();
+    }
+
+    /// Polls for the latest completed diff matching the active generation.
+    pub(crate) fn take_latest(&mut self) -> Option<(String, ComputedLineDiff)> {
+        self.slot.poll()
+    }
 }
 
 #[cfg(test)]

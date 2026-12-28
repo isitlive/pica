@@ -2,6 +2,15 @@
 //! live control-plane engine), multi-window disjoint workspace pool, and Unix
 //! single-instance + CLI control-plane IPC host (`pica-ipc`).
 
+use pica_ipc::{
+    ClientKind, Endpoint, HttpHandler, HttpRpcRequest, HttpServerConfig, IpcClient,
+    LocalHttpServer, Request, Response, SingleInstance, SseEvent, TokenScope,
+    redact_sensitive_json, required_scope_for_command,
+};
+use pica_mcp::{McpServer, ServerConfig, WriteMode};
+use pica_settings::McpWriteMode;
+use pica_workspace::{WorkspaceConfig, WorkspaceError, WorkspaceSession};
+use std::collections::VecDeque;
 use std::net::SocketAddr;
 use std::ops::{Deref, DerefMut};
 use std::path::{Path, PathBuf};
@@ -9,15 +18,11 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender, SyncSender};
 use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
-use pica_ipc::{
-    ClientKind, Endpoint, HttpServerConfig, IpcClient, LocalHttpServer, Request, Response,
-    SingleInstance, SseEvent,
-};
-use pica_mcp::{McpServer, ServerConfig, WriteMode};
-use pica_settings::McpWriteMode;
-use pica_workspace::{WorkspaceConfig, WorkspaceError, WorkspaceSession};
+#[cfg(test)]
+#[path = "ipc_mcp_host_tests.rs"]
+mod tests;
 
 /// Single canonical workspace host uniting [`WorkspaceSession`] (editor Rope,
 /// lossless CST, open documents, undo history) and the live control-plane engine
@@ -159,12 +164,6 @@ struct RunningIpcWorker {
     http_server: Option<LocalHttpServer>,
     acceptor: Option<JoinHandle<()>>,
 }
-
-mod batch;
-mod rpc_bridge;
-
-pub(crate) use self::batch::{CoalescedIpcQueue, PendingMutatingCmd};
-use self::rpc_bridge::{DesktopHttpHandler, DesktopRpcBridge};
 
 /// Single-instance & CLI control-plane IPC + local loopback HTTP/SSE listener (`pica-ipc`).
 ///
@@ -540,5 +539,346 @@ fn handle_ipc_peer(pending: pica_ipc::PendingConnection, bridge: &DesktopRpcBrid
     }
 }
 
-#[cfg(test)]
-mod tests;
+// ── batch.rs ─────────────────────────────────────────────────────────────────
+// Frame-coalesced IPC command batching for desktop live control-plane writes (#599 L1).
+//
+// Concurrent mutating IPC commands arriving from up to 32 peer threads enqueue
+// into one shared FIFO queue; a single scheduled `AppHandle::update_if` drains
+// the entire burst in order, applies `tx.instant()` once, and dispatches every
+// caller's individual `Response` with one Rune frame commit instead of N.
+
+pub(crate) struct PendingMutatingCmd {
+    pub workspace: Option<PathBuf>,
+    pub command: String,
+    pub args: serde_json::Value,
+    pub client: Option<String>,
+    pub mode: Option<String>,
+    pub reply_tx: SyncSender<Response>,
+}
+
+/// Shared coalescing queue attached to [`DesktopRpcBridge`].
+#[derive(Clone, Default)]
+pub(crate) struct CoalescedIpcQueue {
+    queue: Arc<Mutex<VecDeque<PendingMutatingCmd>>>,
+    scheduled: Arc<AtomicBool>,
+}
+
+impl CoalescedIpcQueue {
+    /// Enqueues `cmd` without scheduling an `AppHandle` callback (used by unit tests
+    /// that drive `drain_on_ui_thread` directly on a headless `Runtime`).
+    #[cfg(test)]
+    pub(crate) fn enqueue_for_test(&self, cmd: PendingMutatingCmd) {
+        if let Ok(mut guard) = self.queue.lock() {
+            guard.push_back(cmd);
+        }
+    }
+
+    /// Enqueues `cmd` and schedules ONE `AppHandle::update_if` drain if none is
+    /// already pending so concurrent peer commands coalesce into a single UI frame.
+    fn enqueue_and_schedule(
+        &self,
+        handle: &rune::AppHandle<crate::state::WorkbenchState>,
+        cmd: PendingMutatingCmd,
+    ) {
+        if let Ok(mut guard) = self.queue.lock() {
+            guard.push_back(cmd);
+        }
+        if !self.scheduled.swap(true, Ordering::AcqRel) {
+            let batcher = self.clone();
+            handle.update_if(move |state, tx| batcher.drain_on_ui_thread(state, tx));
+        }
+    }
+
+    pub(crate) fn drain_on_ui_thread(
+        &self,
+        state: &mut crate::state::WorkbenchState,
+        tx: &mut rune::Tx,
+    ) -> bool {
+        let mut any_mutated = false;
+        let mut processed_any = false;
+        loop {
+            let batch: Vec<PendingMutatingCmd> = {
+                let Ok(mut guard) = self.queue.lock() else {
+                    self.scheduled.store(false, Ordering::Release);
+                    break;
+                };
+                if guard.is_empty() {
+                    self.scheduled.store(false, Ordering::Release);
+                    break;
+                }
+                guard.drain(..).collect()
+            };
+            if batch.is_empty() {
+                continue;
+            }
+            processed_any = true;
+            let target_key = state.focused_or_main_window_key();
+            for item in batch {
+                let (result, ui_mutated) = crate::workbench_host::handle_cli_command_tracked(
+                    state,
+                    &target_key,
+                    item.workspace.as_deref(),
+                    &item.command,
+                    item.args,
+                    item.client.as_deref(),
+                    item.mode.as_deref(),
+                    tx,
+                );
+                any_mutated |= ui_mutated;
+                let response = match result {
+                    Ok(data) => Response::CommandResult {
+                        data: redact_sensitive_json(&data),
+                    },
+                    Err((code, message)) => Response::error(code, message),
+                };
+                let _ = item.reply_tx.send(response);
+            }
+        }
+        if processed_any {
+            #[cfg(test)]
+            crate::perf_monitor::whitebox::inc_ipc_coalesced_batch();
+        }
+        if any_mutated {
+            tx.instant();
+            #[cfg(test)]
+            crate::perf_monitor::whitebox::inc_ipc_frame_commit();
+        }
+        any_mutated
+    }
+}
+
+// ── rpc_bridge.rs ─────────────────────────────────────────────────────────────────
+// RPC bridge translating Unix IPC and local HTTP/SSE requests into zero-redraw
+// read-only `AppHandle::update_if` probes or coalesced mutating commands.
+
+#[derive(Clone)]
+struct DesktopRpcBridge {
+    tx: Sender<IpcEvent>,
+    waker: Arc<Mutex<Option<rune::Waker>>>,
+    has_queued: Arc<AtomicBool>,
+    shutdown: Arc<AtomicBool>,
+    app_handle: Arc<Mutex<Option<rune::AppHandle<crate::state::WorkbenchState>>>>,
+    coalesced: CoalescedIpcQueue,
+}
+
+impl DesktopRpcBridge {
+    fn cloned_app_handle(&self) -> Option<rune::AppHandle<crate::state::WorkbenchState>> {
+        self.app_handle.lock().ok().and_then(|slot| slot.clone())
+    }
+
+    fn probe_status(&self, scope: Option<TokenScope>) -> serde_json::Value {
+        if let Some(handle) = self.cloned_app_handle() {
+            let (reply_tx, reply_rx) = mpsc::sync_channel::<serde_json::Value>(1);
+            handle.update_if(move |state, _tx| {
+                let target_key = state.focused_or_main_window_key();
+                let mut snap = crate::workbench_host::read_only_status_snapshot(state, &target_key);
+                if let Some(scope) = scope
+                    && let Some(obj) = snap.as_object_mut()
+                {
+                    obj.insert("scope".to_owned(), serde_json::json!(scope.as_str()));
+                }
+                let _ = reply_tx.send(redact_sensitive_json(&snap));
+                // Strictly return `false`: probing live UI status triggers ZERO extra redraws.
+                false
+            });
+            if let Some(val) = recv_with_shutdown(&reply_rx, &self.shutdown, Duration::from_secs(5))
+            {
+                return val;
+            }
+        }
+
+        // Fallback when `AppHandle` is not yet registered (e.g. direct non-App unit tests).
+        match self.dispatch_via_poll_channel(
+            None,
+            "ui_status".to_owned(),
+            serde_json::json!({}),
+            Some("pica-http".to_owned()),
+            Some("read-only".to_owned()),
+            Duration::from_secs(5),
+        ) {
+            Response::CommandResult { mut data } => {
+                if let Some(scope) = scope
+                    && let Some(obj) = data.as_object_mut()
+                {
+                    obj.insert("scope".to_owned(), serde_json::json!(scope.as_str()));
+                }
+                redact_sensitive_json(&data)
+            }
+            Response::Error {
+                code,
+                message,
+                hint,
+            } => serde_json::json!({
+                "live": false,
+                "error": { "code": code, "message": message, "hint": hint },
+            }),
+            Response::Opened | Response::Ready { .. } => serde_json::json!({ "live": true }),
+        }
+    }
+
+    fn dispatch_command(
+        &self,
+        workspace: Option<PathBuf>,
+        command: String,
+        args: serde_json::Value,
+        client: Option<String>,
+        mode: Option<String>,
+        scope: Option<TokenScope>,
+    ) -> Response {
+        if let Some(actual_scope) = scope {
+            let required = required_scope_for_command(&command);
+            if !actual_scope.satisfies(required) {
+                return Response::error(
+                    "forbidden",
+                    format!(
+                        "scope '{}' cannot invoke '{}' (requires '{}')",
+                        actual_scope.as_str(),
+                        command,
+                        required.as_str(),
+                    ),
+                );
+            }
+        }
+        let effective_mode = if scope == Some(TokenScope::ReadOnly) {
+            Some("read-only".to_owned())
+        } else {
+            mode
+        };
+
+        if let Some(handle) = self.cloned_app_handle() {
+            let (reply_tx, reply_rx) = mpsc::sync_channel::<Response>(1);
+            if crate::workbench_host::is_zero_redraw_probe_command(&command) {
+                handle.update_if(move |state, _tx| {
+                    let target_key = state.focused_or_main_window_key();
+                    let result = crate::workbench_host::handle_zero_redraw_probe(
+                        state,
+                        &target_key,
+                        workspace.as_deref(),
+                        &command,
+                        &args,
+                    );
+                    let response = match result {
+                        Ok(data) => Response::CommandResult {
+                            data: redact_sensitive_json(&data),
+                        },
+                        Err((code, message)) => Response::error(code, message),
+                    };
+                    let _ = reply_tx.send(response);
+                    // Read-only probe: strictly zero view rebuilds and zero extra draws.
+                    false
+                });
+            } else {
+                self.coalesced.enqueue_and_schedule(
+                    &handle,
+                    PendingMutatingCmd {
+                        workspace,
+                        command,
+                        args,
+                        client,
+                        mode: effective_mode,
+                        reply_tx,
+                    },
+                );
+            }
+            return recv_with_shutdown(&reply_rx, &self.shutdown, Duration::from_secs(180))
+                .unwrap_or_else(|| {
+                    Response::error(
+                        "timeout",
+                        "desktop UI timed out processing control-plane request",
+                    )
+                });
+        }
+
+        self.dispatch_via_poll_channel(
+            workspace,
+            command,
+            args,
+            client,
+            effective_mode,
+            Duration::from_secs(180),
+        )
+    }
+
+    fn dispatch_via_poll_channel(
+        &self,
+        workspace: Option<PathBuf>,
+        command: String,
+        args: serde_json::Value,
+        client: Option<String>,
+        mode: Option<String>,
+        timeout: Duration,
+    ) -> Response {
+        let (reply_tx, reply_rx) = mpsc::sync_channel::<Response>(1);
+        let sent = notify_ipc_event(
+            &self.tx,
+            &self.waker,
+            &self.has_queued,
+            IpcEvent::CliCommand {
+                workspace,
+                command,
+                args,
+                client,
+                mode,
+                reply_tx,
+            },
+        );
+        if !sent {
+            return Response::error("shutting_down", "desktop host is shutting down");
+        }
+        recv_with_shutdown(&reply_rx, &self.shutdown, timeout).unwrap_or_else(|| {
+            Response::error("timeout", "desktop UI timed out processing IPC request")
+        })
+    }
+}
+
+struct DesktopHttpHandler {
+    bridge: DesktopRpcBridge,
+}
+
+impl HttpHandler for DesktopHttpHandler {
+    fn status(&self, scope: TokenScope) -> serde_json::Value {
+        self.bridge.probe_status(Some(scope))
+    }
+
+    fn rpc(
+        &self,
+        scope: TokenScope,
+        request: HttpRpcRequest,
+    ) -> Result<serde_json::Value, (String, String)> {
+        match self.bridge.dispatch_command(
+            request.workspace,
+            request.command,
+            request.args,
+            request.client.or_else(|| Some("pica-http".to_owned())),
+            request.mode,
+            Some(scope),
+        ) {
+            Response::CommandResult { data } => Ok(redact_sensitive_json(&data)),
+            Response::Error { code, message, .. } => Err((code, message)),
+            Response::Opened | Response::Ready { .. } => Ok(serde_json::json!({ "opened": true })),
+        }
+    }
+}
+
+fn recv_with_shutdown<T>(
+    rx: &mpsc::Receiver<T>,
+    shutdown: &AtomicBool,
+    timeout: Duration,
+) -> Option<T> {
+    let deadline = Instant::now() + timeout;
+    loop {
+        if shutdown.load(Ordering::Acquire) {
+            return None;
+        }
+        let now = Instant::now();
+        if now >= deadline {
+            return None;
+        }
+        let slice = (deadline - now).min(Duration::from_millis(25));
+        match rx.recv_timeout(slice) {
+            Ok(val) => return Some(val),
+            Err(mpsc::RecvTimeoutError::Timeout) => continue,
+            Err(mpsc::RecvTimeoutError::Disconnected) => return None,
+        }
+    }
+}

@@ -6,26 +6,23 @@
 //! (strictly disabled outside [`WindowSessionMode::Workspace`]), and Invariant
 //! C-9 (background disk reloads use [`TaskSlot`] with zero sync `Waker` in `poll`).
 
-mod bookmarks;
-
-use std::collections::hash_map::DefaultHasher;
-use std::hash::{Hash as _, Hasher as _};
-use std::ops::Range;
-use std::path::Path;
-
+use crate::async_slot::{TaskSlot, WakerSlot};
+use crate::workbench_host::WindowSessionMode;
 use pica_buffer::{BufferOffset, Revision, TextSource as _};
 use pica_editor::DocumentSession;
 use pica_markdown::SyntaxKind;
 use pica_workspace::{
-    AnchorMatch, BlockPresentation, CellMerge, CommentStatus, CommentThread, DocumentId,
-    DocumentPresentationRecord, FoldBlockKind, NewCommentInput, NewReplyInput, PresentationIndex,
-    PruneStalePresentationReport, ResolvedCommentThread, ResolvedDocumentPresentation,
-    SidecarError, SidecarStore, SidecarWorkspaceMode, TablePresentation, sha1_hex,
+    AnchorMatch, BlockPresentation, BookmarkRecord, CellMerge, CommentStatus, CommentThread,
+    DocumentId, DocumentPresentationRecord, FoldBlockKind, NewCommentInput, NewReplyInput,
+    PresentationIndex, PruneStalePresentationReport, ResolvedCommentThread,
+    ResolvedDocumentPresentation, SidecarError, SidecarStore, SidecarWorkspaceMode,
+    TablePresentation, sha1_hex,
 };
 use rune::Waker;
-
-use crate::async_slot::{TaskSlot, WakerSlot};
-use crate::workbench_host::WindowSessionMode;
+use std::collections::hash_map::DefaultHasher;
+use std::hash::{Hash as _, Hasher as _};
+use std::ops::Range;
+use std::path::Path;
 
 pub(crate) const TABLE_COL_WIDTH_MIN: f32 = 64.0;
 pub(crate) const TABLE_COL_WIDTH_MAX: f32 = 720.0;
@@ -664,4 +661,39 @@ fn hash_sidecar_sigs(
         }
     }
     (th.finish(), bh.finish(), ch.finish())
+}
+
+// ── bookmarks.rs ─────────────────────────────────────────────────────────────────
+// Per-line reading bookmark persistence methods on [`SidecarHost`].
+
+impl SidecarHost {
+    /// Persists a line bookmark for `target` in `.pica-meta` without mutating `.md`.
+    pub(crate) fn set_bookmark(
+        &mut self,
+        target: SidecarDocRef<'_>,
+        bookmark: BookmarkRecord,
+    ) -> Result<(), SidecarError> {
+        self.write_and_reload(target, |s| {
+            s.set_bookmark(target.doc_rel, bookmark).map(|_| ())
+        })
+    }
+
+    /// Tombstones a line bookmark by ID in `.pica-meta`.
+    pub(crate) fn delete_bookmark(
+        &mut self,
+        target: SidecarDocRef<'_>,
+        bookmark_id: &str,
+    ) -> Result<(), SidecarError> {
+        self.write_and_reload(target, |s| {
+            s.delete_bookmark(target.doc_rel, bookmark_id).map(|_| ())
+        })
+    }
+
+    /// Tombstones all live bookmarks for `target` in `.pica-meta`.
+    pub(crate) fn clear_bookmarks(
+        &mut self,
+        target: SidecarDocRef<'_>,
+    ) -> Result<usize, SidecarError> {
+        self.write_and_reload(target, |s| s.clear_bookmarks(target.doc_rel))
+    }
 }
