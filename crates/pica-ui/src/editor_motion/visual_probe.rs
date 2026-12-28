@@ -523,17 +523,23 @@ pub(crate) fn visual_line_edge_motion(
     } else {
         Motion::LineStart
     };
-    if !logical_row_may_soft_wrap(state, &key) {
-        return state
+    let logical_edge = |state: &mut WorkbenchState, tx: &mut Tx| {
+        state
             .route(&key, |window| {
-                window.window.visual_motion_queue.cancel();
-                let handled = window.apply_key_motion(fallback_motion, extend);
+                let moved = window.apply_key_motion(fallback_motion, extend);
+                // Home/End still belongs to an editable line at its boundary.
+                // Letting it fall through makes the scroll view jump to the
+                // start or end of the document while the caret stays put.
+                let handled = moved || window.projection().is_some_and(|p| !p.is_read_only());
                 if handled {
                     crate::input::reveal_caret(tx);
                 }
                 handled
             })
-            .unwrap_or(false);
+            .unwrap_or(false)
+    };
+    if !logical_row_may_soft_wrap(state, &key) {
+        return logical_edge(state, tx);
     }
     let outcome = state
         .view(Some(&key))
@@ -543,16 +549,7 @@ pub(crate) fn visual_line_edge_motion(
     let VisualOutcome::Prepared(prep) = outcome else {
         return match outcome {
             VisualOutcome::NoDocument => false,
-            VisualOutcome::Legacy | VisualOutcome::Prepared(_) => state
-                .route(&key, |window| {
-                    window.window.visual_motion_queue.cancel();
-                    let handled = window.apply_key_motion(fallback_motion, extend);
-                    if handled {
-                        crate::input::reveal_caret(tx);
-                    }
-                    handled
-                })
-                .unwrap_or(false),
+            VisualOutcome::Legacy | VisualOutcome::Prepared(_) => logical_edge(state, tx),
         };
     };
     state.route(&key, |window| {

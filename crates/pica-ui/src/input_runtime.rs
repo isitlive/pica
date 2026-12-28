@@ -1629,3 +1629,41 @@ fn orphaned_marked_range_is_swept_by_ime_cancel() {
         None
     );
 }
+
+#[test]
+fn repeated_line_edges_do_not_scroll_to_the_opposite_document_edge() {
+    let source = format!(
+        "first line\n\n{}last line",
+        "another paragraph\n\n".repeat(50)
+    );
+    let mut rt = TestWorkbench::new()
+        .unwatched()
+        .with_file("long.md", &source)
+        .open_markdown("long.md")
+        .live()
+        .boot_strict((900.0, 650.0), true);
+    rt.focus_editor();
+    let id = rt.active_doc();
+    for (from, key, target) in [
+        (0, Key::End, "first line".len()),
+        (source.len(), Key::Home, source.len() - "last line".len()),
+    ] {
+        rt.place_caret(from);
+        rt.press_key(key.clone());
+        rt.settle();
+        assert_eq!(rt.selection(id), (target, target));
+        let before = rt.main_win().editor_scroll_y.get();
+        for _ in 0..3 {
+            rt.press_key(key.clone());
+        }
+        rt.settle();
+        let after = rt.main_win().editor_scroll_y.get();
+        assert_eq!(rt.selection(id), (target, target));
+        assert!(
+            (after - before).abs() < 1.0,
+            "{key:?} scrolled from {before} to {after}"
+        );
+    }
+    assert_eq!(rt.active_text(), source);
+    assert!(!rt.state.is_dirty());
+}
