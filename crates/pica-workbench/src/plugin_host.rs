@@ -1,13 +1,24 @@
-use std::collections::VecDeque;
+//! Shared Layer 1 plugin document snapshot, lifecycle/telemetry types, and
+//! transactional edit batches.
 
+use crate::plugin_contract::DORMANT_QUEUE_MAX_BYTES;
+pub use crate::plugin_json::{
+    PayloadBudget, PayloadBudgetError, PayloadStats, validate_default_payload_budget,
+    validate_payload_budget,
+};
 use pica_buffer::{
     BufferOffset, Revision, Rope, SelectionSet, TextEdit, Transaction, TransactionOrigin,
     UndoPolicy,
 };
+use std::collections::VecDeque;
+use std::sync::Arc;
 
-use super::protocol::PluginEditProposal;
-use super::telemetry::PluginHostError;
-use crate::plugin_contract::DORMANT_QUEUE_MAX_BYTES;
+/// Target upper bound for normal plugin cold load time (milliseconds).
+pub const TARGET_LOAD_MS: f64 = 20.0;
+/// Single-call warning threshold (milliseconds); calls above this are flagged.
+pub const CALL_WARNING_MS: f64 = 100.0;
+
+// ── backend.rs ─────────────────────────────────────────────────────────────────
 
 /// Execution backend category powering a Layer 1/2 sandbox plugin.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -312,4 +323,230 @@ impl PluginTransactionBatch {
         };
         Ok((updated, outcome))
     }
+}
+
+// ── protocol.rs ─────────────────────────────────────────────────────────────────
+
+/// Read-only snapshot of a document passed to background plugins.
+///
+/// Plugins never receive a mutable handle or hold any main-thread lock.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DocumentSnapshot {
+    /// Workspace-relative or logical document path.
+    pub path: String,
+    /// Exact buffer revision from which `text` was captured.
+    pub revision: Revision,
+    /// Immutable UTF-8 text snapshot shared across worker invocations.
+    pub text: Arc<str>,
+    /// Optional document title or frontmatter title.
+    pub title: Option<String>,
+}
+
+impl DocumentSnapshot {
+    /// Constructs a new read-only snapshot from any string-like text.
+    #[must_use]
+    pub fn new(path: impl Into<String>, revision: Revision, text: impl Into<Arc<str>>) -> Self {
+        Self {
+            path: path.into(),
+            revision,
+            text: text.into(),
+            title: None,
+        }
+    }
+}
+
+/// Structured edit proposal produced by a Layer 1 plugin against a snapshot.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PluginEditProposal {
+    /// Originating plugin identifier.
+    pub plugin_id: String,
+    /// Snapshot revision the edits were computed against.
+    pub base_revision: Revision,
+    /// Short user-facing description of the proposed edit.
+    pub summary: String,
+    /// Non-overlapping edits in pre-edit byte coordinates.
+    pub edits: Vec<TextEdit>,
+}
+
+impl PluginEditProposal {
+    /// Checks whether the proposal still matches the document's live revision.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`PluginHostError::StaleRevision`] when the document moved on
+    /// while the background plugin was running.
+    pub fn validate_revision(&self, current: Revision) -> Result<(), PluginHostError> {
+        if self.base_revision != current {
+            return Err(PluginHostError::StaleRevision {
+                plugin_id: self.plugin_id.clone(),
+                expected: self.base_revision,
+                actual: current,
+            });
+        }
+        Ok(())
+    }
+
+    /// Converts this proposal into an atomic [`Transaction`] attributed to
+    /// [`TransactionOrigin::Plugin`].
+    #[must_use]
+    pub fn into_transaction(&self) -> Transaction {
+        Transaction::new(self.edits.clone())
+            .with_undo_policy(UndoPolicy::Boundary)
+            .with_origin(TransactionOrigin::Plugin {
+                plugin_id: self.plugin_id.clone(),
+            })
+    }
+}
+
+// ── telemetry.rs ─────────────────────────────────────────────────────────────────
+
+/// Lifecycle state of a Layer 1 plugin.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum PluginRuntimeStatus {
+    /// Running and ready to accept background invocations.
+    Enabled,
+    /// Disabled by user; worker stopped and resident memory released (`0 B`).
+    Disabled,
+    /// Automatically circuit-broken after consecutive timeouts/failures.
+    Paused {
+        /// Human-readable reason shown in Settings → Plugins.
+        reason: String,
+    },
+}
+
+/// Visual health classification derived from the 4 observable metrics.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PluginHealthSeverity {
+    /// Within all target budgets (`load < 20 ms`, `p95/max <= 100 ms`, active).
+    Healthy,
+    /// Exceeded soft latency or memory threshold (yellow warning in Settings).
+    Warning,
+    /// Circuit-broken / auto-paused after repeated failures or timeouts.
+    Paused,
+    /// Disabled by user (zero memory).
+    Disabled,
+}
+
+/// Live observable telemetry recorded for one plugin (Issue #422 §1).
+#[derive(Clone, Debug, PartialEq)]
+pub struct PluginMetrics {
+    /// Cold load / worker startup latency in milliseconds (target `< 20 ms`).
+    pub load_ms: f64,
+    /// Total number of completed or attempted calls.
+    pub call_count: u64,
+    /// Arithmetic mean call duration in milliseconds.
+    pub avg_call_ms: f64,
+    /// 95th percentile call duration across recent calls in milliseconds.
+    pub p95_call_ms: f64,
+    /// Maximum observed call duration in milliseconds.
+    pub max_call_ms: f64,
+    /// Number of calls exceeding the `100 ms` slow-call warning threshold.
+    pub slow_call_count: u64,
+    /// Estimated current resident memory in bytes (`0` when disabled/paused).
+    pub memory_bytes: usize,
+    /// Hard per-instance memory ceiling in bytes.
+    pub memory_limit_bytes: usize,
+    /// Total watchdog timeout or fuel exhaustion aborts.
+    pub timeout_count: u64,
+    /// Total runtime failures or caught panics.
+    pub failure_count: u64,
+    /// Current streak of consecutive failures/timeouts (resets to 0 on success).
+    pub consecutive_failures: u32,
+    /// Current lifecycle state.
+    pub status: PluginRuntimeStatus,
+}
+
+impl PluginMetrics {
+    /// Reason string when the plugin has been auto-paused by the circuit breaker.
+    #[must_use]
+    pub fn paused_reason(&self) -> Option<&str> {
+        match &self.status {
+            PluginRuntimeStatus::Paused { reason } => Some(reason.as_str()),
+            PluginRuntimeStatus::Enabled | PluginRuntimeStatus::Disabled => None,
+        }
+    }
+
+    /// Computes overall health severity for UI badges.
+    #[must_use]
+    pub fn health(&self) -> PluginHealthSeverity {
+        match self.status {
+            PluginRuntimeStatus::Disabled => PluginHealthSeverity::Disabled,
+            PluginRuntimeStatus::Paused { .. } => PluginHealthSeverity::Paused,
+            PluginRuntimeStatus::Enabled => {
+                let high_memory = self.memory_limit_bytes > 0
+                    && self.memory_bytes.saturating_mul(10)
+                        >= self.memory_limit_bytes.saturating_mul(8);
+                if self.load_ms > TARGET_LOAD_MS
+                    || self.p95_call_ms > CALL_WARNING_MS
+                    || self.max_call_ms > CALL_WARNING_MS
+                    || self.slow_call_count > 0
+                    || self.timeout_count > 0
+                    || high_memory
+                {
+                    PluginHealthSeverity::Warning
+                } else {
+                    PluginHealthSeverity::Healthy
+                }
+            }
+        }
+    }
+}
+
+/// Errors returned by plugin runtime/transaction validation.
+#[derive(Clone, Debug, PartialEq, thiserror::Error)]
+pub enum PluginHostError {
+    /// No plugin is registered under `plugin_id`.
+    #[error("unknown sandbox plugin '{plugin_id}'")]
+    UnknownPlugin {
+        /// Missing plugin ID.
+        plugin_id: String,
+    },
+    /// Plugin is currently disabled.
+    #[error("sandbox plugin '{plugin_id}' is disabled")]
+    Disabled {
+        /// Disabled plugin ID.
+        plugin_id: String,
+    },
+    /// Plugin was auto-paused after consecutive failures or timeouts.
+    #[error("sandbox plugin '{plugin_id}' is auto-paused: {reason}")]
+    Paused {
+        /// Paused plugin ID.
+        plugin_id: String,
+        /// Auto-pause reason.
+        reason: String,
+    },
+    /// Bounded worker queue is saturated; request rejected without blocking UI.
+    #[error("sandbox plugin '{plugin_id}' worker queue is full")]
+    QueueFull {
+        /// Saturated plugin ID.
+        plugin_id: String,
+    },
+    /// Invocation exceeded the watchdog timeout or fuel budget.
+    #[error("sandbox plugin '{plugin_id}' timed out after {elapsed_ms:.1} ms")]
+    Timeout {
+        /// Timed-out plugin ID.
+        plugin_id: String,
+        /// Wall-clock duration before watchdog abort.
+        elapsed_ms: f64,
+    },
+    /// Invocation failed or panicked inside the worker thread.
+    #[error("sandbox plugin '{plugin_id}' failed: {reason}")]
+    ExecutionFailed {
+        /// Failing plugin ID.
+        plugin_id: String,
+        /// Error or panic summary.
+        reason: String,
+    },
+    /// Proposal base revision no longer matches the live document revision.
+    #[error(
+        "proposal from '{plugin_id}' is stale (base revision {expected:?}, current {actual:?})"
+    )]
+    StaleRevision {
+        /// Originating plugin ID.
+        plugin_id: String,
+        /// Snapshot revision.
+        expected: Revision,
+        /// Current live revision.
+        actual: Revision,
+    },
 }

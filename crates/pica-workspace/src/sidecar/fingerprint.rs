@@ -1,24 +1,23 @@
 //! Deterministic CST block fingerprints for fingerprint-guarded presentation
 //! sidecars, built directly over `pica-markdown`'s lossless Green/Red CST.
 
-use std::collections::HashMap;
-use std::ops::Range;
-
+use crate::sidecar::hlc::{fnv1a_64_hex, sha1_hex};
+use crate::sidecar::{
+    DocumentPresentationRecord, ResolvedDocumentPresentation, resolve_presentation,
+};
 use pica_buffer::TextSource;
 use pica_markdown::cst::{
     child_of_kind, code_block_text, fenced_code_language, first_token, normalize_newlines,
     table_delimiters, text_without_prefixes,
 };
 use pica_markdown::{
-    CompiledSyntaxRules, CustomBlockRule, CustomSyntaxRuleSet, DialectFlags, RedNode, SyntaxKind,
-    SyntaxTree, TokenKind,
+    CompiledSyntaxRules, CustomBlockRule, CustomSyntaxRuleSet, DialectFlags, RedNode, SyntaxId,
+    SyntaxKind, SyntaxTree, TokenKind,
 };
 use serde::{Deserialize, Serialize};
-
-use crate::sidecar::hlc::{fnv1a_64_hex, sha1_hex};
-
-mod index;
-pub use index::PresentationIndex;
+use std::collections::{HashMap, HashSet};
+use std::ops::Range;
+use std::sync::{Arc, OnceLock};
 
 #[derive(Debug)]
 enum Block {
@@ -399,78 +398,274 @@ fn fold_hash(kind: FoldBlockKind, qualifier: &str, normalized_body: &str) -> Str
     format!("fold:{}:{}", kind.as_tag(), sha1_hex(payload.as_bytes()))
 }
 
-#[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used)]
+// ── index.rs ─────────────────────────────────────────────────────────────────
+// Incremental, range-addressable view of presentation keys. The on-disk
+// format and duplicate numbering are shared with the full export API.
 
-    use super::*;
+#[derive(Clone, Debug)]
+struct Entry {
+    bytes: Range<usize>,
+    // The furthest containing range up to and including this index.
+    through: usize,
+    block: Arc<Block>,
+    occurrence: usize,
+    key: OnceLock<Box<str>>,
+}
 
-    #[test]
-    fn duplicate_tables_get_stable_occurrence_keys_and_column_changes_invalidate() {
-        let doc = "\
-# Report
-
-| Name | Score |
-| --- | --- |
-| Alice | 95 |
-
-Paragraph between tables.
-
-|  Name  |  Score  |
-| --- | --- |
-| Bob | 88 |
-";
-        let fps = compute_document_fingerprints(doc);
-        assert_eq!(fps.tables.len(), 2);
-        assert_eq!(fps.tables[0].base_hash, fps.tables[1].base_hash);
-        assert_eq!(fps.tables[0].occurrence, 0);
-        assert_eq!(fps.tables[1].occurrence, 1);
-        assert_ne!(fps.tables[0].table_key, fps.tables[1].table_key);
-        assert_eq!(fps.tables[0].column_count, 2);
-        assert_eq!(fps.tables[0].headers, vec!["Name", "Score"]);
-        assert!(doc[fps.tables[0].byte_range.clone()].starts_with("| Name | Score |"));
-
-        // Adding a column changes table_key so stale presentation overlays cannot misapply.
-        let altered = "| Name | Score | Grade |\n| --- | --- | --- |\n| Alice | 95 | A |\n";
-        let altered_fps = compute_document_fingerprints(altered);
-        assert_eq!(altered_fps.tables.len(), 1);
-        assert_ne!(altered_fps.tables[0].base_hash, fps.tables[0].base_hash);
+impl Entry {
+    fn new(block: Block, bytes: Range<usize>) -> Self {
+        Self {
+            bytes,
+            through: 0,
+            block: Arc::new(block),
+            occurrence: 0,
+            key: OnceLock::new(),
+        }
     }
 
-    #[test]
-    fn fingerprints_code_blocks_callouts_and_custom_fold_card_blocks() {
-        let doc = "\
-```rust
-fn main() {}
-```
+    fn key(&self) -> &str {
+        self.key
+            .get_or_init(|| format!("{}#{}", self.block.base(), self.occurrence).into_boxed_str())
+    }
 
-```rust
-fn main() {}
-```
-
-    indented_line();
-
-> [!NOTE] Heads up
-> Important detail.
-
-:::fold Expand details
-Hidden body content.
-:::
-
-:::card Overview
-Summary card body.
-:::
-";
-        let fps = compute_document_fingerprints(doc);
-        assert_eq!(fps.folds.len(), 6);
-        assert_eq!(fps.folds[0].kind, FoldBlockKind::FencedCode);
-        assert_eq!(fps.folds[1].kind, FoldBlockKind::FencedCode);
-        assert_eq!(fps.folds[0].base_hash, fps.folds[1].base_hash);
-        assert_eq!(fps.folds[0].occurrence, 0);
-        assert_eq!(fps.folds[1].occurrence, 1);
-        assert_eq!(fps.folds[2].kind, FoldBlockKind::IndentedCode);
-        assert_eq!(fps.folds[3].kind, FoldBlockKind::Callout);
-        assert_eq!(fps.folds[4].kind, FoldBlockKind::CustomFold);
-        assert_eq!(fps.folds[5].kind, FoldBlockKind::CustomCard);
+    fn custom(&self) -> bool {
+        matches!(
+            &*self.block,
+            Block::Fold(
+                FoldBlockKind::CustomCard | FoldBlockKind::CustomFold | FoldBlockKind::CustomBlock,
+                _
+            )
+        )
     }
 }
+
+/// Matching table and fold keys for a single document. Keeps no document text
+/// or tree. It can be updated across a bounded sequence of incremental edits.
+#[derive(Clone, Debug, Default)]
+pub struct PresentationIndex {
+    tree: Option<SyntaxId>,
+    len: usize,
+    entries: Vec<Entry>,
+    has_custom: bool,
+}
+
+impl PresentationIndex {
+    /// Updates the built-in fold and table index. Unrelated trees, or edits
+    /// outside the retained lineage, are always reindexed from scratch.
+    pub fn update(&mut self, tree: &SyntaxTree, source: &(impl TextSource + ?Sized)) {
+        if self.tree == Some(tree.id()) {
+            return;
+        }
+        let change = self.tree.and_then(|id| tree.changed_blocks_since(id));
+        if let Some(change) = change {
+            let at = |i| {
+                tree.top_level_range(i)
+                    .map_or(source.len(), |r| r.start.get())
+            };
+            let start = at(change.new.start);
+            let new_end = at(change.new.end);
+            // The suffix after the replacement has exactly the same bytes.
+            let old_end = self.len - (source.len() - new_end);
+            let first = self.entries.partition_point(|e| e.bytes.start < start);
+            let end = self.entries.partition_point(|e| e.bytes.start < old_end);
+            let mut inserted = Vec::new();
+            walk_cst_blocks(
+                addressable_roots(tree, change.new),
+                source,
+                &mut |block, bytes| inserted.push(Entry::new(block, bytes)),
+            );
+            let renumber = !inserted.is_empty() || first != end;
+            if old_end != new_end {
+                for e in &mut self.entries[end..] {
+                    e.bytes =
+                        (e.bytes.start - old_end + new_end)..(e.bytes.end - old_end + new_end);
+                    e.through = e.through - old_end + new_end;
+                }
+            }
+            if renumber {
+                sort_entries(&mut inserted);
+                self.entries.splice(first..end, inserted);
+            }
+            // A custom fence may contain any number of top-level blocks. A
+            // change to either delimiter can affect both sides of the splice.
+            let has_custom = self.refresh_custom(tree, source);
+            if renumber || has_custom {
+                self.renumber();
+            }
+        } else {
+            self.entries.clear();
+            self.has_custom = false;
+            walk_cst_blocks(
+                addressable_roots(tree, 0..tree.top_level_count()),
+                source,
+                &mut |block, bytes| {
+                    self.entries.push(Entry::new(block, bytes));
+                },
+            );
+            self.refresh_custom(tree, source);
+            sort_entries(&mut self.entries);
+            self.renumber();
+        }
+        self.tree = Some(tree.id());
+        self.len = source.len();
+    }
+
+    fn refresh_custom(&mut self, tree: &SyntaxTree, source: &(impl TextSource + ?Sized)) -> bool {
+        let removed = self.has_custom;
+        if removed {
+            self.entries.retain(|entry| !entry.custom());
+        }
+        let base_count = self.entries.len();
+        visit_custom(
+            tree,
+            source,
+            Some(&default_fold_custom_rules()),
+            &mut |block, bytes| {
+                self.entries.push(Entry::new(block, bytes));
+            },
+        );
+        self.has_custom = base_count != self.entries.len();
+        if self.has_custom {
+            sort_entries(&mut self.entries);
+        }
+        removed || self.has_custom
+    }
+
+    // A structural insertion/deletion can change all following duplicate
+    // ordinals, even outside the edited range. Share equal descriptors.
+    fn renumber(&mut self) {
+        let mut seen: HashMap<String, (Arc<Block>, usize)> = HashMap::new();
+        let mut through = 0;
+        for e in &mut self.entries {
+            through = through.max(e.bytes.end);
+            e.through = through;
+            let occurrence = if let Some((block, count)) = seen.get_mut(e.block.base()) {
+                e.block = Arc::clone(block);
+                *count += 1;
+                *count
+            } else {
+                seen.insert(e.block.base().to_owned(), (Arc::clone(&e.block), 0));
+                0
+            };
+            if occurrence != e.occurrence {
+                e.occurrence = occurrence;
+                e.key.take();
+            }
+        }
+    }
+
+    /// Returns the table key for a rendered table or a range inside it.
+    #[must_use]
+    pub fn table_key(&self, bytes: Range<usize>) -> Option<&str> {
+        self.lookup(bytes, |b| matches!(b, Block::Table(..)))
+    }
+
+    /// Returns the key of the requested kind at a rendered source range.
+    #[must_use]
+    pub fn fold_key(&self, bytes: Range<usize>, kinds: &[FoldBlockKind]) -> Option<&str> {
+        self.lookup(
+            bytes,
+            |b| matches!(b, Block::Fold(kind, _) if kinds.contains(kind)),
+        )
+    }
+
+    fn lookup(&self, bytes: Range<usize>, matches: impl Fn(&Block) -> bool) -> Option<&str> {
+        let first = self.entries.partition_point(|e| e.through <= bytes.start);
+        let mut enclosing = None;
+        let mut overlap = None;
+        for e in &self.entries[first..] {
+            if e.bytes.start > bytes.start && e.bytes.start >= bytes.end {
+                break;
+            }
+            if !matches(&e.block) {
+                continue;
+            }
+            if e.bytes.start == bytes.start {
+                return Some(e.key());
+            }
+            if e.bytes.start <= bytes.start && e.bytes.end >= bytes.end {
+                enclosing.get_or_insert(e);
+            }
+            if e.bytes.start < bytes.end && e.bytes.end > bytes.start {
+                overlap.get_or_insert(e);
+            }
+        }
+        enclosing.or(overlap).map(Entry::key)
+    }
+
+    /// Resolves only stored keys. Unseen tables need neither a formatted
+    /// occurrence key nor a copy of their normalized headers.
+    #[must_use]
+    pub fn resolve(&self, record: &DocumentPresentationRecord) -> ResolvedDocumentPresentation {
+        let wanted: HashSet<_> = record
+            .tables
+            .keys()
+            .chain(record.blocks.keys())
+            .filter_map(|key| {
+                let (base, n) = key.rsplit_once('#')?;
+                Some((base, n.parse::<usize>().ok()?))
+            })
+            .collect();
+        let mut fps = DocumentFingerprints::default();
+        if !wanted.is_empty() {
+            for e in &self.entries {
+                if !wanted.contains(&(e.block.base(), e.occurrence)) {
+                    continue;
+                }
+                match &*e.block {
+                    Block::Table(base_hash, column_count, headers) => {
+                        fps.tables.push(TableFingerprint {
+                            table_key: e.key().to_owned(),
+                            base_hash: base_hash.clone(),
+                            occurrence: e.occurrence,
+                            column_count: *column_count,
+                            headers: headers.clone(),
+                            byte_range: e.bytes.clone(),
+                        })
+                    }
+                    Block::Fold(kind, base_hash) => fps.folds.push(FoldFingerprint {
+                        fold_key: e.key().to_owned(),
+                        base_hash: base_hash.clone(),
+                        occurrence: e.occurrence,
+                        kind: *kind,
+                        byte_range: e.bytes.clone(),
+                    }),
+                }
+            }
+        }
+        resolve_presentation(record, &fps)
+    }
+}
+
+// Skip common leaves before constructing a red node. Containers still
+// enter walk_cst_blocks, which descends into nested tables and folds.
+// Range iteration uses a single cursor even for a full-document edit.
+fn addressable_roots(
+    tree: &SyntaxTree,
+    blocks: Range<usize>,
+) -> impl Iterator<Item = RedNode> + '_ {
+    tree.top_level_spans_from(blocks.start)
+        .take(blocks.len())
+        .enumerate()
+        .filter(|(_, (kind, _))| {
+            !matches!(
+                kind,
+                SyntaxKind::Paragraph | SyntaxKind::BlankLines | SyntaxKind::ThematicBreak
+            )
+        })
+        .filter_map(move |(offset, _)| tree.top_level_block(blocks.start + offset))
+}
+
+fn sort_entries(entries: &mut [Entry]) {
+    entries.sort_unstable_by(|a, b| {
+        a.bytes
+            .start
+            .cmp(&b.bytes.start)
+            .then_with(|| b.bytes.end.cmp(&a.bytes.end))
+            .then_with(|| a.block.base().cmp(b.block.base()))
+    });
+}
+
+#[cfg(test)]
+#[path = "fingerprint_tests.rs"]
+mod tests;

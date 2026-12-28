@@ -1,21 +1,264 @@
-//! Running an export.
+//! Running the bundled Pandoc (and, for PDF, Typst).
+//!
+//! Pandoc only ever receives the JSON AST (`--from=json`); it never parses
+//! Markdown. Both tools are started from argument arrays, never through a
+//! shell, with an empty private environment.
 
-use std::ffi::{OsStr, OsString};
-use std::path::{Path, PathBuf};
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::time::{Duration, Instant};
-
-use tempfile::TempPath;
-
-use super::args::{TypstPaths, pandoc_args, typst_args};
-use super::feed::{MAX_JSON_BYTES, write_json};
-use super::format::ExportFormat;
 use crate::ast::PandocDocument;
 use crate::error::ExportError;
 use crate::process::{Job, run};
 use crate::runtime::sandbox::PrivateWorld;
 use crate::runtime::{ReadyRuntime, ToolInfo};
+use serde_json::Value;
+use std::ffi::{OsStr, OsString};
+use std::io::{self, BufWriter, Write};
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::time::{Duration, Instant};
+use tempfile::TempPath;
+
+// ── args.rs ─────────────────────────────────────────────────────────────────
+// The argument arrays of the bundled tools. Pure functions, so every flag is
+// unit-tested without starting a process. Nothing here is shell-quoted
+// because no shell is ever involved.
+
+fn flag(name: &str, value: &Path) -> OsString {
+    let mut argument = OsString::from(name);
+    argument.push(value);
+    argument
+}
+
+/// `pandoc --from=json …` writing `output`. PDF is written as Typst source;
+/// Pica's template is the `template.typst` partial under `--data-dir`, which
+/// no user directory can shadow. The bundled Typst compiles it afterwards.
+fn pandoc_args(
+    runtime: &ReadyRuntime,
+    request: &ExportRequest<'_>,
+    output: &Path,
+) -> Result<Vec<OsString>, ExportError> {
+    let pdf = request.format == ExportFormat::Pdf;
+    let writer = if pdf {
+        "typst"
+    } else {
+        request.format.as_pandoc_writer()
+    };
+    let mut args: Vec<OsString> = vec![
+        "--from=json".into(),
+        format!("--to={writer}").into(),
+        flag("--output=", output),
+        flag("--data-dir=", &runtime.data_dir()),
+    ];
+    if pdf || request.standalone {
+        args.push("--standalone".into());
+    }
+    if !request.resource_paths.is_empty() {
+        let joined = std::env::join_paths(request.resource_paths)
+            .map_err(|error| ExportError::invalid_argument(error.to_string()))?;
+        let mut argument = OsString::from("--resource-path=");
+        argument.push(joined);
+        args.push(argument);
+    }
+    if !pdf {
+        for stylesheet in request.stylesheets {
+            args.push(flag("--css=", stylesheet));
+        }
+        if request.embed_resources {
+            args.push("--embed-resources".into());
+        }
+    }
+    for (key, value) in request.metadata {
+        if key.is_empty() || key.contains('=') {
+            return Err(ExportError::invalid_argument(format!(
+                "metadata key {key:?} is empty or contains '='"
+            )));
+        }
+        args.push(format!("--metadata={key}={value}").into());
+    }
+    Ok(args)
+}
+
+/// The private directories a Typst compile is confined to.
+struct TypstPaths<'a> {
+    /// The only directory Typst may read files from.
+    pub root: &'a Path,
+    /// The Typst source, inside `root`.
+    pub input: &'a Path,
+    /// The PDF to write.
+    pub output: &'a Path,
+    /// An empty local package store.
+    pub packages: &'a Path,
+    /// An empty package cache.
+    pub package_cache: &'a Path,
+}
+
+/// `typst compile` with the bundled fonts only and no package source.
+fn typst_args(runtime: &ReadyRuntime, paths: &TypstPaths<'_>) -> Vec<OsString> {
+    vec![
+        "compile".into(),
+        "--format=pdf".into(),
+        flag("--root=", paths.root),
+        flag("--font-path=", &runtime.fonts_dir()),
+        "--ignore-system-fonts".into(),
+        flag("--package-path=", paths.packages),
+        flag("--package-cache-path=", paths.package_cache),
+        paths.input.into(),
+        paths.output.into(),
+    ]
+}
+
+// ── feed.rs ─────────────────────────────────────────────────────────────────
+// Streaming a Pandoc JSON AST into a child's standard input.
+//
+// The AST is serialised straight into the pipe through a small buffer, so a
+// large document costs no second full copy as a `String` or `Vec`. The bytes
+// are exactly those of [`serde_json::Value::to_string`] (compact, sorted
+// keys), so what Pandoc reads does not depend on how it was delivered.
+
+/// The most JSON bytes one export feeds to Pandoc (256 MiB). A document that
+/// serialises to more is refused instead of exhausting the child's memory.
+pub(crate) const MAX_JSON_BYTES: u64 = 256 * 1024 * 1024;
+
+/// Fails with `InvalidData` once more than `left` bytes would pass through.
+struct Bounded<W> {
+    inner: W,
+    left: u64,
+    limit: u64,
+}
+
+impl<W: Write> Write for Bounded<W> {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        let len = buf.len() as u64;
+        if len > self.left {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                format!("the document AST is larger than {} bytes", self.limit),
+            ));
+        }
+        self.left -= len;
+        self.inner.write(buf)
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        self.inner.flush()
+    }
+}
+
+/// Writes `value` as compact JSON to `out`, at most `limit` bytes.
+///
+/// # Errors
+///
+/// The error of `out` (a `BrokenPipe` when the reader exited early), or
+/// `InvalidData` when the JSON would exceed `limit`.
+pub(crate) fn write_json(value: &Value, out: &mut (dyn Write + '_), limit: u64) -> io::Result<()> {
+    let mut bounded = Bounded {
+        inner: BufWriter::new(out),
+        left: limit,
+        limit,
+    };
+    serde_json::to_writer(&mut bounded, value)?;
+    bounded.flush()
+}
+
+// ── format.rs ─────────────────────────────────────────────────────────────────
+// Output formats.
+
+// Keep the enum and the list used by format pickers and schemas in lockstep.
+macro_rules! export_formats {
+    ($($(#[$doc:meta])* $variant:ident $(= $value:literal)?: $name:literal, $writer:literal, $extension:literal $(| $alias:literal)*;)*) => {
+        /// An output format Pica exports to.
+        #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+        pub enum ExportFormat {
+            $($(#[$doc])* $variant $(= $value)?,)*
+        }
+
+        impl ExportFormat {
+            /// All converted formats, in the order used by the desktop and MCP.
+            pub const ALL: &'static [Self] = &[$(Self::$variant,)*];
+
+            /// The canonical name used in tool and UI contracts.
+            #[must_use]
+            pub const fn name(self) -> &'static str {
+                match self {
+                    $(Self::$variant => $name,)*
+                }
+            }
+
+            /// The Pandoc writer name. PDF is handled via Typst in the runner.
+            #[must_use]
+            pub const fn as_pandoc_writer(self) -> &'static str {
+                match self {
+                    $(Self::$variant => $writer,)*
+                }
+            }
+
+            /// The conventional file extension, without the dot.
+            #[must_use]
+            pub const fn default_extension(self) -> &'static str {
+                match self {
+                    $(Self::$variant => $extension,)*
+                }
+            }
+
+            /// The format for a file extension (case-insensitive, without the dot).
+            #[must_use]
+            pub fn from_extension(extension: &str) -> Option<Self> {
+                match extension.to_ascii_lowercase().as_str() {
+                    $($extension $(| $alias)* => Some(Self::$variant),)*
+                    _ => None,
+                }
+            }
+        }
+    };
+}
+
+// Canonical name, Pandoc writer, default extension, additional extensions.
+// The explicit values preserve the public enum discriminants in display order.
+export_formats! {
+    /// HTML 5.
+    Html: "html", "html5", "html" | "htm";
+    /// PDF, compiled by the bundled Typst after Pandoc writes Typst source.
+    Pdf = 8: "pdf", "pdf", "pdf";
+    /// Word (`.docx`).
+    Docx = 1: "docx", "docx", "docx";
+    /// EPUB.
+    Epub: "epub", "epub", "epub";
+    /// OpenDocument text.
+    Odt: "odt", "odt", "odt";
+    /// Rich text format.
+    Rtf: "rtf", "rtf", "rtf";
+    /// LaTeX source.
+    Latex: "latex", "latex", "tex" | "latex";
+    /// Typst source.
+    Typst: "typst", "typst", "typ";
+    /// PowerPoint.
+    Pptx: "pptx", "pptx", "pptx";
+    /// Plain text.
+    Plain = 9: "plain", "plain", "txt" | "text";
+    /// Pandoc Markdown.
+    Markdown: "markdown", "markdown", "md" | "markdown";
+}
+
+impl ExportFormat {
+    /// Parses a case-insensitive tool name, file extension, or the legacy `ppt` alias.
+    #[must_use]
+    pub fn from_name(name: &str) -> Option<Self> {
+        Self::ALL
+            .iter()
+            .copied()
+            .find(|format| format.name().eq_ignore_ascii_case(name))
+            .or_else(|| {
+                if name.eq_ignore_ascii_case("ppt") {
+                    Some(Self::Pptx)
+                } else {
+                    Self::from_extension(name)
+                }
+            })
+    }
+}
+
+// ── run.rs ─────────────────────────────────────────────────────────────────
+// Running an export.
 
 /// The Typst source Pandoc writes inside the compile root.
 const TYPST_SOURCE: &str = "pica-document.typ";
@@ -368,6 +611,86 @@ pub fn run_export(runtime: &ReadyRuntime, request: &ExportRequest<'_>) -> Result
 mod tests {
     use serde_json::json;
 
+    use super::write_json;
+
+    #[test]
+    fn the_stream_equals_the_compact_string() {
+        let value = json!({"b": ["汉字 \u{1F600}", 1.5, null], "a": {"z": 1, "y": "\n\"q\""}});
+        let mut out = Vec::new();
+        write_json(&value, &mut out, 1 << 20).unwrap();
+        assert_eq!(String::from_utf8(out).unwrap(), value.to_string());
+    }
+
+    #[test]
+    fn a_document_over_the_limit_is_refused() {
+        let value = json!({"t": "x".repeat(100)});
+        let mut out = Vec::new();
+        let error = write_json(&value, &mut out, 50).unwrap_err();
+        assert_eq!(error.kind(), std::io::ErrorKind::InvalidData);
+        assert!(out.len() <= 50);
+    }
+
+    #[test]
+    fn a_document_exactly_at_the_limit_is_accepted() {
+        let value = json!({"t": "x"});
+        let length = value.to_string().len() as u64;
+        let mut out = Vec::new();
+        write_json(&value, &mut out, length).unwrap();
+        assert_eq!(out.len() as u64, length);
+    }
+
+    #[test]
+    fn a_closed_pipe_keeps_its_error_kind() {
+        struct Closed;
+        impl std::io::Write for Closed {
+            fn write(&mut self, _: &[u8]) -> std::io::Result<usize> {
+                Err(std::io::ErrorKind::BrokenPipe.into())
+            }
+            fn flush(&mut self) -> std::io::Result<()> {
+                Ok(())
+            }
+        }
+        let value = json!({"t": "x".repeat(20_000)});
+        let error = write_json(&value, &mut Closed, 1 << 20).unwrap_err();
+        assert_eq!(error.kind(), std::io::ErrorKind::BrokenPipe);
+    }
+    use super::ExportFormat;
+
+    #[test]
+    fn every_format_round_trips_through_its_name_and_extension() {
+        for &format in ExportFormat::ALL {
+            assert_eq!(ExportFormat::from_name(format.name()), Some(format));
+            assert_eq!(
+                ExportFormat::from_name(&format.name().to_ascii_uppercase()),
+                Some(format)
+            );
+            assert_eq!(
+                ExportFormat::from_extension(format.default_extension()),
+                Some(format)
+            );
+        }
+    }
+
+    #[test]
+    fn tool_aliases_and_extension_aliases_keep_their_scopes() {
+        use ExportFormat::{Html, Latex, Markdown, Plain, Pptx, Typst};
+        for (alias, format) in [
+            ("HTM", Html),
+            ("tex", Latex),
+            ("typ", Typst),
+            ("txt", Plain),
+            ("text", Plain),
+            ("md", Markdown),
+        ] {
+            assert_eq!(ExportFormat::from_name(alias), Some(format));
+            assert_eq!(ExportFormat::from_extension(alias), Some(format));
+        }
+        assert_eq!(ExportFormat::from_name("PPT"), Some(Pptx));
+        for name in ["ppt", "plain", "typst"] {
+            assert_eq!(ExportFormat::from_extension(name), None);
+        }
+        assert_eq!(ExportFormat::from_name("html5"), None);
+    }
     use super::{has_raw_typst, refuse_raw_typst};
 
     #[test]

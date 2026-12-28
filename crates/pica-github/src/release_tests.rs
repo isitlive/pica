@@ -256,3 +256,239 @@ fn window_exit_unlinks_the_partial_file_without_waiting_for_the_network() {
     assert_eq!(fs::read(&other).unwrap(), b"never touch");
     assert!(control.is_cancelled());
 }
+
+use crate::testing::closed_port;
+
+fn release(tag: &str, url: &str) -> String {
+    serde_json::json!({
+        "tag_name": tag,
+        "html_url": url,
+        "draft": false,
+        "prerelease": false
+    })
+    .to_string()
+}
+
+#[test]
+fn only_a_newer_stable_release_is_an_update() {
+    let newer = evaluate(
+        "0.1.0",
+        &release(
+            "v0.2.0",
+            "https://github.com/isitlive/pica/releases/tag/v0.2.0",
+        ),
+    )
+    .expect("newer release");
+    assert!(newer.is_update_available());
+    assert_eq!(newer.latest, Version::new(0, 2, 0));
+
+    for current in ["0.2.0", "0.3.0"] {
+        let check = evaluate(
+            current,
+            &release(
+                "v0.2.0",
+                "https://github.com/isitlive/pica/releases/tag/v0.2.0",
+            ),
+        )
+        .expect("same or older release");
+        assert!(!check.is_update_available());
+    }
+}
+
+#[test]
+fn drafts_prereleases_and_malformed_versions_are_not_stable_updates() {
+    let url = "https://github.com/isitlive/pica/releases/tag/v0.2.0";
+    for flag in ["draft", "prerelease"] {
+        let json = format!("{{\"tag_name\":\"v0.2.0\",\"html_url\":\"{url}\",\"{flag}\":true}}");
+        assert!(matches!(
+            evaluate("0.1.0", &json),
+            Err(UpdateError::InvalidMetadata(_))
+        ));
+    }
+    for (current, tag) in [
+        ("not-a-version", "v0.2.0"),
+        ("0.1.0", "latest"),
+        ("0.1.0", "v0.2.0-beta.1"),
+    ] {
+        assert!(matches!(
+            evaluate(current, &release(tag, url)),
+            Err(UpdateError::InvalidMetadata(_))
+        ));
+    }
+}
+
+#[test]
+fn release_links_cannot_leave_the_repository_or_inject_controls() {
+    for url in [
+        "https://github.com.example.com/isitlive/pica/releases/tag/v2",
+        "https://github.com/isitlive/other/releases/tag/v2",
+        "http://github.com/isitlive/pica/releases/tag/v2",
+        "https://github.com/isitlive/pica/releases/",
+        "https://github.com/isitlive/pica/releases/tag/v2\nhttps://evil.example",
+        "https://github.com/isitlive/pica/releases/tag/v9.9.9",
+    ] {
+        assert!(
+            matches!(
+                evaluate("0.1.0", &release("v0.2.0", url)),
+                Err(UpdateError::InvalidMetadata(_))
+            ),
+            "{url}"
+        );
+    }
+}
+
+#[test]
+fn malformed_json_is_an_error_without_echoing_its_contents() {
+    let error = evaluate("0.1.0", "secret response body").expect_err("invalid JSON");
+    assert!(matches!(error, UpdateError::InvalidMetadata(_)));
+    assert!(!error.to_string().contains("secret response body"));
+}
+
+#[test]
+fn http_rate_limits_and_redirects_are_not_followed() {
+    let server = Server::start(vec![
+        Canned::bytes(302, b"not a release".to_vec()).with_header("Location", "/redirected"),
+        Canned::bytes(429, b"not a release".to_vec()),
+    ])
+    .expect("start loopback server");
+    let endpoint = format!("{}/release", server.base());
+    for status in [302, 429] {
+        assert!(matches!(
+            fetch_latest_from(&endpoint),
+            Err(UpdateError::HttpStatus(returned)) if returned == status
+        ));
+    }
+    assert_eq!(server.seen().len(), 2);
+    assert_eq!(
+        server.seen()[0].header("user-agent"),
+        Some(RELEASE_USER_AGENT)
+    );
+}
+
+#[test]
+fn responses_stop_at_the_fixed_size_limit() {
+    let server = Server::start(vec![
+        Canned::bytes(200, vec![b' '; MAX_RESPONSE_BYTES as usize]),
+        Canned::bytes(200, vec![b' '; MAX_RESPONSE_BYTES as usize + 1]),
+    ])
+    .expect("start loopback server");
+    let endpoint = format!("{}/release", server.base());
+    assert_eq!(
+        fetch_latest_from(&endpoint).unwrap().len() as u64,
+        MAX_RESPONSE_BYTES
+    );
+    assert!(matches!(
+        fetch_latest_from(&endpoint),
+        Err(UpdateError::ResponseTooLarge)
+    ));
+}
+
+#[test]
+fn non_utf8_bodies_are_invalid_metadata() {
+    let server =
+        Server::start(vec![Canned::bytes(200, vec![0xff])]).expect("start loopback server");
+    let endpoint = format!("{}/release", server.base());
+    assert!(matches!(
+        fetch_latest_from(&endpoint),
+        Err(UpdateError::InvalidMetadata(_))
+    ));
+}
+
+#[test]
+fn an_offline_endpoint_is_a_transport_error() {
+    let port = closed_port().expect("reserve local address");
+    let endpoint = format!("http://127.0.0.1:{port}/release");
+    assert!(matches!(
+        fetch_latest_from(&endpoint),
+        Err(UpdateError::Transport(_))
+    ));
+}
+use crate::release::evaluate_for;
+use serde_json::json;
+
+fn asset(name: &str) -> serde_json::Value {
+    json!({
+        "name": name, "size": 1234, "state": "uploaded",
+        "browser_download_url": format!("{RELEASES_URL}/download/v1.0.0/{name}"),
+        "digest": format!("sha256:{}", "aB".repeat(32)),
+    })
+}
+
+fn response(assets: &[serde_json::Value]) -> String {
+    json!({
+        "tag_name": "v1.0.0",
+        "html_url": format!("{RELEASES_URL}/tag/v1.0.0"),
+        "assets": assets,
+    })
+    .to_string()
+}
+
+#[test]
+fn native_packages_match_their_own_architecture_and_installation_type() {
+    let cases = [
+        ("macos", "aarch64", false, "Pica-1.0.0-arm64.dmg"),
+        ("macos", "x86_64", true, "Pica-1.0.0-x86_64.dmg"),
+        ("windows", "x86_64", true, "Pica-1.0.0-windows-x86_64.msi"),
+        ("windows", "x86_64", false, "Pica-1.0.0-windows-x86_64.zip"),
+        ("linux", "x86_64", true, "Pica-1.0.0-linux-amd64.deb"),
+        ("linux", "x86_64", false, "Pica-1.0.0-linux-x86_64.tar.gz"),
+    ];
+    let json = response(&cases.iter().map(|case| asset(case.3)).collect::<Vec<_>>());
+    for (os, arch, installed, name) in cases {
+        let target = target_for(os, arch, installed);
+        let check = evaluate_for("0.1.0", &json, target).unwrap();
+        let package = check.package.expect("native package");
+        assert_eq!(package.file_name(), name);
+        assert_eq!(package.digest, [0xab; 32]);
+        assert_eq!(package.size(), 1234);
+        for version in ["1.0.0", "1.0.0+local", "2.0.0"] {
+            let check = evaluate_for(version, &json, target).unwrap();
+            assert!(!check.is_update_available());
+            assert!(check.package.is_none());
+        }
+    }
+    for os in ["freebsd", "windows", "linux"] {
+        let target = target_for(os, "aarch64", false);
+        let check = evaluate_for("0.9.0", &json, target).unwrap();
+        assert!(check.is_update_available());
+        assert!(check.package.is_none());
+    }
+}
+
+#[test]
+fn incomplete_ambiguous_or_misdirected_assets_fall_back_to_the_release_page() {
+    let target = target_for("macos", "aarch64", false);
+    let valid = asset("Pica-1.0.0-arm64.dmg");
+    let mut cases = vec![vec![], vec![valid.clone(), valid.clone()]];
+    for (field, value) in [
+        ("name", json!("../Pica-1.0.0-arm64.dmg")),
+        ("state", json!("starter")),
+        ("size", json!(0)),
+        ("size", json!(MAX_PACKAGE_BYTES + 1)),
+        ("digest", json!(null)),
+        ("digest", json!("sha256:01")),
+        ("digest", json!(format!("sha256:{}", "中1".repeat(16)))),
+        ("digest", json!(format!("sha256:{}", "z0".repeat(32)))),
+        (
+            "browser_download_url",
+            json!("https://github.com/other/repo/download/evil"),
+        ),
+        (
+            "browser_download_url",
+            json!(format!(
+                "{RELEASES_URL}/download/v2.0.0/Pica-1.0.0-arm64.dmg"
+            )),
+        ),
+    ] {
+        let mut bad = valid.clone();
+        bad[field] = value;
+        cases.push(vec![bad]);
+    }
+    for case in cases {
+        let check = evaluate_for("0.9.0", &response(&case), target).unwrap();
+        assert!(
+            check.is_update_available() && check.package.is_none(),
+            "{case:?}"
+        );
+    }
+}

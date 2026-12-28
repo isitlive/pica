@@ -3,16 +3,9 @@
 //! offset, the resolved inline content around a range, and the marker
 //! structure of headings and list items.
 
-mod heading;
-mod item;
-
+use pica_buffer::{BufferOffset, Rope, TextSource};
+use pica_markdown::{RedElement, RedNode, SyntaxKind, SyntaxTree, TokenKind};
 use std::ops::Range;
-
-use pica_buffer::{BufferOffset, TextSource};
-use pica_markdown::{RedNode, SyntaxKind, SyntaxTree};
-
-pub(crate) use heading::HeadingParts;
-pub(crate) use item::ItemParts;
 
 /// Returns `true` for the leaf block kinds: blocks that hold text or code and
 /// have no block children.
@@ -106,4 +99,208 @@ pub(crate) fn inline_content_containing(
     gap.chars()
         .all(|c| c.is_whitespace() && c != '\n' && c != '\r')
         .then(|| tree.inline(text, &content))
+}
+
+// ── heading.rs ─────────────────────────────────────────────────────────────────
+// The parts of a heading that commands act on.
+
+/// The marker structure of an ATX or setext `Heading`.
+#[derive(Clone, Debug)]
+pub(crate) struct HeadingParts {
+    /// The opening `#` run of an ATX heading; `None` for a setext heading.
+    pub(crate) open: Option<Range<BufferOffset>>,
+    /// Where the heading text starts: after the opening marker and the
+    /// whitespace following it (for a setext heading, the heading start).
+    pub(crate) content_start: BufferOffset,
+    /// The `InlineContent` range, if the heading has text.
+    pub(crate) inline: Option<Range<BufferOffset>>,
+    /// An ATX closing `#` run together with the whitespace before it.
+    pub(crate) close: Option<Range<BufferOffset>>,
+    /// The setext underline marker.
+    pub(crate) underline: Option<Range<BufferOffset>>,
+}
+
+impl HeadingParts {
+    /// Reads the markers of `heading`.
+    pub(crate) fn of(heading: &RedNode) -> Self {
+        let children: Vec<RedElement> = heading.children().collect();
+        let inline = children.iter().find_map(|child| match child {
+            RedElement::Node(node) if node.kind() == SyntaxKind::InlineContent => {
+                Some(node.range())
+            }
+            _ => None,
+        });
+        let markers: Vec<(usize, Range<BufferOffset>)> = children
+            .iter()
+            .enumerate()
+            .filter_map(|(index, child)| match child {
+                RedElement::Node(node) if node.kind() == SyntaxKind::HeadingMarker => {
+                    Some((index, node.range()))
+                }
+                _ => None,
+            })
+            .collect();
+        let after_text = |marker: &Range<BufferOffset>| {
+            inline.as_ref().is_some_and(|text| text.end <= marker.start)
+        };
+        let start = heading.range().start;
+        match markers.as_slice() {
+            [(_, marker)] if inline.is_some() && after_text(marker) => Self {
+                open: None,
+                content_start: start,
+                inline,
+                close: None,
+                underline: Some(marker.clone()),
+            },
+            [(first_index, first), rest @ ..] => {
+                let gap_end = match children.get(first_index + 1) {
+                    Some(RedElement::Token(token)) if token.kind() == TokenKind::Whitespace => {
+                        token.range().end
+                    }
+                    _ => first.end,
+                };
+                let content_start = inline.as_ref().map_or(gap_end, |text| text.start);
+                let close = rest.first().map(|(index, marker)| {
+                    let before = index
+                        .checked_sub(1)
+                        .and_then(|before| children.get(before))
+                        .filter(|child| {
+                            matches!(child, RedElement::Token(token) if token.kind() == TokenKind::Whitespace)
+                        })
+                        .map_or(marker.start, |child| child.range().start);
+                    before..marker.end
+                });
+                Self {
+                    open: Some(first.clone()),
+                    content_start,
+                    inline,
+                    close,
+                    underline: None,
+                }
+            }
+            [] => Self {
+                open: None,
+                content_start: start,
+                inline,
+                close: None,
+                underline: None,
+            },
+        }
+    }
+}
+
+// ── item.rs ─────────────────────────────────────────────────────────────────
+// The parts of a list item that commands act on.
+
+/// The marker region of a `ListItem`, read from its children.
+#[derive(Clone, Debug)]
+pub(crate) struct ItemParts {
+    /// The `ListMarker` node's range.
+    pub(crate) marker: Range<BufferOffset>,
+    /// The end of the whitespace after the marker (the content column of the
+    /// item); equals `marker.end` when there is none.
+    pub(crate) gap_end: BufferOffset,
+    /// The `TaskCheckbox` range of a task item.
+    pub(crate) checkbox: Option<Range<BufferOffset>>,
+    /// Where the item's text starts: after the marker, the gap, the checkbox
+    /// and the whitespace that follows it.
+    pub(crate) content_start: BufferOffset,
+}
+
+impl ItemParts {
+    /// Reads the marker region of `item`, or `None` for a node without a
+    /// list marker.
+    pub(crate) fn of(item: &RedNode) -> Option<Self> {
+        let mut children = item.children().skip_while(
+            |child| !matches!(child, RedElement::Node(node) if node.kind() == SyntaxKind::ListMarker),
+        );
+        let marker = children.next()?.range();
+        let mut gap_end = marker.end;
+        let mut checkbox = None;
+        let mut content_start = marker.end;
+        let mut rest = children.peekable();
+        if let Some(RedElement::Token(token)) = rest.peek()
+            && token.kind() == TokenKind::Whitespace
+        {
+            gap_end = token.range().end;
+            content_start = gap_end;
+            rest.next();
+        }
+        if let Some(RedElement::Node(node)) = rest.peek()
+            && node.kind() == SyntaxKind::TaskCheckbox
+        {
+            let range = node.range();
+            content_start = range.end;
+            checkbox = Some(range);
+            rest.next();
+            // The whitespace after the checkbox opens the paragraph.
+            if let Some(RedElement::Node(paragraph)) = rest.next()
+                && let Some(RedElement::Token(space)) = paragraph.children().next()
+                && space.kind() == TokenKind::Whitespace
+            {
+                content_start = space.range().end;
+            }
+        }
+        Some(Self {
+            marker,
+            gap_end,
+            checkbox,
+            content_start,
+        })
+    }
+
+    /// Whether the item has no body after its markers. A literal bare
+    /// checkbox is also accepted for dialects without task list recognition.
+    pub(crate) fn is_empty(&self, item: &RedNode, text: &Rope) -> bool {
+        let mut blocks = item.child_nodes().filter(|child| {
+            !matches!(
+                child.kind(),
+                SyntaxKind::ListMarker
+                    | SyntaxKind::TaskCheckbox
+                    | SyntaxKind::BlankLines
+                    | SyntaxKind::ContainerPrefix
+            )
+        });
+        match (blocks.next(), blocks.next()) {
+            (None, _) => true,
+            (Some(block), None) => {
+                block.kind() == SyntaxKind::Paragraph
+                    && block
+                        .child_nodes()
+                        .find(|child| child.kind() == SyntaxKind::InlineContent)
+                        .is_none_or(|content| {
+                            content.range().is_empty() || is_bare_checkbox(&content, text)
+                        })
+            }
+            _ => false,
+        }
+    }
+
+    /// Returns the item's first block node: the paragraph, heading or nested
+    /// block that follows the marker region.
+    pub(crate) fn first_block(item: &RedNode) -> Option<RedNode> {
+        item.child_nodes().find(|child| {
+            !matches!(
+                child.kind(),
+                SyntaxKind::ListMarker | SyntaxKind::TaskCheckbox | SyntaxKind::ContainerPrefix
+            )
+        })
+    }
+}
+
+/// Returns `true` when `content` is exactly `[ ]`, `[x]` or `[X]`.
+fn is_bare_checkbox(content: &RedNode, text: &Rope) -> bool {
+    let tokens = content.descendant_tokens();
+    match tokens.as_slice() {
+        [open, mid, close] => {
+            open.kind() == TokenKind::OpenBracket
+                && close.kind() == TokenKind::CloseBracket
+                && match mid.kind() {
+                    TokenKind::Whitespace => true,
+                    TokenKind::Text => matches!(text.slice(mid.range()).as_ref(), "x" | "X"),
+                    _ => false,
+                }
+        }
+        _ => false,
+    }
 }

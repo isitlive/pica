@@ -3,19 +3,21 @@
 //! Only the official latest-release endpoint determines the package size,
 //! SHA-256 and URL. Downloading is a separate explicit operation.
 
-mod download;
-mod package;
-
-pub use download::{DownloadControl, DownloadError};
-use package::Asset;
-pub use package::{PackageKind, ReleasePackage};
-
-use std::time::Duration;
-
+use crate::{lock_or_recover, transport};
 use semver::Version;
 use serde::Deserialize;
+use sha2::{Digest, Sha256};
+use std::fs::{self, File};
+use std::io::{self, Read, Write};
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
+use ureq::http::{Response, Uri};
 
-use crate::transport;
+#[cfg(test)]
+#[path = "release_tests.rs"]
+mod tests;
 
 /// The only metadata endpoint the built-in checker contacts.
 pub const LATEST_RELEASE_URL: &str = "https://api.github.com/repos/isitlive/pica/releases/latest";
@@ -113,7 +115,7 @@ pub fn check_version(current: &str) -> Result<UpdateCheck, UpdateError> {
 /// Rejects an invalid current version, malformed JSON, drafts, prereleases,
 /// invalid SemVer tags and release URLs outside this repository.
 pub fn evaluate(current: &str, json: &str) -> Result<UpdateCheck, UpdateError> {
-    evaluate_for(current, json, package::native_target())
+    evaluate_for(current, json, native_target())
 }
 
 /// Simulates a portable or installed copy in cross-platform UI tests.
@@ -128,13 +130,13 @@ pub fn evaluate_test_target(
     arch: &str,
     installed: bool,
 ) -> Result<UpdateCheck, UpdateError> {
-    evaluate_for(current, json, package::target_for(os, arch, installed))
+    evaluate_for(current, json, target_for(os, arch, installed))
 }
 
 fn evaluate_for(
     current: &str,
     json: &str,
-    target: Option<package::Target>,
+    target: Option<Target>,
 ) -> Result<UpdateCheck, UpdateError> {
     let current = parse_version(current)?;
     let record: ReleaseRecord = serde_json::from_str(json).map_err(|_| {
@@ -201,154 +203,449 @@ fn fetch_latest_from(endpoint: &str) -> Result<String, UpdateError> {
     String::from_utf8(bytes).map_err(|error| UpdateError::InvalidMetadata(error.to_string()))
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::testing::{Canned, Server, closed_port};
+// ── download.rs ─────────────────────────────────────────────────────────────────
+// A package is downloaded outside the editor, in the destination directory.
+// The final name appears only after the body, size and digest have been checked.
 
-    fn release(tag: &str, url: &str) -> String {
-        serde_json::json!({
-            "tag_name": tag,
-            "html_url": url,
-            "draft": false,
-            "prerelease": false
+const ASSET_HOST: &str = "release-assets.githubusercontent.com";
+const BLOCK_BYTES: usize = 64 * 1024;
+
+/// A failed download leaves the running app and existing files alone.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
+pub enum DownloadError {
+    /// The user cancelled the operation.
+    #[error("download cancelled")]
+    Cancelled,
+    /// The transport failed, stalled or returned a non-success status.
+    #[error("could not download the release package")]
+    Network,
+    /// The server tried to move the download outside GitHub release storage.
+    #[error("unexpected release download destination")]
+    Redirect,
+    /// The package contents differ from GitHub's release metadata.
+    #[error("release package size or SHA-256 mismatch")]
+    Integrity,
+    /// A different file already has this name, or the name is a link.
+    #[error("the destination already contains a different file")]
+    Conflict,
+    /// The package could not be saved to local storage.
+    #[error("could not save the release package")]
+    Storage,
+}
+
+/// Shared by one download and the window that owns it. The owner can unlink
+/// its own partial file on exit even if the worker is blocked in a network read.
+#[derive(Default)]
+pub struct DownloadControl {
+    cancelled: AtomicBool,
+    partial: Mutex<Option<tempfile::TempPath>>,
+}
+
+impl DownloadControl {
+    /// Cancel this transfer and release its temporary name, never the destination.
+    pub fn cancel(&self) {
+        self.cancelled.store(true, Ordering::Release);
+        let partial = lock_or_recover(&self.partial).take();
+        drop(partial);
+    }
+
+    /// Whether the user or the owning window has cancelled the transfer.
+    #[must_use]
+    pub fn is_cancelled(&self) -> bool {
+        self.cancelled.load(Ordering::Acquire)
+    }
+
+    fn stage(
+        &self,
+        path: tempfile::TempPath,
+        write: impl FnOnce() -> Result<(), DownloadError>,
+    ) -> Result<tempfile::TempPath, DownloadError> {
+        {
+            let mut slot = lock_or_recover(&self.partial);
+            if self.is_cancelled() {
+                return Err(DownloadError::Cancelled);
+            }
+            if slot.is_some() {
+                return Err(DownloadError::Storage);
+            }
+            *slot = Some(path);
+        }
+        // Never hold the lock across I/O or progress callbacks.
+        let result = write();
+        let path = lock_or_recover(&self.partial)
+            .take()
+            .ok_or(DownloadError::Cancelled)?;
+        result?;
+        Ok(path)
+    }
+}
+
+impl ReleasePackage {
+    /// Streams a package into an existing directory. An identical existing file
+    /// can be reused after verification. Different files are never overwritten.
+    /// The callback receives the bytes processed, and returns false to cancel.
+    /// Run this on a worker. No login, proxy, cookies or editor state are used.
+    ///
+    /// # Errors
+    /// Returns a bounded, URL-free error on failure or cancellation.
+    pub fn download_to(
+        &self,
+        directory: &Path,
+        progress: impl FnMut(u64) -> bool,
+    ) -> Result<PathBuf, DownloadError> {
+        self.download_cancellable(directory, &DownloadControl::default(), progress)
+    }
+
+    /// Download with an externally cancellable staging file. Use a separate
+    /// [`DownloadControl`] per transfer and cancel it before the window exits.
+    ///
+    /// # Errors
+    /// As for [`Self::download_to`], including cancellation by the owner.
+    pub fn download_cancellable(
+        &self,
+        directory: &Path,
+        control: &DownloadControl,
+        progress: impl FnMut(u64) -> bool,
+    ) -> Result<PathBuf, DownloadError> {
+        self.save_with(directory, control, progress, || {
+            let response = fetch_package(&self.url)?;
+            Ok(response.into_body().into_reader())
         })
-        .to_string()
     }
 
-    #[test]
-    fn only_a_newer_stable_release_is_an_update() {
-        let newer = evaluate(
-            "0.1.0",
-            &release(
-                "v0.2.0",
-                "https://github.com/isitlive/pica/releases/tag/v0.2.0",
-            ),
-        )
-        .expect("newer release");
-        assert!(newer.is_update_available());
-        assert_eq!(newer.latest, Version::new(0, 2, 0));
+    fn save_with<R: Read>(
+        &self,
+        directory: &Path,
+        control: &DownloadControl,
+        mut progress: impl FnMut(u64) -> bool,
+        fetch: impl FnOnce() -> Result<R, DownloadError>,
+    ) -> Result<PathBuf, DownloadError> {
+        let mut progress = |bytes| !control.is_cancelled() && progress(bytes);
+        if !progress(0) {
+            return Err(DownloadError::Cancelled);
+        }
+        let destination = directory.join(&self.name);
+        if self.existing(&destination, &mut progress)? {
+            return Ok(destination);
+        }
 
-        for current in ["0.2.0", "0.3.0"] {
-            let check = evaluate(
-                current,
-                &release(
-                    "v0.2.0",
-                    "https://github.com/isitlive/pica/releases/tag/v0.2.0",
-                ),
-            )
-            .expect("same or older release");
-            assert!(!check.is_update_available());
+        let tmp = tempfile::Builder::new()
+            .prefix(".pica-")
+            .suffix(".part")
+            .tempfile_in(directory)
+            .map_err(|_| DownloadError::Storage)?;
+        let (mut file, path) = tmp.into_parts();
+        let path = control.stage(path, || {
+            let body = fetch()?;
+            self.verify(body, &mut file, &mut progress)?;
+            file.sync_all().map_err(|_| DownloadError::Storage)
+        })?;
+        drop(file);
+        mark_internet_origin(&path).map_err(|_| DownloadError::Storage)?;
+        if !progress(self.bytes) {
+            return Err(DownloadError::Cancelled);
+        }
+        path.persist_noclobber(&destination).map_err(|err| {
+            if err.error.kind() == io::ErrorKind::AlreadyExists {
+                DownloadError::Conflict
+            } else {
+                DownloadError::Storage
+            }
+        })?;
+        Ok(destination)
+    }
+
+    /// Rechecks an already downloaded package locally before a user-requested
+    /// handoff to the OS. Run on a worker, as this reads the whole file.
+    ///
+    /// # Errors
+    /// Rejects missing files, unexpected filenames, symlinks, and changed bytes.
+    pub fn verify_download(&self, path: &Path) -> Result<(), DownloadError> {
+        if path.file_name() != Some(self.name.as_ref()) || !self.existing(path, |_| true)? {
+            return Err(DownloadError::Integrity);
+        }
+        Ok(())
+    }
+
+    fn existing(
+        &self,
+        path: &Path,
+        progress: impl FnMut(u64) -> bool,
+    ) -> Result<bool, DownloadError> {
+        match fs::symlink_metadata(path) {
+            Ok(meta) if meta.is_file() && meta.len() == self.bytes => {
+                let file = File::open(path).map_err(|_| DownloadError::Storage)?;
+                self.verify(file, io::sink(), progress)
+                    .map_err(|error| match error {
+                        DownloadError::Cancelled => error,
+                        _ => DownloadError::Conflict,
+                    })?;
+                Ok(true)
+            }
+            Ok(_) => Err(DownloadError::Conflict),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(false),
+            Err(_) => Err(DownloadError::Storage),
         }
     }
 
-    #[test]
-    fn drafts_prereleases_and_malformed_versions_are_not_stable_updates() {
-        let url = "https://github.com/isitlive/pica/releases/tag/v0.2.0";
-        for flag in ["draft", "prerelease"] {
-            let json =
-                format!("{{\"tag_name\":\"v0.2.0\",\"html_url\":\"{url}\",\"{flag}\":true}}");
-            assert!(matches!(
-                evaluate("0.1.0", &json),
-                Err(UpdateError::InvalidMetadata(_))
-            ));
+    fn verify(
+        &self,
+        mut source: impl Read,
+        mut target: impl Write,
+        mut progress: impl FnMut(u64) -> bool,
+    ) -> Result<(), DownloadError> {
+        let mut buffer = vec![0; BLOCK_BYTES];
+        let mut digest = Sha256::new();
+        let mut total = 0;
+        loop {
+            if !progress(total) {
+                return Err(DownloadError::Cancelled);
+            }
+            let n = source
+                .read(&mut buffer)
+                .map_err(|_| DownloadError::Network)?;
+            if n == 0 {
+                break;
+            }
+            total += n as u64;
+            if total > self.bytes {
+                return Err(DownloadError::Integrity);
+            }
+            digest.update(&buffer[..n]);
+            target
+                .write_all(&buffer[..n])
+                .map_err(|_| DownloadError::Storage)?;
         }
-        for (current, tag) in [
-            ("not-a-version", "v0.2.0"),
-            ("0.1.0", "latest"),
-            ("0.1.0", "v0.2.0-beta.1"),
-        ] {
-            assert!(matches!(
-                evaluate(current, &release(tag, url)),
-                Err(UpdateError::InvalidMetadata(_))
-            ));
+        let actual: [u8; 32] = digest.finalize().into();
+        if total != self.bytes || actual != self.digest {
+            return Err(DownloadError::Integrity);
+        }
+        Ok(())
+    }
+}
+
+fn fetch_package(url: &str) -> Result<Response<ureq::Body>, DownloadError> {
+    let agent = ureq::Agent::new_with_config(
+        ureq::Agent::config_builder()
+            .timeout_global(Some(Duration::from_secs(15 * 60)))
+            .timeout_connect(Some(Duration::from_secs(10)))
+            .timeout_recv_response(Some(Duration::from_secs(20)))
+            .http_status_as_error(false)
+            .https_only(true)
+            .max_redirects(0)
+            .user_agent(RELEASE_USER_AGENT)
+            .proxy(None)
+            .build(),
+    );
+    fetch_with(&agent, url)
+}
+
+fn fetch_with(agent: &ureq::Agent, url: &str) -> Result<Response<ureq::Body>, DownloadError> {
+    let get = |url: &str| {
+        agent
+            .get(url)
+            .header("Accept", "application/octet-stream")
+            .header("Accept-Encoding", "identity")
+            .call()
+            .map_err(|_| DownloadError::Network)
+    };
+    let mut response = get(url)?;
+    if matches!(response.status().as_u16(), 301 | 302 | 303 | 307 | 308) {
+        // GitHub returns a short-lived signed URL. Never log it, send credentials
+        // to it, or follow further redirects.
+        let location = response
+            .headers()
+            .get("location")
+            .and_then(|value| value.to_str().ok())
+            .filter(|location| allowed_asset_url(location))
+            .ok_or(DownloadError::Redirect)?;
+        response = get(location)?;
+    }
+    match response.status().as_u16() {
+        200 => Ok(response),
+        300..=399 => Err(DownloadError::Redirect),
+        _ => Err(DownloadError::Network),
+    }
+}
+
+fn allowed_asset_url(location: &str) -> bool {
+    !location.contains(['#', '\\'])
+        && location.parse::<Uri>().is_ok_and(|uri| {
+            uri.scheme_str() == Some("https")
+                && uri
+                    .authority()
+                    .is_some_and(|authority| authority.as_str() == ASSET_HOST)
+                && uri.path().starts_with("/github-production-release-asset/")
+        })
+}
+
+// Keep Windows Mark-of-the-Web on downloaded installers. On macOS, Pica builds
+// use ad-hoc signing (not Apple notarized) while already enforcing strict HTTPS
+// host allowlisting and exact SHA-256 digest verification above, so we avoid
+// stamping an artificial browser `com.apple.quarantine` xattr that would cause
+// Gatekeeper to falsely report a verified in-app update as "damaged".
+#[cfg(target_os = "windows")]
+fn mark_internet_origin(path: &Path) -> io::Result<()> {
+    let mut zone = path.as_os_str().to_owned();
+    zone.push(":Zone.Identifier");
+    fs::write(zone, b"[ZoneTransfer]\r\nZoneId=3\r\n")
+}
+
+#[cfg(not(target_os = "windows"))]
+fn mark_internet_origin(_: &Path) -> io::Result<()> {
+    Ok(())
+}
+
+// ── package.rs ─────────────────────────────────────────────────────────────────
+// Keep installer identity local. A release cannot supply a path or choose
+// another architecture, a different package type, or an unrelated repository.
+
+/// An installed copy should be upgraded by its original installation method.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PackageKind {
+    /// A macOS disk image containing Pica.app.
+    MacDmg,
+    /// An in-place, per-user Windows setup program.
+    WindowsMsi,
+    /// A Windows archive for a portable installation.
+    WindowsZip,
+    /// A Debian package managed by the system.
+    Debian,
+    /// A Linux user installation or unpacked portable copy.
+    LinuxTar,
+}
+
+impl PackageKind {
+    /// Formats the user can hand to the operating system for installation.
+    /// Portable archives are only revealed in the file manager.
+    #[must_use]
+    pub const fn is_installer(self) -> bool {
+        matches!(self, Self::MacDmg | Self::WindowsMsi | Self::Debian)
+    }
+}
+
+/// A package authenticated by the metadata from Pica's GitHub release.
+/// All fields are private so the downloader never accepts an arbitrary URL.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ReleasePackage {
+    kind: PackageKind,
+    name: String,
+    url: String,
+    bytes: u64,
+    digest: [u8; 32],
+}
+
+impl ReleasePackage {
+    /// Installation instructions depend on the package format.
+    #[must_use]
+    pub const fn kind(&self) -> PackageKind {
+        self.kind
+    }
+
+    /// A locally generated filename with no directory components.
+    #[must_use]
+    pub fn file_name(&self) -> &str {
+        &self.name
+    }
+
+    /// Exact size declared by GitHub.
+    #[must_use]
+    pub const fn size(&self) -> u64 {
+        self.bytes
+    }
+}
+
+#[derive(Deserialize)]
+struct Asset {
+    name: String,
+    #[serde(default)]
+    browser_download_url: String,
+    #[serde(default)]
+    state: String,
+    #[serde(default)]
+    digest: Option<String>,
+    #[serde(default)]
+    size: u64,
+}
+
+const MAX_PACKAGE_BYTES: u64 = 512 * 1024 * 1024;
+
+#[derive(Clone, Copy)]
+struct Target {
+    kind: PackageKind,
+    arch: &'static str,
+}
+
+fn native_target() -> Option<Target> {
+    // Only the installer and the .deb ship a marker next to the executable.
+    // This also works for custom install directories and symlinked launchers.
+    let installed = std::env::current_exe().is_ok_and(|exe| {
+        exe.with_file_name("pica-installed").is_file()
+            || std::fs::canonicalize(&exe)
+                .is_ok_and(|canon| canon.with_file_name("pica-installed").is_file())
+    });
+    target_for(std::env::consts::OS, std::env::consts::ARCH, installed)
+}
+
+fn target_for(os: &str, arch: &str, installed: bool) -> Option<Target> {
+    use PackageKind::{Debian, LinuxTar, MacDmg, WindowsMsi, WindowsZip};
+    let (kind, arch) = match (os, arch, installed) {
+        ("macos", "aarch64", _) => (MacDmg, "arm64"),
+        ("macos", "x86_64", _) => (MacDmg, "x86_64"),
+        ("windows", "x86_64", true) => (WindowsMsi, "x86_64"),
+        ("windows", "x86_64", false) => (WindowsZip, "x86_64"),
+        ("linux", "x86_64", true) => (Debian, "amd64"),
+        ("linux", "x86_64", false) => (LinuxTar, "x86_64"),
+        ("linux", "aarch64", false) => (LinuxTar, "aarch64"),
+        _ => return None,
+    };
+    Some(Target { kind, arch })
+}
+
+impl Target {
+    fn name(self, version: &Version) -> String {
+        let arch = self.arch;
+        match self.kind {
+            PackageKind::MacDmg => format!("Pica-{version}-{arch}.dmg"),
+            PackageKind::WindowsMsi => format!("Pica-{version}-windows-{arch}.msi"),
+            PackageKind::WindowsZip => format!("Pica-{version}-windows-{arch}.zip"),
+            PackageKind::Debian => format!("Pica-{version}-linux-{arch}.deb"),
+            PackageKind::LinuxTar => format!("Pica-{version}-linux-{arch}.tar.gz"),
         }
     }
 
-    #[test]
-    fn release_links_cannot_leave_the_repository_or_inject_controls() {
-        for url in [
-            "https://github.com.example.com/isitlive/pica/releases/tag/v2",
-            "https://github.com/isitlive/other/releases/tag/v2",
-            "http://github.com/isitlive/pica/releases/tag/v2",
-            "https://github.com/isitlive/pica/releases/",
-            "https://github.com/isitlive/pica/releases/tag/v2\nhttps://evil.example",
-            "https://github.com/isitlive/pica/releases/tag/v9.9.9",
-        ] {
-            assert!(
-                matches!(
-                    evaluate("0.1.0", &release("v0.2.0", url)),
-                    Err(UpdateError::InvalidMetadata(_))
-                ),
-                "{url}"
-            );
+    fn select(self, version: &Version, tag: &str, assets: &[Asset]) -> Option<ReleasePackage> {
+        let name = self.name(version);
+        let url = format!("{RELEASES_URL}/download/{tag}/{name}");
+        let mut matching = assets.iter().filter(|asset| asset.name == name);
+        let asset = matching.next()?;
+        if matching.next().is_some()
+            || asset.state != "uploaded"
+            || asset.browser_download_url != url
+            || !(1..=MAX_PACKAGE_BYTES).contains(&asset.size)
+        {
+            return None;
         }
+        let digest = parse_digest(asset.digest.as_deref()?)?;
+        Some(ReleasePackage {
+            kind: self.kind,
+            name,
+            bytes: asset.size,
+            digest,
+            url,
+        })
     }
+}
 
-    #[test]
-    fn malformed_json_is_an_error_without_echoing_its_contents() {
-        let error = evaluate("0.1.0", "secret response body").expect_err("invalid JSON");
-        assert!(matches!(error, UpdateError::InvalidMetadata(_)));
-        assert!(!error.to_string().contains("secret response body"));
+fn parse_digest(value: &str) -> Option<[u8; 32]> {
+    let hex = value.strip_prefix("sha256:")?;
+    if hex.len() != 64 || !hex.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+        return None;
     }
-
-    #[test]
-    fn http_rate_limits_and_redirects_are_not_followed() {
-        let server = Server::start(vec![
-            Canned::bytes(302, b"not a release".to_vec()).with_header("Location", "/redirected"),
-            Canned::bytes(429, b"not a release".to_vec()),
-        ])
-        .expect("start loopback server");
-        let endpoint = format!("{}/release", server.base());
-        for status in [302, 429] {
-            assert!(matches!(
-                fetch_latest_from(&endpoint),
-                Err(UpdateError::HttpStatus(returned)) if returned == status
-            ));
-        }
-        assert_eq!(server.seen().len(), 2);
-        assert_eq!(
-            server.seen()[0].header("user-agent"),
-            Some(RELEASE_USER_AGENT)
-        );
+    let mut digest = [0; 32];
+    for (index, byte) in digest.iter_mut().enumerate() {
+        let start = index * 2;
+        *byte = u8::from_str_radix(hex.get(start..start + 2)?, 16).ok()?;
     }
-
-    #[test]
-    fn responses_stop_at_the_fixed_size_limit() {
-        let server = Server::start(vec![
-            Canned::bytes(200, vec![b' '; MAX_RESPONSE_BYTES as usize]),
-            Canned::bytes(200, vec![b' '; MAX_RESPONSE_BYTES as usize + 1]),
-        ])
-        .expect("start loopback server");
-        let endpoint = format!("{}/release", server.base());
-        assert_eq!(
-            fetch_latest_from(&endpoint).unwrap().len() as u64,
-            MAX_RESPONSE_BYTES
-        );
-        assert!(matches!(
-            fetch_latest_from(&endpoint),
-            Err(UpdateError::ResponseTooLarge)
-        ));
-    }
-
-    #[test]
-    fn non_utf8_bodies_are_invalid_metadata() {
-        let server =
-            Server::start(vec![Canned::bytes(200, vec![0xff])]).expect("start loopback server");
-        let endpoint = format!("{}/release", server.base());
-        assert!(matches!(
-            fetch_latest_from(&endpoint),
-            Err(UpdateError::InvalidMetadata(_))
-        ));
-    }
-
-    #[test]
-    fn an_offline_endpoint_is_a_transport_error() {
-        let port = closed_port().expect("reserve local address");
-        let endpoint = format!("http://127.0.0.1:{port}/release");
-        assert!(matches!(
-            fetch_latest_from(&endpoint),
-            Err(UpdateError::Transport(_))
-        ));
-    }
+    Some(digest)
 }

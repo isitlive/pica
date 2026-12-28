@@ -6,16 +6,6 @@
 //! are persistent `SumTree`s, so splicing that changed range costs
 //! `O(log N + M)` instead of rebuilding every top-level array.
 
-mod lineage;
-mod spans;
-
-use std::ops::Range;
-use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
-
-use pica_buffer::sum_tree::{Dimension, SumTree};
-use pica_buffer::{Bias, BufferOffset, InputEdit, TextSource};
-
 use crate::block::{Resume, SyncProbe, TopBlock, parse_blocks};
 use crate::diagnostics::{DiagnosticCache, DiagnosticCacheStats};
 use crate::dialect::DialectFlags;
@@ -27,6 +17,15 @@ use crate::inline::{InlineCache, InlineCacheStats, parse_inline_snapshot};
 use crate::red::RedNode;
 use crate::refs::{BlockReferences, ReferenceIndex, ReferenceSnapshot};
 use crate::syntax_kind::{SyntaxKind, TokenKind};
+use pica_buffer::sum_tree::{Dimension, SumTree};
+use pica_buffer::{Bias, BufferOffset, InputEdit, TextSource};
+use std::ops::Range;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
+
+#[cfg(test)]
+#[path = "tree_tests.rs"]
+mod tests;
 
 /// The source of reference epochs. Every new epoch comes from this one
 /// process-wide counter, so two trees that hold different reference indexes
@@ -703,5 +702,121 @@ fn splice_unclean_blocks(
     Arc::from(out)
 }
 
-#[cfg(test)]
-mod tests;
+// ── lineage.rs ─────────────────────────────────────────────────────────────────
+// Recent edit ancestry for incremental consumers. Does not retain old trees.
+
+impl SyntaxTree {
+    /// Identifies this tree for [`changed_blocks_since`](Self::changed_blocks_since).
+    #[must_use]
+    pub fn id(&self) -> SyntaxId {
+        self.id
+    }
+
+    /// The top-level blocks that differ between the tree `older` identifies
+    /// and this one, composed from the reparses in between; `None` when
+    /// `older` is not among this tree's recent ancestors. Blocks outside the
+    /// returned ranges are the same green nodes. O(depth), independent of the
+    /// document size.
+    #[must_use]
+    pub fn changed_blocks_since(&self, older: SyntaxId) -> Option<BlockChange> {
+        if self.id == older {
+            return Some(BlockChange {
+                old: 0..0,
+                new: 0..0,
+            });
+        }
+        let mut composed: Option<BlockChange> = None;
+        for step in self.lineage.iter() {
+            let change = match &composed {
+                Some(later) => step.change.then(later),
+                None => step.change.clone(),
+            };
+            if step.from == older {
+                return Some(change);
+            }
+            composed = Some(change);
+        }
+        None
+    }
+
+    /// Returns the byte hull of all edits since the recent ancestor
+    /// identified by `older`. Unchanged bytes before and after the hull
+    /// are identical even if the containing block was reparsed.
+    ///
+    /// Returns `None` when a full parse interrupted the lineage, the id
+    /// belongs to a different branch, or the edits aged out.
+    #[must_use]
+    pub fn changed_bytes_since(&self, older: SyntaxId) -> Option<InputEdit> {
+        if self.id == older {
+            return Some(InputEdit {
+                start: BufferOffset::ZERO,
+                old_end: BufferOffset::ZERO,
+                new_end: BufferOffset::ZERO,
+            });
+        }
+        let mut composed = None;
+        for step in self.lineage.iter() {
+            let edit = step.edit?;
+            let hull = composed.map_or(edit, |later| edit.then(later));
+            if step.from == older {
+                return Some(hull);
+            }
+            composed = Some(hull);
+        }
+        None
+    }
+}
+
+// ── spans.rs ─────────────────────────────────────────────────────────────────
+// Top-level block positions without constructing or expanding red nodes.
+
+impl SyntaxTree {
+    /// Returns the byte range of the top-level block at `index`.
+    #[must_use]
+    pub fn top_level_range(&self, index: usize) -> Option<Range<BufferOffset>> {
+        let mut cursor = self.blocks.cursor();
+        cursor.seek(&BlockIndex(index), Bias::Right);
+        let len = cursor.item()?.child.text_len() as usize;
+        let start = cursor.start().text_len as usize;
+        Some(BufferOffset::new(start)..BufferOffset::new(start + len))
+    }
+
+    /// Returns the index of the top-level block containing `offset`; the end
+    /// of the document belongs to the last block.
+    #[must_use]
+    pub fn top_level_index_at(&self, offset: BufferOffset) -> Option<usize> {
+        if self.top_level_count() == 0 || offset.get() > self.green.text_len() as usize {
+            return None;
+        }
+        if offset.get() == self.green.text_len() as usize {
+            return self.top_level_count().checked_sub(1);
+        }
+        self.index_at(offset.get())
+    }
+
+    /// The syntax kind at `index`, without constructing a red node.
+    #[must_use]
+    pub fn top_level_kind(&self, index: usize) -> Option<SyntaxKind> {
+        self.child(index).map(|node| node.kind())
+    }
+
+    /// Walks the top-level blocks from `index` in source order. A single cursor
+    /// seek positions both the block and its absolute byte offset. Traversing
+    /// the remaining blocks neither populates the expansion cache nor retains
+    /// a red node for each paragraph.
+    pub fn top_level_spans_from(
+        &self,
+        index: usize,
+    ) -> impl Iterator<Item = (SyntaxKind, Range<BufferOffset>)> + '_ {
+        let mut cursor = self.blocks.cursor();
+        cursor.seek(&BlockIndex(index), Bias::Right);
+        std::iter::from_fn(move || {
+            let child = &cursor.item()?.child;
+            let start = BufferOffset::new(cursor.start().text_len as usize);
+            let span = start..start + child.text_len() as usize;
+            let kind = child.as_node()?.kind();
+            cursor.next();
+            Some((kind, span))
+        })
+    }
+}
