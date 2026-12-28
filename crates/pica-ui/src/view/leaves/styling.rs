@@ -24,7 +24,7 @@ pub(crate) enum CaretDisplay {
         onscreen: Rc<Cell<bool>>,
         upstream_right_dx: Option<f32>,
         modality: CaretModality,
-        show_caret_badges: bool,
+        badge_scale: Option<rune::Live<f32>>,
     },
 }
 
@@ -49,15 +49,16 @@ impl CaretDisplay {
                 .caret_affinity
                 .filter(|a| a.affinity == crate::state::CaretAffinity::Upstream)
                 .map(|a| a.upstream_right_dx);
-            let show_caret_badges = window.ime_indicator_visible(window.sub.last_clock_secs)
-                && !ime_uses_corner(window, theme);
+            let badge_scale = (window.ime_indicator_visible(window.sub.last_clock_secs)
+                && !ime_uses_corner(window, theme))
+            .then(|| window.ime_badge_scale.clone());
             Self::Visible {
                 blink_on,
                 live_fill: window.caret_fill.clone(),
                 onscreen: Rc::clone(&window.caret_onscreen),
                 upstream_right_dx,
                 modality,
-                show_caret_badges,
+                badge_scale,
             }
         } else {
             Self::Hidden
@@ -65,8 +66,7 @@ impl CaretDisplay {
     }
 }
 
-/// An 11pt tag fits the default 10pt leading with the caret's shoulder and
-/// glyph side bearings. Tighter lines use the existing non-interactive corner.
+/// Leave a little overlap above the line, with a corner fallback for very tight type.
 fn ime_uses_corner(window: &crate::state::WindowState, theme: WorkbenchTheme) -> bool {
     theme.body.line_px() - theme.body.size < 10.0
         || window
@@ -92,7 +92,7 @@ pub(crate) fn editor_ime_corner_badge(
     }
     let modality = window.caret_modality();
     let label = modality.status_label();
-    let (bg, fg, _) = modality_colors(modality, theme);
+    let (bg, fg) = modality_colors(theme);
     Some(
         row()
             .key(EDITOR_IME_CORNER_KEY)
@@ -103,7 +103,8 @@ pub(crate) fn editor_ime_corner_badge(
             .max_w((pane_width - 28.0).max(0.0))
             .px(7.0)
             .py(3.0)
-            .radius(5.0)
+            .radius(7.0)
+            .shadow(1.0, 3.0, Color::BLACK.alpha(0.12))
             .fill(bg)
             .outline(1.0, 0.0, theme.rule.alpha(0.5))
             .pin(None, None, Some(18.0), Some(14.0))
@@ -118,24 +119,16 @@ pub(crate) fn editor_ime_corner_badge(
     )
 }
 
-/// Background, text and inset edge. Direct input has an outlined key,
-/// native input a solid face. Both carry a readable language label.
-fn modality_colors(modality: CaretModality, theme: WorkbenchTheme) -> (Color, Color, Color) {
-    if modality.is_caps_lock() || modality.is_shift_or_upper_preedit() {
-        (theme.strong, theme.paper, Color::TRANSPARENT)
-    } else if modality.is_cjk() || modality.composing {
-        (
-            theme.accent,
-            if theme.dark {
-                theme.sunken
-            } else {
-                Color::WHITE
-            },
-            Color::TRANSPARENT,
-        )
-    } else {
-        (theme.sunken, theme.ink, theme.muted.alpha(0.55))
-    }
+/// One surface for all languages. The character carries the meaning.
+fn modality_colors(theme: WorkbenchTheme) -> (Color, Color) {
+    (
+        theme.accent,
+        if theme.dark {
+            theme.sunken
+        } else {
+            Color::WHITE
+        },
+    )
 }
 
 /// The zero-advance slot keeps both the caret and its language badge out of line layout.
@@ -148,7 +141,7 @@ pub(crate) fn caret_slot(
     live_fill: &rune::Live<Color>,
     onscreen: Rc<Cell<bool>>,
     modality: CaretModality,
-    show_caret_badges: bool,
+    badge_scale: Option<rune::Live<f32>>,
 ) -> (InlineBox, El) {
     caret_slot_with_offset(
         theme,
@@ -158,7 +151,7 @@ pub(crate) fn caret_slot(
         onscreen,
         [0.0, 0.0],
         modality,
-        show_caret_badges,
+        badge_scale,
     )
 }
 
@@ -171,7 +164,7 @@ pub(super) fn caret_slot_with_offset(
     onscreen: Rc<Cell<bool>>,
     offset_xy: [f32; 2],
     modality: CaretModality,
-    show_caret_badges: bool,
+    badge_scale: Option<rune::Live<f32>>,
 ) -> (InlineBox, El) {
     // Extending the shaft above the em pushes the cap into the preceding line.
     let slot_h = font.size.max(1.0);
@@ -198,35 +191,66 @@ pub(super) fn caret_slot_with_offset(
         .ime_cursor()
         .a11y_hidden();
 
-    if !show_caret_badges {
-        let wrapper = el()
-            .key("editor-caret-slot")
-            .no_scroll_anchor()
-            .motion(rune::Spring::NONE)
-            .size(0.0, slot_h)
-            .child(bar)
-            .a11y_hidden();
-        return (slot, wrapper);
+    let mut wrapper = el()
+        .key("editor-caret-slot")
+        .no_scroll_anchor()
+        .motion(rune::Spring::NONE)
+        .size(0.0, slot_h)
+        .child(bar)
+        .a11y_hidden();
+    if let Some(scale) = badge_scale {
+        // Keep the caret's lifetime, but draw outside clipping ancestors such
+        // as table cells. Never move the badge away from an offscreen caret.
+        wrapper = wrapper.portal(
+            EDITOR_CARET_MODALITY,
+            floating_badge(theme, modality, scale),
+        );
     }
+    (slot, wrapper)
+}
 
+fn floating_badge(
+    theme: WorkbenchTheme,
+    modality: CaretModality,
+    badge_scale: rune::Live<f32>,
+) -> El {
     let (badge_w, badge_h) = modality.above_badge_size();
-    let badge_x = offset_xy[0] - (badge_w - caret_w) * 0.5;
-    let badge_y = offset_xy[1] - badge_h + 1.0;
-    let badge = if let Some(badge_label) = modality.tag_label() {
-        let (badge_fill, badge_ink, frame) = modality_colors(modality, theme);
-        let badge_font = TextStyle::new(11.0, 500.0).lh(10.0);
-        row()
-            .key(EDITOR_CARET_MODALITY)
-            .label(modality.status_label())
-            .no_scroll_anchor()
-            .motion(rune::Spring::NONE)
-            .size(badge_w, badge_h)
-            .pin(Some(badge_x), Some(badge_y), None, None)
+    let label = modality.tag_label();
+    let gap = if label.is_some() { 1.5 } else { 0.0 };
+    let badge = row()
+        .key(EDITOR_CARET_MODALITY)
+        .label(modality.status_label())
+        .no_scroll_anchor()
+        .inert()
+        .a11y_hidden()
+        .motion(rune::Spring::NONE)
+        .size(badge_w, badge_h)
+        .anchored(EDITOR_CARET, rune::Side::Top, rune::Align::Center, gap)
+        .anchored_flip(false)
+        .anchored_shift(false);
+    if let Some(badge_label) = label {
+        let (badge_fill, badge_ink) = modality_colors(theme);
+        let badge_font = TextStyle::new(13.0, 650.0).lh(15.0);
+        badge
+            .origin(0.5, 1.0)
+            .live_scale(
+                badge_scale
+                    .smooth(rune::Spring::new(0.22, 0.04))
+                    .rest(rune::Spring::new(0.25, 0.0)),
+            )
             .center()
             .pt(1.0)
-            .radius(2.5)
+            .radius(5.0)
             .fill(badge_fill)
-            .outline(1.0, -1.0, frame)
+            .shadow(1.0, 3.0, Color::BLACK.alpha(0.18))
+            .outline(1.0, 0.0, theme.paper.alpha(0.86))
+            .child(
+                el().size(5.0, 5.0)
+                    .pin(Some(badge_w * 0.5 - 2.5), None, None, Some(-1.25))
+                    .radius(1.0)
+                    .rotate(std::f32::consts::FRAC_PI_4)
+                    .fill(badge_fill),
+            )
             .child(
                 text(badge_label)
                     .font(badge_font)
@@ -234,28 +258,9 @@ pub(super) fn caret_slot_with_offset(
                     .single_line()
                     .a11y_hidden(),
             )
-            .a11y_hidden()
     } else {
-        el().key(EDITOR_CARET_MODALITY)
-            .label(modality.status_label())
-            .no_scroll_anchor()
-            .motion(rune::Spring::NONE)
-            .size(badge_w, badge_h)
-            .pin(Some(badge_x), Some(badge_y), None, None)
-            .radius(badge_h * 0.5)
-            .fill(theme.accent)
-            .a11y_hidden()
-    };
-
-    let wrapper = el()
-        .key("editor-caret-slot")
-        .no_scroll_anchor()
-        .motion(rune::Spring::NONE)
-        .size(0.0, slot_h)
-        .child(bar)
-        .child(badge)
-        .a11y_hidden();
-    (slot, wrapper)
+        badge.radius(badge_h * 0.5).fill(theme.accent)
+    }
 }
 
 pub(crate) fn leaf_font(

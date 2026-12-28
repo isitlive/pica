@@ -230,12 +230,15 @@ pub(crate) struct WindowState {
     /// consecutive `Up`/`Down` presses so key repeats never race or drop.
     pub(crate) visual_motion_queue: crate::editor_motion::VisualMotionQueue,
     pub(super) composition: Option<Composition>,
-    /// Observed keyboard / IME modality (`En` / `中` / `A` / composing) for the caret.
+    /// Observed input language, engine, and keyboard modifiers.
     pub(crate) input_modality: crate::input_modality::InputModalityTracker,
     /// Last input mode without preedit, used to arm the switch indicator.
     pub(crate) last_observed_modality: Option<crate::input_modality::CaretModality>,
     /// Rune clock deadline until which `ImeIndicatorMode::OnSwitch` remains visible (#582).
     pub(crate) ime_indicator_visible_until: Option<f64>,
+    /// Animate just the floating badge, independently of the text and caret blink.
+    pub(crate) ime_badge_scale: rune::Live<f32>,
+    ime_badge_switched_at: Option<f64>,
     /// Set when Pica cancels an active IME composition internally (blur, tab/split switch, Esc)
     /// so a stale `Ime::Commit` flushed later by Rune's `AppComposition` is ignored once.
     pub(crate) ime_cancelled_waiting_reset: bool,
@@ -441,6 +444,8 @@ impl WindowState {
             input_modality: crate::input_modality::InputModalityTracker::new(),
             last_observed_modality: None,
             ime_indicator_visible_until: None,
+            ime_badge_scale: rune::Live::new(1.0),
+            ime_badge_switched_at: None,
             ime_cancelled_waiting_reset: false,
             next_window: 1,
             search_host: SearchHost::new(),
@@ -570,6 +575,13 @@ impl WindowState {
         }
     }
 
+    /// The first keystroke releases the badge from its current scale.
+    pub(crate) fn release_ime_badge(&mut self) {
+        if self.ime_badge_switched_at.take().is_some() {
+            self.ime_badge_scale.set(1.0);
+        }
+    }
+
     /// Tracks input source, language and case transitions for `ImeIndicatorMode::OnSwitch` (~2.5s window)
     /// and schedules wakeups for clean auto-hide (#582).
     pub(crate) fn sync_ime_indicator_transient(
@@ -582,18 +594,49 @@ impl WindowState {
         // confirming a previously inferred mode is meaningful to the user.
         let sig = self.input_modality.modality(None);
         let mut changed = false;
-        match self.last_observed_modality {
-            Some(prev) if prev != sig => {
-                self.last_observed_modality = Some(sig);
-                if self.window_focused && self.editor_focused {
-                    self.ime_indicator_visible_until = Some(now + ON_SWITCH_VISIBLE_SECS);
-                    changed = true;
+        if let Some(prev) = self.last_observed_modality.replace(sig)
+            && prev != sig
+            && self.window_focused
+            && self.editor_focused
+        {
+            let editor = &self.settings_panel.applied_settings().editor;
+            if editor.ime_indicator_mode == pica_settings::ImeIndicatorMode::OnSwitch {
+                self.ime_indicator_visible_until = Some(now + ON_SWITCH_VISIBLE_SECS);
+            }
+            if prev.language != sig.language || prev.method != sig.method {
+                if !sig.inferred
+                    && sig.language != crate::input_modality::InputLanguage::Unknown
+                    && self.composition.is_none()
+                    && !self.system_reduced_motion.get()
+                    && editor.ime_indicator_mode != pica_settings::ImeIndicatorMode::Off
+                    && editor.ime_indicator_position == pica_settings::ImeIndicatorPosition::Caret
+                {
+                    self.ime_badge_switched_at = Some(now);
+                } else {
+                    self.release_ime_badge();
                 }
             }
-            None => {
-                self.last_observed_modality = Some(sig);
+            changed = true;
+        }
+        let mut tx = tx;
+        if let Some(start) = self.ime_badge_switched_at {
+            // Allow an OnSwitch badge one frame to mount at its resting size.
+            // Rune handles interpolation without invalidating document layout.
+            let grow = start + 0.016;
+            let release = start + 0.35;
+            if now >= release
+                || !self.ime_indicator_visible(now)
+                || self.system_reduced_motion.get()
+            {
+                self.release_ime_badge();
+            } else {
+                if now >= grow {
+                    self.ime_badge_scale.set(1.62);
+                }
+                if let Some(t) = tx.as_deref_mut() {
+                    t.wake_at(if now < grow { grow } else { release });
+                }
             }
-            _ => {}
         }
         if let Some(until) = self.ime_indicator_visible_until {
             if !self.window_focused || !self.editor_focused || now >= until {

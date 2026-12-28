@@ -235,7 +235,7 @@ pub(crate) struct CaretModality {
     /// Current mode, which can be English even for a Chinese IME.
     pub(crate) language: InputLanguage,
     /// Only the last input, not the system, identified the language.
-    inferred: bool,
+    pub(crate) inferred: bool,
     /// Live case state (`Lower`, `ShiftUpper`, `CapsLock`).
     pub(crate) case: CaseState,
     /// Whether an OS IME composition (`Ime::Preedit`) is currently active.
@@ -271,9 +271,9 @@ impl CaretModality {
     pub(crate) fn tag_label(self) -> Option<String> {
         if self.composing {
             return match self.case {
-                CaseState::CapsLock => Some("A".into()),
-                CaseState::ShiftUpper => Some("⇧A".into()),
-                CaseState::Lower if self.preedit_uppercase => Some("⇧A".into()),
+                CaseState::CapsLock => Some("⇪".into()),
+                CaseState::ShiftUpper => Some("⇧".into()),
+                CaseState::Lower if self.preedit_uppercase => Some("⇧".into()),
                 CaseState::Lower => None,
             };
         }
@@ -288,7 +288,7 @@ impl CaretModality {
             tag.push('?');
         }
         match self.case {
-            CaseState::CapsLock => tag.push('A'),
+            CaseState::CapsLock => tag.push('⇪'),
             CaseState::ShiftUpper => tag.push('⇧'),
             CaseState::Lower => {}
         }
@@ -341,33 +341,22 @@ impl CaretModality {
         }
     }
 
-    /// Fit the language and optional modifier without occupying the previous line.
+    /// The key floats above the caret. Its paint scale never changes line metrics.
     #[must_use]
     pub(crate) fn above_badge_size(self) -> (f32, f32) {
         if self.composing {
-            return if self.is_caps_lock() {
-                (14.0, 11.0)
-            } else if self.is_shift_or_upper_preedit() {
-                (22.0, 11.0)
+            return if self.is_caps_lock() || self.is_shift_or_upper_preedit() {
+                (22.0, 16.0)
             } else {
                 (10.0, 3.0)
             };
         }
-        let width = if crate::i18n::current_locale() == crate::i18n::ENGLISH {
+        let width = if self.case == CaseState::Lower {
             22.0
         } else {
-            18.0
+            34.0
         };
-        let width = if self.inferred { width + 6.0 } else { width };
-        (
-            width
-                + if self.case == CaseState::Lower {
-                    0.0
-                } else {
-                    10.0
-                },
-            11.0,
-        )
+        (if self.inferred { width + 7.0 } else { width }, 16.0)
     }
 
     /// Caret vertical bar color calibrated to Pica's monochrome-ink + single-accent

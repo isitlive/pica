@@ -63,9 +63,9 @@ fn modality_tracker_models_input_methods_shift_caps_lock_and_macos_plist() {
 
     assert!(tracker.apply_os_source(&InputSource::new().with_source_id("keyboard-us")));
     assert!(tracker.sync_shift(true));
-    assert_eq!(tracker.modality(None).tag_label().as_deref(), Some("英⇧"));
+    assert_eq!(tracker.modality(None).tag_label().as_deref(), Some("A⇧"));
     assert!(tracker.sync_shift(false));
-    assert_eq!(tracker.modality(None).tag_label().as_deref(), Some("英"));
+    assert_eq!(tracker.modality(None).tag_label().as_deref(), Some("A"));
 
     // Pinyin stays visible in the status bar during composition.
     let pinyin = InputSource::new()
@@ -76,7 +76,7 @@ fn modality_tracker_models_input_methods_shift_caps_lock_and_macos_plist() {
     assert_eq!(tracker.modality(Some("nihao")).tag_label().as_deref(), None);
     assert_eq!(
         tracker.modality(Some("Nihao")).tag_label().as_deref(),
-        Some("⇧A")
+        Some("⇧")
     );
 
     // Committing text and changing case must not replace the language.
@@ -85,10 +85,10 @@ fn modality_tracker_models_input_methods_shift_caps_lock_and_macos_plist() {
     tracker.sync_shift(true);
     assert_eq!(tracker.modality(None).tag_label().as_deref(), Some("中⇧"));
     tracker.sync_modifier_state(KeyModifierState::default().with_caps_lock(true));
-    assert_eq!(tracker.modality(None).tag_label().as_deref(), Some("中A"));
+    assert_eq!(tracker.modality(None).tag_label().as_deref(), Some("中⇪"));
     assert_eq!(
         tracker.modality(Some("nihao")).tag_label().as_deref(),
-        Some("A")
+        Some("⇪")
     );
 
     // Switching the same engine to English keeps the engine name.
@@ -97,9 +97,9 @@ fn modality_tracker_models_input_methods_shift_caps_lock_and_macos_plist() {
         tracker.modality(None).status_label(),
         "英文 · 拼音 · 大写锁定"
     );
-    assert_eq!(tracker.modality(None).tag_label().as_deref(), Some("英A"));
+    assert_eq!(tracker.modality(None).tag_label().as_deref(), Some("A⇪"));
     tracker.sync_modifiers(KeyModifierState::default(), Mods::default());
-    assert_eq!(tracker.modality(None).tag_label().as_deref(), Some("英"));
+    assert_eq!(tracker.modality(None).tag_label().as_deref(), Some("A"));
 
     // Engine ID classification across macOS / Linux / Windows (16-bit LANGID & 32-bit HKL).
     assert_eq!(
@@ -155,7 +155,7 @@ fn modality_tracker_models_input_methods_shift_caps_lock_and_macos_plist() {
                 .with_conversion_mode(InputConversionMode::Alphanumeric)
         )
     );
-    assert_eq!(tracker.modality(None).tag_label().as_deref(), Some("英"));
+    assert_eq!(tracker.modality(None).tag_label().as_deref(), Some("A"));
     assert_eq!(tracker.modality(None).status_label(), "英文 · Rime");
 
     // Third-party macOS CJK IMEs (Squirrel/Rime, Sogou, WeType) declare `IsASCIICapable = true`.
@@ -265,7 +265,7 @@ fn pinyin_preedit_advances_caret_with_zero_cursor_and_renders_visible_modality_b
     );
     assert_eq!(
         caret_text_in(&rt, EDITOR_CARET_MODALITY).as_deref(),
-        Some("英")
+        Some("A")
     );
     assert_eq!(
         rt.element("status-input-modality").text.as_deref(),
@@ -330,7 +330,7 @@ fn pinyin_preedit_advances_caret_with_zero_cursor_and_renders_visible_modality_b
         "caret must keep advancing as Pinyin segments grow: nihao={x_nihao}, long={x_long}"
     );
 
-    // Step 2: Uppercase Pinyin shows readable `⇧A` above the caret.
+    // Step 2: Uppercase Pinyin shows readable `⇧` above the caret.
     rt.ime(Ime::Preedit("Pica".to_owned(), Some((4, 4)), Vec::new()));
     rt.step();
     assert_eq!(
@@ -339,7 +339,7 @@ fn pinyin_preedit_advances_caret_with_zero_cursor_and_renders_visible_modality_b
     );
     assert_eq!(
         caret_text_in(&rt, EDITOR_CARET_MODALITY).as_deref(),
-        Some("⇧A")
+        Some("⇧")
     );
     assert_above_and_centered(&rt, "composing-upper");
     // Step 3: The engine and language remain visible after committing Chinese.
@@ -419,7 +419,7 @@ fn pinyin_preedit_advances_caret_with_zero_cursor_and_renders_visible_modality_b
     );
     assert_eq!(
         caret_text_in(&rt, EDITOR_CARET_MODALITY).as_deref(),
-        Some("英")
+        Some("A")
     );
     assert_eq!(rt.element_rect(&leaf_key)[1], leaf_rect_before[1]);
 
@@ -434,7 +434,7 @@ fn pinyin_preedit_advances_caret_with_zero_cursor_and_renders_visible_modality_b
     );
     assert_eq!(
         caret_text_in(&rt, EDITOR_CARET_MODALITY).as_deref(),
-        Some("英A")
+        Some("A⇪")
     );
     assert_eq!(
         rt.element("status-input-modality").text.as_deref(),
@@ -442,8 +442,8 @@ fn pinyin_preedit_advances_caret_with_zero_cursor_and_renders_visible_modality_b
     );
     let caps_badge_rect = rt.element_rect(EDITOR_CARET_MODALITY);
     assert!(
-        (caps_badge_rect[2] - 28.0).abs() < 0.05 && (caps_badge_rect[3] - 11.0).abs() < 0.05,
-        "Caps Lock above-caret badge must expand to 28.0x11.0pt: {caps_badge_rect:?}"
+        (caps_badge_rect[2] - 34.0).abs() < 0.05 && (caps_badge_rect[3] - 16.0).abs() < 0.05,
+        "Caps Lock above-caret badge must expand to 34.0x16.0pt: {caps_badge_rect:?}"
     );
     assert_above_and_centered(&rt, "caps");
     assert!(
@@ -804,8 +804,9 @@ fn unreported_modes_do_not_latch_or_guess_a_pinyin_engine() {
         "Rime · Composing"
     );
     assert!(tracker.on_text_input("新"));
-    assert_eq!(tracker.modality(None).tag_label().as_deref(), Some("ZH?"));
+    assert_eq!(tracker.modality(None).tag_label().as_deref(), Some("中?"));
     assert!(tracker.on_text_input("q"));
+    assert_eq!(tracker.modality(None).tag_label().as_deref(), Some("A?"));
     assert_eq!(
         tracker.modality(None).status_label(),
         "Last input English · Rime"
@@ -901,7 +902,7 @@ fn ibus_candidates_are_not_a_committed_language_on_cancel() {
 }
 
 #[test]
-fn language_badge_fits_between_adjacent_text_lines() {
+fn floating_language_badge_straddles_the_gap_but_clears_the_current_line() {
     let mut rt = TestWorkbench::new()
         .unwatched()
         .with_file("lines.md", "记录沿途的声音\na你好1/")
@@ -927,12 +928,95 @@ fn language_badge_fits_between_adjacent_text_lines() {
         rt.settle();
         let badge = rt.element_rect(EDITOR_CARET_MODALITY);
         let caret = rt.element_rect(EDITOR_CARET);
+        let overlap = first[1] + first[3] - badge[1];
         assert!(
-            badge[1] >= first[1] + first[3] - 0.05,
-            "badge overlaps previous line: first={first:?}, badge={badge:?}"
+            overlap > 0.0 && overlap <= first[3] * 0.6,
+            "resting badge should touch only the lower part of the previous line: first={first:?}, badge={badge:?}"
         );
-        assert!(badge[1] + badge[3] <= caret[1] + 1.05);
+        assert!((badge[0] + badge[2] * 0.5 - caret[0] - caret[2] * 0.5).abs() < 0.5);
+        assert!(badge[1] + badge[3] <= caret[1]);
     }
+}
+
+#[test]
+fn only_reported_mode_changes_enlarge_the_badge_and_typing_releases_it() {
+    let mut rt = TestWorkbench::new()
+        .unwatched()
+        .with_file("switch.md", "")
+        .open_markdown("switch.md")
+        .live()
+        .boot_strict((900.0, 650.0), true);
+    rt.click(EDITOR_KEY);
+    let keyboard = InputSource::new().with_source_id("keyboard-us");
+    let pinyin = InputSource::new()
+        .with_source_id("pinyin")
+        .with_uses_ime(true)
+        .with_conversion_mode(InputConversionMode::Native);
+    rt.with_tx(|s, _| {
+        let w = s.windows.get_mut(crate::state::MAIN_WINDOW_KEY).unwrap();
+        w.input_modality.apply_os_source(&keyboard);
+        w.sync_ime_indicator_transient(5.0, None);
+        w.sync_ime_indicator_transient(6.0, None);
+        w.input_modality.sync_shift(true);
+        w.sync_ime_indicator_transient(6.2, None);
+        w.sync_ime_indicator_transient(6.4, None);
+        assert_eq!(w.ime_badge_scale.get(), 1.0);
+        w.input_modality.sync_shift(false);
+        w.input_modality.apply_os_source(&pinyin);
+        w.sync_ime_indicator_transient(7.0, None);
+        assert_eq!(w.ime_badge_scale.get(), 1.0);
+        assert!(!w.sync_ime_indicator_transient(7.1, None));
+        assert!(w.ime_badge_scale.get() > 1.5);
+        w.sync_ime_indicator_transient(7.5, None);
+        assert_eq!(w.ime_badge_scale.get(), 1.0);
+
+        w.system_reduced_motion.set(true);
+        w.input_modality.apply_os_source(&keyboard);
+        w.sync_ime_indicator_transient(8.0, None);
+        w.sync_ime_indicator_transient(8.2, None);
+        assert_eq!(w.ime_badge_scale.get(), 1.0);
+        w.system_reduced_motion.set(false);
+    });
+    rt.set_input_source(pinyin);
+    rt.frame(0.10);
+    assert!(rt.main_win().ime_badge_scale.get() > 1.5);
+    rt.ime_frame(Ime::Preedit("ni".into(), None, vec![]));
+    assert_eq!(rt.main_win().ime_badge_scale.get(), 1.0);
+    assert_eq!(rt.active_text(), "");
+    rt.ime_frame(Ime::Commit("你".into()));
+    rt.set_input_source(keyboard);
+    rt.frame(0.10);
+    assert!(rt.main_win().ime_badge_scale.get() > 1.5);
+    rt.press_key(Key::Text("a".into()));
+    assert_eq!(rt.main_win().ime_badge_scale.get(), 1.0);
+    assert_eq!(rt.active_text(), "你a");
+}
+
+#[test]
+fn table_cell_badge_tracks_the_caret_across_the_cell_edge_without_taking_focus() {
+    let note = "| 地点 | 时间 |\n| --- | --- |\n| 渡口 | 下午 |\n";
+    let mut rt = TestWorkbench::new()
+        .unwatched()
+        .with_file("cells.md", note)
+        .open_markdown("cells.md")
+        .live()
+        .boot_strict((740.0, 600.0), false);
+    let cell = rt.find_key_suffix("-r1-c0").unwrap();
+    rt.click_frame(&cell);
+    rt.set_input_source(InputSource::new().with_source_id("keyboard-us"));
+    rt.settle();
+    let badge = rt.element_rect(EDITOR_CARET_MODALITY);
+    let caret = rt.element_rect(EDITOR_CARET);
+    assert!(badge[1] < rt.element_rect(&cell)[1]);
+    assert!(badge[1] + badge[3] <= caret[1]);
+    assert!(
+        rt.portal_warnings().is_empty(),
+        "{:?}",
+        rt.portal_warnings()
+    );
+    rt.press_key(Key::Text("a".into()));
+    assert!(rt.active_text().contains("a渡口"));
+    assert!(rt.element_rect(EDITOR_CARET_MODALITY)[0] > badge[0]);
 }
 
 #[test]

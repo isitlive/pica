@@ -242,7 +242,7 @@ pub(in crate::view) fn leaf_element(
             onscreen,
             upstream_right_dx,
             modality,
-            show_caret_badges,
+            badge_scale,
         } = caret
     {
         let (visual_at, offset_xy) = if let Some(right_dx) = upstream_right_dx
@@ -265,7 +265,7 @@ pub(in crate::view) fn leaf_element(
             onscreen,
             offset_xy,
             modality,
-            show_caret_badges,
+            badge_scale,
         );
         element = element.inline(visual_at, slot, bar);
     }

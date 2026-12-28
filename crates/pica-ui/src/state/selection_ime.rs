@@ -375,6 +375,7 @@ impl WindowViewMut<'_> {
         );
         self.window.caret_affinity = None;
         self.window.caret_blink_visible = true;
+        self.window.release_ime_badge();
         self.window.composition = Some(Composition {
             document: id,
             pane: pane_id,
@@ -410,6 +411,7 @@ impl WindowViewMut<'_> {
         self.clear_composition_state(false);
         let inserted = self.insert_text(&text);
         if inserted {
+            self.window.release_ime_badge();
             self.window.input_modality.on_text_input(&text);
         }
         inserted

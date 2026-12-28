@@ -1337,10 +1337,10 @@ review:
 
 ime:
   short_english:
-    en: "EN"
-    zh-CN: "英"
+    en: "A"
+    zh-CN: "A"
   short_chinese:
-    en: "ZH"
+    en: "中"
     zh-CN: "中"
   short_japanese:
     en: "JA"
@@ -2279,8 +2279,8 @@ settings:
     en: "Indicator placement"
     zh-CN: "指示器位置"
   ime_indicator_position_description:
-    en: "Show EN or ZH above the caret, or the full name in the bottom right. Tight lines use the corner."
-    zh-CN: "在光标上方显示“中”“英”等简写，或在编辑器右下角显示“中文 · 拼音”等完整名称。行距不足时自动移到角落。"
+    en: "Show A for English or 中 for Chinese above the caret. The corner shows the full name and is used when lines are close together."
+    zh-CN: "在光标上方显示“中”或“A”，切换时短暂放大。编辑器角落显示“中文 · 拼音”等完整名称。行距过小时自动移到角落。"
   ime_indicator_caret:
     en: "Follow caret"
     zh-CN: "跟随光标"
