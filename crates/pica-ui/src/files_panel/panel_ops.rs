@@ -12,6 +12,7 @@ use crate::files_panel::{
     skipped_import_notice, validated_entry_name, validated_name, workspace_name,
 };
 use crate::i18n::{tr, tr_fmt};
+use pica_buffer::TransactionOrigin;
 use pica_settings::FileOpenGesture;
 use pica_workspace::{
     EntryKind, FileChanges, WorkspaceError, WorkspacePath, WorkspaceSession,
@@ -506,8 +507,10 @@ impl FilesPanel {
         } else {
             plan
         };
-        match session.apply_rename_references(plan) {
-            Ok(changed_documents) => {
+        // A report means the move already happened, even if a later atomic
+        // link rewrite failed. Always rebase open documents and recovery first.
+        match session.apply_rename_references_report(plan, TransactionOrigin::User) {
+            Ok(report) => {
                 self.tree.path_renamed(from, &to, session);
                 self.note_titles.remove(from.as_str());
                 self.note_titles.remove(to.as_str());
@@ -521,14 +524,34 @@ impl FilesPanel {
                 self.reload_site_marks(session);
                 self.sync_open_documents(session);
                 self.rebuild_row_hidden(session);
-                Ok(vec![
+                let mut actions = vec![
                     FilesAction::Renamed {
                         from: from.clone(),
                         to,
-                        changed_documents,
+                        changed_documents: report.changed,
                     },
                     FilesAction::FilesMutated,
-                ])
+                ];
+                let mut failed = report
+                    .files
+                    .iter()
+                    .filter_map(|file| file.error.as_ref().map(|error| (&file.path, error)));
+                if let Some((path, error)) = failed.next() {
+                    let reason = match error {
+                        WorkspaceError::Io { source, .. }
+                            if source.kind() == std::io::ErrorKind::PermissionDenied =>
+                        {
+                            tr("files.link_write_denied")
+                        }
+                        WorkspaceError::Io { source, .. } => source.kind().to_string(),
+                        other => format_workspace_error(other),
+                    };
+                    actions.push(FilesAction::ShowError(tr_fmt!(
+                        "files.rename_partial",
+                        count => 1 + failed.count(), path => path, error => reason
+                    )));
+                }
+                Ok(actions)
             }
             Err(WorkspaceError::IncompleteRenamePlan { skipped }) => {
                 self.dialog_input = TextEdit::new("");

@@ -134,7 +134,7 @@ pub(crate) enum FilesAction {
     FeishuAction(&'static str, Option<String>),
     /// The tree's `.gitignore` visibility toggle changed.
     GitIgnoreVisibilityChanged(bool),
-    /// A file or directory was renamed or moved with reference updates applied.
+    /// A file or directory was renamed or moved. Failed link rewrites are reported separately.
     Renamed {
         /// Workspace-relative path before the rename/move.
         from: WorkspacePath,
