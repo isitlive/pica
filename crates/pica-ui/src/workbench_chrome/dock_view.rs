@@ -18,7 +18,11 @@ pub(crate) fn main_surface_view(
     let wk = WinKey::new(window_key);
     if window.syntax_studio.is_open() {
         let hide_ws_chrome = window.sub.session_mode.hide_workspace_chrome();
-        let activity_w = if hide_ws_chrome { 0.0 } else { 42.0 };
+        let activity_w = if hide_ws_chrome {
+            0.0
+        } else {
+            ACTIVITY_BAR_WIDTH
+        };
         let avail_width = (window.sub.viewport_width - activity_w).max(320.0);
         return render_syntax_studio_surface(state, window_view, &wk, avail_width, theme, overlays)
             .transition(rune::Transition::none())

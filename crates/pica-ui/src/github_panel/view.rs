@@ -2,8 +2,7 @@ use std::time::Instant;
 
 use rune::{El, Tx, col, el, icon, row, text};
 use rune_kit::{
-    Button, ButtonVariant, Callout, ControlSize, CopyButton, IconButton, IconButtonVariant, Menu,
-    MenuItem, Placement, Spinner,
+    Button, ButtonVariant, Callout, CopyButton, Menu, MenuItem, Placement, Spinner,
 };
 
 use crate::i18n;
@@ -60,8 +59,8 @@ impl GitHubHostState {
                 let trigger =
                     crate::ui_kit::button_base(ACCOUNT_BUTTON_KEY, tooltip.clone(), theme)
                         .help(tooltip)
-                        .size(28.0, 28.0)
-                        .radius(14.0)
+                        .size(30.0, 30.0)
+                        .radius(15.0)
                         .fill(if is_memory {
                             theme.warning
                         } else {
@@ -157,15 +156,15 @@ impl GitHubHostState {
                     theme,
                 )
                 .help(i18n::tr("github.unreadable"))
-                .size(34.0, 34.0)
+                .size(36.0, 36.0)
                 .center()
-                .radius(6.0)
+                .radius(8.0)
                 .on_press(move |s: &mut S, tx: &mut Tx| {
                     let gh = access(s);
                     gh.set_owner_window(tx.window_key().unwrap_or(crate::state::MAIN_WINDOW_KEY));
                     gh.menu_open = !gh.menu_open;
                 })
-                .child(icon(&ICON_GITHUB, 16.0).color(theme.warning));
+                .child(icon(&ICON_GITHUB, 20.0).color(theme.warning));
                 Menu::new(ACCOUNT_MENU_KEY)
                     .label(i18n::tr("github.sign_in"))
                     .trigger(trigger)
@@ -190,18 +189,22 @@ impl GitHubHostState {
                     )
                     .build(&kit, overlays)
             }
-            AccountState::SignedOut | AccountState::Restoring => IconButton::new(&ICON_GITHUB)
-                .variant(IconButtonVariant::GhostMuted)
-                .control_size(ControlSize::Regular)
-                .label(i18n::tr("github.sign_in"))
-                .help(i18n::tr("github.sign_in"))
-                .on_press(move |s: &mut S, tx: &mut Tx| {
-                    let gh = access(s);
-                    gh.set_owner_window(tx.window_key().unwrap_or(crate::state::MAIN_WINDOW_KEY));
-                    gh.start_sign_in(None);
-                })
-                .build(&kit)
-                .key(ACCOUNT_BUTTON_KEY),
+            AccountState::SignedOut | AccountState::Restoring => {
+                let label = i18n::tr("github.sign_in");
+                crate::ui_kit::button_base(ACCOUNT_BUTTON_KEY, label.clone(), theme)
+                    .help(label)
+                    .size(36.0, 36.0)
+                    .center()
+                    .radius(8.0)
+                    .on_press(move |s: &mut S, tx: &mut Tx| {
+                        let gh = access(s);
+                        gh.set_owner_window(
+                            tx.window_key().unwrap_or(crate::state::MAIN_WINDOW_KEY),
+                        );
+                        gh.start_sign_in(None);
+                    })
+                    .child(icon(&ICON_GITHUB, 20.0).color(theme.muted.alpha(0.9)))
+            }
         }
     }
 

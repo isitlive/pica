@@ -1,7 +1,7 @@
 //! Shared title bar controls.
 
-use rune::{El, Tx, icon, text};
-use rune_kit::{ControlSize, IconButton, IconButtonVariant, glyphs};
+use rune::{Color, El, Tx, icon, text};
+use rune_kit::glyphs;
 
 use super::lifecycle::open_workspace_window;
 use super::shortcuts::open_command_palette;
@@ -19,7 +19,7 @@ pub(crate) const COMMENTS_TOGGLE_KEY: &str = "toggle-comments-inspector";
 static ICON_COMMENTS: rune::Icon = rune::Icon {
     name: "pica-titlebar-comments",
     view: 16.0,
-    body: r#"<path d="M3 3.5H13C13.6 3.5 14 3.9 14 4.5V10.5C14 11.1 13.6 11.5 13 11.5H7.2L4.2 13.8V11.5H3C2.4 11.5 2 11.1 2 10.5V4.5C2 3.9 2.4 3.5 3 3.5Z" stroke="currentColor" stroke-linejoin="round"/>"#,
+    body: r#"<path d="M3 3.5H13C13.6 3.5 14 3.9 14 4.5V10.5C14 11.1 13.6 11.5 13 11.5H7.2L4.2 13.8V11.5H3C2.4 11.5 2 11.1 2 10.5V4.5C2 3.9 2.4 3.5 3 3.5Z" stroke="currentColor" stroke-width="1.35" stroke-linejoin="round" fill="none"/>"#,
 };
 
 /// Dedicated command-prompt glyph (`>_`) for Command Palette (#598 D8), reserving
@@ -27,7 +27,7 @@ static ICON_COMMENTS: rune::Icon = rune::Icon {
 static ICON_COMMAND_PALETTE: rune::Icon = rune::Icon {
     name: "pica-titlebar-command-palette",
     view: 16.0,
-    body: r#"<path d="M3.5 5L6.8 8L3.5 11M8.2 11H12.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" fill="none"/>"#,
+    body: r#"<path d="M3.0 4.6L6.8 8.0L3.0 11.4M8.2 11.4H13.0" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" fill="none"/>"#,
 };
 
 fn titlebar_icon_btn(
@@ -39,18 +39,29 @@ fn titlebar_icon_btn(
     theme: WorkbenchTheme,
     on_press: impl Fn(&mut WorkbenchState, &mut Tx) + 'static,
 ) -> El {
-    let kit = theme.kit();
-    IconButton::new(glyph)
-        .variant(IconButtonVariant::GhostMuted)
-        .control_size(ControlSize::Regular)
-        .pressed(pressed)
-        .label(label)
+    button_base(key, label, theme)
         .help(help)
-        .on_press(on_press)
-        .build(&kit)
-        .cursor(rune::Cursor::Pointer)
+        .checked(pressed)
+        .size(28.0, 28.0)
+        .shrink_by(0.0)
+        .center()
+        .radius(6.0)
+        .fill(if pressed {
+            theme.active_tab
+        } else {
+            Color::TRANSPARENT
+        })
         .preserve_focus_on_press(true)
-        .key(key)
+        .on_press(on_press)
+        .child(
+            icon(glyph, 18.0)
+                .color(if pressed {
+                    theme.ink
+                } else {
+                    theme.muted.alpha(0.9)
+                })
+                .a11y_hidden(),
+        )
 }
 pub(crate) fn sidebar_toggle_button(open: bool, theme: WorkbenchTheme) -> El {
     let label = crate::i18n::tr("status.toggle_sidebar");
@@ -126,9 +137,9 @@ pub(crate) fn comments_inspector_button(
     )
     .help(label)
     .checked(open_comments)
-    .h(26.0)
-    .px(7.0)
-    .gap(4.0)
+    .h(28.0)
+    .px(8.0)
+    .gap(5.0)
     .items_center()
     .radius(6.0)
     .fill(if open_comments {
@@ -138,11 +149,11 @@ pub(crate) fn comments_inspector_button(
     })
     .on_press(on_press)
     .child(
-        icon(&ICON_COMMENTS, 13.5)
+        icon(&ICON_COMMENTS, 16.5)
             .color(if open_comments {
                 theme.accent
             } else {
-                theme.muted
+                theme.muted.alpha(0.9)
             })
             .a11y_hidden(),
     )
@@ -220,7 +231,7 @@ pub(crate) fn command_palette_button(
     };
     let btn = button_base(COMMANDS_KEY, label, theme)
         .help(help)
-        .h(26.0)
+        .h(28.0)
         .px(if compact { 7.0 } else { 8.0 })
         .gap(if compact { 0.0 } else { 5.0 })
         .items_center()
@@ -233,8 +244,8 @@ pub(crate) fn command_palette_button(
             open_command_palette(state, &key, tx);
         })
         .child(
-            icon(&ICON_COMMAND_PALETTE, 12.0)
-                .color(theme.muted)
+            icon(&ICON_COMMAND_PALETTE, 15.0)
+                .color(theme.muted.alpha(0.9))
                 .a11y_hidden(),
         );
     if compact {

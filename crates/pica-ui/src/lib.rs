@@ -105,7 +105,6 @@ mod spell_host;
 mod spell_popover;
 #[cfg(test)]
 mod spell_ui_tests;
-mod starter_guide;
 mod state;
 mod status_chrome;
 mod style_customizer;

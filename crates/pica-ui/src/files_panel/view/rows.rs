@@ -216,7 +216,7 @@ pub(in crate::files_panel) fn build_tree_row<S: 'static, E: EditHook<S>, A: Acti
             disc_label,
             theme,
         )
-        .size(16.0, 16.0)
+        .size(18.0, 18.0)
         .center()
         .radius(4.0)
         .on_press(move |s: &mut S, tx: &mut rune::Tx| {
@@ -225,20 +225,20 @@ pub(in crate::files_panel) fn build_tree_row<S: 'static, E: EditHook<S>, A: Acti
             tx.focus(FILES_TREE_SCROLL_KEY, false);
         })
         .child(
-            icon(&glyphs::CHEVRON_DOWN, 11.0)
+            icon(&glyphs::CHEVRON_DOWN, 12.5)
                 .color(theme.muted)
                 .icon_rotation(if row_data.expanded { 0.0 } else { -FRAC_PI_2 })
                 .motion(Spring::SNAPPY)
                 .a11y_hidden(),
         )
     } else {
-        el().size(16.0, 16.0).a11y_hidden()
+        el().size(18.0, 18.0).a11y_hidden()
     };
 
     row_el = row_el
         .child(disclosure)
         .child(
-            icon(vis.entry_icon, 13.0)
+            icon(vis.entry_icon, 15.5)
                 .color(vis.icon_color)
                 .a11y_hidden(),
         )
@@ -257,7 +257,7 @@ pub(in crate::files_panel) fn build_tree_row<S: 'static, E: EditHook<S>, A: Acti
     }
     if vis.hidden.is_some() {
         row_el = row_el.child(
-            icon(&glyphs::EYE_OFF, 12.0)
+            icon(&glyphs::EYE_OFF, 13.5)
                 .key("site-hidden")
                 .color(theme.muted)
                 .a11y_hidden(),

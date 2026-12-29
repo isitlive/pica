@@ -55,16 +55,16 @@ pub(in crate::files_panel) fn build_toolbar<S: 'static, E: EditHook<S>, A: Actio
         .grow(1.0)
         .shrink()
         .min_w(0.0)
-        .h(24.0)
+        .h(28.0)
         .px(6.0)
-        .gap(5.0)
+        .gap(6.0)
         .items_center()
         .radius(5.0)
         .on_press(move |s: &mut S, tx: &mut rune::Tx| {
             act(s, FilesAction::OpenFolderBrowser(None), tx)
         })
         .child(
-            icon(&glyphs::FOLDER_OPEN, 13.0)
+            icon(&glyphs::FOLDER_OPEN, 16.0)
                 .color(theme.muted)
                 .a11y_hidden(),
         )
@@ -82,7 +82,7 @@ pub(in crate::files_panel) fn build_toolbar<S: 'static, E: EditHook<S>, A: Actio
     let ed_new = hooks.edit.clone();
     let new_note_btn = IconButton::new(&ICON_FILE_PLUS)
         .variant(IconButtonVariant::GhostMuted)
-        .control_size(ControlSize::Small)
+        .control_size(ControlSize::Regular)
         .label(tr("files.new_file"))
         .help(tr("files.new_file"))
         .on_press(move |s: &mut S, tx: &mut rune::Tx| {
@@ -97,7 +97,7 @@ pub(in crate::files_panel) fn build_toolbar<S: 'static, E: EditHook<S>, A: Actio
     let git_hooks = hooks.clone();
     let gitignore_btn = IconButton::new(ignore_icon)
         .variant(IconButtonVariant::GhostMuted)
-        .control_size(ControlSize::Small)
+        .control_size(ControlSize::Regular)
         .label(ignore_tip.clone())
         .help(ignore_tip)
         .pressed(show_gitignored)
@@ -121,7 +121,7 @@ pub(in crate::files_panel) fn build_toolbar<S: 'static, E: EditHook<S>, A: Actio
     let act_gallery = hooks.on_action.clone();
     let gallery_btn = IconButton::new(&ICON_GALLERY_GRID)
         .variant(IconButtonVariant::GhostMuted)
-        .control_size(ControlSize::Small)
+        .control_size(ControlSize::Regular)
         .label(gallery_a11y.clone())
         .help(gallery_a11y)
         .pressed(gallery_active)
@@ -136,7 +136,7 @@ pub(in crate::files_panel) fn build_toolbar<S: 'static, E: EditHook<S>, A: Actio
     row()
         .key("files-toolbar")
         .w_full()
-        .h(34.0)
+        .h(36.0)
         .px(10.0)
         .gap(6.0)
         .items_center()
@@ -165,7 +165,7 @@ pub(in crate::files_panel) fn build_workspace_menu<S: 'static, E: EditHook<S>, A
     let ed_trig = hooks.edit.clone();
     let trigger = IconButton::new(&ICON_ELLIPSIS)
         .variant(IconButtonVariant::GhostMuted)
-        .control_size(ControlSize::Small)
+        .control_size(ControlSize::Regular)
         .label(tr("site_publish.workspace_actions"))
         .help(tr("site_publish.workspace_actions"))
         .expanded(panel.workspace_menu_open)

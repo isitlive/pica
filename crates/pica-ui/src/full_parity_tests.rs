@@ -18,7 +18,9 @@ use crate::test_support::{
     platform_primary_mods, shift_key, wait_until,
 };
 use crate::window::INSPECTOR_TOGGLE_KEY;
-use crate::workbench_chrome::{ACTIVITY_FILES_KEY, ACTIVITY_SEARCH_KEY, ACTIVITY_SETTINGS_KEY};
+use crate::workbench_chrome::{
+    ACTIVITY_FILES_KEY, ACTIVITY_FOCUS_KEY, ACTIVITY_SEARCH_KEY, ACTIVITY_SETTINGS_KEY,
+};
 use crate::workbench_host::{ActiveSurface, SidebarTab};
 
 const WELCOME_PARITY_MD: &str = "---\ntitle: 欢迎 🙂\ndraft: true\n---\n\n# 欢迎使用 Pica\r\n\r\n- [ ] 待办事项\r\n\r\n> [!NOTE]\r\n> 这是一条提示\r\n\r\n---\r\n\r\n$$\r\nE = mc^2\r\n$$\r\n\r\n| 名称 | 状态 |\r\n| --- | --- |\r\n| Rune | 就绪 |\r\n\r\n```rust\r\nfn main() {}\r\n```\r\n\r\n```mermaid\r\ngraph LR\r\n  A[Start] --> B[End]\r\n```\r\n\r\nEnd paragraph.\r\n";
@@ -46,6 +48,7 @@ fn activity_bar_switches_all_sidebars_and_surfaces_end_to_end() {
     for key in [
         ACTIVITY_FILES_KEY,
         ACTIVITY_SEARCH_KEY,
+        ACTIVITY_FOCUS_KEY,
         ACTIVITY_SETTINGS_KEY,
         INSPECTOR_TOGGLE_KEY,
     ] {
@@ -116,6 +119,15 @@ fn activity_bar_switches_all_sidebars_and_surfaces_end_to_end() {
     assert!(!rt.main_win().settings_panel.is_open());
     assert_eq!(rt.main_win().sub.active_surface, ActiveSurface::Document);
     assert!(rt.has_key(crate::view::EDITOR_KEY));
+
+    // Clicking the Activity Bar Focus Mode button enters Focus Writing cleanly,
+    // hiding the activity rail and showing the Exit Focus button in the titlebar.
+    rt.click_settle(ACTIVITY_FOCUS_KEY);
+    assert!(rt.main_win().focus_writing);
+    assert!(!rt.has_key("activity-bar"));
+    rt.click_settle(INSPECTOR_TOGGLE_KEY);
+    assert!(!rt.main_win().focus_writing);
+    assert!(rt.has_key("activity-bar"));
 }
 
 #[test]

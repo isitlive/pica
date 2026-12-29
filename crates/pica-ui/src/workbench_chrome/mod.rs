@@ -42,24 +42,37 @@ mod overlays;
 
 pub(crate) use self::{dock_view::*, menubar::menubar_section, modals::*, overlays::*};
 
+pub(crate) const ACTIVITY_BAR_WIDTH: f32 = 48.0;
 pub(crate) const ACTIVITY_FILES_KEY: &str = "activity-files";
 pub(crate) const ACTIVITY_SEARCH_KEY: &str = "activity-search";
+pub(crate) const ACTIVITY_FOCUS_KEY: &str = "activity-focus";
 pub(crate) const ACTIVITY_SETTINGS_KEY: &str = "activity-settings";
 
 static ICON_FILES: Icon = Icon {
     name: "pica-act-files",
-    view: 16.0,
-    body: r#"<path d="M2.5 3.5H6.5L8 5H13.5V12.5H2.5V3.5Z" stroke="currentColor" stroke-linejoin="round"/>"#,
+    view: 20.0,
+    body: r#"<path d="M2.5 5.2C2.5 4.26 3.26 3.5 4.2 3.5H8.0L9.8 5.5H15.8C16.74 5.5 17.5 6.26 17.5 7.2V14.8C17.5 15.74 16.74 16.5 15.8 16.5H4.2C3.26 16.5 2.5 15.74 2.5 14.8V5.2Z" stroke="currentColor" stroke-width="1.55" stroke-linejoin="round" fill="none"/>"#,
 };
 pub(crate) static ICON_SEARCH: Icon = Icon {
     name: "pica-act-search",
-    view: 16.0,
-    body: r#"<circle cx="7" cy="7" r="4.2" stroke="currentColor"/><path d="M10.2 10.2L13.5 13.5" stroke="currentColor" stroke-linecap="round"/>"#,
+    view: 20.0,
+    body: r#"<circle cx="8.9" cy="8.9" r="5.4" stroke="currentColor" stroke-width="1.6" fill="none"/><path d="M12.9 12.9L17.2 17.2" stroke="currentColor" stroke-width="1.65" stroke-linecap="round"/>"#,
+};
+static ICON_FOCUS: Icon = Icon {
+    name: "pica-act-focus",
+    view: 20.0,
+    body: concat!(
+        r#"<path d="M3.0 7.2V4.6C3.0 3.72 3.72 3.0 4.6 3.0H7.2" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" fill="none"/>"#,
+        r#"<path d="M12.8 3.0H15.4C16.28 3.0 17.0 3.72 17.0 4.6V7.2" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" fill="none"/>"#,
+        r#"<path d="M17.0 12.8V15.4C17.0 16.28 16.28 17.0 15.4 17.0H12.8" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" fill="none"/>"#,
+        r#"<path d="M7.2 17.0H4.6C3.72 17.0 3.0 16.28 3.0 15.4V12.8" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" fill="none"/>"#,
+        r#"<circle cx="10.0" cy="10.0" r="2.3" stroke="currentColor" stroke-width="1.55" fill="none"/>"#,
+    ),
 };
 pub(crate) static ICON_SETTINGS: Icon = Icon {
     name: "pica-act-settings",
-    view: 16.0,
-    body: r#"<circle cx="8" cy="8" r="2.1" stroke="currentColor"/><path d="M6.8 2.2H9.2L9.6 3.7C10.1 3.9 10.6 4.2 11.0 4.5L12.5 4.0L13.7 6.1L12.5 7.1C12.6 7.4 12.6 7.7 12.6 8.0C12.6 8.3 12.6 8.6 12.5 8.9L13.7 9.9L12.5 12.0L11.0 11.5C10.6 11.8 10.1 12.1 9.6 12.3L9.2 13.8H6.8L6.4 12.3C5.9 12.1 5.4 11.8 5.0 11.5L3.5 12.0L2.3 9.9L3.5 8.9C3.4 8.6 3.4 8.3 3.4 8.0C3.4 7.7 3.4 7.4 3.5 7.1L2.3 6.1L3.5 4.0L5.0 4.5C5.4 4.2 5.9 3.9 6.4 3.7L6.8 2.2Z" stroke="currentColor" stroke-linejoin="round"/>"#,
+    view: 20.0,
+    body: r#"<circle cx="10" cy="10" r="2.75" stroke="currentColor" stroke-width="1.55" fill="none"/><path d="M8.6 2.5H11.4L11.9 4.5C12.5 4.75 13.1 5.1 13.6 5.55L15.6 4.9L17.0 7.35L15.5 8.65C15.6 9.1 15.65 9.55 15.65 10.0C15.65 10.45 15.6 10.9 15.5 11.35L17.0 12.65L15.6 15.1L13.6 14.45C13.1 14.9 12.5 15.25 11.9 15.5L11.4 17.5H8.6L8.1 15.5C7.5 15.25 6.9 14.9 6.4 14.45L4.4 15.1L3.0 12.65L4.5 11.35C4.4 10.9 4.35 10.45 4.35 10.0C4.35 9.55 4.4 9.1 4.5 8.65L3.0 7.35L4.4 4.9L6.4 5.55C6.9 5.1 7.5 4.75 8.1 4.5L8.6 2.5Z" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" fill="none"/>"#,
 };
 
 /// Computes the current [`ActionTarget`] for menu & command palette gating.
@@ -110,6 +123,8 @@ pub(crate) fn activity_bar_view(
     let collapsed = !sidebar_visible(window);
     let active_tab = window.sub.sidebar_tab;
     let settings_open = window.settings_panel.is_open();
+    let focus_active = actions::focused(window);
+    let can_focus = window.active_document_id().is_some();
 
     let wk = WinKey::new(window_key);
     let top_sig = (
@@ -118,16 +133,19 @@ pub(crate) fn activity_bar_view(
         collapsed,
         active_tab,
         window.is_search_open(),
+        focus_active,
+        can_focus,
         window_key,
     );
     let top = rune::region_with(format!("activity-bar-top-{window_key}"), top_sig, || {
-        let mut top = col().w_full().items_center().gap(4.0).pt(6.0);
+        let mut top = col().w_full().items_center().gap(6.0).pt(8.0);
 
         top = top.child(activity_btn(
             ACTIVITY_FILES_KEY,
             &ICON_FILES,
             tr("panels.files"),
             !collapsed && active_tab == SidebarTab::Files,
+            true,
             theme,
             &wk,
             |s, key, tx| toggle_or_select_sidebar(s, key, SidebarTab::Files, tx),
@@ -137,14 +155,50 @@ pub(crate) fn activity_bar_view(
             &ICON_SEARCH,
             tr("panels.search"),
             !collapsed && active_tab == SidebarTab::Search,
+            true,
             theme,
             &wk,
             |s, key, tx| toggle_or_select_sidebar(s, key, SidebarTab::Search, tx),
         ));
+        top = top.child(
+            el().w(20.0)
+                .h(1.0)
+                .my(2.0)
+                .fill(theme.rule.alpha(0.65))
+                .a11y_hidden(),
+        );
+        top = top.child(activity_btn(
+            ACTIVITY_FOCUS_KEY,
+            &ICON_FOCUS,
+            tr("menu.focus_writing"),
+            focus_active,
+            can_focus,
+            theme,
+            &wk,
+            |s, key, tx| {
+                let is_settings = s
+                    .with_window(key, |w| w.settings_panel.is_open())
+                    .unwrap_or(false);
+                if is_settings {
+                    crate::settings_host::close_settings(s, key, tx);
+                }
+                s.with_window_mut(key, |w| {
+                    if !matches!(w.sub.active_surface, ActiveSurface::Document) {
+                        w.sub.active_surface = ActiveSurface::Document;
+                    }
+                });
+                crate::workbench_host::dispatch_command_effect(
+                    s,
+                    key,
+                    crate::commands::CommandEffect::FocusWriting,
+                    tx,
+                );
+            },
+        ));
         top
     });
 
-    let mut bottom = col().w_full().items_center().gap(6.0).pb(8.0);
+    let mut bottom = col().w_full().items_center().gap(6.0).pb(10.0);
     if plugins.enabled(plugin_ids::GITHUB) {
         let owns_gh = state
             .app
@@ -169,6 +223,7 @@ pub(crate) fn activity_bar_view(
         &ICON_SETTINGS,
         tr("settings.title"),
         settings_open,
+        true,
         theme,
         &wk,
         |s, key, tx| {
@@ -192,7 +247,7 @@ pub(crate) fn activity_bar_view(
         .key("activity-bar")
         .role("toolbar")
         .label(crate::i18n::tr("a11y.navigation"))
-        .w(42.0)
+        .w(ACTIVITY_BAR_WIDTH)
         .h_full()
         .fill(theme.canvas)
         .border_sides(
@@ -232,41 +287,49 @@ fn activity_btn(
     glyph: &'static Icon,
     label: String,
     active: bool,
+    enabled: bool,
     theme: WorkbenchTheme,
     wk: &WinKey,
     on_press: impl Fn(&mut WorkbenchState, &str, &mut Tx) + Clone + 'static,
 ) -> El {
-    let btn = button_base(key, label.clone(), theme)
+    let icon_color = if !enabled {
+        theme.muted.alpha(0.38)
+    } else if active {
+        theme.ink
+    } else {
+        theme.muted.alpha(0.9)
+    };
+    let mut btn = button_base(key, label.clone(), theme)
         .help(label)
         .checked(active)
-        .size(32.0, 32.0)
+        .size(36.0, 36.0)
         .center()
-        .radius(6.0)
+        .radius(8.0)
         .fill(if active {
             theme.active_tab
         } else {
             Color::TRANSPARENT
         })
-        .on_press(wk.on_tx(on_press))
-        .child(icon(glyph, 16.0).color(if active {
-            theme.ink
-        } else {
-            theme.muted.alpha(0.85)
-        }));
+        .child(icon(glyph, 21.0).color(icon_color));
+    if enabled {
+        btn = btn.on_press(wk.on_tx(on_press));
+    } else {
+        btn = btn.cursor(Cursor::Default).hover(Color::TRANSPARENT);
+    }
     row()
         .w_full()
-        .h(34.0)
+        .h(38.0)
         .items_center()
         .child(
-            el().w(2.0)
-                .h(14.0)
-                .radius(1.0)
+            el().w(2.5)
+                .h(18.0)
+                .radius(1.25)
                 .fill(theme.accent)
                 .opacity(if active { 1.0 } else { 0.0 })
                 .opacity_motion(rune::Spring::SNAPPY),
         )
         .child(row().grow(1.0).center().child(btn))
-        .child(el().w(2.0))
+        .child(el().w(2.5))
 }
 
 mod sidebar;
@@ -289,7 +352,8 @@ fn document_tools_fit(w: &crate::state::WindowState) -> bool {
 
 fn both_panels_fit(w: &crate::state::WindowState) -> bool {
     let columns = w.sub.dock.columns() as f32;
-    let needed = w.sub.sidebar_width + 42. + OUTLINE_INSPECTOR_MAX_W + columns * 245.;
+    let needed =
+        w.sub.sidebar_width + ACTIVITY_BAR_WIDTH + OUTLINE_INSPECTOR_MAX_W + columns * 245.;
     w.sub.viewport_width >= BOTH_PANELS_MIN_WIDTH.max(needed)
 }
 

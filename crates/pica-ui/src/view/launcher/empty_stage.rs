@@ -114,39 +114,7 @@ pub(crate) fn workspace_empty_stage_view(
                     .min_w(0.0)
                     .cursor(rune::Cursor::Pointer)
                     .key("empty-stage-quick-open"),
-                )
-                .child({
-                    let guide_label = crate::i18n::tr("welcome.open_starter_guide");
-                    let btn = crate::ui_kit::button_base(
-                        "open-starter-guide-btn",
-                        guide_label.clone(),
-                        theme,
-                    )
-                    .help("Open Interactive Starter Guide · workbench.open_starter_guide");
-                    btn.h(32.0)
-                        .min_w(0.0)
-                        .shrink()
-                        .px(12.0)
-                        .center()
-                        .radius(6.0)
-                        .fill(theme.sunken)
-                        .on_press(wk.on_tx(|s, k, tx| {
-                            crate::workbench_host::dispatch_command_effect(
-                                s,
-                                k,
-                                crate::commands::CommandEffect::OpenStarterGuide,
-                                tx,
-                            );
-                        }))
-                        .child(
-                            text(guide_label)
-                                .font(theme.label_sm)
-                                .color(theme.ink)
-                                .min_w(0.0)
-                                .truncate()
-                                .a11y_hidden(),
-                        )
-                }),
+                ),
         );
 
     if !recent_notes.is_empty() {

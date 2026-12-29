@@ -20,7 +20,7 @@ pub(crate) fn sidebar_fits(w: &crate::state::WindowState) -> bool {
         pica_settings::SIDEBAR_WIDTH_MAX,
     );
     w.sub.viewport_width
-        >= sidebar_w + 42.0 + SHELL_INSET + 2. + crate::dock::minimum_width(columns)
+        >= sidebar_w + ACTIVITY_BAR_WIDTH + SHELL_INSET + 2. + crate::dock::minimum_width(columns)
 }
 
 /// Whether the left workspace sidebar (`navigation-column`) is actually mounted.
@@ -138,16 +138,17 @@ pub(crate) fn estimated_pane_width(
 }
 
 pub(super) fn sidebar_limit(window: &crate::state::WindowState) -> f32 {
-    (window.sub.viewport_width - 42. - SHELL_INSET - 2. - crate::dock::MIN_COLUMN).clamp(
-        pica_settings::SIDEBAR_WIDTH_MIN,
-        pica_settings::SIDEBAR_WIDTH_MAX,
-    )
+    (window.sub.viewport_width - ACTIVITY_BAR_WIDTH - SHELL_INSET - 2. - crate::dock::MIN_COLUMN)
+        .clamp(
+            pica_settings::SIDEBAR_WIDTH_MIN,
+            pica_settings::SIDEBAR_WIDTH_MAX,
+        )
 }
 
 pub(super) fn dock_width(window: &crate::state::WindowState) -> f32 {
     let inspector_w = right_inspector_width(window);
     let activity_w = if actions::activity_visible(window) {
-        42.0
+        ACTIVITY_BAR_WIDTH
     } else {
         0.0
     };
@@ -178,7 +179,7 @@ impl crate::state::WindowState {
         let fixed = if self.sub.session_mode.is_quick_note() && !self.sub.inbox_sidebar_collapsed {
             self.sub.inbox_sidebar_width
         } else if actions::activity_visible(self) && !sidebar_visible(self) {
-            42.
+            ACTIVITY_BAR_WIDTH
         } else {
             SHELL_INSET
         };
