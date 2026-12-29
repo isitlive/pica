@@ -19,7 +19,7 @@ curl -fsSL https://isitlive.github.io/pica/install-macos.sh | bash
 If you downloaded the DMG manually from GitHub Releases, verify its `.sha256` digest first and then clear the quarantine attribute:
 
 ```bash
-shasum -a 256 -c Pica-1.4.2-arm64.dmg.sha256
+shasum -a 256 -c Pica-1.4.3-arm64.dmg.sha256
 xattr -dr com.apple.quarantine /Applications/Pica.app
 ```
 
@@ -48,7 +48,7 @@ Local history snapshots and usage statistics live in your OS user-data directory
 
 ---
 
-## After upgrading to v1.4.2, where did "Settings → Statistics" and the Save/Discard buttons go?
+## After upgrading to v1.4, where did "Settings → Statistics" and the Save/Discard buttons go?
 
 Both were simplified in recent convergence waves:
 

@@ -64,14 +64,14 @@ curl -fsSL https://isitlive.github.io/pica/install-macos.sh | bash</code></pre>
 <PicaShot
   light="/images/workbench-light.png"
   dark="/images/workbench-dark.png"
-  alt="Pica v1.4.2 亮色主工作台实景"
-  alt-dark="Pica v1.4.2 暗色主工作台实景"
-  caption="Pica v1.4.2 主工作台真机截图（随页面右上角亮/暗外观自动切换）：左文件树、实时预览正文（矢量图、2D 表格、RaTeX 公式）、克制右大纲与统一零位移底部状态栏。"
+  alt="Pica 亮色主工作台实景"
+  alt-dark="Pica 暗色主工作台实景"
+  caption="Pica 主工作台真机截图（随页面右上角亮/暗外观自动切换）：左侧活动栏（含专注写作入口）与文件树、实时预览正文（矢量图、2D 表格、RaTeX 公式）、克制右大纲与统一零位移底部状态栏。"
 />
 
 ## 为什么选择 Pica
 
-| 维度 | 传统 Web / Electron 笔记软件 | Pica v1.4.2 |
+| 维度 | 传统 Web / Electron 笔记软件 | Pica |
 | --- | --- | --- |
 | **渲染与内存** | 浏览器内核 + DOM 重排，后台静置也持续耗电 | 纯 Rust + Rune 原生 GPU 渲染，静止零空闲重绘 |
 | **文件主权** | 私有数据库、隐藏 ID 或静默改写整篇格式 | 普通本地文件夹 + 单一无损 CST，逐字节保留未改动区域 |

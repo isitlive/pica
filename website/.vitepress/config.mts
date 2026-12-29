@@ -79,7 +79,7 @@ export default defineConfig({
           { text: '使用指南', link: '/guide/writing' },
           { text: 'AI Agent', link: '/agents/' },
           { text: '架构与隐私', link: '/architecture' },
-          { text: '下载 v1.4.2', link: 'https://github.com/isitlive/pica/releases/latest' },
+          { text: '下载', link: 'https://github.com/isitlive/pica/releases/latest' },
         ],
         sidebar: [
           {

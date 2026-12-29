@@ -1,21 +1,21 @@
 ---
 name: pica
-version: 1.4.2
-pica_version: "=1.4.2"
+version: 1.4.3
+pica_version: "=1.4.3"
 repository: https://github.com/isitlive/pica
 command_count: 34
-skill_fingerprint: "v1.4.2-d32c9ea5f797b333"
-description: "Pica v1.4.2 lossless-CST Markdown workbench: Copy-on-Write multi-agent editing, 3-way merge, unified in-editor review, and zero-mutation mock testing."
+skill_fingerprint: "v1.4.3-b1e5d5aa75d30815"
+description: "Pica v1.4.3 lossless-CST Markdown workbench: Copy-on-Write multi-agent editing, 3-way merge, unified in-editor review, and zero-mutation mock testing."
 ---
 
-# Pica Agent Skill (pinned to Pica v1.4.2 · https://github.com/isitlive/pica)
+# Pica Agent Skill (pinned to Pica v1.4.3 · https://github.com/isitlive/pica)
 
-> **Version binding (`=1.4.2` · `v1.4.2-d32c9ea5f797b333` · https://github.com/isitlive/pica):** This skill contract is generated directly by `pica v1.4.2` and is valid **only** for Pica `v1.4.2`.
+> **Version binding (`=1.4.3` · `v1.4.3-b1e5d5aa75d30815` · https://github.com/isitlive/pica):** This skill contract is generated directly by `pica v1.4.3` and is valid **only** for Pica `v1.4.3`.
 
 ## 0. Mandatory Version Parity Check & Self-Update
 
 ```sh
-pica skill --expect-version 1.4.2 --json   # Step 0: fail fast if installed CLI != v1.4.2
+pica skill --expect-version 1.4.3 --json   # Step 0: fail fast if installed CLI != v1.4.3
 ```
 
 - **Skill older than installed Pica**: reinstall from https://github.com/isitlive/pica via `npx skills add isitlive/pica` or `pica skill --install <skill-dir>`.
@@ -27,7 +27,7 @@ Use Pica through injected semantic operations rather than hand-crafting ad-hoc f
 
 ```sh
 pica skill                                     # Print this version-pinned skill (aliases: `pica --skill`, `pica op skill`)
-pica skill --expect-version 1.4.2 --json   # Fail fast if installed CLI != v1.4.2
+pica skill --expect-version 1.4.3 --json   # Fail fast if installed CLI != v1.4.3
 pica op capabilities --json                    # Exact live command & schema manifest (34 commands)
 pica op test --json                            # Run built-in ephemeral CoW + 3-way merge mock suite
 pica op mock --scenario plan.json              # Dry-run your multi-step edits in a zero-disk sandbox

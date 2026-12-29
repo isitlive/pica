@@ -1,9 +1,7 @@
 use std::time::Instant;
 
 use rune::{El, Tx, col, el, icon, row, text};
-use rune_kit::{
-    Button, ButtonVariant, Callout, CopyButton, Menu, MenuItem, Placement, Spinner,
-};
+use rune_kit::{Button, ButtonVariant, Callout, CopyButton, Menu, MenuItem, Placement, Spinner};
 
 use crate::i18n;
 use crate::theme::WorkbenchTheme;

@@ -64,14 +64,14 @@ curl -fsSL https://isitlive.github.io/pica/install-macos.sh | bash</code></pre>
 <PicaShot
   light="/images/workbench-light.png"
   dark="/images/workbench-dark.png"
-  alt="Pica v1.4.2 light workbench screenshot"
-  alt-dark="Pica v1.4.2 dark workbench screenshot"
-  caption="Real Pica v1.4.2 workbench captures (switches automatically with the site's light/dark toggle): left file tree, live Markdown with SVG vector figure, 2D table & RaTeX math, restrained right outline, and unified zero-shift status bar."
+  alt="Pica light workbench screenshot"
+  alt-dark="Pica dark workbench screenshot"
+  caption="Real Pica workbench captures (switches automatically with the site's light/dark toggle): left activity rail with Focus Mode and file tree, live Markdown with SVG figure, 2D table & RaTeX math, restrained right outline, and unified zero-shift status bar."
 />
 
 ## Why Pica
 
-| Dimension | Typical Web / Electron Note Apps | Pica v1.4.2 |
+| Dimension | Typical Web / Electron Note Apps | Pica |
 | --- | --- | --- |
 | **Rendering & Idle Cost** | Bundled browser engine & DOM reflows draining battery at rest | Pure Rust + Rune native GPU rendering with zero idle redraws |
 | **File Sovereignty** | Proprietary databases, hidden IDs, or noisy full-file rewrites | Plain local folders + one lossless CST preserving untouched bytes |
