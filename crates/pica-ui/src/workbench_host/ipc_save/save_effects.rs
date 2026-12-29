@@ -130,6 +130,22 @@ pub(in crate::workbench_host::ipc_save) fn drain_live_workspace_effects_with_rev
                     .inline_review
                     .record_change(&mut state.workspace, change);
             }
+            let agent_words: u64 = change
+                .edits
+                .iter()
+                .map(|e| {
+                    let after_w = pica_workspace::count_text_stats(&e.after_text).words as u64;
+                    let before_w = pica_workspace::count_text_stats(&e.before_text).words as u64;
+                    after_w.saturating_sub(before_w).max(
+                        if !e.after_text.is_empty() && e.after_text != e.before_text {
+                            after_w
+                        } else {
+                            0
+                        },
+                    )
+                })
+                .sum();
+            state.app.usage_tracker.record_agent_edit(agent_words);
             for window in state.windows.values_mut() {
                 if let Some(doc) = state.workspace.document_mut(change.document) {
                     window.sub.agent_decorations.record_change_for_doc(

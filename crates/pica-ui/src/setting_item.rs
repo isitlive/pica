@@ -489,6 +489,53 @@ pub(crate) fn custom_item(meta: SettingItemMeta, control: El, theme: WorkbenchTh
     render_shell(meta, control, theme)
 }
 
+/// Groups related setting items into a distinct macOS / Linear-style rounded card
+/// with subtle 1px border and clean hairline dividers between each row so every
+/// setting boundary is unmistakably clear at a glance.
+#[must_use]
+pub(crate) fn setting_group_card(
+    key: impl Into<String>,
+    title: Option<String>,
+    items: Vec<El>,
+    theme: WorkbenchTheme,
+) -> El {
+    let mut card = col()
+        .key(key.into())
+        .w_full()
+        .min_w(0.0)
+        .px(16.0)
+        .py(4.0)
+        .radius(10.0)
+        .fill(theme.sunken.alpha(if theme.dark { 0.62 } else { 0.72 }))
+        .border(1.0, theme.rule.alpha(if theme.dark { 0.50 } else { 0.75 }));
+    for (idx, item) in items.into_iter().enumerate() {
+        if idx > 0 {
+            card = card.child(
+                rune::el()
+                    .w_full()
+                    .h(1.0)
+                    .fill(theme.rule.alpha(if theme.dark { 0.36 } else { 0.45 }))
+                    .a11y_hidden(),
+            );
+        }
+        card = card.child(col().w_full().min_w(0.0).py(12.0).child(item));
+    }
+    match title {
+        Some(heading) => col()
+            .w_full()
+            .min_w(0.0)
+            .gap(8.0)
+            .child(
+                text(heading)
+                    .px(4.0)
+                    .font(theme.caption_strong)
+                    .color(theme.muted),
+            )
+            .child(card),
+        None => card,
+    }
+}
+
 fn wrapped_text(content: String, font: rune::TextStyle, color: Color) -> El {
     text(content)
         .font(font)

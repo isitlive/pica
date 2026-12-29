@@ -1,6 +1,6 @@
 # Pica 技术文档索引
 
-本目录只保留与当前 `main`（`v1.4.4`，**19 个 Workspace Crate**，**5 个官方内置插件**）严格一致的活文档。过期快照与早期重复文档已按奥卡姆剃刀原则清理，历史记录保留在 git 中（旧 GPUI 版本归档于分支 `archive/main-gpui` / 标签 `archive-gpui-main`）。
+本目录只保留与当前 `main`（`v1.4.4`，**19 个 Workspace Crate**，**4 个官方内置插件**）严格一致的活文档。过期快照与早期重复文档已按奥卡姆剃刀原则清理，历史记录保留在 git 中（旧 GPUI 版本归档于分支 `archive/main-gpui` / 标签 `archive-gpui-main`）。
 
 文档中「必须 / 不得」表示强架构约束，「可以」表示允许替换的实现方式。
 
@@ -18,7 +18,7 @@
 ## 文档目录
 
 1. [维护与 UI 自查指南](maintenance-and-ui-check.zh-CN.md) — **改完 UI 或核心代码必看**：4 步闭环、五层动效红线、轻量运行时底线、`--features tooling` 无头 `--snap/--script/--tree`、120Hz `RUNE_MOTION_GATE` 动效自检、AI 看图清单、真机边界与提交前门禁。
-2. [系统架构与核心契约](architecture.zh-CN.md) — 19 个 Crate 单向分层、模块所有权、五层分级动效与界面契约、核心不变量（`C-1`–`C-10`）、5 个官方插件边界、改动入口速查表与 Rune 固定策略。
+2. [系统架构与核心契约](architecture.zh-CN.md) — 19 个 Crate 单向分层、模块所有权、五层分级动效与界面契约、核心不变量（`C-1`–`C-10`）、4 个官方插件边界、改动入口速查表与 Rune 固定策略。
 3. [能力状态清单](feature-status.zh-CN.md) — 面向用户的真实能力总表（设置页「关于」直接链接至此）。
 4. [CLI-First 控制面与 Agent 审阅协议](mcp-server.zh-CN.md) — `pica-workspace`、`pica-cli`（34 条命令）、`pica-ipc`、嵌入式 `pica-mcp`、`block_ref` 稳定锚点、四级写权限、统一 `AgentCenter` 与底部悬浮审阅胶囊、多 Agent CoW 合并及 Visual Co-Pilot。
 5. [随包导出运行时](export-runtime.zh-CN.md) — 随包 Pandoc 3.14 / Typst 0.15.1 / Noto Sans SC Sans2.004 的固定清单、离线获取、签名封印与验收。

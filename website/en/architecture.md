@@ -30,7 +30,7 @@ Keyboard / Mouse / IME / Trackpad           AI Agents & Scripts (34 pica CLI Com
   pica-workbench              pica-export / pica-publish    pica-sync / pica-lark
    (UI-free workbench core)    - CST → Pandoc JSON AST       - Content-addressed backup/sync
    - Tabs / History / Review     → bundled Pandoc / Typst      (Local / S3 / WebDAV)
-   - 5 official plugins gate   - Pandoc-free portable MD     - Feishu .md / Docx 3-way sync
+   - 4 official plugins gate   - Pandoc-free portable MD     - Feishu .md / Docx 3-way sync
    - ActionRegistry & i18n     - Static sites & internal Git
           │
           ▼
@@ -43,7 +43,7 @@ Keyboard / Mouse / IME / Trackpad           AI Agents & Scripts (34 pica CLI Com
 | **Workspace & Sync** | `pica-workspace`, `pica-sync` | Single-instance document registry, `.pica-assets` collection & GC, empty-folder cleanup, encrypted deduplicated sync |
 | **Publishing & Integrations** | `pica-export`, `pica-publish`, `pica-git`, `pica-github`, `pica-lark` | Offline multi-format & portable Markdown batch export, static sites, restricted internal Git, GitHub & Feishu sync |
 | **Foundation Leaves** | `pica-settings`, `pica-ipc`, `pica-pdf`, `pica-media` | Versioned settings (`SETTINGS_VERSION = 18`) & `ProfileGuard`, local IPC v2, pure-Rust `hayro` PDF, magic-byte media probe |
-| **Control Plane & Workbench** | `pica-mcp`, `pica-cli`, `pica-workbench` | Embedded semantic editing & CoW merge kernel, 34 CLI commands, tabs/unified history/5 official built-in plugins gate & i18n |
+| **Control Plane & Workbench** | `pica-mcp`, `pica-cli`, `pica-workbench` | Embedded semantic editing & CoW merge kernel, 33 CLI commands, tabs/unified history/4 official built-in plugins gate & i18n |
 | **Desktop Host** | `pica-ui`, `apps/pica-desktop` | Rune GPU workbench, 5-tier layered motion, opt-in `--features tooling` headless snapshots & 120Hz motion gate |
 
 ---
@@ -57,7 +57,7 @@ Keyboard / Mouse / IME / Trackpad           AI Agents & Scripts (34 pica CLI Com
 5. **Five-tier layered motion**: No root `.motion(Spring::NONE)` or global transition wipeouts; rails and drawers glide in phase lockstep, full stages cut flash-free, and the editor body stays zero-latency.
 6. **Zero main-thread spinning**: Background scans and async media decoders wake UI only on completion, preserving `the window draws none` at rest.
 7. **Dependency & memory safety**: All 19 workspace crates enforce `unsafe_code = "forbid"`, zero `[patch.crates-io]`, Rune pinned to one rev (`f2825b95`).
-8. **Core vs. plugin decoupling**: 12 core capabilities are always on; disabling any of the **5 official built-in plugins** never disrupts prose editing, undo, or saving.
+8. **Core vs. plugin decoupling**: 12 core capabilities are always on; disabling any of the **4 official built-in plugins** never disrupts prose editing, undo, or saving.
 
 ---
 

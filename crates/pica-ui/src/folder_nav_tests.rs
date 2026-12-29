@@ -30,8 +30,15 @@ fn renaming_a_starred_note_then_its_folder_keeps_recent_and_star_paths_current()
     let root = rt.state.workspace.root().to_path_buf();
     rt.open_navigation();
     rt.click_settle("files-row-docs");
-    rt.click_settle("files-star-files-row-docs%2Fplan.md");
+    // Sidebar star toggles were removed; pinned persistence records still update on rename.
+    rt.main_win_mut()
+        .sub
+        .session_persistence
+        .toggle_pinned_note(&root, "docs/plan.md");
     rt.click_settle("files-row-docs%2Fplan.md");
+    if rt.has_key("location-preview-edit-btn") {
+        rt.click_settle("location-preview-edit-btn");
+    }
     let id = rt.active_doc();
     rt.main_win_mut().sub.recovery =
         crate::persistence::RecoveryController::open(recovery.path().to_path_buf());

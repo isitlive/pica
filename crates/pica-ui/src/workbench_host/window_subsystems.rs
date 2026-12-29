@@ -79,6 +79,35 @@ pub(crate) enum BottomDockTab {
     Activity,
 }
 
+/// Filter inside the bottom dock's Activity tab (`All | Alerts | Tasks`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub(crate) enum ActivityFilter {
+    #[default]
+    All,
+    Alerts,
+    Tasks,
+}
+
+impl ActivityFilter {
+    #[must_use]
+    pub(crate) const fn index(self) -> usize {
+        match self {
+            Self::All => 0,
+            Self::Alerts => 1,
+            Self::Tasks => 2,
+        }
+    }
+
+    #[must_use]
+    pub(crate) const fn from_index(idx: usize) -> Self {
+        match idx {
+            1 => Self::Alerts,
+            2 => Self::Tasks,
+            _ => Self::All,
+        }
+    }
+}
+
 /// Per-window full-parity workbench subsystems owned inside [`crate::state::WindowState`].
 pub(crate) struct WindowSubsystems {
     /// Active Activity Bar sidebar tab.
@@ -116,6 +145,8 @@ pub(crate) struct WindowSubsystems {
     pub(crate) problems_drawer_open: bool,
     /// Active tab inside the unified bottom workbench dock.
     pub(crate) bottom_dock_tab: BottomDockTab,
+    /// Active filter inside the bottom dock's Activity tab.
+    pub(crate) bottom_dock_activity_filter: ActivityFilter,
     /// Whether the bottom workbench dock is temporarily expanded to tall reading height.
     pub(crate) bottom_dock_expanded: bool,
     /// Content-addressed Backup & Sync sidebar panel (`pica-sync`).
@@ -432,6 +463,7 @@ impl WindowSubsystems {
             artifacts,
             problems_drawer_open: false,
             bottom_dock_tab: BottomDockTab::Problems,
+            bottom_dock_activity_filter: ActivityFilter::All,
             bottom_dock_expanded: false,
             sync_panel,
             publish_sidebar,

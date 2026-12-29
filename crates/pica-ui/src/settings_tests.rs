@@ -190,52 +190,10 @@ fn passive_settings_do_not_revert_another_windows_changes() {
     other.set_accent(AccentPalette::Coral);
     first.set_theme(ThemeSetting::Light);
     assert!(first.save());
-    first.create_prompt_template();
     assert!(other.save());
     let session = shared.borrow();
     assert_eq!(session.settings().appearance.theme, ThemeSetting::Light);
     assert_eq!(session.settings().appearance.accent, AccentPalette::Coral);
-    assert!(
-        session
-            .settings()
-            .ai_prompts
-            .find("custom-template")
-            .is_some()
-    );
-}
-
-#[test]
-fn immediate_prompt_save_preserves_unsaved_preview() {
-    let shared = session();
-    let mut editor = panel("editor", &shared);
-    let mut templates = panel("templates", &shared);
-    assert!(editor.set_theme(ThemeSetting::Dark));
-    assert!(templates.create_prompt_template());
-    assert_eq!(shared.borrow().preview_owner(), None);
-    assert_eq!(
-        shared.borrow().applied().appearance.theme,
-        ThemeSetting::Dark
-    );
-    assert_eq!(
-        shared.borrow().settings().appearance.theme,
-        ThemeSetting::Dark
-    );
-    assert!(
-        shared
-            .borrow()
-            .applied()
-            .ai_prompts
-            .find("custom-template")
-            .is_some()
-    );
-    assert!(editor.create_prompt_template());
-    assert_ne!(
-        editor.prompt_form().selected_id,
-        templates.prompt_form().selected_id
-    );
-    editor.reload();
-    assert!(editor.draft().ai_prompts.find("custom-template").is_some());
-    assert_eq!(editor.draft().appearance.theme, ThemeSetting::Dark);
 }
 
 #[test]
@@ -583,60 +541,41 @@ fn disabled_backup_section_falls_back_deterministically_to_general() {
 }
 
 #[test]
-fn ai_prompts_plugin_defaults_off_and_gates_settings_section() {
-    let session = session();
-    let mut p = panel("main", &session);
+fn plugins_page_marks_official_plugins_and_installs_local_plugin() {
+    let dir = tempdir().unwrap();
+    let settings_path = dir.path().join("settings.toml");
+    let shared = session_at(&settings_path);
+    let mut p = panel("main", &shared);
+    p.set_active_section(SettingsSection::Plugins);
+    p.refresh_plugin_doctor(Some(dir.path()), None);
 
-    // Defaults to OFF and deep-linking falls back deterministically to General.
-    assert!(
-        !p.draft()
-            .plugins
-            .enabled(pica_workbench::plugins::ids::AI_PROMPTS)
-    );
-    p.set_active_section(SettingsSection::AiPrompts);
-    assert_eq!(p.active_section(), SettingsSection::General);
     let mut rt = runtime(p);
-    assert!(!has_live_key(&rt, "settings-nav-ai-prompts"));
+    assert!(has_live_key(
+        &rt,
+        "settings-plugin-official-badge-backup_sync"
+    ));
+    assert!(has_live_key(&rt, "settings-plugin-official-badge-github"));
+    assert!(has_live_key(&rt, "settings-plugins-install-local"));
+    assert!(has_live_key(&rt, "settings-plugins-open-dir"));
 
-    // Enabling ai_prompts exposes the nav item and Plugins quick-jump button.
-    assert!(
-        rt.state
-            .panel
-            .set_plugin_enabled(pica_workbench::plugins::ids::AI_PROMPTS, true)
-    );
-    rt.state.panel.set_active_section(SettingsSection::Plugins);
+    let src = tempdir().unwrap();
+    std::fs::write(
+        src.path().join("plugin.toml"),
+        "id = \"demo.local.ext\"\nname = \"Demo Local\"\nversion = \"1.0.0\"\nlayer = 1\n",
+    )
+    .unwrap();
+    std::fs::write(src.path().join("init.js"), "module.exports = {};\n").unwrap();
+
+    assert!(rt.state.panel.install_local_plugin(src.path()));
     rt.invalidate();
     settle(&mut rt);
-    assert!(has_live_key(&rt, "settings-nav-ai-prompts"));
+    assert!(has_live_key(&rt, "settings-ext-card-demo.local.ext"));
+    assert!(has_live_key(&rt, "settings-ext-uninstall-demo.local.ext"));
 
-    rt.state.panel.search_edit().replace_text("ai_prompts");
+    assert!(rt.state.panel.uninstall_local_plugin("demo.local.ext"));
     rt.invalidate();
     settle(&mut rt);
-    assert!(has_live_key(&rt, "settings-plugin-open-ai-prompts"));
-
-    rt.click("settings-plugin-open-ai-prompts");
-    settle(&mut rt);
-    assert!(rt.state.panel.search_query().is_empty());
-    assert_eq!(rt.state.panel.active_section(), SettingsSection::AiPrompts);
-    assert_eq!(
-        mounted_section_cards(&rt),
-        vec!["settings-card-ai-prompts".to_owned()]
-    );
-
-    // Disabling ai_prompts while viewing AiPrompts falls back cleanly to General.
-    assert!(
-        rt.state
-            .panel
-            .set_plugin_enabled(pica_workbench::plugins::ids::AI_PROMPTS, false)
-    );
-    rt.invalidate();
-    settle(&mut rt);
-    assert_eq!(rt.state.panel.active_section(), SettingsSection::General);
-    assert!(!has_live_key(&rt, "settings-nav-ai-prompts"));
-    assert_eq!(
-        mounted_section_cards(&rt),
-        vec!["settings-card-general".to_owned()]
-    );
+    assert!(!has_live_key(&rt, "settings-ext-card-demo.local.ext"));
 }
 
 #[test]
@@ -672,6 +611,8 @@ fn unified_setting_items_handle_boolean_segmented_number_field_disabled_reason_a
 
     // 2. Boolean pica_switch + SegmentedControls on General.
     rt.click("settings-nav-general");
+    settle(&mut rt);
+    rt.update(|_, tx| tx.scroll_into_view("settings-show-tray-icon"));
     settle(&mut rt);
     let tray = element(&rt, "settings-show-tray-icon");
     assert_eq!(tray.role, "switch");
@@ -949,110 +890,6 @@ fn accent_palette_and_syntax_studio_styles_preview_save_and_reset() {
     assert!(!studio.draft_global.styles.strong.is_empty());
     assert!(studio.reset_all_builtin_styles());
     assert!(studio.draft_global.styles.is_empty());
-}
-
-#[test]
-fn ai_prompt_templates_crud_saves_immediately_to_settings_toml() {
-    let directory = tempdir().unwrap();
-    let path = directory.path().join("settings.toml");
-    let session = session_at(&path);
-    let mut p = panel("main", &session);
-
-    // Starts with the 4 built-in templates and selects the first one (`daily-brief`).
-    assert_eq!(p.draft().ai_prompts.templates.len(), 4);
-    assert_eq!(p.prompt_form().selected_id.as_deref(), Some("daily-brief"));
-
-    // Create a custom template — persists immediately to settings.toml without clicking global Save.
-    assert!(p.create_prompt_template());
-    assert_eq!(
-        p.prompt_form().selected_id.as_deref(),
-        Some("custom-template")
-    );
-    assert_eq!(
-        SettingsStore::load(&path)
-            .settings()
-            .ai_prompts
-            .templates
-            .len(),
-        5
-    );
-
-    // Edit fields and commit immediately.
-    {
-        let pf = p.prompt_form_mut();
-        pf.id.replace_text("release-brief");
-        pf.name.replace_text("版本发布简报");
-        pf.description.replace_text("发版核心变更与回滚方案");
-        pf.output_dir.replace_text("40-发版");
-        pf.filename.replace_text("{date}-{slug}.md");
-        pf.frontmatter.replace_text("title, date, tags");
-        pf.headings.replace_text("核心变更, 验证清单");
-        pf.body.replace_text("按模块列出变更与验证结论。");
-    }
-    assert!(p.apply_selected_prompt_edits());
-    assert_eq!(
-        p.prompt_form().selected_id.as_deref(),
-        Some("release-brief")
-    );
-    assert!(p.prompt_form().error.is_none());
-
-    let reloaded = SettingsStore::load(&path);
-    let saved_tpl = reloaded
-        .settings()
-        .ai_prompts
-        .find("release-brief")
-        .expect("saved custom template");
-    assert_eq!(saved_tpl.name, "版本发布简报");
-    assert_eq!(saved_tpl.output_dir_template, "40-发版");
-    assert_eq!(saved_tpl.required_headings, vec!["核心变更", "验证清单"]);
-
-    // Invalid slug surfaces inline error and leaves settings.toml intact.
-    p.prompt_form_mut().id.replace_text("INVALID SLUG");
-    assert!(!p.apply_selected_prompt_edits());
-    assert!(p.prompt_form().error.is_some());
-    assert!(
-        SettingsStore::load(&path)
-            .settings()
-            .ai_prompts
-            .find("release-brief")
-            .is_some()
-    );
-
-    // Duplicate and then delete the copy.
-    p.select_prompt_template("release-brief");
-    assert!(p.duplicate_selected_prompt_template());
-    assert_eq!(
-        p.prompt_form().selected_id.as_deref(),
-        Some("release-brief-copy")
-    );
-    assert_eq!(
-        SettingsStore::load(&path)
-            .settings()
-            .ai_prompts
-            .templates
-            .len(),
-        6
-    );
-    assert!(p.delete_selected_prompt_template());
-    assert_eq!(
-        SettingsStore::load(&path)
-            .settings()
-            .ai_prompts
-            .templates
-            .len(),
-        5
-    );
-
-    // Reset defaults restores the 4 built-in templates immediately.
-    assert!(p.reset_default_prompt_templates());
-    assert_eq!(
-        SettingsStore::load(&path)
-            .settings()
-            .ai_prompts
-            .templates
-            .len(),
-        4
-    );
 }
 
 #[test]

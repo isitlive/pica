@@ -68,8 +68,8 @@ pub(crate) const AUTO_SAVE_DELAY_SPEC: NumericSpec = NumericSpec::integer(
 pub(crate) use self::forms::workbench_theme;
 #[allow(unused_imports)]
 pub(crate) use self::forms::{
-    CoreSettingsForm, ExportHealthState, FeishuProbeState, PromptEditorForm, SettingsHostRequests,
-    TypographyField, TypographyForm, resolved_dark, workbench_theme_with_override,
+    CoreSettingsForm, ExportHealthState, FeishuProbeState, SettingsHostRequests, TypographyField,
+    TypographyForm, resolved_dark, workbench_theme_with_override,
 };
 #[allow(unused_imports)]
 pub(crate) use self::panel::SettingsPanel;
@@ -106,13 +106,12 @@ use {
     crate::theme::WorkbenchTheme,
     pica_export::{ExportRuntime, RuntimeStatus},
     pica_settings::{
-        AccentPalette, AiPromptsSettings, AutoSaveMode, FONT_SIZE_DEFAULT, FONT_SIZE_MAX,
-        FONT_SIZE_MIN, FileOpenGesture, FileOpenLocation, LEAF_SPACING_MAX, LEAF_SPACING_MIN,
-        LETTER_SPACING_MAX, LETTER_SPACING_MIN, LINE_HEIGHT_MAX, LINE_HEIGHT_MIN, Language,
-        LaunchBehavior, MAX_LINE_WIDTH_MAX, MAX_LINE_WIDTH_MIN, MarkdownViewMode, PAGE_MARGIN_MAX,
-        PAGE_MARGIN_MIN, PARAGRAPH_SPACING_MAX, PARAGRAPH_SPACING_MIN, PromptTemplate, Settings,
-        SettingsChange, SettingsError, SettingsNotice, SettingsStore, SpellCheckLevel,
-        TypographySettings,
+        AccentPalette, AutoSaveMode, FONT_SIZE_DEFAULT, FONT_SIZE_MAX, FONT_SIZE_MIN,
+        FileOpenGesture, FileOpenLocation, LEAF_SPACING_MAX, LEAF_SPACING_MIN, LETTER_SPACING_MAX,
+        LETTER_SPACING_MIN, LINE_HEIGHT_MAX, LINE_HEIGHT_MIN, Language, LaunchBehavior,
+        MAX_LINE_WIDTH_MAX, MAX_LINE_WIDTH_MIN, MarkdownViewMode, PAGE_MARGIN_MAX, PAGE_MARGIN_MIN,
+        PARAGRAPH_SPACING_MAX, PARAGRAPH_SPACING_MIN, Settings, SettingsChange, SettingsError,
+        SettingsNotice, SettingsStore, SpellCheckLevel, TypographySettings,
     },
     pica_workbench::keybindings::KeyChord,
     rune::{

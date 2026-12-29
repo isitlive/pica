@@ -10,6 +10,7 @@
 //! Every code has its own analyser working on one block or one document
 //! fact list, so a per-block cache can be added without touching them.
 
+mod aesthetics;
 mod agent_doc_rules;
 mod agent_rules;
 mod cache;
@@ -35,8 +36,9 @@ use crate::tree::SyntaxTree;
 pub(crate) use cache::DiagnosticCache;
 pub use cache::DiagnosticCacheStats;
 pub use config::{
-    LINT_CONFIG_VERSION, LintConfig, LintConfigError, LintLevel, LintOptions, LintRules,
-    MAX_CONSECUTIVE_BLANK_LINES, MIN_CONSECUTIVE_BLANK_LINES,
+    AestheticsOptions, CustomLintRule, CustomLintScope, LINT_CONFIG_VERSION, LintConfig,
+    LintConfigError, LintLevel, LintOptions, LintRules, MAX_CONSECUTIVE_BLANK_LINES,
+    MAX_CUSTOM_LINT_RULES, MIN_CONSECUTIVE_BLANK_LINES,
 };
 pub use lint::{LintFixError, preferred_diagnostic_edits, preferred_lint_edits};
 
@@ -111,6 +113,12 @@ pub enum DiagnosticCode {
     /// More consecutive blank lines than the configured maximum.
     #[serde(rename = "VML003")]
     Vml003,
+    /// Visual-contrast / over-emphasis density exceeds configured aesthetic limits.
+    #[serde(rename = "VML004")]
+    Vml004,
+    /// User-defined workspace regex rule from `.pica-lint.toml` (`[[custom_rules]]`).
+    #[serde(rename = "VML005")]
+    Vml005,
     /// A diagnostic contributed by a dynamically registered language or syntax plugin.
     #[serde(rename = "PLUGIN")]
     Plugin,
@@ -143,6 +151,8 @@ impl DiagnosticCode {
             Self::Vml001 => "VML001",
             Self::Vml002 => "VML002",
             Self::Vml003 => "VML003",
+            Self::Vml004 => "VML004",
+            Self::Vml005 => "VML005",
             Self::Plugin => "PLUGIN",
         }
     }
@@ -151,7 +161,10 @@ impl DiagnosticCode {
     /// semantic Markdown diagnostic.
     #[must_use]
     pub const fn is_lint(self) -> bool {
-        matches!(self, Self::Vml001 | Self::Vml002 | Self::Vml003)
+        matches!(
+            self,
+            Self::Vml001 | Self::Vml002 | Self::Vml003 | Self::Vml004 | Self::Vml005
+        )
     }
 
     /// Whether this rule belongs to the asynchronous slow tier (sub-language
@@ -209,6 +222,8 @@ pub enum CodeActionKind {
     NormalizeHeadingLevel,
     /// Replace a non-portable host absolute path with a relative path.
     RewriteRelativePath,
+    /// Apply a QuickFix contributed by a workspace `.pica-lint.toml` custom regex rule.
+    ApplyCustomRuleFix,
     /// Apply a QuickFix contributed by a registered plugin diagnostic rule.
     PluginFix,
 }
@@ -232,6 +247,7 @@ impl CodeActionKind {
             Self::NormalizeInlineMath => "normalize_inline_math",
             Self::NormalizeHeadingLevel => "normalize_heading_level",
             Self::RewriteRelativePath => "rewrite_relative_path",
+            Self::ApplyCustomRuleFix => "apply_custom_rule_fix",
             Self::PluginFix => "plugin_fix",
         }
     }
@@ -476,7 +492,7 @@ pub fn diagnostics_with_lints_cancellable(
     if cancelled() {
         return None;
     }
-    if config.rules.all_off() {
+    if config.rules.all_off() && config.custom_rules.is_empty() {
         return structural_diagnostics(tree, source, &cancelled);
     }
     if let Some(items) = tree

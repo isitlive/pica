@@ -154,7 +154,6 @@ backup_sync = true
 github = true
 site_publishing = true
 feishu = true
-ai_prompts = true
 {extra_toml}
 """,
         encoding="utf-8",
@@ -544,7 +543,7 @@ def main() -> int:
                 "math-table-outline.md",
                 cfg_zh,
                 "dark",
-                [{"t": 0.15, "type": "click", "key": "toggle-outline-inspector"}],
+                None,
                 40,
             ),
             (
@@ -576,8 +575,10 @@ def main() -> int:
                 "math-table-outline.md",
                 cfg_zh,
                 "dark",
-                [{"t": 0.12, "type": "click", "key": "toggle-comments-inspector"}],
-                60,
+                [
+                    {"t": 0.18, "type": "click", "key": "inspector-tab-comments"},
+                ],
+                75,
             ),
             (
                 "11-syntax-studio-dark-zh.png",

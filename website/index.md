@@ -78,7 +78,7 @@ curl -fsSL https://isitlive.github.io/pica/install-macos.sh | bash</code></pre>
 | **界面与动效** | 卡片套卡片、毛玻璃眩光或生硬闪屏 | 纸张级安静留白 + 五层分级动效（120Hz 门禁守卫） |
 | **排版与出版** | 依赖手工配置环境或外部在线转换 | 随包离线 Pandoc / Typst / Noto Sans SC + 免 Pandoc 便携 Markdown |
 | **AI 协作边界** | 黑盒覆写整文件，或局限于聊天框复制粘贴 | 34 条 `pica` CLI + 乐观锁 + 状态栏 `AgentCenter` + 底部悬浮审阅胶囊 |
-| **备份与扩展** | 绑定私有云同步，插件冷启动拖慢打开速度 | 本地/S3/WebDAV 去重备份 + 5 个官方插件 + 纯 Rust 休眠态沙箱 |
+| **备份与扩展** | 绑定私有云同步，插件冷启动拖慢打开速度 | 本地/S3/WebDAV 去重备份 + 4 个官方插件 + 本地安装纯 Rust 休眠态沙箱 |
 
 ## 从哪里开始
 

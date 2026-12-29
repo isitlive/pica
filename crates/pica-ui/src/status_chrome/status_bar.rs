@@ -2,8 +2,8 @@
 
 use super::notifications::{NotificationCenterHost, notice_severity_style};
 use super::status_bar_controls::{
-    agent_status_button, append_target_controls, count_summary, feishu_badge_button,
-    status_badge_button,
+    agent_status_button, append_target_controls, bottom_dock_status_button, count_summary,
+    feishu_badge_button, status_badge_button,
 };
 use super::task_center::{TaskCenterHost, task_activity_summary};
 use super::{
@@ -136,6 +136,11 @@ pub(crate) struct StatusBarProps {
     pub review_pending_count: usize,
     /// Whether the Agent/MCP Read-Only Safety Lock is currently engaged.
     pub agent_read_only: bool,
+    /// Whether the workspace unified bottom workbench dock is available (collapses
+    /// bottom-right Problems/Agent/Activity triggers into one clean dock toggle).
+    pub workspace_bottom_dock: bool,
+    /// Whether the workspace unified bottom workbench dock is currently expanded.
+    pub bottom_dock_open: bool,
     /// Whether the unified Activity & Notices popover is currently open.
     pub activity_open: bool,
     /// Whether the unified Agent popover is currently open.
@@ -161,6 +166,8 @@ impl Default for StatusBarProps {
             problem_count: 0,
             review_pending_count: 0,
             agent_read_only: false,
+            workspace_bottom_dock: false,
+            bottom_dock_open: false,
             activity_open: false,
             agent_open: false,
             feishu_status: None,
@@ -180,6 +187,8 @@ pub(crate) enum StatusAction {
     CompareConflict,
     /// Toggle left sidebar visibility (`Mod+Shift+B`).
     ToggleSidebar,
+    /// Toggle the unified workspace Bottom Workbench Dock (`Problems | Agent Review | Activity`).
+    ToggleBottomDock,
     /// Open or focus the Workspace Problems tab in the bottom workbench dock.
     ShowProblems,
     /// Open or focus the Agent Review tab in the bottom workbench dock.
@@ -357,47 +366,59 @@ pub(crate) fn status_bar_view_with_doc_tools<S: 'static>(
         );
     }
 
-    if props.problem_count > 0 {
-        let summary = count_summary(
-            &tr("status.workspace_problems"),
-            props.problem_count,
-            "status.workspace_problems_count",
-        );
-        let cb = on_action.clone();
-        bar = bar.child(status_badge_button(
-            STATUS_PROBLEMS_KEY,
-            &glyphs::CIRCLE_X,
-            tr("panels.problems"),
-            summary,
-            props.problem_count,
-            BadgeVariant::Danger,
-            compact,
-            &kit,
-            move |s: &mut S, tx| cb(s, StatusAction::ShowProblems, tx),
-        ));
-    }
-
-    bar = bar.child(agent_status_button(
-        props.review_pending_count,
-        props.agent_read_only,
-        props.agent_open,
-        compact,
-        &kit,
-        on_action.clone(),
-    ));
-
-    bar = bar.child(
-        activity_center_trigger(
+    if props.workspace_bottom_dock {
+        bar = bar.child(bottom_dock_status_button(
+            props,
             tasks,
             notices,
-            props.activity_open,
             compact,
             theme,
             &kit,
             on_action.clone(),
-        )
-        .frame_motion(rune::Anim::INSTANT),
-    );
+        ));
+    } else {
+        if props.problem_count > 0 {
+            let summary = count_summary(
+                &tr("status.workspace_problems"),
+                props.problem_count,
+                "status.workspace_problems_count",
+            );
+            let cb = on_action.clone();
+            bar = bar.child(status_badge_button(
+                STATUS_PROBLEMS_KEY,
+                &glyphs::CIRCLE_X,
+                tr("panels.problems"),
+                summary,
+                props.problem_count,
+                BadgeVariant::Danger,
+                compact,
+                &kit,
+                move |s: &mut S, tx| cb(s, StatusAction::ShowProblems, tx),
+            ));
+        }
+
+        bar = bar.child(agent_status_button(
+            props.review_pending_count,
+            props.agent_read_only,
+            props.agent_open,
+            compact,
+            &kit,
+            on_action.clone(),
+        ));
+
+        bar = bar.child(
+            activity_center_trigger(
+                tasks,
+                notices,
+                props.activity_open,
+                compact,
+                theme,
+                &kit,
+                on_action.clone(),
+            )
+            .frame_motion(rune::Anim::INSTANT),
+        );
+    }
 
     if props.activity_open {
         mount_activity_center_popover(tasks, notices, theme, overlays, on_action);

@@ -19,20 +19,27 @@ pub(super) fn analyse<S: TextSource + ?Sized>(
     config: &LintConfig,
     cancelled: &dyn Fn() -> bool,
 ) -> Vec<Diagnostic> {
-    if config.rules.all_off() {
+    if config.rules.all_off() && config.custom_rules.is_empty() {
         return Vec::new();
     }
     let mut out = Vec::new();
-    let document_end = tree.root().range().end;
-    visit(
-        tree,
-        source,
-        config,
-        tree.root(),
-        document_end,
-        &mut out,
-        cancelled,
-    );
+    if !(matches!(config.rules.trailing_whitespace, LintLevel::Off)
+        && matches!(config.rules.mixed_list_markers, LintLevel::Off)
+        && matches!(config.rules.consecutive_blank_lines, LintLevel::Off))
+    {
+        let document_end = tree.root().range().end;
+        visit(
+            tree,
+            source,
+            config,
+            tree.root(),
+            document_end,
+            &mut out,
+            cancelled,
+        );
+    }
+    super::aesthetics::analyse_aesthetics(tree, source, config, &mut out, cancelled);
+    super::aesthetics::analyse_custom_rules(tree, source, config, &mut out, cancelled);
     out
 }
 

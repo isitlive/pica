@@ -19,7 +19,7 @@ pub use comment::{
 pub use config::{
     ArtifactAction, ArtifactArgs, GlossaryAction, GlossaryAddArgs, GlossaryArgs, GlossaryCheckArgs,
     GlossaryListArgs, GlossaryLookupArgs, GlossarySearchArgs, PluginsAction, PluginsArgs,
-    PromptAction, PromptArgs, SettingsCommandArgs, StyleAction, StyleArgs, WorkspaceJsonArgs,
+    SettingsCommandArgs, StyleAction, StyleArgs, WorkspaceJsonArgs,
 };
 pub use control::{
     CallArgs, DaemonAction, DaemonArgs, IpcOutputArgs, OpenArgs, ProjectionArg, ProposalAction,
@@ -98,8 +98,6 @@ pub enum Command {
     Ui(UiArgs),
     /// Inspect or customize Pica's accent palette, font families, and syntax block styles.
     Style(StyleArgs),
-    /// List configured AI publishing templates and export prompt + Pica syntax cheat-sheets.
-    Prompt(PromptArgs),
     /// Manage the local glossary vault (`.pica-glossary/`), search terms, and validate references.
     Glossary(GlossaryArgs),
     /// Validate, publish, version, open, and diff pure-Markdown artifacts.

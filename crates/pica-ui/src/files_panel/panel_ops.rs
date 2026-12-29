@@ -914,7 +914,6 @@ impl FilesPanel {
             hover_expand: None,
             note_titles: NoteTitleCache::new(),
             waker: None,
-            quick_access_collapsed: false,
         };
         panel.sync_open_documents(session);
         panel.refresh_note_titles(session);
@@ -971,11 +970,6 @@ impl FilesPanel {
             self.selected = None;
             self.selected_kind = None;
         }
-    }
-
-    /// Toggles whether the ★ Starred & Recent quick-access strip is collapsed.
-    pub(crate) fn toggle_quick_access(&mut self) {
-        self.quick_access_collapsed = !self.quick_access_collapsed;
     }
 
     fn refresh_note_titles(&mut self, session: &WorkspaceSession) {

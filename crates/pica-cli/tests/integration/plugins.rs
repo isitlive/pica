@@ -51,7 +51,7 @@ slots = ["command.palette"]
         .filter(|p| p["layer"] == "official")
         .collect();
     assert_eq!(official.len(), pica_settings::OFFICIAL_PLUGINS.len());
-    assert_eq!(official.len(), 5);
+    assert_eq!(official.len(), 4);
     let gh = official
         .iter()
         .find(|p| p["id"] == "github")

@@ -6,8 +6,7 @@ pub use crate::typography::{
     FONT_FAMILY_MAX_BYTES, HeadingBadgeMode, LiveLineNumbersMode, TypographySettings,
 };
 use crate::{
-    AccentPalette, AiPromptsSettings, CustomSyntaxSettings, GlossarySettings, SettingsError,
-    SyntaxStylesSettings,
+    AccentPalette, CustomSyntaxSettings, GlossarySettings, SettingsError, SyntaxStylesSettings,
 };
 
 /// The current on-disk schema version.
@@ -103,9 +102,6 @@ pub struct Settings {
     pub mcp: McpSettings,
     /// Local CLI configuration for the Feishu connection.
     pub feishu: FeishuSettings,
-    /// Configurable AI Markdown publish templates and prompt specifications (`[ai_prompts]`).
-    #[serde(default, skip_serializing_if = "AiPromptsSettings::is_default")]
-    pub ai_prompts: AiPromptsSettings,
     /// Standalone local & global glossary vault preferences (`[glossary]`).
     #[serde(default, skip_serializing_if = "GlossarySettings::is_default")]
     pub glossary: GlossarySettings,
@@ -128,7 +124,6 @@ impl Default for Settings {
             git: GitSettings::default(),
             mcp: McpSettings::default(),
             feishu: FeishuSettings::default(),
-            ai_prompts: AiPromptsSettings::default(),
             glossary: GlossarySettings::default(),
             plugins: PluginSettings::default(),
         }
@@ -152,7 +147,6 @@ impl Settings {
         self.git.validate()?;
         self.mcp.validate()?;
         self.feishu.validate()?;
-        self.ai_prompts.validate()?;
         self.glossary.validate()
     }
 
@@ -225,6 +219,8 @@ impl Settings {
             if let Some(mcp) = root.get_mut("mcp").and_then(toml::Value::as_table_mut) {
                 mcp.remove("credentials");
             }
+            // Drop retired `[ai_prompts]` table from pre-v1.5 settings files cleanly.
+            root.remove("ai_prompts");
         }
         let mut settings: Self = document.try_into()?;
         if keep_feishu_enabled {

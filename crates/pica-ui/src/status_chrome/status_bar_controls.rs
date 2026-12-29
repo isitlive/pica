@@ -1,14 +1,26 @@
 //! Status bar control button & active-target chip renderers extracted from `status_bar.rs`.
 
 use pica_media::MediaKind;
-use rune::{El, Icon, Tx, row, text};
-use rune_kit::{Badge, BadgeVariant, ControlSize, IconButton, IconButtonVariant, Kit, glyphs};
+use rune::{El, Icon, Tx, el, icon, row, text};
+use rune_kit::{
+    Badge, BadgeVariant, ControlSize, IconButton, IconButtonVariant, Kit, Spinner, glyphs,
+};
 
-use super::status_bar::{ActiveTargetStatus, FeishuSyncBadge, StatusAction, format_badge_count};
+use super::notifications::NotificationCenterHost;
+use super::status_bar::{
+    ActiveTargetStatus, FeishuSyncBadge, StatusAction, StatusBarProps, format_badge_count,
+};
+use super::task_center::{TaskCenterHost, task_activity_summary};
 use super::{
-    ICON_BOT, ICON_PENCIL, ICON_REFRESH, STATUS_AGENT_KEY, STATUS_FEISHU_KEY, STATUS_MEDIA_KEY,
-    STATUS_PDF_KEY, STATUS_PDF_ZOOM_KEY, STATUS_POSITION_KEY, STATUS_WORD_COUNT_KEY,
-    small_ghost_button, small_icon_button,
+    ICON_BOT, ICON_PENCIL, ICON_REFRESH, STATUS_AGENT_KEY, STATUS_BOTTOM_DOCK_KEY,
+    STATUS_FEISHU_KEY, STATUS_MEDIA_KEY, STATUS_PDF_KEY, STATUS_PDF_ZOOM_KEY, STATUS_POSITION_KEY,
+    STATUS_WORD_COUNT_KEY, small_ghost_button, small_icon_button,
+};
+
+static ICON_BOTTOM_PANEL: Icon = Icon {
+    name: "pica-bottom-panel",
+    view: 16.0,
+    body: r#"<rect x="2" y="2.5" width="12" height="11" rx="2" stroke="currentColor" stroke-width="1.35" fill="none"/><path d="M2.5 9.8H13.5" stroke="currentColor" stroke-width="1.35" stroke-linecap="round"/>"#,
 };
 use crate::i18n::{tr, tr_fmt};
 use crate::theme::WorkbenchTheme;
@@ -338,6 +350,209 @@ pub(super) fn agent_status_button<S: 'static>(
         .build(kit)
         .cursor(rune::Cursor::Pointer)
         .key(STATUS_AGENT_KEY)
+        .frame_motion(rune::Anim::INSTANT)
+        .transition(rune::Transition::none())
+        .motion_intent(rune::MotionIntent::CUT)
+}
+
+/// Single unified status-bar trigger for the workspace Bottom Workbench Dock
+/// (`Problems | Agent Review | Activity`).
+///
+/// Stays a single calm bottom-panel icon when idle, surfacing a contextual pill
+/// only when a task is actively running, Agent edits are pending/locked, or
+/// diagnostics/alerts require attention.
+pub(super) fn bottom_dock_status_button<S: 'static>(
+    props: &StatusBarProps,
+    tasks: &TaskCenterHost,
+    notices: &NotificationCenterHost,
+    compact: bool,
+    theme: WorkbenchTheme,
+    kit: &Kit,
+    on_action: impl Fn(&mut S, StatusAction, &mut Tx) + 'static,
+) -> El {
+    let active = tasks.active();
+    let active_count = active.len();
+    let attention_count = notices.len() + tasks.attention_task_count();
+    let open = props.bottom_dock_open;
+
+    if active_count > 0 {
+        let tip = active.last().map_or_else(
+            || tr("bottom_dock.panel_toggle"),
+            |task| {
+                tr_fmt!(
+                    "tasks.active_label",
+                    count => active_count,
+                    status => task_activity_summary(task)
+                )
+            },
+        );
+        let label = if compact {
+            format_badge_count(active_count)
+        } else if active_count == 1 {
+            active[0].title.clone()
+        } else {
+            tr_fmt!("activity.running_multi", count => format_badge_count(active_count))
+        };
+        let spinner = Spinner::new()
+            .size(12.5)
+            .color(theme.accent)
+            .build(kit)
+            .key("status-dock-spinner")
+            .transition(rune::Transition::none())
+            .motion_intent(rune::MotionIntent::CUT);
+        return small_ghost_button(format!("{} · {label}", tr("bottom_dock.panel_toggle")))
+            .expanded(open)
+            .leading(spinner)
+            .label_with(move |font, ink| {
+                text(label)
+                    .font(font)
+                    .color(ink)
+                    .max_w(136.0)
+                    .truncate()
+                    .min_w(0.0)
+            })
+            .help(tip)
+            .on_press(move |s: &mut S, tx: &mut Tx| {
+                on_action(s, StatusAction::ToggleBottomDock, tx)
+            })
+            .build(kit)
+            .cursor(rune::Cursor::Pointer)
+            .key(STATUS_BOTTOM_DOCK_KEY)
+            .frame_motion(rune::Anim::INSTANT)
+            .transition(rune::Transition::none())
+            .motion_intent(rune::MotionIntent::CUT);
+    }
+
+    if props.review_pending_count > 0 {
+        let capped = format_badge_count(props.review_pending_count);
+        let glyph = if props.agent_read_only {
+            &glyphs::LOCK
+        } else {
+            &ICON_BOT
+        };
+        let variant = if props.agent_read_only {
+            BadgeVariant::Warning
+        } else {
+            BadgeVariant::Accent
+        };
+        let label = if props.agent_read_only {
+            tr_fmt!("agent_center.status_locked_pending", count => capped.clone())
+        } else {
+            tr_fmt!("agent_center.status_pending", count => capped.clone())
+        };
+        let badge = Badge::new(if compact { capped } else { label.clone() })
+            .variant(variant)
+            .icon(glyph)
+            .mono()
+            .build(kit);
+        return small_ghost_button(label.clone())
+            .expanded(open)
+            .label_with(move |_, _| badge)
+            .help(label)
+            .on_press(move |s: &mut S, tx: &mut Tx| {
+                on_action(s, StatusAction::ToggleBottomDock, tx)
+            })
+            .build(kit)
+            .cursor(rune::Cursor::Pointer)
+            .key(STATUS_BOTTOM_DOCK_KEY)
+            .frame_motion(rune::Anim::INSTANT)
+            .transition(rune::Transition::none())
+            .motion_intent(rune::MotionIntent::CUT);
+    }
+
+    if props.agent_read_only {
+        let label = tr("status.agent_ro_locked_short");
+        let badge = Badge::new(if compact {
+            String::new()
+        } else {
+            label.clone()
+        })
+        .variant(BadgeVariant::Warning)
+        .icon(&glyphs::LOCK)
+        .build(kit);
+        return small_ghost_button(label)
+            .expanded(open)
+            .label_with(move |_, _| badge)
+            .help(tr("status.agent_ro_locked_tip"))
+            .on_press(move |s: &mut S, tx: &mut Tx| {
+                on_action(s, StatusAction::ToggleBottomDock, tx)
+            })
+            .build(kit)
+            .cursor(rune::Cursor::Pointer)
+            .key(STATUS_BOTTOM_DOCK_KEY)
+            .frame_motion(rune::Anim::INSTANT)
+            .transition(rune::Transition::none())
+            .motion_intent(rune::MotionIntent::CUT);
+    }
+
+    if props.problem_count > 0 {
+        let capped = format_badge_count(props.problem_count);
+        let summary = count_summary(
+            &tr("status.workspace_problems"),
+            props.problem_count,
+            "status.workspace_problems_count",
+        );
+        let badge = Badge::new(capped)
+            .variant(BadgeVariant::Danger)
+            .icon(&glyphs::CIRCLE_X)
+            .mono()
+            .build(kit);
+        return small_ghost_button(summary.clone())
+            .expanded(open)
+            .label_with(move |_, _| badge)
+            .help(summary)
+            .on_press(move |s: &mut S, tx: &mut Tx| {
+                on_action(s, StatusAction::ToggleBottomDock, tx)
+            })
+            .build(kit)
+            .cursor(rune::Cursor::Pointer)
+            .key(STATUS_BOTTOM_DOCK_KEY)
+            .frame_motion(rune::Anim::INSTANT)
+            .transition(rune::Transition::none())
+            .motion_intent(rune::MotionIntent::CUT);
+    }
+
+    if attention_count > 0 {
+        let capped = format_badge_count(attention_count);
+        let label = tr_fmt!("activity.alerts_short", count => capped.clone());
+        let badge = Badge::new(if compact { capped } else { label.clone() })
+            .variant(BadgeVariant::Warning)
+            .icon(&glyphs::WARNING)
+            .mono()
+            .build(kit);
+        return small_ghost_button(label.clone())
+            .expanded(open)
+            .label_with(move |_, _| badge)
+            .help(label)
+            .on_press(move |s: &mut S, tx: &mut Tx| {
+                on_action(s, StatusAction::ToggleBottomDock, tx)
+            })
+            .build(kit)
+            .cursor(rune::Cursor::Pointer)
+            .key(STATUS_BOTTOM_DOCK_KEY)
+            .frame_motion(rune::Anim::INSTANT)
+            .transition(rune::Transition::none())
+            .motion_intent(rune::MotionIntent::CUT);
+    }
+
+    let tip = tr("bottom_dock.panel_toggle");
+    let glyph_el = el()
+        .key("status-bottom-dock-icon")
+        .size(16.0, 16.0)
+        .center()
+        .transition(rune::Transition::none())
+        .motion_intent(rune::MotionIntent::CUT)
+        .child(icon(&ICON_BOTTOM_PANEL, 14.0).color(if open { theme.accent } else { theme.muted }));
+    IconButton::from_el(glyph_el)
+        .variant(IconButtonVariant::GhostMuted)
+        .control_size(ControlSize::Small)
+        .expanded(open)
+        .label(tip.clone())
+        .help(tip)
+        .on_press(move |s: &mut S, tx: &mut Tx| on_action(s, StatusAction::ToggleBottomDock, tx))
+        .build(kit)
+        .cursor(rune::Cursor::Pointer)
+        .key(STATUS_BOTTOM_DOCK_KEY)
         .frame_motion(rune::Anim::INSTANT)
         .transition(rune::Transition::none())
         .motion_intent(rune::MotionIntent::CUT)

@@ -196,14 +196,6 @@ pub(crate) fn dispatch_files_action(
                 w.sub.session_persistence.save_app_state_async();
             });
         }
-        FilesAction::ToggleStar(rel) => {
-            state.with_window_ctx(window_key, |ctx| {
-                ctx.window
-                    .sub
-                    .session_persistence
-                    .toggle_pinned_note(ctx.workspace.root(), &rel);
-            });
-        }
         FilesAction::ShowNotice(msg) => state.toast_info(window_key, msg, tx),
         FilesAction::ShowError(msg) => state.toast_error(window_key, msg, tx),
     }

@@ -1,10 +1,9 @@
 use pica_export::RuntimeStatus;
 use pica_settings::{
-    AiPromptsSettings, FONT_SIZE_DEFAULT, FONT_SIZE_MAX, FONT_SIZE_MIN, LEAF_SPACING_MAX,
-    LEAF_SPACING_MIN, LETTER_SPACING_MAX, LETTER_SPACING_MIN, LINE_HEIGHT_MAX, LINE_HEIGHT_MIN,
-    MAX_LINE_WIDTH_MAX, MAX_LINE_WIDTH_MIN, PAGE_MARGIN_MAX, PAGE_MARGIN_MIN,
-    PARAGRAPH_SPACING_MAX, PARAGRAPH_SPACING_MIN, PromptTemplate, Settings, ThemeSetting,
-    TypographySettings,
+    FONT_SIZE_DEFAULT, FONT_SIZE_MAX, FONT_SIZE_MIN, LEAF_SPACING_MAX, LEAF_SPACING_MIN,
+    LETTER_SPACING_MAX, LETTER_SPACING_MIN, LINE_HEIGHT_MAX, LINE_HEIGHT_MIN, MAX_LINE_WIDTH_MAX,
+    MAX_LINE_WIDTH_MIN, PAGE_MARGIN_MAX, PAGE_MARGIN_MIN, PARAGRAPH_SPACING_MAX,
+    PARAGRAPH_SPACING_MIN, Settings, ThemeSetting, TypographySettings,
 };
 use rune::{TextEdit, TextStyle};
 use rune_kit::NumberFieldState;
@@ -13,7 +12,6 @@ use crate::setting_item::NumericSpec;
 use crate::theme::WorkbenchTheme;
 
 use super::AUTO_SAVE_DELAY_SPEC;
-use super::panel_actions::parse_csv_list;
 
 /// The persisted numeric typography values edited on Settings → Typography.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -269,85 +267,6 @@ impl CoreSettingsForm {
         self.ime_korean = TextEdit::new(ime.korean.clone());
         self.ime_shift = TextEdit::new(ime.shift.clone());
         self.ime_caps_lock = TextEdit::new(ime.caps_lock.clone());
-    }
-}
-
-/// Typed form state for Settings → AI Publish Templates (persists immediately on edit).
-pub(crate) struct PromptEditorForm {
-    pub selected_id: Option<String>,
-    pub id: TextEdit,
-    pub name: TextEdit,
-    pub description: TextEdit,
-    pub output_dir: TextEdit,
-    pub filename: TextEdit,
-    pub frontmatter: TextEdit,
-    pub headings: TextEdit,
-    pub body: TextEdit,
-    pub error: Option<String>,
-}
-
-impl PromptEditorForm {
-    pub(super) fn from_prompts(prompts: &AiPromptsSettings) -> Self {
-        let mut form = Self {
-            selected_id: prompts.templates.first().map(|t| t.id.clone()),
-            id: TextEdit::default(),
-            name: TextEdit::default(),
-            description: TextEdit::default(),
-            output_dir: TextEdit::default(),
-            filename: TextEdit::default(),
-            frontmatter: TextEdit::default(),
-            headings: TextEdit::default(),
-            body: TextEdit::default(),
-            error: None,
-        };
-        form.sync(prompts);
-        form
-    }
-
-    pub(super) fn sync(&mut self, prompts: &AiPromptsSettings) {
-        let current = self
-            .selected_id
-            .as_deref()
-            .and_then(|id| prompts.find(id))
-            .or_else(|| prompts.templates.first())
-            .cloned();
-        self.selected_id = current.as_ref().map(|t| t.id.clone());
-        match current {
-            Some(t) => {
-                self.id = TextEdit::new(t.id);
-                self.name = TextEdit::new(t.name);
-                self.description = TextEdit::new(t.description);
-                self.output_dir = TextEdit::new(t.output_dir_template);
-                self.filename = TextEdit::new(t.filename_template);
-                self.frontmatter = TextEdit::new(t.required_frontmatter.join(", "));
-                self.headings = TextEdit::new(t.required_headings.join(", "));
-                self.body = TextEdit::new(t.prompt);
-            }
-            None => {
-                self.id = TextEdit::default();
-                self.name = TextEdit::default();
-                self.description = TextEdit::default();
-                self.output_dir = TextEdit::default();
-                self.filename = TextEdit::default();
-                self.frontmatter = TextEdit::default();
-                self.headings = TextEdit::default();
-                self.body = TextEdit::default();
-            }
-        }
-        self.error = None;
-    }
-
-    pub(super) fn to_template(&self) -> PromptTemplate {
-        PromptTemplate {
-            id: self.id.text.trim().to_owned(),
-            name: self.name.text.trim().to_owned(),
-            description: self.description.text.trim().to_owned(),
-            output_dir_template: self.output_dir.text.trim().to_owned(),
-            filename_template: self.filename.text.trim().to_owned(),
-            prompt: self.body.text.clone(),
-            required_frontmatter: parse_csv_list(&self.frontmatter.text),
-            required_headings: parse_csv_list(&self.headings.text),
-        }
     }
 }
 

@@ -12,12 +12,68 @@ use pica_workspace::{
 use serde_json::{Value, json};
 
 use crate::cli::{ArtifactAction, ArtifactArgs};
+use crate::commands::Outcome;
 use crate::commands::control::{
     canonical_dir, dispatch_live_only, dispatch_live_or_headless, try_open_with_toast,
 };
-use crate::commands::{Outcome, open_settings_store};
 use crate::error::CliError;
 use crate::output::write_json_pretty;
+
+struct ArtifactLayout {
+    id: &'static str,
+    name: &'static str,
+    output_dir_template: &'static str,
+    filename_template: &'static str,
+    required_frontmatter: &'static [&'static str],
+    required_headings: &'static [&'static str],
+}
+
+const ARTIFACT_LAYOUTS: &[ArtifactLayout] = &[
+    ArtifactLayout {
+        id: "note",
+        name: "Markdown Note",
+        output_dir_template: "artifacts",
+        filename_template: "{date}-{slug}.md",
+        required_frontmatter: &[],
+        required_headings: &[],
+    },
+    ArtifactLayout {
+        id: "daily-brief",
+        name: "每日简报",
+        output_dir_template: "00-日报",
+        filename_template: "{date}-{slug}.md",
+        required_frontmatter: &["title", "date", "tags"],
+        required_headings: &["今日概览", "核心进展", "待办与行动项"],
+    },
+    ArtifactLayout {
+        id: "tech-research",
+        name: "技术调研报告",
+        output_dir_template: "01-技术调研",
+        filename_template: "{date}-{slug}.md",
+        required_frontmatter: &["title", "date", "tags"],
+        required_headings: &["调研结论", "方案对比", "风险与后续建议"],
+    },
+    ArtifactLayout {
+        id: "paper-reading",
+        name: "论文精读笔记",
+        output_dir_template: "02-论文精读",
+        filename_template: "{date}-{slug}.md",
+        required_frontmatter: &["title", "date", "tags"],
+        required_headings: &["核心贡献", "方法拆解", "实验与启发"],
+    },
+    ArtifactLayout {
+        id: "meeting-notes",
+        name: "会议纪要",
+        output_dir_template: "03-会议纪要",
+        filename_template: "{date}-{slug}.md",
+        required_frontmatter: &["title", "date"],
+        required_headings: &["会议背景", "关键决议", "行动项"],
+    },
+];
+
+fn builtin_artifact_layout(id: &str) -> Option<&'static ArtifactLayout> {
+    ARTIFACT_LAYOUTS.iter().find(|layout| layout.id == id)
+}
 
 fn read_markdown_input(
     file: Option<&Path>,
@@ -152,27 +208,11 @@ fn run_publish(
     input: &mut dyn BufRead,
     output: &mut dyn Write,
 ) -> Result<Outcome, CliError> {
-    let settings_store = open_settings_store(args.config_dir.as_deref());
-    let Some(tpl) = settings_store
-        .settings()
-        .ai_prompts
-        .find(template_id)
-        .cloned()
-    else {
-        let available: Vec<&str> = settings_store
-            .settings()
-            .ai_prompts
-            .templates
-            .iter()
-            .map(|t| t.id.as_str())
-            .collect();
+    let Some(tpl) = builtin_artifact_layout(template_id) else {
+        let available: Vec<&str> = ARTIFACT_LAYOUTS.iter().map(|t| t.id).collect();
         return Err(CliError::Usage(format!(
-            "unknown prompt template '{template_id}' (available: {})",
-            if available.is_empty() {
-                "(none)".to_owned()
-            } else {
-                available.join(", ")
-            }
+            "unknown artifact layout '{template_id}' (available: {})",
+            available.join(", ")
         )));
     };
 
@@ -196,7 +236,7 @@ fn run_publish(
         .or(meta_title)
         .or_else(|| existing.as_ref().map(|rec| rec.title.clone()))
         .or_else(|| id_override.map(|s| s.trim().to_owned()))
-        .unwrap_or_else(|| tpl.name.clone());
+        .unwrap_or_else(|| tpl.name.to_owned());
 
     let artifact_id = match (&existing, id_override) {
         (Some(rec), _) => rec.id.clone(),
@@ -204,7 +244,7 @@ fn run_publish(
         (None, None) => {
             let seed = format!(
                 "{}-{}",
-                meta_date.as_deref().unwrap_or(&tpl.id),
+                meta_date.as_deref().unwrap_or(tpl.id),
                 pica_markdown::slugify(&resolved_title)
             );
             artifact_store.next_unique_id(&seed)?
@@ -216,9 +256,9 @@ fn run_publish(
     } else {
         resolve_artifact_target_path(
             &ws,
-            &tpl.output_dir_template,
-            &tpl.filename_template,
-            &tpl.id,
+            tpl.output_dir_template,
+            tpl.filename_template,
+            tpl.id,
             &artifact_id,
             &resolved_title,
             meta_date.as_deref(),
@@ -227,13 +267,23 @@ fn run_publish(
     let target_rel = target_path.as_str().to_owned();
 
     // 1. Validate BEFORE touching disk or sending any write to desktop!
+    let required_fm: Vec<String> = tpl
+        .required_frontmatter
+        .iter()
+        .map(|s| (*s).to_owned())
+        .collect();
+    let required_hd: Vec<String> = tpl
+        .required_headings
+        .iter()
+        .map(|s| (*s).to_owned())
+        .collect();
     let report = validate_artifact_markdown(
         &ws,
         WorkspaceConfig::default(),
         &target_path,
         &markdown,
-        &tpl.required_frontmatter,
-        &tpl.required_headings,
+        &required_fm,
+        &required_hd,
     );
     if !report.ok {
         if args.conn.json {
@@ -249,7 +299,7 @@ fn run_publish(
                 }),
             )?;
         } else {
-            format_validation_checklist(output, &tpl.id, &target_rel, &report)?;
+            format_validation_checklist(output, tpl.id, &target_rel, &report)?;
         }
         return Ok(Outcome::Problems);
     }
@@ -385,7 +435,7 @@ fn run_publish(
     let record = artifact_store.record_publish(&ArtifactRecordInput {
         id: &artifact_id,
         path: &target_path,
-        template: &tpl.id,
+        template: tpl.id,
         title: &resolved_title,
         content: &markdown,
     })?;

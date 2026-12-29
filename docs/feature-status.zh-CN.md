@@ -2,7 +2,7 @@
 
 本页如实说明 Pica 当前「已经能用、部分实装、正在规划」的全部功能。桌面端「设置 → 关于 → 打开能力状态页」链接指向本文件在 `main` 分支上的最新版本。
 
-> **本次核对**：2026-12-29（`v1.4.4`，**19 个 Workspace Crate**，**5 个官方内置插件**）。
+> **本次核对**：2026-12-29（`v1.4.4`，**19 个 Workspace Crate**，**4 个官方内置插件**）。
 > 旧 GPUI 历史版本已归档于分支 `archive/main-gpui`（标签 `archive-gpui-main`）。
 
 ### 状态含义
@@ -80,12 +80,13 @@
 | 状态栏紧凑统计浮层与文件存储维护 | 已实装 | 状态栏点击字数/阅读时间弹出紧凑统计浮层（当前文档字数/行段、近 7 天活跃、工作区概览），并通过「管理存储…」一键进入「设置 → 文件与存储」查看目录行数分布环形图、执行 `.pica-assets` GC、散落媒体收纳与空目录清理；所有统计仅存本机 |
 | 静谧状态栏与统一三标签底部工作台 | 已实装 | 屏幕中上方单槽胶囊承接瞬时完成提示，右下角仅保留可操作的警告/错误 Toast；状态栏空闲时彻底安静（不常驻「已完成 N」或「Agent 可写」文字噪音，仅在运行、告警、只读锁定或待审时亮起徽标）；状态栏多个弹层支持单击直切；底栏点击问题/Agent/铃铛均可呼出可拖拽调高、可展开的统一三标签底部工作台（`工作区问题 \| Agent 审阅 \| 活动通知`） |
 | 边框高亮逐块 Agent 审阅与底部悬浮审阅胶囊 | 已实装 | 正文每处 Agent 修改或新增块均按顶层 Markdown 块（段落/表格/标题/代码块/公式块）独立拆分并圈以醒目圆角主题边框；默认呈现干净 **`终稿`**，提供 **`按住看原文`** 与 **`终稿 \| 修订`** 切换；底部悬浮审阅胶囊提供醒目带框 **`↑ / ↓`** 跳转、逐项 **`放弃此项 / 采纳此项`**、`Alt+↑/↓/↵/⌫` 键盘流与 **`全部放弃 / 全部采纳`**；底栏 `Agent 审阅` 标签页常驻「可写 · 审阅 / 🔒 只读锁定」切换与全宽逐块 Diff 列表，支持多 Agent 三方 CoW 自动合并 |
-| 5 个官方内置插件与运行时热启停 | 已实装 | 12 项核心写作/阅读能力已内建常开；「设置 → 插件」保留 **5 个官方内置插件**（`backup_sync` 默认开启；`github`、`site_publishing`、`feishu`、`ai_prompts` 默认关闭；原 `github_manager` 已并入 `github` 且向后兼容配置） |
+| 4 个官方内置插件与本地第三方插件安装 | 已实装 | 12 项核心写作/阅读能力已内建常开；「设置 → 插件」保留 **4 个官方内置插件**（附绿色官方认证勾标，`backup_sync` 默认开启；`github`、`site_publishing`、`feishu` 默认关闭；原 `github_manager` 已并入 `github`，`ai_prompts` 已移除），并支持桌面与 `pica plugins install/uninstall` 安装本地 `plugin.toml` 第三方插件 |
 | 将选区交给 Agent | 已实装 | 选中文字后点底部工具栏的 AI，可预览选区、补充指令并复制（窄栏先点 `•••`）；复制前校验文档版本与选区；需要实时上下文的 Agent 可直接使用 [Pica Skill](../skills/pica/SKILL.md) |
 | `pica` CLI 控制面（34 条命令）与校验门禁 | 已实装 | 覆盖 `skill / op / update / status / daemon / watch / open / ui / style / prompt / glossary / artifact / plugins / doc / comment / proposal / call / check / format / verify / export / export-site / publish-site / search / backup / media / clean`；支持 `block_ref`（`#3~k7f2`）稳定锚点、无焦点 `pica open`、`pica verify` 门禁、`pica doc apply --format-touched --verify` 写时守卫与 Visual Co-Pilot（`pica ui targets / spotlight / act`）；配套版本强绑定 [`skills/pica/SKILL.md`](../skills/pica/SKILL.md) |
 | 独立 `pica daemon` 与 Windows IPC（#420） | 部分实装 | `pica daemon`（含 HTTP v1 / SSE）、`pica watch` 与统一 `--dry-run` / `--json` 已实装；Windows 原生命名管道 IPC 传输待补齐 |
 | 第三方纯 Rust 沙箱插件生态 | 已实装 | 单一真相源 `plugin-contract.json` + Codegen 防漂移；基于纯 Rust `rune-psychoscript` 休眠态沙箱运行时（`plugin.toml`、冷启动 0 VM / `64 KiB` 休眠队列 / 空闲自动回收）、3 原语事务桥（`__pica`/`__print`/`__guide`，单步 `Mod+Z` 原子撤销 + 异常全量回滚）、`@rune/ui` 零 VDOM 原生面板与热重载、`DecisionCard` + `450 ms` `SettleGuard` 高危权限三态审批与 SHA-256 哈希绑定、`{{secret:name}}` 零明文密钥代理、3-Strike 熔断与 `pica plugins doctor`，含 2 个外部示例插件（`examples/plugins/`），详见 [#422](https://github.com/isitlive/pica/issues/422)、[#502](https://github.com/isitlive/pica/issues/502) |
-| Markdown Artifact 发布与自定义 AI 提示词模板（#425） | 已实装 | 支持 `pica artifact publish`（策略校验、dry-run、修订历史并入统一本地历史 Diff）及「设置 → AI 提示词」与 `pica prompt` CLI |
+| Markdown Artifact 发布（#425） | 已实装 | 支持 `pica artifact publish`（内置 `note` / `daily-brief` / `tech-research` / `paper-reading` / `meeting-notes` 布局校验、dry-run、修订历史并入统一本地历史 Diff） |
+| 渲染保障验证与 `.pica-lint.toml` 美学/自定义规则 | 已实装 | `pica verify`（含 `--stdin`）对齐桌面 RaTeX 排版与 Mermaid 布局/SVG 渲染校验；支持 `VML004` 强调密度与区分度检测（可配各语法信息量权重并提升为阻塞错误）与 `VML005` 自定义正则规则及一键 QuickFix |
 
 ---
 

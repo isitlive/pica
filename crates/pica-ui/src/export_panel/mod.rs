@@ -33,7 +33,7 @@ pub(crate) const EXPORT_RECHECK_BUTTON_KEY: &str = "export-runtime-recheck";
 pub(crate) const EXPORT_OVERWRITE_CONFIRM_KEY: &str = "export-overwrite-confirm";
 
 const EXPORT_TIMEOUT: Duration = Duration::from_secs(60);
-const PANEL_WIDTH: f32 = 408.0;
+const PANEL_WIDTH: f32 = 560.0;
 
 #[allow(unused_imports)]
 pub(crate) use self::messages::{

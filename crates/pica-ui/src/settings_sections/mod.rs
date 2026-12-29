@@ -6,7 +6,6 @@
 //! render cleanly with zero hardcoded UI prose.
 
 mod about;
-mod about_prompts;
 mod core_sections;
 mod export_keybindings;
 mod plugins;
@@ -27,7 +26,6 @@ use crate::settings::{PanelLens, SettingsPanel};
 use crate::theme::WorkbenchTheme;
 
 pub(crate) use self::about::about_section;
-pub(crate) use self::about_prompts::ai_prompts_section;
 pub(crate) use self::core_sections::{editor_section, files_section, general_section};
 pub(crate) use self::export_keybindings::keybindings_section;
 pub(crate) use self::plugins::plugins_section;
@@ -45,11 +43,9 @@ pub(crate) enum SettingsSection {
     Files,
     /// Content-addressed automatic backup & sync (contributed when `backup_sync` plugin is enabled).
     Backup,
-    /// Configurable AI Markdown publish templates and writing prompts (contributed when `ai_prompts` plugin is enabled).
-    AiPrompts,
     /// Customizable action keybindings (`rune_kit::ShortcutRecorder`).
     Keybindings,
-    /// Official bundled plugins and plugin-specific settings.
+    /// Official bundled plugins and third-party local plugins.
     Plugins,
     /// App version, control-plane status, and manual release update check.
     About,
@@ -63,14 +59,13 @@ static PLUGIN_ICON: Icon = Icon {
 
 impl SettingsSection {
     /// Keep related destinations together, including when plugins are disabled.
-    pub(crate) const ALL: [Self; 9] = [
+    pub(crate) const ALL: [Self; 8] = [
         Self::General,
         Self::Typography,
         Self::Editor,
         Self::Keybindings,
         Self::Files,
         Self::Backup,
-        Self::AiPrompts,
         Self::Plugins,
         Self::About,
     ];
@@ -84,7 +79,6 @@ impl SettingsSection {
             Self::Keybindings => &glyphs::KEYBOARD,
             Self::Files => &glyphs::FOLDER,
             Self::Backup => &crate::status_chrome::ICON_CLOUD_SYNC,
-            Self::AiPrompts => &glyphs::FILE_TEXT,
             Self::Plugins => &PLUGIN_ICON,
             Self::About => &glyphs::INFO,
         }
@@ -96,7 +90,7 @@ impl SettingsSection {
                 "settings.group_writing"
             }
             Self::Files | Self::Backup => "settings.group_workspace",
-            Self::AiPrompts | Self::Plugins | Self::About => "settings.group_app",
+            Self::Plugins | Self::About => "settings.group_app",
         }
     }
 
@@ -106,7 +100,6 @@ impl SettingsSection {
     pub(crate) fn is_visible_for(self, plugins: &pica_settings::PluginSettings) -> bool {
         match self {
             Self::Backup => plugins.enabled(plugin_ids::BACKUP_SYNC),
-            Self::AiPrompts => plugins.enabled(plugin_ids::AI_PROMPTS),
             _ => true,
         }
     }
@@ -120,7 +113,6 @@ impl SettingsSection {
             Self::Editor => "settings.section_editor",
             Self::Files => "settings.section_files",
             Self::Backup => "settings.section_backup",
-            Self::AiPrompts => "settings.section_ai_prompts",
             Self::Keybindings => "keybindings.section_title",
             Self::Plugins => "settings.section_plugins",
             Self::About => "settings.section_about",
@@ -136,7 +128,6 @@ impl SettingsSection {
             Self::Editor => "settings-nav-editor",
             Self::Files => "settings-nav-files",
             Self::Backup => "settings-nav-backup",
-            Self::AiPrompts => "settings-nav-ai-prompts",
             Self::Keybindings => "settings-nav-keybindings",
             Self::Plugins => "settings-nav-plugins",
             Self::About => "settings-nav-about",
@@ -162,11 +153,8 @@ impl SettingsSection {
             Self::Backup => {
                 "backup sync auto snapshot s3 webdav local encryption 备份 同步 自动备份 快照 加密"
             }
-            Self::AiPrompts => {
-                "ai prompt template artifact publish markdown daily brief research paper meeting 提示词 模板 发布 日报 调研 论文 纪要"
-            }
             Self::Keybindings => "keybindings shortcut hotkey rebind 快捷键 绑定",
-            Self::Plugins => "plugins extensions 插件 扩展",
+            Self::Plugins => "plugins extensions install third party 插件 扩展 安装",
             Self::About => {
                 "about version update release github download automatic cli skill pandoc typst export runtime 关于 版本 更新 下载 升级 自动检查 命令行 导出 运行时 健康检查"
             }
@@ -189,7 +177,6 @@ impl SettingsSection {
     fn matches_plugin(query: &str, plugin: &PluginDescriptor) -> bool {
         let aliases = match plugin.id {
             plugin_ids::FEISHU => "lark 飞书",
-            plugin_ids::AI_PROMPTS => "ai prompt template 模板 提示词 发布",
             plugin_ids::BACKUP_SYNC => "备份 同步",
             _ => "",
         };

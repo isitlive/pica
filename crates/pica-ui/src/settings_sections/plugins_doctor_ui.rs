@@ -107,65 +107,115 @@ pub(super) fn doctor_summary_banner<S: 'static>(
         .child(refresh_btn)
 }
 
-/// Renders discovered external Layer 1/2 (`plugin.toml`) plugins from the
-/// shared [`PluginDoctorReport`] with human-readable capability summaries,
-/// trust/health status, and expandable technical details.
+/// Renders the local third-party (`plugin.toml`) plugin installation bar plus
+/// any discovered external Layer 1/2 plugins inside a grouped Settings card.
 pub(super) fn external_plugins_doctor_subsection<S: 'static>(
     panel: &SettingsPanel,
     theme: WorkbenchTheme,
     lens: PanelLens<S>,
 ) -> El {
-    let Some(report) = panel.plugin_doctor_report() else {
-        return rune::el();
-    };
-    let external: Vec<&PluginDoctorEntry> = report
-        .plugins
-        .iter()
-        .filter(|e| e.layer.ends_with("-external"))
-        .collect();
-    if external.is_empty() && report.discovery_issues.is_empty() {
-        return rune::el();
-    }
-
-    let mut section = col()
-        .key("settings-plugins-external")
+    let install_lens = Rc::clone(&lens);
+    let open_dir_lens = Rc::clone(&lens);
+    let header_bar = row()
+        .key("settings-plugins-external-actions")
         .w_full()
         .min_w(0.0)
-        .gap(8.0)
-        .pt(12.0)
+        .flex_wrap()
+        .items_center()
+        .justify_between()
+        .gap(10.0)
         .child(
-            col()
-                .w_full()
-                .gap(2.0)
-                .child(
-                    text(tr("plugins_runtime.plugins_external_title"))
-                        .font(theme.heading_sm)
-                        .color(theme.ink),
+            text(tr("plugins_runtime.plugins_external_description"))
+                .font(theme.detail)
+                .color(theme.muted)
+                .grow(1.0)
+                .min_w(0.0)
+                .wrap_anywhere(),
+        )
+        .child(
+            row()
+                .items_center()
+                .gap(6.0)
+                .child(small_button(
+                    "settings-plugins-install-local".to_owned(),
+                    tr("settings.plugins_install_local"),
+                    theme,
+                    move |_host: &mut S, tx| {
+                        let cb_lens = Rc::clone(&install_lens);
+                        tx.open_folder(
+                            rune::FileDialogOptions {
+                                title: tr("settings.plugins_install_title"),
+                                ..rune::FileDialogOptions::default()
+                            },
+                            move |host: &mut S, result, _tx| {
+                                if let Ok(Some(folder)) = result {
+                                    cb_lens(host).install_local_plugin(&folder);
+                                }
+                            },
+                        );
+                    },
+                ))
+                .child(small_button(
+                    "settings-plugins-open-dir".to_owned(),
+                    tr("settings.plugins_open_dir"),
+                    theme,
+                    move |host, tx| {
+                        let dir = open_dir_lens(host).ensure_user_plugins_dir();
+                        let _ = tx.reveal_path(&dir);
+                    },
+                )),
+        );
+
+    let mut items = vec![header_bar];
+
+    if let Some(report) = panel.plugin_doctor_report() {
+        for (idx, issue) in report.discovery_issues.iter().enumerate() {
+            items.push(
+                notice_banner(
+                    "settings-plugin-discovery-issue",
+                    format!("{} · {}", issue.path, issue.reason),
+                    Tone::Danger,
+                    theme,
                 )
-                .child(
-                    text(tr("plugins_runtime.plugins_external_description"))
-                        .font(theme.detail)
-                        .color(theme.muted)
-                        .wrap_anywhere(),
-                ),
-        );
+                .key(format!("settings-plugin-discovery-issue-{idx}")),
+            );
+        }
 
-    for (idx, issue) in report.discovery_issues.iter().enumerate() {
-        section = section.child(
-            notice_banner(
-                "settings-plugin-discovery-issue",
-                format!("{} · {}", issue.path, issue.reason),
-                Tone::Danger,
-                theme,
-            )
-            .key(format!("settings-plugin-discovery-issue-{idx}")),
+        let external: Vec<&PluginDoctorEntry> = report
+            .plugins
+            .iter()
+            .filter(|e| e.layer.ends_with("-external"))
+            .collect();
+
+        if external.is_empty() && report.discovery_issues.is_empty() {
+            items.push(
+                text(tr("settings.plugins_external_empty"))
+                    .key("settings-plugins-external-empty")
+                    .font(theme.detail)
+                    .color(theme.muted)
+                    .wrap_anywhere(),
+            );
+        } else {
+            for entry in external {
+                items.push(external_plugin_card(panel, entry, theme, Rc::clone(&lens)));
+            }
+        }
+    } else {
+        items.push(
+            text(tr("settings.plugins_external_empty"))
+                .key("settings-plugins-external-empty")
+                .font(theme.detail)
+                .color(theme.muted)
+                .wrap_anywhere(),
         );
     }
 
-    for entry in external {
-        section = section.child(external_plugin_card(panel, entry, theme, Rc::clone(&lens)));
-    }
-    section
+    crate::setting_item::setting_group_card(
+        "settings-plugins-external",
+        Some(tr("plugins_runtime.plugins_external_title")),
+        items,
+        theme,
+    )
 }
 
 fn external_plugin_card<S: 'static>(
@@ -236,39 +286,46 @@ fn external_plugin_card<S: 'static>(
         );
     }
 
-    let right_controls = row()
-        .items_center()
-        .gap(6.0)
-        .child(small_button(
-            format!("settings-ext-tech-{id}"),
-            tr(if expanded {
-                "plugins_runtime.hide_tech_details"
-            } else {
-                "plugins_runtime.show_tech_details"
-            }),
+    let mut right_controls = row().items_center().gap(6.0).child(small_button(
+        format!("settings-ext-tech-{id}"),
+        tr(if expanded {
+            "plugins_runtime.hide_tech_details"
+        } else {
+            "plugins_runtime.show_tech_details"
+        }),
+        theme,
+        move |host, _tx| tech_lens(host).toggle_plugin_tech_expanded(&tech_id),
+    ));
+    if entry.source.as_deref() == Some("user") {
+        let uninstall_lens = Rc::clone(&lens);
+        let uninstall_id = id.clone();
+        right_controls = right_controls.child(small_button(
+            format!("settings-ext-uninstall-{id}"),
+            tr("settings.plugins_uninstall"),
             theme,
-            move |host, _tx| tech_lens(host).toggle_plugin_tech_expanded(&tech_id),
-        ))
-        .child(
-            crate::theme::pica_switch(
-                enabled,
-                entry.name.clone(),
-                false,
-                false,
-                theme,
-                move |host| {
-                    toggle_lens(host).set_plugin_enabled(&toggle_id, !enabled);
-                },
-            )
-            .key(format!("settings-ext-toggle-{id}")),
-        );
+            move |host, _tx| {
+                uninstall_lens(host).uninstall_local_plugin(&uninstall_id);
+            },
+        ));
+    }
+    right_controls = right_controls.child(
+        crate::theme::pica_switch(
+            enabled,
+            entry.name.clone(),
+            false,
+            false,
+            theme,
+            move |host| {
+                toggle_lens(host).set_plugin_enabled(&toggle_id, !enabled);
+            },
+        )
+        .key(format!("settings-ext-toggle-{id}")),
+    );
 
     let mut card = col()
         .key(format!("settings-ext-card-{id}"))
         .w_full()
-        .py(10.0)
         .gap(6.0)
-        .border_sides([1.0, 0.0, 0.0, 0.0], theme.rule.alpha(0.55))
         .child(
             row()
                 .w_full()

@@ -960,8 +960,9 @@ fn snapshot_navigation_in_a_text_file_still_points_to_the_reviewed_paragraph() {
     rt.with_tx(|s, tx| {
         crate::workbench_host::open_local_history_dialog(s, crate::state::MAIN_WINDOW_KEY, tx);
     });
-    rt.settle();
-    rt.click_settle(&format!("history-snap-{id}"));
+    let snap_key = format!("history-snap-{id}");
+    assert!(rt.settle_until(3_000, 2, |r| r.find(&snap_key).is_some()));
+    rt.click_settle(&snap_key);
     rt.click_settle("history-next");
     rt.click_settle("history-mode-snapshot");
     let [_, top, _, height] = rt.element_rect("history-diff-scroll");

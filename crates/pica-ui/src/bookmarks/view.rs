@@ -353,6 +353,252 @@ pub(crate) fn mount_bookmarks_popover<S: 'static>(
     overlays.push(card);
 }
 
+/// Dedicated full-height Bookmarks panel embedded as the 3rd tab (`Outline | Comments | Bookmarks`)
+/// inside the right inspector card.
+pub(crate) fn bookmarks_inspector_panel<S: 'static>(
+    bookmarks: &[ResolvedBookmark],
+    caret_line: usize,
+    last_bookmark_id: Option<&str>,
+    has_doc: bool,
+    theme: WorkbenchTheme,
+    on_action: impl Fn(&mut S, BookmarkUiAction, &mut Tx) + Clone + 'static,
+) -> El {
+    let kit = theme.kit();
+    if !has_doc {
+        return col()
+            .key("bookmarks-inspector-panel")
+            .w_full()
+            .grow(1.0)
+            .min_w(0.0)
+            .min_h(0.0)
+            .px(14.0)
+            .py(18.0)
+            .child(
+                text(tr("outline.no_document"))
+                    .font(theme.detail)
+                    .color(theme.muted),
+            );
+    }
+
+    let current_marked = bookmarks.iter().any(|b| b.line == caret_line);
+    let toggle_label = if current_marked {
+        tr_fmt!("bookmarks.remove_current_line", line => caret_line)
+    } else {
+        tr_fmt!("bookmarks.add_current_line", line => caret_line)
+    };
+    let on_toggle = on_action.clone();
+    let on_clear = on_action.clone();
+
+    let mut action_bar = row()
+        .w_full()
+        .min_w(0.0)
+        .px(10.0)
+        .py(8.0)
+        .gap(6.0)
+        .items_center()
+        .border_sides([0.0, 0.0, 1.0, 0.0], theme.rule.alpha(0.4))
+        .child(
+            button_base("bookmarks-toggle-current", toggle_label.clone(), theme)
+                .grow(1.0)
+                .min_w(0.0)
+                .h(28.0)
+                .px(10.0)
+                .gap(6.0)
+                .center()
+                .radius(6.0)
+                .cursor(Cursor::Pointer)
+                .fill(theme.accent.alpha(if theme.dark { 0.16 } else { 0.10 }))
+                .hover_fill(theme.accent.alpha(if theme.dark { 0.24 } else { 0.16 }))
+                .on_press(move |s: &mut S, tx: &mut Tx| {
+                    on_toggle(s, BookmarkUiAction::ToggleCurrentLine, tx);
+                })
+                .child(
+                    icon(
+                        if current_marked {
+                            &ICON_BOOKMARK_FILLED
+                        } else {
+                            &ICON_BOOKMARK
+                        },
+                        12.5,
+                    )
+                    .color(theme.accent)
+                    .shrink_by(0.0)
+                    .a11y_hidden(),
+                )
+                .child(
+                    text(toggle_label)
+                        .font(theme.caption_strong)
+                        .color(theme.accent)
+                        .truncate()
+                        .min_w(0.0)
+                        .a11y_hidden(),
+                ),
+        );
+    if !bookmarks.is_empty() {
+        static ICON_TRASH: rune::Icon = rune::Icon {
+            name: "pica-bookmarks-trash",
+            view: 16.0,
+            body: r#"<path d="M2.8 4.2H13.2M6 4.2V2.8H10V4.2M4.4 4.2L5 13.2H11L11.6 4.2" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round" fill="none"/>"#,
+        };
+        let clear_tip = tr("bookmarks.clear_all");
+        action_bar = action_bar.child(
+            button_base("bookmarks-clear-all", clear_tip.clone(), theme)
+                .help(clear_tip)
+                .size(28.0, 28.0)
+                .center()
+                .radius(6.0)
+                .shrink_by(0.0)
+                .cursor(Cursor::Pointer)
+                .hover_fill(theme.hover)
+                .on_press(move |s: &mut S, tx: &mut Tx| {
+                    on_clear(s, BookmarkUiAction::ClearAll, tx);
+                })
+                .child(icon(&ICON_TRASH, 13.0).color(theme.muted).a11y_hidden()),
+        );
+    }
+
+    let mut list = col()
+        .key("bookmarks-inspector-list")
+        .w_full()
+        .grow(1.0)
+        .min_w(0.0)
+        .min_h(0.0)
+        .scroll(rune::ScrollSpec::default())
+        .padding(8.0)
+        .gap(3.0);
+
+    if bookmarks.is_empty() {
+        list = list.child(
+            col()
+                .key("bookmarks-empty-state")
+                .w_full()
+                .px(8.0)
+                .py(18.0)
+                .gap(5.0)
+                .items_center()
+                .child(
+                    text(tr("bookmarks.empty_title"))
+                        .font(theme.ui)
+                        .color(theme.muted),
+                )
+                .child(
+                    text(tr("bookmarks.empty_hint"))
+                        .font(theme.detail)
+                        .color(theme.muted)
+                        .wrap_anywhere(),
+                ),
+        );
+    } else {
+        for (idx, bm) in bookmarks.iter().enumerate() {
+            let is_current = bm.line == caret_line;
+            let is_recent = last_bookmark_id == Some(bm.record.id.as_str());
+            let label = bookmark_display_label(bm);
+            let jump_id = bm.record.id.clone();
+            let jump_line = bm.line;
+            let del_id = bm.record.id.clone();
+            let on_jump = on_action.clone();
+            let on_del = on_action.clone();
+            let row_a11y = format!("L{} {}", bm.line, label);
+            let mut row_main = button_base(format!("bookmarks-row-{idx}"), row_a11y, theme)
+                .grow(1.0)
+                .min_w(0.0)
+                .h(30.0)
+                .px(8.0)
+                .gap(8.0)
+                .items_center()
+                .radius(6.0)
+                .cursor(Cursor::Pointer)
+                .fill(if is_current {
+                    theme.active_tab
+                } else {
+                    Color::TRANSPARENT
+                })
+                .hover_fill(theme.hover)
+                .on_press(move |s: &mut S, tx: &mut Tx| {
+                    on_jump(
+                        s,
+                        BookmarkUiAction::Jump {
+                            id: jump_id.clone(),
+                            line: jump_line,
+                        },
+                        tx,
+                    );
+                })
+                .child(
+                    text(format!("L{}", bm.line))
+                        .font(theme.mono_xs)
+                        .color(theme.accent)
+                        .shrink_by(0.0)
+                        .a11y_hidden(),
+                )
+                .child(
+                    text(label)
+                        .font(theme.ui)
+                        .color(theme.ink)
+                        .truncate()
+                        .min_w(0.0)
+                        .grow(1.0)
+                        .shrink()
+                        .a11y_hidden(),
+                );
+            if is_recent {
+                row_main = row_main.child(
+                    text(tr("bookmarks.recent_tag"))
+                        .font(theme.micro)
+                        .color(theme.muted)
+                        .shrink_by(0.0)
+                        .a11y_hidden(),
+                );
+            }
+            let del_tip = tr("bookmarks.remove");
+            let del_btn = button_base(format!("bookmarks-delete-{idx}"), del_tip.clone(), theme)
+                .help(del_tip)
+                .size(22.0, 22.0)
+                .center()
+                .radius(4.0)
+                .shrink_by(0.0)
+                .cursor(Cursor::Pointer)
+                .hover_fill(theme.hover)
+                .on_press(move |s: &mut S, tx: &mut Tx| {
+                    on_del(s, BookmarkUiAction::Remove(del_id.clone()), tx);
+                })
+                .child(
+                    icon(&rune_kit::glyphs::CLOSE, 10.5)
+                        .color(theme.muted)
+                        .a11y_hidden(),
+                );
+            list = list.child(
+                row()
+                    .w_full()
+                    .min_w(0.0)
+                    .items_center()
+                    .gap(3.0)
+                    .child(row_main)
+                    .child(del_btn),
+            );
+        }
+    }
+
+    col()
+        .key("bookmarks-inspector-panel")
+        .w_full()
+        .grow(1.0)
+        .min_w(0.0)
+        .min_h(0.0)
+        .child(action_bar)
+        .child(
+            rune_kit::scroll_bar(
+                &kit,
+                "bookmarks-inspector-scroll-area",
+                "bookmarks-inspector-list",
+                list,
+            )
+            .w_full()
+            .grow(1.0)
+            .min_h(0.0),
+        )
+}
+
 /// Compact `#583` editorial bookmarks strip displayed at the top of the Outline
 /// inspector whenever the active document has at least one bookmark.
 pub(crate) fn outline_bookmarks_strip<S: 'static>(

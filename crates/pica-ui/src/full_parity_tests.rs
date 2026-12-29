@@ -12,7 +12,7 @@ use rune::{Key, KeyEvent, Mods};
 use tempfile::TempDir;
 
 use crate::state::{MAIN_WINDOW_KEY, WorkbenchRead as _, WorkbenchState};
-use crate::status_chrome::{STATUS_AGENT_KEY, STATUS_PROBLEMS_KEY};
+use crate::status_chrome::{STATUS_BOTTOM_DOCK_KEY, STATUS_PROBLEMS_KEY};
 use crate::test_support::{
     FRAME_DT, MINIMAL_PDF_BYTES, MINIMAL_PNG_BYTES, TestRuntime, TestWorkbench,
     platform_primary_mods, shift_key, wait_until,
@@ -55,7 +55,7 @@ fn activity_bar_switches_all_sidebars_and_surfaces_end_to_end() {
         assert!(rt.has_key(key), "missing chrome button {key}");
     }
     assert!(!rt.has_key(STATUS_PROBLEMS_KEY));
-    assert!(rt.has_key(STATUS_AGENT_KEY));
+    assert!(rt.has_key(STATUS_BOTTOM_DOCK_KEY));
 
     let initial_inspector = rt.main_win().outline_inspector_open;
     rt.click_frame(INSPECTOR_TOGGLE_KEY);
@@ -1680,15 +1680,7 @@ fn workspace_launcher_single_file_quick_note_move_and_drill_down_navigation_work
     rt_ws.open_navigation();
     rt_ws.click_frame("files-row-chapters");
     assert!(rt_ws.has_key("files-row-chapters%2F01-intro.md"));
-    rt_ws.click_frame("files-star-files-row-chapters%2F01-intro.md");
-    assert!(
-        rt_ws
-            .main_win()
-            .sub
-            .session_persistence
-            .is_note_pinned(rt_ws.state.workspace.root(), "chapters/01-intro.md")
-    );
-    assert!(rt_ws.has_key("files-quick-access"));
+    assert!(!rt_ws.has_key("files-star-files-row-chapters%2F01-intro.md"));
 
     rt_ws.with_tx(|s, tx| {
         let _ = crate::workbench_host::open_workspace_path(

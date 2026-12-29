@@ -2,10 +2,10 @@ use std::rc::Rc;
 
 use pica_workbench::plugin_doctor::map_official_contributions;
 use pica_workbench::plugins::{OFFICIAL_PLUGINS, PluginCategory, ids as plugin_ids};
-use rune::{El, col, el, row, text};
+use rune::{El, Icon, col, el, icon, row, text};
 
 use crate::i18n::{tr, tr_fmt};
-use crate::setting_item::{self, SettingItemMeta, TextItemOptions};
+use crate::setting_item::{self, SettingItemMeta, TextItemOptions, setting_group_card};
 use crate::settings::{FeishuProbeState, PanelLens, SettingsPanel};
 use crate::theme::WorkbenchTheme;
 
@@ -14,9 +14,35 @@ use super::plugins_doctor_ui::{
 };
 use super::{SettingsSection, section_block, small_button};
 
-/// Builds the Plugins section with bundled plugins in 3 categories plus
-/// expandable configuration card for Feishu.
-/// (MCP UI entry points are intentionally omitted in favor of the local `pica` CLI control plane.)
+static ICON_OFFICIAL_CHECK: Icon = Icon {
+    name: "official-plugin-check",
+    view: 12.0,
+    body: r#"<path d="M2.6 6.2l2.2 2.2 4.6-4.8" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"/>"#,
+};
+
+fn official_verified_dot(id: &str, theme: WorkbenchTheme) -> El {
+    let green = if theme.dark {
+        rune::oklch(0.60, 0.14, 148.0)
+    } else {
+        rune::oklch(0.54, 0.15, 148.0)
+    };
+    el().key(format!("settings-plugin-official-badge-{id}"))
+        .size(15.0, 15.0)
+        .radius(999.0)
+        .fill(green)
+        .center()
+        .help(tr("settings.plugin_official_badge_tip"))
+        .label(tr("settings.plugin_official_badge_tip"))
+        .child(
+            icon(&ICON_OFFICIAL_CHECK, 9.5)
+                .color(rune::Color::WHITE)
+                .a11y_hidden(),
+        )
+}
+
+/// Builds the Plugins section with bundled official plugins (marked with a calm
+/// green verified checkmark inside grouped cards) plus local third-party plugin
+/// installation and management.
 pub(crate) fn plugins_section<S: 'static>(
     panel: &SettingsPanel,
     theme: WorkbenchTheme,
@@ -42,12 +68,7 @@ pub(crate) fn plugins_section<S: 'static>(
         if plugins.is_empty() {
             continue;
         }
-        block = block.child(
-            text(tr(category.title_key()))
-                .font(theme.heading_md)
-                .color(theme.ink)
-                .pt(8.0),
-        );
+        let mut category_items = Vec::with_capacity(plugins.len());
         for plugin in plugins {
             let id = plugin.id;
             let plugin_name = tr(plugin.title_key);
@@ -69,20 +90,6 @@ pub(crate) fn plugins_section<S: 'static>(
                     },
                 ));
             }
-            if id == plugin_ids::AI_PROMPTS && enabled {
-                let open_prompts_lens = Rc::clone(&lens);
-                right = right.child(small_button(
-                    "settings-plugin-open-ai-prompts".to_owned(),
-                    tr("settings.plugin_open_ai_prompts_settings"),
-                    theme,
-                    move |host, tx| {
-                        let panel = open_prompts_lens(host);
-                        panel.clear_search();
-                        panel.set_active_section(SettingsSection::AiPrompts);
-                        tx.scroll_to_instant(crate::settings::SETTINGS_BODY_KEY, 0.0, 0.0);
-                    },
-                ));
-            }
             right = right.child(
                 crate::theme::pica_switch(
                     enabled,
@@ -96,6 +103,12 @@ pub(crate) fn plugins_section<S: 'static>(
                 )
                 .key(format!("settings-plugin-toggle-{id}")),
             );
+
+            let title_row = row()
+                .items_center()
+                .gap(6.0)
+                .child(text(plugin_name).font(theme.heading_sm).color(theme.ink))
+                .child(official_verified_dot(id, theme));
 
             let mut card = col()
                 .key(format!("settings-plugin-card-{id}"))
@@ -111,8 +124,8 @@ pub(crate) fn plugins_section<S: 'static>(
                             col()
                                 .grow(1.0)
                                 .min_w(0.0)
-                                .gap(2.0)
-                                .child(text(plugin_name).font(theme.heading_sm).color(theme.ink))
+                                .gap(4.0)
+                                .child(title_row)
                                 .child(
                                     text(plugin_desc)
                                         .font(theme.detail)
@@ -130,8 +143,14 @@ pub(crate) fn plugins_section<S: 'static>(
             if enabled && id == plugin_ids::FEISHU {
                 card = card.child(feishu_config_card(panel, theme, Rc::clone(&lens)));
             }
-            block = block.child(card);
+            category_items.push(card);
         }
+        block = block.child(setting_group_card(
+            format!("settings-plugins-group-{}", category.slug()),
+            Some(tr(category.title_key())),
+            category_items,
+            theme,
+        ));
     }
 
     block.child(external_plugins_doctor_subsection(panel, theme, lens))

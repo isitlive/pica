@@ -29,20 +29,11 @@ pica watch --workspace . --json
 pica watch --workspace . --json --once --timeout 30
 ```
 
-### 3. Pure-Markdown Artifact Publishing & AI Prompts (`pica prompt`, `pica artifact`)
+### 3. Pure-Markdown Artifact Publishing (`pica artifact`)
 Use this workflow only for a requested artifact publication. For an ordinary note, use the review workflow in SKILL.md.
 
-1. **Read the user's template prompt & active Pica syntax rules** (`pica prompt show`):
-   ```bash
-   # List all configured templates (built-in: daily-brief, tech-research, paper-reading, meeting-notes, plus user templates)
-   pica prompt list --json
-
-   # Export the template's writing prompt + automatically injected Pica syntax cheat-sheet
-   # (Callouts, RaTeX math, Mermaid, ==highlight==, *[Term]: glossary, footnotes, local media rules)
-   pica prompt show daily-brief --workspace . --json
-   ```
-2. **Generate pure Markdown** strictly following the template's writing instructions, required Frontmatter keys (e.g. `title`, `date`, `tags`), required headings, and workspace-relative image paths.
-3. **Validate and publish to Pica** (`pica artifact publish`):
+1. **Generate pure Markdown** following any built-in layout preset (`note`, `daily-brief`, `tech-research`, `paper-reading`, `meeting-notes`), required Frontmatter keys (e.g. `title`, `date`, `tags`), required headings, and workspace-relative image paths.
+2. **Validate and publish to Pica** (`pica artifact publish`):
    ```bash
    # Optional pre-flight check without writing files
    cat report.md | pica artifact publish --template daily-brief --id 2026-12-11 --dry-run --workspace . --json

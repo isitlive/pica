@@ -33,6 +33,40 @@ pub(crate) fn dispatch_status_action(
         StatusAction::ToggleSidebar => {
             dispatch_command_effect(state, window_key, CommandEffect::ToggleSidebar, tx);
         }
+        StatusAction::ToggleBottomDock => {
+            let pending_reviews = state
+                .windows
+                .get(window_key)
+                .map_or(0, |w| state.unified_review_pending_count(w));
+            state.with_window_ctx(window_key, |ctx| {
+                ctx.window.sub.clear_popover();
+                if ctx.window.sub.problems_drawer_open {
+                    ctx.window.sub.problems_drawer_open = false;
+                    ctx.window.sub.bottom_dock_expanded = false;
+                    ctx.window.sub.sync_visibility(ctx.workspace);
+                    crate::window::shortcuts::restore_surface_focus(ctx.window, tx);
+                    return;
+                }
+                let locked = ctx.window.settings_panel.applied_settings().mcp.write_mode
+                    == pica_settings::McpWriteMode::ReadOnly;
+                let running_or_alert = !ctx.window.sub.tasks.active().is_empty()
+                    || !ctx.window.sub.notifications.is_empty()
+                    || ctx.window.sub.tasks.attention_task_count() > 0;
+                if pending_reviews > 0 || locked {
+                    ctx.window.sub.bottom_dock_tab =
+                        crate::workbench_host::BottomDockTab::AgentReview;
+                } else if ctx.window.sub.problems.badge_count() > 0 {
+                    ctx.window.sub.bottom_dock_tab = crate::workbench_host::BottomDockTab::Problems;
+                } else if running_or_alert {
+                    ctx.window.sub.bottom_dock_tab = crate::workbench_host::BottomDockTab::Activity;
+                }
+                ctx.window.sub.tasks.mark_all_read();
+                ctx.window.sub.problems_drawer_open = true;
+                let h = crate::workbench_chrome::effective_bottom_dock_height(ctx.window);
+                ctx.window.bottom_dock_height_live.set(h);
+                ctx.window.sub.sync_visibility(ctx.workspace);
+            });
+        }
         StatusAction::ShowProblems => {
             state.with_window_ctx(window_key, |ctx| {
                 ctx.window.sub.clear_popover();

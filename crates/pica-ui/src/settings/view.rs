@@ -157,6 +157,15 @@ pub(crate) fn view_with_plugin_cards<S: 'static>(
                     .child(themes.build(&theme.kit()).key(THEME_GROUP_KEY)),
                 theme,
             );
+            let appearance_card = setting_item::setting_group_card(
+                "settings-group-appearance",
+                Some(tr("settings.group_appearance")),
+                vec![
+                    theme_item,
+                    crate::style_customizer::accent_picker_section(panel, theme, Rc::clone(&lens)),
+                ],
+                theme,
+            );
             body = body.child(
                 card(
                     col()
@@ -167,12 +176,7 @@ pub(crate) fn view_with_plugin_cards<S: 'static>(
                             crate::i18n::tr("settings.section_general"),
                             theme,
                         ))
-                        .child(theme_item)
-                        .child(crate::style_customizer::accent_picker_section(
-                            panel,
-                            theme,
-                            Rc::clone(&lens),
-                        ))
+                        .child(appearance_card)
                         .child(crate::settings_sections::general_section(
                             panel,
                             theme,
@@ -206,16 +210,6 @@ pub(crate) fn view_with_plugin_cards<S: 'static>(
             if let Some(backup) = backup_card {
                 body = body.child(card(backup).key("settings-card-backup"));
             }
-        }
-        Some(SettingsSection::AiPrompts) => {
-            body = body.child(
-                card(crate::settings_sections::ai_prompts_section(
-                    panel,
-                    theme,
-                    Rc::clone(&lens),
-                ))
-                .key("settings-card-ai-prompts"),
-            );
         }
         Some(SettingsSection::Keybindings) => {
             body = body.child(

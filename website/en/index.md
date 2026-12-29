@@ -78,7 +78,7 @@ curl -fsSL https://isitlive.github.io/pica/install-macos.sh | bash</code></pre>
 | **Visuals & Motion** | Nested card stacks, frosted blur glare, or abrupt flashes | Quiet-paper editorial restraint + 5-tier layered motion (120Hz gated) |
 | **Publishing** | Manual toolchain setup or cloud conversion services | Bundled offline Pandoc / Typst / Noto Sans SC + Pandoc-free portable Markdown |
 | **AI Collaboration** | Blind full-file overwrites or copy-pasting inside a sidebar chat | 34 `pica` CLI commands + revision locks + status-bar `AgentCenter` + bottom review dock |
-| **Backup & Plugins** | Locked-in cloud sync and heavy plugin startup tax | Local/S3/WebDAV deduplicated backup + 5 official plugins + dormant-first Rust sandbox |
+| **Backup & Plugins** | Locked-in cloud sync and heavy plugin startup tax | Local/S3/WebDAV deduplicated backup + 4 official plugins + local-install dormant-first Rust sandbox |
 
 ## Where to Start
 

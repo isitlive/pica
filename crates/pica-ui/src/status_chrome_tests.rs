@@ -479,6 +479,8 @@ fn status_bar_renders_unified_activity_agent_and_clipboard_details_in_headless_r
                 problem_count: 150,
                 review_pending_count: 120,
                 agent_read_only: false,
+                workspace_bottom_dock: false,
+                bottom_dock_open: false,
                 activity_open: false,
                 agent_open: false,
                 feishu_status: Some(FeishuSyncBadge::LocalChanges),

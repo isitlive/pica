@@ -14,13 +14,6 @@ pub(crate) const COMMANDS_KEY: &str = "open-command-palette";
 pub(crate) const TITLEBAR_SIDEBAR_KEY: &str = "titlebar-toggle-sidebar";
 pub(crate) const TITLEBAR_OPEN_LAUNCHER_KEY: &str = "titlebar-open-launcher";
 pub(crate) const INSPECTOR_TOGGLE_KEY: &str = "toggle-outline-inspector";
-pub(crate) const COMMENTS_TOGGLE_KEY: &str = "toggle-comments-inspector";
-
-static ICON_COMMENTS: rune::Icon = rune::Icon {
-    name: "pica-titlebar-comments",
-    view: 16.0,
-    body: r#"<path d="M3 3.5H13C13.6 3.5 14 3.9 14 4.5V10.5C14 11.1 13.6 11.5 13 11.5H7.2L4.2 13.8V11.5H3C2.4 11.5 2 11.1 2 10.5V4.5C2 3.9 2.4 3.5 3 3.5Z" stroke="currentColor" stroke-width="1.35" stroke-linejoin="round" fill="none"/>"#,
-};
 
 /// Dedicated command-prompt glyph (`>_`) for Command Palette (#598 D8), reserving
 /// the magnifying glass strictly for Search.
@@ -109,68 +102,8 @@ pub(crate) fn open_launcher_button(window_key: &crate::state::WinKey, theme: Wor
     )
 }
 
-pub(crate) fn comments_inspector_button(
-    open_comments: bool,
-    open_count: usize,
-    theme: WorkbenchTheme,
-) -> El {
-    let label = crate::i18n::tr("panels.comments");
-    let on_press = |state: &mut WorkbenchState, tx: &mut Tx| {
-        let key = WorkbenchState::event_key(tx).to_owned();
-        crate::workbench_host::toggle_comments_inspector(state, &key, tx);
-    };
-    if open_count == 0 {
-        return titlebar_icon_btn(
-            COMMENTS_TOGGLE_KEY,
-            &ICON_COMMENTS,
-            label.clone(),
-            label,
-            open_comments,
-            theme,
-            on_press,
-        );
-    }
-    button_base(
-        COMMENTS_TOGGLE_KEY,
-        format!("{label} ({open_count})"),
-        theme,
-    )
-    .help(label)
-    .checked(open_comments)
-    .h(28.0)
-    .px(8.0)
-    .gap(5.0)
-    .items_center()
-    .radius(6.0)
-    .fill(if open_comments {
-        theme.accent.alpha(if theme.dark { 0.22 } else { 0.14 })
-    } else {
-        rune::Color::TRANSPARENT
-    })
-    .on_press(on_press)
-    .child(
-        icon(&ICON_COMMENTS, 16.5)
-            .color(if open_comments {
-                theme.accent
-            } else {
-                theme.muted.alpha(0.9)
-            })
-            .a11y_hidden(),
-    )
-    .child(
-        text(open_count.to_string())
-            .font(theme.mono_xs)
-            .color(if open_comments {
-                theme.accent
-            } else {
-                theme.muted
-            })
-            .a11y_hidden(),
-    )
-}
-
 pub(crate) fn outline_inspector_button(open: bool, theme: WorkbenchTheme) -> El {
-    let label = crate::i18n::tr("panels.outline");
+    let label = crate::i18n::tr("panels.inspector");
     titlebar_icon_btn(
         INSPECTOR_TOGGLE_KEY,
         &rune_kit::shell::INSPECTOR,
@@ -181,15 +114,11 @@ pub(crate) fn outline_inspector_button(open: bool, theme: WorkbenchTheme) -> El 
         |state, tx| {
             let key = WorkbenchState::event_key(tx).to_owned();
             if let Some(w) = state.windows.get_mut(&key) {
-                let outline_active = w.outline_inspector_open
-                    && w.right_inspector_tab == crate::state::RightInspectorTab::Outline;
-                if outline_active {
+                if w.outline_inspector_open {
                     w.outline_inspector_open = false;
                 } else {
-                    crate::workbench_chrome::actions::show(
-                        w,
-                        crate::state::RightInspectorTab::Outline,
-                    );
+                    let tab = w.right_inspector_tab;
+                    crate::workbench_chrome::actions::show(w, tab);
                 }
             }
         },

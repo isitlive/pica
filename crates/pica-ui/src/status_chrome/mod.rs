@@ -41,7 +41,9 @@ pub(crate) use task_center::{
     TaskCenterHost, TaskEntry, TaskProgress, TaskRegistry, task_activity_summary, task_actor_label,
 };
 #[allow(unused_imports)]
-pub(crate) use task_center_view::{activity_center_body_view, activity_center_popover_view};
+pub(crate) use task_center_view::{
+    activity_center_body_view, activity_center_body_view_filtered, activity_center_popover_view,
+};
 #[allow(unused_imports)]
 pub(crate) use toasts::{ToastHost, ToastItem, ToastPlacement, ToastSeverity};
 
@@ -65,6 +67,8 @@ pub(crate) const STATUS_PDF_KEY: &str = "status-pdf";
 pub(crate) const STATUS_PDF_ZOOM_KEY: &str = "status-pdf-zoom";
 /// Element key of the standalone media kind label.
 pub(crate) const STATUS_MEDIA_KEY: &str = "status-media";
+/// Element key of the unified workspace Bottom Workbench Dock trigger button.
+pub(crate) const STATUS_BOTTOM_DOCK_KEY: &str = "status-bottom-dock";
 /// Element key of the unified Activity & Notices trigger button (far right of status bar).
 pub(crate) const STATUS_ACTIVITY_KEY: &str = "status-activity";
 /// Element key of the unified Activity & Notices popover dialog.

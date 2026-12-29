@@ -132,6 +132,7 @@ pub(super) fn output_section<S: 'static>(
     let is_portable = panel.is_portable();
     let format = panel.format();
     let current_output = panel.output().to_path_buf();
+    let full_path_preview = current_output.to_string_lossy().into_owned();
     let label_key = if is_portable {
         "export.output_directory"
     } else {
@@ -192,16 +193,26 @@ pub(super) fn output_section<S: 'static>(
         .build(kit)
         .key("export-choose");
 
-    labelled(
-        theme,
-        i18n::tr(label_key),
+    let mut section_body = col().w_full().min_w(0.0).gap(6.0).child(
         row()
             .w_full()
             .items_center()
             .gap(8.0)
             .child(path_field)
             .child(choose_btn),
-    )
+    );
+    if !full_path_preview.is_empty() {
+        section_body = section_body.child(
+            text(full_path_preview)
+                .key("export-output-full-path")
+                .w_full()
+                .min_w(0.0)
+                .font(theme.mono_xs)
+                .color(theme.muted)
+                .wrap_anywhere(),
+        );
+    }
+    labelled(theme, i18n::tr(label_key), section_body)
 }
 
 pub(super) fn theme_section<S: 'static>(

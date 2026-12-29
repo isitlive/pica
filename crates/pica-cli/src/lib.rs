@@ -23,10 +23,10 @@ pub use cli::{
     GlossaryAction, GlossaryAddArgs, GlossaryArgs, GlossaryCheckArgs, GlossaryListArgs,
     GlossaryLookupArgs, GlossaryModeArg, GlossarySearchArgs, IpcOutputArgs, MetadataAction,
     MetadataArgs, ModeArg, OpAction, OpArgs, OpCowAction, OpTestSuite, OpenArgs, OutputFormat,
-    PluginsAction, PluginsArgs, ProjectionArg, PromptAction, PromptArgs, ProposalAction,
-    ProposalArgs, PublishSiteArgs, RangeArgs, SearchArgs, SectionOpArg, SettingsCommandArgs,
-    SiteBuildArgs, SiteTheme, SkillArgs, StatusArgs, StyleAction, StyleArgs, TargetFormat,
-    TextPayloadArgs, UiAction, UiArgs, UpdateArgs, VerifyArgs, WatchArgs, WorkspaceJsonArgs,
+    PluginsAction, PluginsArgs, ProjectionArg, ProposalAction, ProposalArgs, PublishSiteArgs,
+    RangeArgs, SearchArgs, SectionOpArg, SettingsCommandArgs, SiteBuildArgs, SiteTheme, SkillArgs,
+    StatusArgs, StyleAction, StyleArgs, TargetFormat, TextPayloadArgs, UiAction, UiArgs,
+    UpdateArgs, VerifyArgs, WatchArgs, WorkspaceJsonArgs,
 };
 pub use commands::Outcome;
 pub use error::CliError;
@@ -126,7 +126,6 @@ pub fn run(
         Command::Open(args) => commands::open_cmd::run_open(args, output),
         Command::Ui(args) => commands::control::run_ui(args, output),
         Command::Style(args) => commands::style::run(args, output),
-        Command::Prompt(args) => commands::prompt::run(args, output),
         Command::Glossary(args) => commands::glossary::run(args, output),
         Command::Artifact(args) => commands::artifact::run(args, input, output),
         Command::Plugins(args) => commands::plugins::run(args, output),
@@ -188,17 +187,6 @@ fn enforce_cli_profile_guard(command: &Command) -> Result<(), CliError> {
             }
             | PluginsAction::Doctor {
                 workspace: Some(ws),
-            } = &args.action
-            {
-                guard_target(ws)?;
-            }
-            Ok(())
-        }
-        Command::Prompt(args) => {
-            guard_optional_config_dir(args.config_dir.as_deref())?;
-            if let PromptAction::Show {
-                workspace: Some(ws),
-                ..
             } = &args.action
             {
                 guard_target(ws)?;

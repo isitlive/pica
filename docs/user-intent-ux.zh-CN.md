@@ -162,7 +162,7 @@ flowchart LR
     D5 --> N53["5.3 全舞台语法工坊 (SyntaxStudio)"]
     D5 --> N54["5.4 状态栏紧凑统计浮层 × 文件与存储维护"]
     D5 --> N55["5.5 单文档导出与模态发布中心"]
-    D5 --> N56["5.6 5 个官方内置插件与纯 Rust 沙箱扩展"]
+    D5 --> N56["5.6 4 个官方内置插件与纯 Rust 沙箱扩展"]
     N51 & N52 & N53 --> E5A["SettingsStore(v18) + CustomSyntaxRuleSet"]
     N54 --> E5B["WorkspaceStatsHost (Stats Popover / Files & Storage)"]
     N55 --> E5C["ExportDrawer + PublishCenter + SiteRequest"]
@@ -232,7 +232,7 @@ flowchart LR
 | `5.3` | 全舞台语法工坊 | `View → Syntax Studio` / 命令面板 / `Settings → Typography` | 全舞台覆层实时调试全局/工作区自定义规则与内置 `:::fold`/`:::proof` → 对比预览与一键恢复默认 → `⌘W / Esc` 关闭 | `SyntaxStudioOverlay` / `CustomSyntaxRuleSet` | **健康** |
 | `5.4` | 统计洞察 × 文件与存储维护 | **统计只读**：点击状态栏字数弹出紧凑统计浮层<br>**存储维护**：浮层「管理存储…」或 `Settings → Files & Storage` | 统计浮层轻盈只读（字数/近 7 天活跃/工作区概览）；`Files & Storage` 集中承载自动保存、目录行数分布环形图、`.pica-assets` GC、散落媒体收纳与空目录清理 → 后台异步唤醒 | `WorkspaceStatsHost` / `ActivePopover::Stats` / `usage_stats::maintenance` | **健康** |
 | `5.5` | 单文档导出与模态发布中心 | **单篇导出**：`ExportDrawer`（含常驻重新检查按钮）<br>**整站发布**：模态 `PublishCenter`（`File → Publish`） | 单篇走随包 Pandoc/Typst 或免 Pandoc 便携 Markdown；整站走模态 `PublishCenter` 与各向导统一 `← 返回`，共用 `pica_publish::SiteRequest` → 完成后弹 Reveal Toast → `Esc` 逐层回正文 | `ExportPanel` / `PublishCenter` / `pica_publish::SiteRequest` | **健康** |
-| `5.6` | 5 个官方内置插件与沙箱扩展 | `Settings → Plugins`（**5 个官方内置插件**开关 + 外部 `plugin.toml` 健康体检） | 12 项核心能力已内建常开；默认仅启用 `backup_sync`，其余 4 项（`github`、`site_publishing`、`feishu`、`ai_prompts`）按需热启停；外部扩展走纯 Rust `rune-psychoscript` 休眠态沙箱与 `DecisionCard` 三态审批 | `OFFICIAL_PLUGINS`（5 个） / `ExternalPluginRuntime` | **持续演进**（`github_manager` 已合并进 `github`，Layer 0 死引擎已清空） |
+| `5.6` | 4 个官方内置插件与沙箱扩展 | `Settings → Plugins`（**4 个官方内置插件**开关 + 本地第三方 `plugin.toml` 安装/卸载与健康体检） | 12 项核心能力已内建常开；默认仅启用 `backup_sync`，其余 3 项（`github`、`site_publishing`、`feishu`）按需热启停并带绿色官方认证勾标；外部扩展走纯 Rust `rune-psychoscript` 休眠态沙箱与 `DecisionCard` 三态审批 | `OFFICIAL_PLUGINS`（4 个） / `ExternalPluginRuntime` | **持续演进**（`ai_prompts` 已移除，新增本地目录安装与卸载机制） |
 
 ## 5. 日常改动「按图施工」SOP 与验收基线
 

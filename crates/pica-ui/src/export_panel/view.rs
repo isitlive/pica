@@ -1,23 +1,32 @@
 use std::rc::Rc;
 
+use pica_export::RuntimeStatus;
+use pica_workbench::export_model::RuntimeCheck;
 use rune::{
-    Color, El, Key, KeyEvent, ScrollSpec, Spring, SpringPair, Transition, Tx, col, el, row, text,
+    Color, El, Icon, Key, KeyEvent, ScrollSpec, Spring, SpringPair, Transition, Tx, col, el, icon,
+    row, text,
 };
-use rune_kit::{ControlSize, IconButton, IconButtonVariant};
+use rune_kit::{Button, ButtonVariant, ControlSize, IconButton, IconButtonVariant, Loader};
 
 use crate::i18n;
 use crate::text_bounds::BoundedElExt;
 use crate::theme::{WorkbenchTheme, frosted_surface};
 
-use super::messages::unavailable_message;
+use super::messages::{check_message, needs_repair_hint, unavailable_message};
 use super::state::{ExportPanel, ExportTarget};
 use super::view_sections::{
     footer_section, format_section, option_sections, output_section, overwrite_banner,
     run_status_section, runtime_section, theme_section,
 };
-use super::{EXPORT_PANEL_KEY, PANEL_WIDTH};
+use super::{EXPORT_PANEL_KEY, EXPORT_RECHECK_BUTTON_KEY, PANEL_WIDTH};
 
 pub(super) type ExportCallback<S> = Rc<dyn Fn(&mut S, &mut Tx)>;
+
+static ICON_READY_CHECK: Icon = Icon {
+    name: "pica-export-ready-check",
+    view: 12.0,
+    body: r#"<path d="M2.6 6.2L4.9 8.5L9.4 3.6" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" fill="none"/>"#,
+};
 
 /// Host callbacks wired into [`view`] for actions that cross panel boundaries.
 pub(crate) struct ExportPanelActions<S: 'static> {
@@ -42,7 +51,7 @@ impl<S: 'static> Clone for ExportPanelActions<S> {
     }
 }
 
-/// Renders the frosted right-hand Export panel when open.
+/// Renders the centered frosted Export modal dialog when open.
 ///
 /// Format dropdown popovers mount into `layer` (pass `layer` to `rune_kit::root`).
 #[must_use]
@@ -63,7 +72,7 @@ pub(crate) fn view<S: 'static>(
         .min_w(0.0)
         .shrink()
         .min_h(0.0)
-        .pr(14.0)
+        .pr(10.0)
         .scroll(ScrollSpec {
             stick_bottom: false,
         })
@@ -75,6 +84,8 @@ pub(crate) fn view<S: 'static>(
     }
 
     if panel.show_help() {
+        let recheck_lens = lens.clone();
+        let runtime_detail = check_message(panel.check());
         body = body.child(
             card_box(
                 "export-help-card",
@@ -83,11 +94,27 @@ pub(crate) fn view<S: 'static>(
                 theme,
             )
             .child(
-                text(i18n::tr("export.help_title"))
-                    .font(theme.caption_strong)
-                    .color(theme.ink)
-                    .wrap_in_box(),
+                row()
+                    .w_full()
+                    .items_center()
+                    .justify_between()
+                    .gap(8.0)
+                    .child(
+                        text(i18n::tr("export.help_title"))
+                            .font(theme.caption_strong)
+                            .color(theme.ink)
+                            .wrap_in_box(),
+                    )
+                    .child(
+                        Button::new(i18n::tr("export.recheck"))
+                            .variant(ButtonVariant::Ghost)
+                            .control_size(ControlSize::Small)
+                            .on_press(move |state: &mut S| recheck_lens(state).recheck())
+                            .build(&kit)
+                            .key(EXPORT_RECHECK_BUTTON_KEY),
+                    ),
             )
+            .child(detail_wrap(runtime_detail, theme.muted, theme))
             .child(detail_wrap(
                 i18n::tr("export.help_pipeline"),
                 theme.muted,
@@ -122,7 +149,9 @@ pub(crate) fn view<S: 'static>(
             );
         }
         Ok(_) => {
-            if panel.needs_pandoc_runtime() {
+            // Hide Pandoc/Typst implementation cards when healthy; only surface
+            // the diagnostic repair banner if the runtime is actually broken.
+            if panel.needs_pandoc_runtime() && needs_repair_hint(panel.check()) {
                 body = body.child(runtime_section(
                     panel,
                     theme,
@@ -131,14 +160,77 @@ pub(crate) fn view<S: 'static>(
                     actions.clone(),
                 ));
             }
-            body = body
-                .child(format_section(panel, theme, &kit, lens.clone(), layer))
+
+            let show_theme = !matches!(
+                panel.format(),
+                pica_export::ExportFormat::Pdf
+                    | pica_export::ExportFormat::Markdown
+                    | pica_export::ExportFormat::Docx
+                    | pica_export::ExportFormat::Latex
+                    | pica_export::ExportFormat::Typst
+            );
+            let format_row = if show_theme {
+                row()
+                    .w_full()
+                    .min_w(0.0)
+                    .items_end()
+                    .gap(12.0)
+                    .child(col().grow(1.0).shrink().min_w(0.0).child(format_section(
+                        panel,
+                        theme,
+                        &kit,
+                        lens.clone(),
+                        layer,
+                    )))
+                    .child(col().w(168.0).shrink_by(0.0).child(theme_section(
+                        panel,
+                        theme,
+                        &kit,
+                        lens.clone(),
+                    )))
+            } else {
+                row().w_full().min_w(0.0).child(format_section(
+                    panel,
+                    theme,
+                    &kit,
+                    lens.clone(),
+                    layer,
+                ))
+            };
+
+            let target_card = col()
+                .key("export-target-card")
+                .w_full()
+                .min_w(0.0)
+                .px(14.0)
+                .py(12.0)
+                .gap(12.0)
+                .radius(10.0)
+                .fill(theme.sunken)
+                .border(1.0, theme.rule.alpha(0.45))
+                .child(format_row)
+                .child(el().w_full().h(1.0).fill(theme.rule.alpha(0.4)))
                 .child(output_section(panel, theme, &kit, lens.clone()));
-            if panel.format() != pica_export::ExportFormat::Pdf {
-                body = body.child(theme_section(panel, theme, &kit, lens.clone()));
-            }
-            for section in option_sections(panel, theme, &kit, lens.clone()) {
-                body = body.child(section);
+            body = body.child(target_card);
+
+            let opts = option_sections(panel, theme, &kit, lens.clone());
+            if !opts.is_empty() {
+                let mut opt_card = col()
+                    .key("export-options-card")
+                    .w_full()
+                    .min_w(0.0)
+                    .px(14.0)
+                    .py(4.0)
+                    .radius(10.0)
+                    .fill(theme.sunken)
+                    .border(1.0, theme.rule.alpha(0.45));
+                for (idx, section) in opts.into_iter().enumerate() {
+                    if idx > 0 {
+                        opt_card = opt_card.child(el().w_full().h(1.0).fill(theme.rule.alpha(0.4)));
+                    }
+                    opt_card = opt_card.child(col().w_full().min_w(0.0).py(9.0).child(section));
+                }
+                body = body.child(opt_card);
             }
             if panel.pdf_has_emoji() {
                 body = body.child(
@@ -150,6 +242,7 @@ pub(crate) fn view<S: 'static>(
     }
 
     let close_key = Rc::clone(&actions.close);
+    let close_backdrop = Rc::clone(&actions.close);
     let start_key = Rc::clone(&actions.start);
     let header_close = Rc::clone(&actions.close);
     let key_lens = lens.clone();
@@ -160,12 +253,59 @@ pub(crate) fn view<S: 'static>(
         .map(ExportTarget::name)
         .unwrap_or_default();
 
+    // Calm green checkmark badge (matching bottom-left "Saved") when export
+    // is healthy, hiding Pandoc/Typst implementation details behind hover/info.
+    let health_badge = if !panel.needs_pandoc_runtime()
+        || matches!(panel.check(), RuntimeCheck::Done(RuntimeStatus::Ready(_)))
+    {
+        let tip = if panel.needs_pandoc_runtime() {
+            check_message(panel.check())
+        } else {
+            i18n::tr("export.title")
+        };
+        let green = if theme.dark {
+            rune::oklch(0.60, 0.14, 148.0)
+        } else {
+            rune::oklch(0.54, 0.15, 148.0)
+        };
+        Some(
+            row()
+                .key("export-ready-dot")
+                .items_center()
+                .gap(5.0)
+                .help(tip)
+                .shrink_by(0.0)
+                .child(
+                    el().size(15.0, 15.0)
+                        .radius(7.5)
+                        .fill(green)
+                        .center()
+                        .shrink_by(0.0)
+                        .child(
+                            icon(&ICON_READY_CHECK, 9.5)
+                                .color(Color::WHITE)
+                                .a11y_hidden(),
+                        ),
+                ),
+        )
+    } else if matches!(panel.check(), RuntimeCheck::Checking) {
+        Some(
+            row()
+                .key("export-checking-dot")
+                .items_center()
+                .shrink_by(0.0)
+                .child(Loader::new().size(13.0).color(theme.accent).build(&kit)),
+        )
+    } else {
+        None
+    };
+
     let header = row()
         .key("export-header")
         .w_full()
         .items_center()
         .justify_between()
-        .gap(8.0)
+        .gap(10.0)
         .child(
             col()
                 .grow(1.0)
@@ -173,9 +313,15 @@ pub(crate) fn view<S: 'static>(
                 .min_w(0.0)
                 .gap(2.0)
                 .child(
-                    text(i18n::tr("export.title"))
-                        .font(theme.heading_md)
-                        .color(theme.ink),
+                    row()
+                        .items_center()
+                        .gap(8.0)
+                        .child(
+                            text(i18n::tr("export.title"))
+                                .font(theme.heading_md)
+                                .color(theme.ink),
+                        )
+                        .children(health_badge),
                 )
                 .child(
                     text(doc_name)
@@ -208,7 +354,7 @@ pub(crate) fn view<S: 'static>(
                 ),
         );
 
-    let panel_transition = Transition::scale(0.98)
+    let panel_transition = Transition::scale(0.97)
         .combined(Transition::opacity())
         .springs(SpringPair::new(Spring::SNAPPY, Spring::SMOOTH));
 
@@ -232,10 +378,11 @@ pub(crate) fn view<S: 'static>(
             .max_w(PANEL_WIDTH)
             .min_h(0.)
             .shrink()
-            .max_h(640.0)
-            .px(16.0)
-            .py(14.0)
-            .gap(12.0)
+            .max_h(660.0)
+            .px(20.0)
+            .py(18.0)
+            .gap(14.0)
+            .on_press(|_: &mut S| {})
             .on_key_preview(move |state: &mut S, event: &KeyEvent, tx| {
                 let primary = event.mods.cmd || event.mods.ctrl;
                 match event.key {
@@ -258,24 +405,32 @@ pub(crate) fn view<S: 'static>(
                 }
             })
             .child(header.shrink_by(0.))
-            .child(el().w_full().h(1.0).fill(theme.rule))
+            .child(el().w_full().h(1.0).fill(theme.rule.alpha(0.5)))
             .child(scrolled_body)
-            .child(el().w_full().h(1.0).fill(theme.rule))
+            .child(el().w_full().h(1.0).fill(theme.rule.alpha(0.5)))
             .child(footer.shrink_by(0.)),
         theme,
         12.0,
     )
+    .w_full()
+    .max_w(PANEL_WIDTH)
+    .min_h(0.0)
+    .shrink()
     .transition(panel_transition);
 
     Some(
-        // Pin both edges so the form yields to the header and confirmation
-        // controls even at the notebook window's minimum height.
         col()
             .key("export-panel-anchor")
-            .w(PANEL_WIDTH)
-            .min_h(0.)
-            .pin(None, Some(56.0), Some(16.0), Some(16.0))
+            .w_full()
+            .h_full()
+            .px(20.0)
+            .py(20.0)
+            .absolute(0.0, 0.0)
+            .fill(kit.c.scrim)
+            .transition(crate::ui_kit::scrim_transition())
+            .center()
             .modal(true, |_: &mut S| {})
+            .on_press(move |state: &mut S, tx: &mut Tx| close_backdrop(state, tx))
             .child(card),
     )
 }
@@ -294,9 +449,10 @@ pub(super) fn card_box(
         .key(key)
         .w_full()
         .min_w(0.0)
-        .px(10.0)
-        .py(8.0)
+        .px(12.0)
+        .py(10.0)
         .gap(6.0)
+        .radius(8.0)
         .fill(fill);
     if let Some(bar) = left_bar {
         box_el = box_el.border_sides([0.0, 0.0, 0.0, 2.0], bar);
@@ -308,10 +464,10 @@ pub(super) fn labelled(theme: WorkbenchTheme, label: String, content: El) -> El 
     col()
         .w_full()
         .min_w(0.0)
-        .gap(5.0)
+        .gap(6.0)
         .child(
             text(label)
-                .font(theme.detail)
+                .font(theme.caption_strong)
                 .color(theme.muted)
                 .wrap_in_box(),
         )

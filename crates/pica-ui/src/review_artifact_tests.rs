@@ -21,7 +21,7 @@ use crate::local_history::artifacts::{
     ARTIFACT_DIFF_KEY, ARTIFACT_PAGE_KEY, ArtifactCommand, ArtifactDiffCompareTarget,
 };
 use crate::state::MAIN_WINDOW_KEY;
-use crate::status_chrome::STATUS_AGENT_KEY;
+use crate::status_chrome::STATUS_BOTTOM_DOCK_KEY;
 use crate::test_support::{TestRuntime, TestWorkbench};
 use crate::workbench_host::{
     ActiveSurface, dispatch_artifact_command, dispatch_command_effect, handle_cli_command,
@@ -289,9 +289,10 @@ fn agent_read_only_safety_lock_blocks_writes_and_allows_reads() {
         .boot_strict((1200.0, 800.0), false);
     let _en = enter_locale(&mut rt, Language::English);
 
-    assert!(rt.has_key(STATUS_AGENT_KEY));
-    rt.click_settle(STATUS_AGENT_KEY);
+    assert!(rt.has_key(STATUS_BOTTOM_DOCK_KEY));
+    rt.click_settle(STATUS_BOTTOM_DOCK_KEY);
     assert!(rt.has_key("problems-drawer"));
+    rt.click_settle("bottom-dock-tab-review");
     rt.click_settle("agent-perm-readonly");
     assert_eq!(
         rt.state.applied_settings(MAIN_WINDOW_KEY).mcp.write_mode,
@@ -300,7 +301,7 @@ fn agent_read_only_safety_lock_blocks_writes_and_allows_reads() {
     rt.click_settle("problems-drawer-close");
     assert!(!rt.has_key("problems-drawer"));
     assert_eq!(
-        rt.element(STATUS_AGENT_KEY).label.as_deref(),
+        rt.element(STATUS_BOTTOM_DOCK_KEY).label.as_deref(),
         Some(crate::i18n::tr("status.agent_ro_locked_short").as_str())
     );
     let status = cli_cmd(&mut rt, "ui_status", json!({}), Some("claude-code"), None).unwrap();
@@ -413,7 +414,8 @@ fn bilingual_theme_and_narrow_layout_audit_zero_violations() {
             "# Rules!",
         )
         .unwrap();
-        rt.click_settle(STATUS_AGENT_KEY);
+        rt.click_settle(STATUS_BOTTOM_DOCK_KEY);
+        rt.click_settle("bottom-dock-tab-review");
         rt.click_settle("agent-perm-readonly");
         rt.click_settle("problems-drawer-close");
         settle_math_and_layout(&mut rt);

@@ -24,7 +24,7 @@
 依赖方向由 [`scripts/check-boundaries.sh`](scripts/check-boundaries.sh) 机械校验（详规见 [系统架构与核心契约](docs/architecture.zh-CN.md)）：
 
 - 零 GPUI 依赖，零 MPL-2.0 传递依赖，**仅 `pica-ui` 与 `pica-desktop` 允许链接 Rune**。
-- `pica-workbench` 保持零 UI 框架依赖，持有纯应用状态、**5 个官方内置插件**门控、任务注册表与 `TaskActor`、动作注册表与唯一双语包 `crates/pica-workbench/locales/ui.yml`。
+- `pica-workbench` 保持零 UI 框架依赖，持有纯应用状态、**4 个官方内置插件**门控、任务注册表与 `TaskActor`、动作注册表与唯一双语包 `crates/pica-workbench/locales/ui.yml`。
 - `rune-kit` 保持 `default-features = false`；文档正文由 `DocumentSession` 与 `pica-markdown` CST 直接驱动，禁止 `rune::TextEdit` 正文镜像与第二套 Markdown 解析器。
 - 跨层统一使用 `BufferOffset` / `DisplayOffset`，禁止裸 `usize`。
 - 全部 19 个 Workspace Crate 强制 `unsafe_code = "forbid"`（OS 输入法感知直接复用 Rune `#11131`），并保持 `pica-ui --no-default-features` 编译通过。

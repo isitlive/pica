@@ -1,11 +1,10 @@
-//! End-to-end integration tests for `pica prompt` and `pica artifact`.
+//! End-to-end integration tests for `pica artifact`.
 
 use std::fs;
 use std::io::Cursor;
 
 use clap::Parser;
 use pica_cli::{Cli, Outcome, run};
-use pica_settings::{PromptTemplate, Settings, SettingsStore};
 use serde_json::Value;
 
 fn run_cli(args: &[&str], stdin: &str) -> Result<(Outcome, String), pica_cli::CliError> {
@@ -23,75 +22,6 @@ fn run_cli(args: &[&str], stdin: &str) -> Result<(Outcome, String), pica_cli::Cl
         )
     })?;
     Ok((outcome, text))
-}
-
-#[test]
-fn prompt_list_and_show_reflect_custom_templates_and_active_plugins() {
-    let config_dir = tempfile::tempdir().expect("config dir");
-    let ws = tempfile::tempdir().expect("workspace");
-    fs::write(
-        ws.path().join(".pica-glossary.md"),
-        "*[CST]: Concrete Syntax Tree\n",
-    )
-    .expect("glossary");
-
-    let mut store = SettingsStore::load(config_dir.path().join("settings.toml"));
-    let mut settings = Settings::default();
-    settings.ai_prompts.upsert(PromptTemplate {
-        id: "weekly-digest".to_owned(),
-        name: "每周精选".to_owned(),
-        description: "团队每周技术动态汇编".to_owned(),
-        output_dir_template: "05-周报".to_owned(),
-        filename_template: "{date}-{slug}.md".to_owned(),
-        prompt: "请按工程模块整理本周关键交付，附上指标对比表。".to_owned(),
-        required_frontmatter: vec!["title".to_owned(), "date".to_owned()],
-        required_headings: vec!["本周亮点".to_owned(), "下周重点".to_owned()],
-    });
-    store.save(settings).expect("save settings");
-
-    let cfg = config_dir.path().to_str().expect("cfg str");
-    let ws_str = ws.path().to_str().expect("ws str");
-
-    let (outcome, list_out) =
-        run_cli(&["prompt", "list", "--json", "--config-dir", cfg], "").expect("prompt list");
-    assert_eq!(outcome, Outcome::Success);
-    let list_json: Value = serde_json::from_str(&list_out).expect("json");
-    let templates = list_json["templates"].as_array().expect("templates array");
-    assert_eq!(templates.len(), 5);
-    assert!(
-        templates.iter().any(|t| t["id"] == "weekly-digest"
-            && t["target_path_pattern"] == "05-周报/{date}-{slug}.md")
-    );
-
-    let (outcome, show_out) = run_cli(
-        &[
-            "prompt",
-            "show",
-            "weekly-digest",
-            "--workspace",
-            ws_str,
-            "--json",
-            "--config-dir",
-            cfg,
-        ],
-        "",
-    )
-    .expect("prompt show");
-    assert_eq!(outcome, Outcome::Success);
-    let show_json: Value = serde_json::from_str(&show_out).expect("show json");
-    assert_eq!(show_json["active_features"]["math_preview_plugin"], true);
-    assert_eq!(show_json["active_features"]["mermaid_plugin"], true);
-    assert_eq!(
-        show_json["active_features"]["workspace_glossary_present"],
-        true
-    );
-    let full_prompt = show_json["full_prompt"].as_str().expect("full_prompt");
-    assert!(full_prompt.contains("请按工程模块整理本周关键交付"));
-    assert!(full_prompt.contains("[!NOTE]"));
-    assert!(full_prompt.contains("RaTeX"));
-    assert!(full_prompt.contains("```mermaid"));
-    assert!(full_prompt.contains("==key takeaway=="));
-    assert!(full_prompt.contains(".pica-glossary.md"));
 }
 
 #[test]

@@ -91,6 +91,14 @@ impl SettingsSession {
         self.store.ensure_file_exists()
     }
 
+    /// Directory containing the backing `settings.toml`, if file-backed.
+    #[must_use]
+    pub(crate) fn config_dir(&self) -> Option<PathBuf> {
+        self.store
+            .path()
+            .and_then(|p| p.parent().map(std::path::Path::to_path_buf))
+    }
+
     /// The committed, already persisted settings.
     pub(crate) fn settings(&self) -> &Settings {
         self.store.settings()
@@ -161,23 +169,6 @@ impl SettingsSession {
         self.preview = None;
         self.revision = self.revision.wrapping_add(1);
         true
-    }
-
-    /// Prompt edits persist immediately. Do not commit or discard an unrelated
-    /// appearance or editor preview, including one owned by another window.
-    pub(super) fn save_prompts(
-        &mut self,
-        prompts: pica_settings::AiPromptsSettings,
-    ) -> Result<SettingsChange, SettingsError> {
-        let mut next = self.store.settings().clone();
-        next.ai_prompts = prompts;
-        self.layout_writer.flush();
-        let change = self.store.save(next)?;
-        if let Some(preview) = &mut self.preview {
-            Arc::make_mut(&mut preview.settings).ai_prompts = change.current.ai_prompts.clone();
-        }
-        self.revision = self.revision.wrapping_add(1);
-        Ok(change)
     }
 
     /// Atomically persists `next` through [`SettingsStore::save`], the only

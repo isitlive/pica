@@ -147,8 +147,6 @@ pub(crate) enum FilesAction {
     Trashed(WorkspacePath),
     /// Workspace entries were created, renamed, moved, imported, deleted, or toggled.
     FilesMutated,
-    /// Toggle ★ star/pin state for a workspace-relative Markdown note.
-    ToggleStar(String),
     /// User-facing informational notice for the top-center toast.
     ShowNotice(String),
     /// User-facing failure message routed to the bottom-right Error toast.
@@ -904,6 +902,4 @@ pub(crate) struct FilesPanel {
     note_titles: note_titles::NoteTitleCache,
     /// Optional Rune waker waking `poll_all` when background note titles finish loading.
     waker: Option<rune::Waker>,
-    /// Whether the top ★ Starred & Recent section is collapsed.
-    quick_access_collapsed: bool,
 }

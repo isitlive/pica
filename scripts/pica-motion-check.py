@@ -117,7 +117,6 @@ backup_sync = true
 github = true
 site_publishing = true
 feishu = true
-ai_prompts = true
 markdown_checks = true
 """,
         encoding="utf-8",
@@ -390,9 +389,9 @@ def default_scenarios() -> list[Scenario]:
                 {"t": 0.70, "type": "key", "name": "Escape"},
                 {"t": 1.35, "type": "tap", "key": "history-open-btn"},
                 {"t": 2.00, "type": "key", "name": "Escape"},
-                {"t": 2.65, "type": "tap", "key": "status-activity"},
-                {"t": 3.25, "type": "key", "name": "Escape"},
-                {"t": 3.85, "type": "tap", "key": "status-agent"},
+                {"t": 2.65, "type": "tap", "key": "status-bottom-dock"},
+                {"t": 3.25, "type": "tap", "key": "bottom-dock-tab-activity"},
+                {"t": 3.85, "type": "tap", "key": "bottom-dock-tab-review"},
                 {"t": 4.45, "type": "key", "name": "Escape"},
                 {"t": 5.05, "type": "tap", "key": "status-word-count"},
                 {"t": 5.65, "type": "key", "name": "Escape"},
@@ -441,7 +440,7 @@ def default_scenarios() -> list[Scenario]:
             rel_file="warn.md",
             theme="dark",
             events=[
-                {"t": 0.35, "type": "tap", "key": "status-problems"},
+                {"t": 0.35, "type": "tap", "key": "status-bottom-dock"},
                 {"t": 1.15, "type": "tap", "key": "problems-drawer-close"},
             ],
             duration_secs=2.6,

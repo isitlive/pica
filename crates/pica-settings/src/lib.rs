@@ -13,10 +13,9 @@ mod glossary;
 mod guard;
 mod keybindings;
 mod model;
-/// Single-source catalog of the 6 official bundled plugins.
+/// Single-source catalog of the 4 official bundled plugins.
 pub mod official_plugins;
 mod palette;
-mod prompts;
 mod session;
 mod site_css;
 mod site_publish;
@@ -38,11 +37,12 @@ pub use custom_syntax::{
 };
 pub use external_plugins::{
     DiscoveredExternalPlugin, EXTERNAL_PLUGIN_DEFAULT_ENTRY, EXTERNAL_PLUGIN_MANIFEST_FILE,
-    EXTERNAL_PLUGIN_MAX_MANIFEST_BYTES, EXTERNAL_PLUGINS_MAX_PER_DIR, ExternalPluginCommand,
+    EXTERNAL_PLUGIN_MAX_FILES, EXTERNAL_PLUGIN_MAX_MANIFEST_BYTES,
+    EXTERNAL_PLUGIN_MAX_PACKAGE_BYTES, EXTERNAL_PLUGINS_MAX_PER_DIR, ExternalPluginCommand,
     ExternalPluginDiscoveryResult, ExternalPluginError, ExternalPluginLoadIssue,
     ExternalPluginManifest, ExternalPluginSource, discover_external_plugins,
-    discover_external_plugins_in_dir, load_external_plugin_dir, user_plugins_dir,
-    workspace_plugins_dir,
+    discover_external_plugins_in_dir, install_external_plugin_dir, load_external_plugin_dir,
+    uninstall_external_plugin, user_plugins_dir, workspace_plugins_dir,
 };
 pub use frame::{Rect, WindowFrame, WindowMode};
 pub use geometry::GeometryUpdate;
@@ -71,11 +71,6 @@ pub use official_plugins::{
     panel_available, plugin_by_id,
 };
 pub use palette::rose_oklch;
-pub use prompts::{
-    AiPromptsSettings, PROMPT_TEMPLATE_BODY_MAX_BYTES, PROMPT_TEMPLATE_DESC_MAX_BYTES,
-    PROMPT_TEMPLATE_ID_MAX_BYTES, PROMPT_TEMPLATE_NAME_MAX_BYTES, PROMPT_TEMPLATE_PATH_MAX_BYTES,
-    PROMPT_TEMPLATE_RULE_ITEM_MAX_BYTES, PromptTemplate, default_prompt_templates,
-};
 pub use session::{
     PaneSession, PdfPosition, PdfZoom, ResourcePosition, SessionState, TabSession, TextPosition,
     ViewPosition, session_path,

@@ -7,7 +7,6 @@
 use std::fs;
 use std::path::Path;
 
-use crate::ui_layers::OverlayKind;
 use pica_buffer::BufferOffset;
 use pica_editor::ProjectionPolicy;
 use pica_settings::ThemeSetting;
@@ -18,7 +17,7 @@ use pica_workspace::{
 use rune::memo::MemoVerifyMode;
 use rune::{Ime, Key};
 
-use crate::bookmarks::{BOOKMARKS_POPOVER_KEY, OUTLINE_BOOKMARKS_STRIP_KEY};
+use crate::bookmarks::OUTLINE_BOOKMARKS_STRIP_KEY;
 use crate::layout_audit::audit_runtime;
 use crate::state::{MAIN_WINDOW_KEY, RightInspectorTab, WindowHost as _, WorkbenchState};
 use crate::test_support::{TestRuntime, TestWorkbench};
@@ -287,16 +286,14 @@ fn ws10_bookmarks_persist_relocate_jump_back_unfold_and_pass_layout_audit() {
         target_line + 2
     );
 
-    // 3. Open the Location Bar Bookmarks popover (`OverlayKind::BookmarksPopover`) and audit layout.
-    assert!(rt.has_key("location-bookmarks-btn"));
-    rt.click_settle("location-bookmarks-btn");
-    assert!(rt.has_key(BOOKMARKS_POPOVER_KEY));
-    assert!(
-        rt.main_win()
-            .overlay_set(false)
-            .is_active(OverlayKind::BookmarksPopover)
-    );
-    audit_runtime(&rt).assert_clean("ws10-bookmarks-popover-open");
+    // 3. Open the Right Inspector and switch to the dedicated Bookmarks tab (`大纲 | 批注 | 书签`).
+    assert!(!rt.has_key("location-bookmarks-btn"));
+    if !rt.main_win().outline_inspector_open {
+        rt.click_settle(crate::window::INSPECTOR_TOGGLE_KEY);
+    }
+    rt.click_settle("inspector-tab-bookmarks");
+    assert!(rt.has_key("bookmarks-inspector-panel"));
+    audit_runtime(&rt).assert_clean("ws10-bookmarks-inspector-open");
     // Emulate macOS 78pt traffic-light titlebar inset AND narrow viewport while the bookmark
     // confirmation toast is still live, reproducing macOS CI geometry locally on every OS.
     assert!(
@@ -304,16 +301,15 @@ fn ws10_bookmarks_persist_relocate_jump_back_unfold_and_pass_layout_audit() {
         "bookmark confirmation toast must still be live during occlusion regression check"
     );
     rt.apply_platform_profile(crate::test_support::PlatformProfile::MacWindowed);
-    audit_runtime(&rt).assert_clean("ws10-bookmarks-popover-mac-windowed-with-toast");
+    audit_runtime(&rt).assert_clean("ws10-bookmarks-inspector-mac-windowed-with-toast");
     rt.resize_settled((680.0, 720.0), 1.0);
-    audit_runtime(&rt).assert_clean("ws10-bookmarks-popover-narrow-with-toast");
+    audit_runtime(&rt).assert_clean("ws10-bookmarks-inspector-narrow-with-toast");
     rt.apply_platform_profile(crate::test_support::PlatformProfile::LinuxCsd);
     rt.resize_settled((1280.0, 820.0), 1.0);
 
     // 4. Clicking the bookmark row jumps back to the relocated line, records back history,
     //    and automatically unfolds the enclosing collapsed `### 证明 <!-- fold -->` section!
     rt.click_settle("bookmarks-row-0");
-    assert!(!rt.has_key(BOOKMARKS_POPOVER_KEY));
     let landed_line = {
         let doc = rt.state.workspace.document(doc_id).unwrap();
         let head = rt.primary_selection(doc_id).head;

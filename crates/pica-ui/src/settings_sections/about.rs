@@ -262,17 +262,26 @@ pub(crate) fn about_section<S: 'static>(
         );
     }
     let automatic = panel.draft().general.check_updates_on_startup;
-    let export_runtime = export_runtime_block(panel, theme, Rc::clone(&lens));
+    let update_lens = Rc::clone(&lens);
+    let auto_update_item = setting_item::boolean_item(
+        SettingItemMeta::new("settings-update-on-startup", tr("settings.update_auto"))
+            .description(tr("settings.update_auto_detail")),
+        automatic,
+        theme,
+        move |host| update_lens(host).set_check_updates_on_startup(!automatic),
+    );
+    let export_runtime = export_runtime_block(panel, theme, lens);
+    let app_card =
+        setting_item::setting_group_card("settings-group-about-app", None, vec![info], theme);
+    let system_card = setting_item::setting_group_card(
+        "settings-group-about-system",
+        Some(tr("settings.group_about_system")),
+        vec![auto_update_item, export_runtime],
+        theme,
+    );
     section_heading_block(tr("settings.section_about"), theme)
-        .child(info)
-        .child(setting_item::boolean_item(
-            SettingItemMeta::new("settings-update-on-startup", tr("settings.update_auto"))
-                .description(tr("settings.update_auto_detail")),
-            automatic,
-            theme,
-            move |host| lens(host).set_check_updates_on_startup(!automatic),
-        ))
-        .child(export_runtime)
+        .child(app_card)
+        .child(system_card)
         .child(
             text(tr("settings.cli_control_plane_note"))
                 .font(theme.detail)
@@ -343,9 +352,8 @@ fn export_runtime_block<S: 'static>(
         .key("settings-about-export-runtime")
         .w_full()
         .min_w(0.0)
-        .pt(14.0)
+        .py(4.0)
         .gap(6.0)
-        .border_sides([1.0, 0.0, 0.0, 0.0], theme.rule.alpha(0.55))
         .child(
             row()
                 .w_full()

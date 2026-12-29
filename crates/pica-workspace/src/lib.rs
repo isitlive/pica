@@ -82,6 +82,7 @@ pub use diagnostics::{
 };
 pub use diagnostics_cache::{WorkspaceDiagnosticsCache, WorkspaceDiagnosticsCacheStats};
 pub use disk::DiskState;
+pub use embedded::analyse_embedded;
 pub use error::WorkspaceError;
 pub use folder_view_rules::FolderViewRules;
 pub use fuzzy::{FuzzyMatch, RankedPath, fuzzy_match, rank_paths_cancellable};

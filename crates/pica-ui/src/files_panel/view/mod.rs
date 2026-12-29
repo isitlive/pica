@@ -33,10 +33,6 @@ pub(crate) struct FilesViewConfig {
     pub plugins: PluginSettings,
     /// User file-open click gesture setting.
     pub open_gesture: FileOpenGesture,
-    /// Persisted starred Markdown note relative paths for the active workspace.
-    pub pinned_notes: Vec<String>,
-    /// Up to 5 recently edited workspace Markdown notes `(rel_path, title)`.
-    pub recent_notes: Vec<(String, String)>,
     /// Workspace-relative folder currently open in Gallery mode (`Some("")` = root), if any.
     pub gallery_active_folder: Option<String>,
     /// Workspace-relative paths of notes currently linked to Feishu (`feishu` plugin).
@@ -195,42 +191,6 @@ pub(super) fn dirty_dot(key_suffix: &str, theme: WorkbenchTheme, dirty: bool) ->
         })
         .shrink_by(0.0)
         .a11y_hidden()
-}
-
-pub(super) fn star_toggle_btn<S: 'static, E: EditHook<S>, A: ActionHook<S>>(
-    key: String,
-    rel: String,
-    is_starred: bool,
-    theme: WorkbenchTheme,
-    hooks: &PanelHooks<S, E, A>,
-) -> El {
-    let act_star = hooks.on_action.clone();
-    button_base(
-        key,
-        tr(if is_starred {
-            "files.unstar_note"
-        } else {
-            "files.star_note"
-        }),
-        theme,
-    )
-    .size(18.0, 18.0)
-    .center()
-    .radius(4.0)
-    .shrink_by(0.0)
-    .on_press(move |s: &mut S, tx: &mut rune::Tx| {
-        act_star(s, FilesAction::ToggleStar(rel.clone()), tx);
-    })
-    .child(
-        text(if is_starred { "★" } else { "☆" })
-            .font(theme.caption)
-            .color(if is_starred {
-                theme.accent
-            } else {
-                theme.muted.alpha(0.55)
-            })
-            .a11y_hidden(),
-    )
 }
 
 pub(super) struct RowVisual {

@@ -164,25 +164,10 @@ pub(super) fn titlebar(
                 .gap(4.0)
                 .items_center();
             if show_inspectors {
-                let comments_open = inspector_open
-                    && window_view.window.right_inspector_tab
-                        == crate::state::RightInspectorTab::Comments;
-                let outline_open = inspector_open
-                    && window_view.window.right_inspector_tab
-                        == crate::state::RightInspectorTab::Outline;
-                let open_comments_count = window_view
-                    .window
-                    .sub
-                    .sidecar
-                    .active()
-                    .map_or(0, crate::sidecar_host::ActiveDocSidecar::open_comment_count);
-                tools = tools
-                    .child(crate::window::comments_inspector_button(
-                        comments_open,
-                        open_comments_count,
-                        theme,
-                    ))
-                    .child(crate::window::outline_inspector_button(outline_open, theme));
+                tools = tools.child(crate::window::outline_inspector_button(
+                    inspector_open,
+                    theme,
+                ));
             }
             tools
         })

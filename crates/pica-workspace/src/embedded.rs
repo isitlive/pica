@@ -6,13 +6,29 @@
 
 use std::ops::Range;
 
-use mermaid_rs_renderer::ParseError;
+use mermaid_rs_renderer::{
+    LayoutConfig, ParseError, Theme as MermaidTheme, compute_layout, render_svg,
+};
 use pica_buffer::{BufferOffset, TextSource};
 use pica_markdown::cst::{child_of_kind, text_without_prefixes};
 use pica_markdown::{
     Diagnostic, DiagnosticCode, DiagnosticSet, RedElement, RedNode, SyntaxKind, SyntaxTree,
     TokenKind,
 };
+use ratex_layout::{LayoutOptions, layout as ratex_layout_boxes, to_display_list, validate_layout};
+use ratex_types::math_style::MathStyle;
+
+/// Maximum LaTeX formula source bytes accepted by Pica's desktop renderer.
+const MAX_MATH_SOURCE_BYTES: usize = 16 * 1024;
+/// Maximum Mermaid diagram source bytes accepted by Pica's desktop renderer.
+const MAX_MERMAID_SOURCE_BYTES: usize = 64 * 1024;
+
+/// Runs full render-guarantee embedded checks (RaTeX parse + layout + validation
+/// and Mermaid strict parse + layout + SVG render) without workspace I/O.
+#[must_use]
+pub fn analyse_embedded(tree: &SyntaxTree, source: &(impl TextSource + ?Sized)) -> DiagnosticSet {
+    analyse(tree, source, || false)
+}
 
 /// Validates all math and Mermaid blocks in one immutable document snapshot.
 pub(super) fn analyse(
@@ -32,7 +48,7 @@ pub(super) fn analyse(
         match node.kind() {
             SyntaxKind::MathBlock => {
                 if let Some(body) = child_of_kind(&node, SyntaxKind::MathBody) {
-                    latex(source, &body, &mut out);
+                    latex(source, &body, true, &mut out);
                 }
             }
             SyntaxKind::InlineContent => {
@@ -51,7 +67,7 @@ pub(super) fn analyse(
                     for child in parent.child_nodes() {
                         if child.kind() == SyntaxKind::InlineMath {
                             if let Some(body) = child_of_kind(&child, SyntaxKind::MathBody) {
-                                latex(source, &body, &mut out);
+                                latex(source, &body, false, &mut out);
                             }
                         } else {
                             inline.push(child);
@@ -198,22 +214,76 @@ impl MappedText {
     }
 }
 
-fn latex(source: &(impl TextSource + ?Sized), body: &RedNode, out: &mut Vec<Diagnostic>) {
+fn latex(
+    source: &(impl TextSource + ?Sized),
+    body: &RedNode,
+    display: bool,
+    out: &mut Vec<Diagnostic>,
+) {
     let mapped = MappedText::new(source, body);
     if mapped.text.trim().is_empty() {
         return;
     }
-    if let Err(error) = ratex_parser::parse(&mapped.text) {
-        let span = error.loc.map_or_else(
-            || body.range(),
-            |location| mapped.range(location.start..location.end.max(location.start)),
+    if mapped.text.len() > MAX_MATH_SOURCE_BYTES {
+        let msg = format!(
+            "Formula exceeds desktop renderer limit ({} > {MAX_MATH_SOURCE_BYTES} bytes)",
+            mapped.text.len()
         );
         out.push(Diagnostic::new(
             DiagnosticCode::Vmd201,
-            span,
+            body.range(),
             owning(body),
-            vec![("error".to_owned(), error.message.clone())],
-            format!("Invalid LaTeX: {}", error.message),
+            vec![("error".to_owned(), msg.clone())],
+            format!("Invalid LaTeX: {msg}"),
+        ));
+        return;
+    }
+    let ast = match ratex_parser::parse(&mapped.text) {
+        Ok(ast) => ast,
+        Err(error) => {
+            let span = error.loc.map_or_else(
+                || body.range(),
+                |location| mapped.range(location.start..location.end.max(location.start)),
+            );
+            out.push(Diagnostic::new(
+                DiagnosticCode::Vmd201,
+                span,
+                owning(body),
+                vec![("error".to_owned(), error.message.clone())],
+                format!("Invalid LaTeX: {}", error.message),
+            ));
+            return;
+        }
+    };
+    // Run the exact same RaTeX layout & validation stage used by Pica Desktop
+    // so formulas passing `pica verify` are guaranteed to render cleanly.
+    let style = if display {
+        MathStyle::Display
+    } else {
+        MathStyle::Text
+    };
+    let layout_check = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let options = LayoutOptions::default().with_style(style);
+        let boxed = ratex_layout_boxes(&ast, &options);
+        validate_layout(&boxed)?;
+        let list = to_display_list(&boxed);
+        if !list.width.is_finite() || !list.height.is_finite() || !list.depth.is_finite() {
+            return Err("layout produced non-finite dimensions".to_owned());
+        }
+        Ok(())
+    }));
+    let layout_err = match layout_check {
+        Ok(Ok(())) => None,
+        Ok(Err(err)) => Some(err),
+        Err(_) => Some("RaTeX layout panicked on formula".to_owned()),
+    };
+    if let Some(err) = layout_err {
+        out.push(Diagnostic::new(
+            DiagnosticCode::Vmd201,
+            body.range(),
+            owning(body),
+            vec![("error".to_owned(), err.clone())],
+            format!("LaTeX layout error: {err}"),
         ));
     }
 }
@@ -223,23 +293,72 @@ fn mermaid(source: &(impl TextSource + ?Sized), body: &RedNode, out: &mut Vec<Di
     if mapped.text.trim().is_empty() {
         return;
     }
-    if let Err(error) = mermaid_rs_renderer::parse_mermaid_strict(&mapped.text) {
-        let (line, column) = match &error {
-            ParseError::UnknownParticipant { line, .. } => (*line, 1),
-            ParseError::UnclosedSubgraph { opened_at } => (*opened_at, 1),
-            ParseError::UnexpectedToken { line, col, .. }
-            | ParseError::InvalidDirective { line, col, .. } => (*line, *col),
-            _ => (1, 1),
-        };
+    if mapped.text.len() > MAX_MERMAID_SOURCE_BYTES {
+        let msg = format!(
+            "Mermaid diagram exceeds desktop renderer limit ({} > {MAX_MERMAID_SOURCE_BYTES} bytes)",
+            mapped.text.len()
+        );
         out.push(Diagnostic::new(
             DiagnosticCode::Vmd202,
-            mapped.line_range(line, column),
+            body.range(),
             owning(body),
             vec![
-                ("line".to_owned(), line.to_string()),
-                ("error".to_owned(), error.to_string()),
+                ("line".to_owned(), "1".to_owned()),
+                ("error".to_owned(), msg.clone()),
             ],
-            format!("Invalid Mermaid: {error}"),
+            format!("Invalid Mermaid: {msg}"),
+        ));
+        return;
+    }
+    let parsed = match mermaid_rs_renderer::parse_mermaid_strict(&mapped.text) {
+        Ok(parsed) => parsed,
+        Err(error) => {
+            let (line, column) = match &error {
+                ParseError::UnknownParticipant { line, .. } => (*line, 1),
+                ParseError::UnclosedSubgraph { opened_at } => (*opened_at, 1),
+                ParseError::UnexpectedToken { line, col, .. }
+                | ParseError::InvalidDirective { line, col, .. } => (*line, *col),
+                _ => (1, 1),
+            };
+            out.push(Diagnostic::new(
+                DiagnosticCode::Vmd202,
+                mapped.line_range(line, column),
+                owning(body),
+                vec![
+                    ("line".to_owned(), line.to_string()),
+                    ("error".to_owned(), error.to_string()),
+                ],
+                format!("Invalid Mermaid: {error}"),
+            ));
+            return;
+        }
+    };
+    // Verify layout & SVG generation succeed without panicking or empty output.
+    let render_check = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let theme = MermaidTheme::modern();
+        let cfg = LayoutConfig::default();
+        let layout = compute_layout(&parsed.graph, &theme, &cfg);
+        let svg = render_svg(&layout, &theme, &cfg);
+        if svg.trim().is_empty() || !svg.contains("<svg") {
+            return Err("Mermaid renderer produced empty SVG output".to_owned());
+        }
+        Ok(())
+    }));
+    let render_err = match render_check {
+        Ok(Ok(())) => None,
+        Ok(Err(err)) => Some(err),
+        Err(_) => Some("Mermaid layout/render panicked on diagram".to_owned()),
+    };
+    if let Some(err) = render_err {
+        out.push(Diagnostic::new(
+            DiagnosticCode::Vmd202,
+            body.range(),
+            owning(body),
+            vec![
+                ("line".to_owned(), "1".to_owned()),
+                ("error".to_owned(), err.clone()),
+            ],
+            format!("Mermaid render error: {err}"),
         ));
     }
 }

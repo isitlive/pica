@@ -37,13 +37,17 @@ pub struct SyntaxConflictSummary {
 /// Per-category summary counts for one verified document.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct VerifyCategoryCounts {
-    /// Structural Markdown errors (`VMD001`/`002`/`005`/`007`/`008` and custom errors).
+    /// Structural Markdown errors (`VMD001`/`002`/`005`/`007`/`008` and strict lint/custom errors).
     pub markdown_errors: usize,
-    /// Style lint warnings (`VML001`–`003`) and non-blocking Markdown warnings.
+    /// Style lint warnings (`VML001`–`005`) and non-blocking Markdown warnings.
     pub lint_warnings: usize,
-    /// Invalid LaTeX math findings (`VMD201`).
+    /// Aesthetic visual-contrast findings (`VML004`).
+    pub aesthetics_warnings: usize,
+    /// Workspace custom regex rule findings (`VML005`).
+    pub custom_rule_findings: usize,
+    /// Invalid LaTeX math findings (`VMD201`, parse + RaTeX layout).
     pub latex_errors: usize,
-    /// Invalid Mermaid diagram findings (`VMD202`).
+    /// Invalid Mermaid diagram findings (`VMD202`, strict parse + layout/SVG render).
     pub mermaid_errors: usize,
     /// Missing or invalid local relative links / embeds (`VMD203`).
     pub broken_links: usize,
@@ -56,6 +60,8 @@ impl VerifyCategoryCounts {
     pub fn add(&mut self, other: Self) {
         self.markdown_errors += other.markdown_errors;
         self.lint_warnings += other.lint_warnings;
+        self.aesthetics_warnings += other.aesthetics_warnings;
+        self.custom_rule_findings += other.custom_rule_findings;
         self.latex_errors += other.latex_errors;
         self.mermaid_errors += other.mermaid_errors;
         self.broken_links += other.broken_links;
@@ -109,12 +115,15 @@ impl DocumentVerifyReport {
             "counts": {
                 "markdown_errors": self.counts.markdown_errors,
                 "lint_warnings": self.counts.lint_warnings,
+                "aesthetics_warnings": self.counts.aesthetics_warnings,
+                "custom_rule_findings": self.counts.custom_rule_findings,
                 "latex_errors": self.counts.latex_errors,
                 "mermaid_errors": self.counts.mermaid_errors,
                 "broken_links": self.counts.broken_links,
                 "malformed_tables": self.counts.malformed_tables,
                 "blocking_total": self.counts.blocking_total(),
             },
+            "guaranteed_clean_render": self.counts.blocking_total() == 0,
             "needs_format": self.needs_format,
             "format_edit_count": self.format_edit_count,
             "format_hunks": self.format_hunks,
@@ -486,6 +495,22 @@ pub fn verify_one_document(
             DiagnosticCode::Vmd202 => counts.mermaid_errors += 1,
             DiagnosticCode::Vmd203 => counts.broken_links += 1,
             DiagnosticCode::Vmd104 => counts.malformed_tables += 1,
+            DiagnosticCode::Vml004 => {
+                counts.aesthetics_warnings += 1;
+                if diag.severity == DiagnosticSeverity::Error {
+                    counts.markdown_errors += 1;
+                } else {
+                    counts.lint_warnings += 1;
+                }
+            }
+            DiagnosticCode::Vml005 => {
+                counts.custom_rule_findings += 1;
+                if diag.severity == DiagnosticSeverity::Error {
+                    counts.markdown_errors += 1;
+                } else {
+                    counts.lint_warnings += 1;
+                }
+            }
             _ if diag.severity == DiagnosticSeverity::Error => counts.markdown_errors += 1,
             _ => counts.lint_warnings += 1,
         }

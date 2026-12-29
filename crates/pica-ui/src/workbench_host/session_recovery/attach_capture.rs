@@ -87,7 +87,7 @@ pub(in crate::workbench_host) fn finish_attaching_markdown_doc(
     } else {
         pica_editor::ProjectionPolicy::RawSource
     };
-    let (target_slot, outgoing_doc) = state
+    let (target_slot, outgoing_doc, was_preview) = state
         .with_window_ctx(window_key, |ctx| {
             let window = &mut *ctx.window;
             let tab = PaneTab::Document(id);
@@ -99,31 +99,35 @@ pub(in crate::workbench_host) fn finish_attaching_markdown_doc(
             } else {
                 window.sub.dock.active_pane
             };
-            let outgoing = match window
-                .sub
-                .dock
-                .panes
-                .get(&slot)
-                .and_then(|p| p.active_tab())
-            {
+            let pane_ref = window.sub.dock.panes.get(&slot);
+            let was_preview = pane_ref.is_some_and(|p| p.is_preview(&tab));
+            let outgoing = match pane_ref.and_then(|p| p.active_tab()) {
                 Some(PaneTab::Document(out_id)) => Some(*out_id),
                 _ => None,
             };
-            (slot, outgoing)
+            (slot, outgoing, was_preview)
         })
-        .unwrap_or((crate::dock::PaneSlotId(1), None));
+        .unwrap_or((crate::dock::PaneSlotId(1), None, false));
     if let Some(out_id) = outgoing_doc
         && out_id != id
     {
         capture_outgoing_doc_scroll(state, window_key, target_slot, out_id, tx);
     }
-    let _ = attach_document_in_slot(
-        state,
-        window_key,
-        target_slot,
-        id,
-        (!already_in_window || !resolved.is_markdown()).then_some(default_policy),
-    )?;
+    let attach_policy = if preview && resolved.is_markdown() && !already_in_window {
+        // Preview tabs always open strictly read-only until the user explicitly
+        // enters edit mode (preventing stray characters / spaces while browsing).
+        Some(pica_editor::ProjectionPolicy::Reading)
+    } else if !preview && was_preview && resolved.is_markdown() {
+        let edit_policy = if default_policy.is_read_only() {
+            pica_editor::ProjectionPolicy::LiveWysiwyg
+        } else {
+            default_policy
+        };
+        Some(edit_policy)
+    } else {
+        (!already_in_window || !resolved.is_markdown()).then_some(default_policy)
+    };
+    let _ = attach_document_in_slot(state, window_key, target_slot, id, attach_policy)?;
     state.with_window_mut(window_key, |window| {
         window.settings_panel.set_open(false);
         window.sub.active_surface = ActiveSurface::Document;

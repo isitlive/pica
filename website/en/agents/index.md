@@ -73,14 +73,18 @@ Pica equips agents with semantic tools far cleaner than brittle line numbers and
   ```
 - **In-order multimodal reading**: `pica doc read note.md --multimodal --json` returns `[text, image, math, table]` in exact UTF-8 document order, enriched with image dimensions and MIME types from `pica-media`;
 - **Live UI context**: `pica ui context --json` exposes active path, `revision`, caret/selection, heading breadcrumb, nearby media, and pending inline edits;
-- **Format-touched + verify on write**:
+- **Render-guarantee verification & `.pica-lint.toml` aesthetic/custom rules**:
   ```bash
-  # Single atomic call: patch block + format only touched blocks + verify 22 diagnostic rules
+  # Single atomic call: patch block + format touched blocks + render-guarantee verification
   pica doc apply notes/tide.md \
     --revision 14 \
     --client "claude-code" \
     --format-touched --verify --json
+
+  # Standalone render-guarantee check (also supports --stdin; emits render_guarantee.guaranteed_clean_render)
+  pica verify notes/tide.md --json
   ```
+  - `.pica-lint.toml` supports `VML004` (weighted emphasis-contrast diagnostics across `**bold**`, `==highlight==`, `*italic*`, and `` `code` ``—like LaTeX typesetting badness—configurable as `warn` or blocking `error`) and `[[custom_rules]]` (`VML005` scoped workspace regex rules with optional capture-aware QuickFix).
 - **Visual Co-Pilot**: Discover UI landmarks with `pica ui targets`, highlight elements for the user with `pica ui spotlight`, and trigger scoped UI actions via `pica ui act`.
 
 ---
@@ -91,14 +95,14 @@ Prefer pasting into a browser or standalone chat window? Select prose and click 
 
 ---
 
-## 6. Overview of All 34 Top-Level CLI Commands
+## 6. Overview of All 33 Top-Level CLI Commands
 
 | Group | Commands | Role |
 | --- | --- | --- |
 | **Session, Status & Skill** | `skill`, `status`, `open`, `ui`, `daemon`, `watch`, `update` | Version-locked Skill, live status, non-focus deep open, live context & Visual Co-Pilot, daemon (HTTP v1 / SSE), watch, updates |
-| **Semantic Docs & Comments** | `doc`, `comment`, `proposal`, `call`, `glossary`, `prompt`, `artifact` | Multimodal & `block_ref` read/apply, W3C comments, proposals, glossary, prompt templates, and Artifact publishing (unified in Local History) |
-| **Quality Gates & Search** | `check`, `format`, `verify`, `search` | 22-rule parallel diagnostics & safe fixes, Level 1/2 lossless formatting, unified write verification, and workspace search |
+| **Semantic Docs & Comments** | `doc`, `comment`, `proposal`, `call`, `glossary`, `artifact` | Multimodal & `block_ref` read/apply, W3C comments, proposals, glossary, and Artifact publishing (unified in Local History) |
+| **Quality Gates & Search** | `check`, `format`, `verify`, `search` | 24-rule structural/aesthetic/custom diagnostics & safe fixes, Level 1/2 lossless formatting, render-guarantee verification (RaTeX/Mermaid), and workspace search |
 | **Live Style Reload** | `style` | Inspect/export `.pica-syntax.toml`, switch presets, and hot-reload desktop typography |
 | **Media, Backup & Cleanup** | `media`, `backup`, `clean` | `.pica-assets` collect/GC, `pica-sync` deduplicated backup/restore, safe empty-folder cleanup |
 | **Export & Publishing** | `export`, `export-site`, `publish-site` | Pandoc-free portable Markdown, offline multi-format single/batch export, static sites & publishing |
-| **Plugins & Op Router** | `plugins`, `op` | `plugins doctor`, multi-agent `op cow` 3-way merge, and `op test` / `op mock` offline harness |
+| **Plugins & Op Router** | `plugins`, `op` | `plugins install/uninstall/doctor`, multi-agent `op cow` 3-way merge, and `op test` / `op mock` offline harness |

@@ -23,6 +23,10 @@ pub const EXTERNAL_PLUGIN_DEFAULT_ENTRY: &str = "init.js";
 pub const EXTERNAL_PLUGIN_MAX_MANIFEST_BYTES: usize = 128 * 1024;
 /// Maximum number of external plugins discovered per search root.
 pub const EXTERNAL_PLUGINS_MAX_PER_DIR: usize = 64;
+/// Maximum total payload size (16 MiB) allowed when installing a local plugin folder.
+pub const EXTERNAL_PLUGIN_MAX_PACKAGE_BYTES: usize = 16 * 1024 * 1024;
+/// Maximum number of files allowed inside an installed local plugin folder.
+pub const EXTERNAL_PLUGIN_MAX_FILES: usize = 256;
 
 /// Origin directory category for a discovered external plugin.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -169,6 +173,18 @@ pub enum ExternalPluginError {
         /// Underlying IO error.
         #[source]
         source: std::io::Error,
+    },
+    /// Attempted to install a plugin whose ID collides with an official bundled plugin.
+    #[error("plugin id '{id}' is reserved by an official bundled plugin")]
+    ReservedOfficialId {
+        /// Colliding plugin identifier.
+        id: String,
+    },
+    /// Plugin package exceeds total size or file-count bounds during installation.
+    #[error("plugin package exceeds install limit ({reason})")]
+    PackageTooLarge {
+        /// Explanation.
+        reason: String,
     },
 }
 
@@ -442,6 +458,225 @@ pub fn load_external_plugin_dir(
     })
 }
 
+/// Validates a local plugin folder containing `plugin.toml` and installs it
+/// into `<config_dir>/plugins/<id>/`.
+///
+/// The installed plugin remains **disabled by default** (preserving Pica's
+/// 0-byte dormant security invariant until explicitly enabled by the user).
+/// Re-installing the same ID replaces the installed copy atomically.
+///
+/// # Errors
+///
+/// Returns [`ExternalPluginError`] when `source_dir` lacks a valid `plugin.toml`,
+/// collides with an official bundled plugin ID, contains escaping symlinks,
+/// or exceeds safety limits.
+pub fn install_external_plugin_dir(
+    source_dir: &Path,
+    config_dir: Option<&Path>,
+) -> Result<DiscoveredExternalPlugin, ExternalPluginError> {
+    let validated = load_external_plugin_dir(source_dir, ExternalPluginSource::UserConfig)?;
+    let id = validated.manifest.id.clone();
+    if crate::official_plugins::plugin_by_id(&id).is_some() {
+        return Err(ExternalPluginError::ReservedOfficialId { id });
+    }
+
+    let plugins_root = user_plugins_dir(config_dir);
+    std::fs::create_dir_all(&plugins_root).map_err(|source_err| ExternalPluginError::Io {
+        path: plugins_root.clone(),
+        source: source_err,
+    })?;
+    let canonical_plugins_root =
+        std::fs::canonicalize(&plugins_root).map_err(|source_err| ExternalPluginError::Io {
+            path: plugins_root.clone(),
+            source: source_err,
+        })?;
+    let dest_dir = canonical_plugins_root.join(&id);
+    if !dest_dir.starts_with(&canonical_plugins_root) {
+        return Err(ExternalPluginError::UnsafePath {
+            field: "id",
+            reason: "target install path escapes plugins root",
+        });
+    }
+
+    // If installing directly from its already-installed destination, just re-validate.
+    if dest_dir.exists()
+        && let Ok(canon_dest) = std::fs::canonicalize(&dest_dir)
+        && canon_dest == validated.root_dir
+    {
+        return load_external_plugin_dir(&dest_dir, ExternalPluginSource::UserConfig);
+    }
+
+    // Stage into a sibling temporary folder before swapping into place.
+    let stage_name = format!(".install-{id}-{}", std::process::id());
+    let stage_dir = canonical_plugins_root.join(&stage_name);
+    if stage_dir.exists() {
+        let _ = std::fs::remove_dir_all(&stage_dir);
+    }
+    std::fs::create_dir_all(&stage_dir).map_err(|source_err| ExternalPluginError::Io {
+        path: stage_dir.clone(),
+        source: source_err,
+    })?;
+
+    let mut copied_files = 0usize;
+    let mut copied_bytes = 0usize;
+    if let Err(err) = copy_plugin_tree(
+        &validated.root_dir,
+        &validated.root_dir,
+        &stage_dir,
+        &mut copied_files,
+        &mut copied_bytes,
+    ) {
+        let _ = std::fs::remove_dir_all(&stage_dir);
+        return Err(err);
+    }
+
+    if dest_dir.exists() {
+        std::fs::remove_dir_all(&dest_dir).map_err(|source_err| {
+            let _ = std::fs::remove_dir_all(&stage_dir);
+            ExternalPluginError::Io {
+                path: dest_dir.clone(),
+                source: source_err,
+            }
+        })?;
+    }
+    std::fs::rename(&stage_dir, &dest_dir).map_err(|source_err| {
+        let _ = std::fs::remove_dir_all(&stage_dir);
+        ExternalPluginError::Io {
+            path: dest_dir.clone(),
+            source: source_err,
+        }
+    })?;
+
+    load_external_plugin_dir(&dest_dir, ExternalPluginSource::UserConfig)
+}
+
+/// Removes a user-installed external plugin directory `<config_dir>/plugins/<id>/`.
+///
+/// Returns `Ok(true)` if the plugin directory existed and was removed, or
+/// `Ok(false)` if no user-installed plugin with `plugin_id` was present.
+///
+/// # Errors
+///
+/// Returns [`ExternalPluginError`] when `plugin_id` is invalid or removal fails.
+pub fn uninstall_external_plugin(
+    plugin_id: &str,
+    config_dir: Option<&Path>,
+) -> Result<bool, ExternalPluginError> {
+    validate_plugin_id(plugin_id)?;
+    let plugins_root = user_plugins_dir(config_dir);
+    if !plugins_root.exists() {
+        return Ok(false);
+    }
+    let canonical_plugins_root =
+        std::fs::canonicalize(&plugins_root).map_err(|source_err| ExternalPluginError::Io {
+            path: plugins_root.clone(),
+            source: source_err,
+        })?;
+    let target = canonical_plugins_root.join(plugin_id);
+    if !target.exists() {
+        return Ok(false);
+    }
+    let canonical_target =
+        std::fs::canonicalize(&target).map_err(|source_err| ExternalPluginError::Io {
+            path: target.clone(),
+            source: source_err,
+        })?;
+    if !canonical_target.starts_with(&canonical_plugins_root)
+        || canonical_target == canonical_plugins_root
+    {
+        return Err(ExternalPluginError::UnsafePath {
+            field: "id",
+            reason: "uninstall target escapes user plugins root",
+        });
+    }
+    std::fs::remove_dir_all(&canonical_target).map_err(|source_err| ExternalPluginError::Io {
+        path: canonical_target,
+        source: source_err,
+    })?;
+    Ok(true)
+}
+
+fn copy_plugin_tree(
+    canonical_src_root: &Path,
+    src_dir: &Path,
+    dst_dir: &Path,
+    copied_files: &mut usize,
+    copied_bytes: &mut usize,
+) -> Result<(), ExternalPluginError> {
+    let entries = std::fs::read_dir(src_dir).map_err(|source_err| ExternalPluginError::Io {
+        path: src_dir.to_path_buf(),
+        source: source_err,
+    })?;
+    for entry in entries {
+        let entry = entry.map_err(|source_err| ExternalPluginError::Io {
+            path: src_dir.to_path_buf(),
+            source: source_err,
+        })?;
+        let name = entry.file_name();
+        let name_str = name.to_string_lossy();
+        // Skip VCS metadata and macOS Finder clutter.
+        if name_str == ".git" || name_str == ".DS_Store" || name_str == "node_modules" {
+            continue;
+        }
+        let src_path = entry.path();
+        let meta =
+            std::fs::symlink_metadata(&src_path).map_err(|source_err| ExternalPluginError::Io {
+                path: src_path.clone(),
+                source: source_err,
+            })?;
+        if meta.file_type().is_symlink() {
+            return Err(ExternalPluginError::UnsafePath {
+                field: "entry",
+                reason: "symlinks inside local plugin packages are not allowed",
+            });
+        }
+        let canonical =
+            std::fs::canonicalize(&src_path).map_err(|source_err| ExternalPluginError::Io {
+                path: src_path.clone(),
+                source: source_err,
+            })?;
+        if !canonical.starts_with(canonical_src_root) {
+            return Err(ExternalPluginError::UnsafePath {
+                field: "entry",
+                reason: "file escapes plugin source root",
+            });
+        }
+        let dst_path = dst_dir.join(&name);
+        if meta.is_dir() {
+            std::fs::create_dir_all(&dst_path).map_err(|source_err| ExternalPluginError::Io {
+                path: dst_path.clone(),
+                source: source_err,
+            })?;
+            copy_plugin_tree(
+                canonical_src_root,
+                &src_path,
+                &dst_path,
+                copied_files,
+                copied_bytes,
+            )?;
+        } else if meta.is_file() {
+            *copied_files += 1;
+            if *copied_files > EXTERNAL_PLUGIN_MAX_FILES {
+                return Err(ExternalPluginError::PackageTooLarge {
+                    reason: format!("more than {EXTERNAL_PLUGIN_MAX_FILES} files"),
+                });
+            }
+            let size = usize::try_from(meta.len()).unwrap_or(usize::MAX);
+            *copied_bytes = copied_bytes.saturating_add(size);
+            if *copied_bytes > EXTERNAL_PLUGIN_MAX_PACKAGE_BYTES {
+                return Err(ExternalPluginError::PackageTooLarge {
+                    reason: format!("exceeds {EXTERNAL_PLUGIN_MAX_PACKAGE_BYTES} bytes"),
+                });
+            }
+            std::fs::copy(&src_path, &dst_path).map_err(|source_err| ExternalPluginError::Io {
+                path: dst_path.clone(),
+                source: source_err,
+            })?;
+        }
+    }
+    Ok(())
+}
+
 fn scan_plugins_root(
     root: &Path,
     source: ExternalPluginSource,
@@ -636,5 +871,63 @@ version = "0.1.0"
 layer = 0
 "#;
         assert!(ExternalPluginManifest::parse_toml(bad_layer).is_err());
+    }
+
+    #[test]
+    fn installs_and_uninstalls_local_plugin_folder_safely() {
+        let cfg = tempfile::tempdir().unwrap();
+        let src = tempfile::tempdir().unwrap();
+        std::fs::write(
+            src.path().join("plugin.toml"),
+            r#"
+id = "community.demo.callout"
+name = "Demo Callout"
+version = "0.2.0"
+layer = 1
+permissions = ["doc.read"]
+slots = ["command.palette"]
+"#,
+        )
+        .unwrap();
+        std::fs::write(src.path().join("init.js"), "module.exports = {};\n").unwrap();
+
+        let installed = install_external_plugin_dir(src.path(), Some(cfg.path())).unwrap();
+        assert_eq!(installed.manifest.id, "community.demo.callout");
+        assert!(installed.root_dir.starts_with(cfg.path()));
+
+        let discovered = discover_external_plugins(Some(cfg.path()), None);
+        assert_eq!(discovered.plugins.len(), 1);
+        assert_eq!(discovered.plugins[0].manifest.version, "0.2.0");
+
+        assert!(uninstall_external_plugin("community.demo.callout", Some(cfg.path())).unwrap());
+        assert!(!uninstall_external_plugin("community.demo.callout", Some(cfg.path())).unwrap());
+        assert!(
+            discover_external_plugins(Some(cfg.path()), None)
+                .plugins
+                .is_empty()
+        );
+    }
+
+    #[test]
+    fn rejects_installing_plugin_with_official_id() {
+        let cfg = tempfile::tempdir().unwrap();
+        let src = tempfile::tempdir().unwrap();
+        std::fs::write(
+            src.path().join("plugin.toml"),
+            r#"
+id = "github"
+name = "Spoofed GitHub"
+version = "1.0.0"
+layer = 1
+"#,
+        )
+        .unwrap();
+        std::fs::write(src.path().join("init.js"), "module.exports = {};\n").unwrap();
+
+        let err = install_external_plugin_dir(src.path(), Some(cfg.path())).unwrap_err();
+        assert!(matches!(
+            err,
+            ExternalPluginError::ReservedOfficialId { .. }
+        ));
     }
 }

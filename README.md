@@ -43,7 +43,7 @@ Pica 直接打开任意本地目录或单文件，不把笔记导入私有数据
 - **三视图零跳变与低干扰写作细节**：在 `实时预览`、`源码`、`只读` 之间无缝切换（Live 与 Reading 垂直排版 1:1 零跳变且只读保留折叠）；底部居中选区悬浮条按需浮现；零抖动左侧源行号轨（点击复制 `file:line`）与标题徽标；光标上方实时显示 `中`/`A`/`⇧`/`⇪` 输入法徽章，底部状态栏输入法指示器锚定在右侧信息区最左端（按住 Shift 或中文组词仅向左伸入空白，0px 推挤相邻指标）。
 - **完整而开放的 Markdown 与富内容**：CommonMark **652/652**、GFM、YAML/TOML Frontmatter、2D 连续编辑表格、RaTeX 数学公式、原生 GPU 矢量 Mermaid（含智能右/下停靠预览与防挤压阅读列）、纯 Rust `rune-highlights`（80+ 语言）、脚注、词库（`.pica-glossary/`）、纯 Rust PDF 分屏阅读（`hayro`）与原生音视频标签；内置多核并行缓存诊断（22 条规则）与 Level 1 / Level 2 无损格式化。
 - **零侵入批注与统一版本历史**：批注以 W3C `TextQuoteSelector` 保存在 `.pica-comments/`，绝不污染 `.md` 原文；本地历史（`全部 / 本地快照 / 已发布`）与 Agent 审阅共用渲染态 Markdown 差异视图，支持按住看原文、查源码、按段或整篇还原并单步撤销。
-- **收口后的状态栏中心与可扩展架构**：状态栏最右侧单一「活动与通知」入口统一承接后台任务与持久提醒（免去冗余浮卡与短任务 1 帧闪烁）；点击字数即开紧凑统计弹层，存储构成与清理归位至「设置 → 文件与存储」；设置页 9 分区即时落盘；12 项核心能力内建常开，保留 **5 个官方内置插件**按需热启停（仅 `backup_sync` 默认开启，`github` / `site_publishing` / `feishu` / `ai_prompts` 默认关闭，配套 `pica plugins doctor`）以及纯 Rust `rune-psychoscript` 休眠态沙箱外部插件。
+- **收口后的状态栏中心与可扩展架构**：状态栏最右侧单一「底部工作台」入口统一承接工作区问题、Agent 审阅与活动通知（左导航栏 + 图标顶栏），右侧检查器整合「大纲 / 批注 / 书签」三标签；点击字数即开紧凑统计弹层，使用/编写时长、手动 vs Agent 创作来源与受 Pica 管理存储构成（仅统计 Markdown / `.pica-assets` / 参考 PDF）归位至「设置 → 文件与存储」；设置页 8 分区分组卡片即时落盘；12 项核心能力内建常开，保留 **4 个官方内置插件**（带绿色官方认证勾标，仅 `backup_sync` 默认开启，`github` / `site_publishing` / `feishu` 默认关闭，配套 `pica plugins doctor`）以及本地第三方 `plugin.toml` 插件安装与纯 Rust `rune-psychoscript` 休眠态沙箱。
 - **从整理到离线交付**：分类媒体库 `.pica-assets/`（SHA-256 去重与散落媒体收纳）、嵌入式 `pica-sync` 去重备份（本地 / S3 / R2 / OSS / MinIO / WebDAV）、免 Pandoc 便携 Markdown 与随包离线 Pandoc/Typst 多格式导出、静态站点发布与可选飞书双向同步。
 
 完整功能边界与尚待真机/后续补齐项见 [能力状态清单](docs/feature-status.zh-CN.md)，不把规划中能力写成既成事实。
@@ -136,7 +136,7 @@ Pica 的 **19 个 Workspace Crate** 保持严格单向依赖，全部强制 `uns
 | **工作区与存储** | `pica-workspace` · `pica-sync` · `pica-media` · `pica-pdf` | 单实例 `DocumentRegistry`、搜索/双链、`.pica-assets` 媒体库、去重备份同步与纯 Rust PDF |
 | **导出与外联** | `pica-export` · `pica-publish` · `pica-git` · `pica-github` · `pica-lark` | CST → Pandoc/Typst 离线导出、便携 Markdown、静态站发布、GitHub 与飞书协议 |
 | **配置与控制面** | `pica-settings` · `pica-ipc` · `pica-mcp` · `pica-cli` | 版本化设置（v18）、本地 IPC、嵌入式语义事务内核与统一 `pica` CLI |
-| **无 UI 核心与桌面** | `pica-workbench` · `pica-ui` · `pica-desktop` | 零 UI 依赖工作台状态（含 **5 个官方内置插件**门控）与唯一 Rune GPU 桌面宿主 |
+| **无 UI 核心与桌面** | `pica-workbench` · `pica-ui` · `pica-desktop` | 零 UI 依赖工作台状态（含 **4 个官方内置插件**门控）与唯一 Rune GPU 桌面宿主 |
 
 质量由五道轻量自动化防线守护：`scripts/check-repo-guards.py`（静态红线与 1500 行上限）、`layout_audit`（含 `T0–T4` 瞬态帧检查）、`scripts/pica-visual-check.py`（12 场景 GPU 真图与静止帧性能）、`scripts/pica-motion-check.py`（5 场景 120Hz Rune 官方 `RUNE_MOTION_GATE` 动效门禁）以及每日 Fuzz / 上游 Rune Canary。详见 [系统架构](docs/architecture.zh-CN.md) 与 [维护与 UI 自查指南](docs/maintenance-and-ui-check.zh-CN.md)。
 

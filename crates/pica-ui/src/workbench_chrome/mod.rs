@@ -550,6 +550,7 @@ pub(crate) fn status_bar_section(
     let allow_projection_popover =
         active_popover == Some(crate::ui_layers::ActivePopoverLayer::ProjectionMenu);
     let dock_open = width::bottom_dock_visible(window);
+    let workspace_bottom_dock = window.sub.session_mode.is_workspace();
     let activity_expanded = allow_activity_popover
         || (dock_open
             && window.sub.bottom_dock_tab == crate::workbench_host::BottomDockTab::Activity);
@@ -565,6 +566,8 @@ pub(crate) fn status_bar_section(
         problem_count: window.sub.problems.badge_count(),
         review_pending_count: state.unified_review_pending_count(window),
         agent_read_only,
+        workspace_bottom_dock,
+        bottom_dock_open: dock_open,
         activity_open: activity_expanded,
         agent_open: agent_expanded,
         feishu_status,
@@ -595,20 +598,6 @@ pub(crate) fn status_bar_section(
     });
     let projection_menu_here = allow_projection_popover
         && single_pane_md.is_some_and(|id| window.sub.projection_menu() == Some((id, None)));
-    let bookmark_info = if single_pane_doc
-        && let Some(doc_id) = active
-        && let Some((doc, pane)) = window_view.document_and_pane(doc_id)
-    {
-        let bms = crate::workbench_host::resolved_bookmarks_for_doc(window, doc_id, doc);
-        let caret_line = doc
-            .text()
-            .offset_to_point(pane.selections().primary().head)
-            .row as usize
-            + 1;
-        Some((bms.len(), bms.iter().any(|b| b.line == caret_line)))
-    } else {
-        None
-    };
 
     let wk = WinKey::new(window_key);
     let perf_pill = crate::perf_monitor::perf_hud_pill(&state.app.perf_monitor, theme);
@@ -628,6 +617,8 @@ pub(crate) fn status_bar_section(
             .hash(&mut h);
         props.problem_count.hash(&mut h);
         props.review_pending_count.hash(&mut h);
+        props.workspace_bottom_dock.hash(&mut h);
+        props.bottom_dock_open.hash(&mut h);
         props.agent_read_only.hash(&mut h);
         props.activity_open.hash(&mut h);
         props.agent_open.hash(&mut h);
@@ -636,7 +627,6 @@ pub(crate) fn status_bar_section(
         single_pane_md.hash(&mut h);
         active_projection.hash(&mut h);
         projection_menu_here.hash(&mut h);
-        bookmark_info.hash(&mut h);
         std::mem::discriminant(&props.feishu_status).hash(&mut h);
         if let Some(fs) = props.feishu_status {
             std::mem::discriminant(&fs).hash(&mut h);
@@ -702,48 +692,23 @@ pub(crate) fn status_bar_section(
         status_sig,
         || {
             let mut empty_ov = Vec::new();
-            let doc_tools = if single_pane_md.is_some() || bookmark_info.is_some() {
-                let mut tools = row()
+            let doc_tools = single_pane_md.map(|md_id| {
+                let (_, mode_trigger) = crate::view::projection_trigger_for_status_bar(
+                    window_key,
+                    window_view,
+                    md_id,
+                    theme,
+                );
+                row()
                     .key("status-bar-doc-tools")
                     .items_center()
                     .gap(4.0)
                     .shrink_by(0.0)
                     .frame_motion(rune::Anim::INSTANT)
                     .transition(rune::Transition::none())
-                    .motion_intent(rune::MotionIntent::CUT);
-                if let Some(md_id) = single_pane_md {
-                    let (_, mode_trigger) = crate::view::projection_trigger_for_status_bar(
-                        window_key,
-                        window_view,
-                        md_id,
-                        theme,
-                    );
-                    tools = tools.child(mode_trigger);
-                }
-                if let Some((bm_count, bm_on_line)) = bookmark_info {
-                    let wk_bm = wk.clone();
-                    tools = tools.child(
-                        crate::bookmarks::view::bookmarks_trigger_button(
-                            "location-bookmarks-btn".to_owned(),
-                            bm_count,
-                            bm_on_line,
-                            theme,
-                            move |s: &mut WorkbenchState, _tx: &mut Tx| {
-                                crate::workbench_host::toggle_bookmarks_popover(
-                                    s,
-                                    wk_bm.as_str(),
-                                    Some("location-bookmarks-btn"),
-                                );
-                            },
-                        )
-                        .h(20.0)
-                        .frame_motion(rune::Anim::INSTANT),
-                    );
-                }
-                Some(tools)
-            } else {
-                None
-            };
+                    .motion_intent(rune::MotionIntent::CUT)
+                    .child(mode_trigger)
+            });
             el().w_full()
                 .child(status_bar_view_with_doc_tools::<WorkbenchState>(
                     &props,

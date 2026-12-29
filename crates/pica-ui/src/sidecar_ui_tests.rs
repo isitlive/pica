@@ -26,7 +26,7 @@ use crate::comments_panel::{
 use crate::layout_audit::{audit_runtime, settle_math_and_layout};
 use crate::state::{MAIN_WINDOW_KEY, RightInspectorTab, WorkbenchState};
 use crate::test_support::{TestRuntime, TestWorkbench};
-use crate::window::COMMENTS_TOGGLE_KEY;
+use crate::window::INSPECTOR_TOGGLE_KEY;
 
 const SAMPLE_DOC: &str = "\
 # Sidecar Overlay Specification
@@ -666,7 +666,10 @@ fn bilingual_light_dark_and_narrow_layout_audit_with_comments_and_table_overlays
         if w < crate::workbench_chrome::OUTLINE_INSPECTOR_MIN_VIEWPORT {
             dispatch_effect(&mut rt, CommandEffect::ToggleComments);
         } else {
-            rt.click_frame(COMMENTS_TOGGLE_KEY);
+            if !rt.main_win().outline_inspector_open {
+                rt.click_frame(INSPECTOR_TOGGLE_KEY);
+            }
+            rt.click_frame("inspector-tab-comments");
         }
         assert_eq!(
             rt.main_win().right_inspector_tab,

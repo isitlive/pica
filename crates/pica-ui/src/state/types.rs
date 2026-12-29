@@ -194,12 +194,13 @@ pub(crate) struct CaretAffinityState {
     pub upstream_right_dx: f32,
 }
 
-/// Active tab inside the right-side collapsible inspector rail (`Outline | Comments | Plugins`).
+/// Active tab inside the right-side collapsible inspector rail (`Outline | Comments | Bookmarks | Plugins`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub(crate) enum RightInspectorTab {
     #[default]
     Outline,
     Comments,
+    Bookmarks,
     PluginPanel,
 }
 

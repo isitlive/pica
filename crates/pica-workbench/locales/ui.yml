@@ -764,6 +764,12 @@ panels:
   comments:
     en: "Comments"
     zh-CN: "批注"
+  bookmarks:
+    en: "Bookmarks"
+    zh-CN: "书签"
+  inspector:
+    en: "Inspector"
+    zh-CN: "右侧面板"
   search:
     en: "Search"
     zh-CN: "搜索"
@@ -810,15 +816,6 @@ files:
   nav_up:
     en: "Up"
     zh-CN: "上一级"
-  starred_section:
-    en: "Starred"
-    zh-CN: "星标"
-  star_note:
-    en: "Star note"
-    zh-CN: "收藏到星标"
-  unstar_note:
-    en: "Remove star"
-    zh-CN: "取消星标"
   open_folder_gallery:
     en: "Browse in gallery"
     zh-CN: "在画廊中浏览"
@@ -1203,9 +1200,6 @@ problems:
   workspace_title:
     en: "Workspace problems"
     zh-CN: "工作区问题"
-  scan_short:
-    en: "Scan"
-    zh-CN: "扫描"
   scan:
     en: "Scan workspace"
     zh-CN: "扫描工作区"
@@ -2012,6 +2006,12 @@ tabs:
   preview:
     en: Preview
     zh-CN: 预览
+  preview_edit:
+    en: Edit
+    zh-CN: 开始编辑
+  preview_edit_tip:
+    en: Pin tab and enter editing mode
+    zh-CN: 固定标签页并进入编辑模式
   keep_open:
     en: Keep Open
     zh-CN: 保留打开
@@ -2233,66 +2233,6 @@ settings:
   keep_running_in_background_description:
     en: "Keep the shared workspace index, local HTTP/SSE service, and local CLI host warm when the last window closes, hiding the macOS Dock icon until reopened."
     zh-CN: "关闭最后一个窗口时隐藏 macOS 菜单栏/Dock 图标并保留常驻索引与本地 HTTP/SSE 服务，本地 CLI 保持热响应，再次唤起秒开窗口。"
-  section_ai_prompts:
-    en: "AI Publish Templates"
-    zh-CN: "AI 发布模板与提示词"
-  section_ai_prompts_description:
-    en: "Configure reusable Markdown templates, writing prompts, target paths, and validation rules for external AI agents (`pica prompt show` & `pica artifact publish`). Changes save immediately."
-    zh-CN: "配置供外部 AI Agent 调用的 Markdown 发布模板、写作提示词、目标归档路径与格式校验规则（配合 `pica prompt show` 与 `pica artifact publish`）。修改立即保存生效。"
-  ai_prompts_new:
-    en: "New Template"
-    zh-CN: "新建模板"
-  ai_prompts_duplicate:
-    en: "Duplicate"
-    zh-CN: "复制"
-  ai_prompts_delete:
-    en: "Delete"
-    zh-CN: "删除"
-  ai_prompts_reset_defaults:
-    en: "Reset Defaults"
-    zh-CN: "恢复默认模板"
-  ai_prompts_empty:
-    en: "No templates yet. Create a template or restore the built-in presets."
-    zh-CN: "暂无模板。点击「新建模板」或「恢复默认模板」开始配置。"
-  ai_prompts_field_id:
-    en: "Template ID (slug)"
-    zh-CN: "模板标识 (ID)"
-  ai_prompts_field_name:
-    en: "Display name"
-    zh-CN: "模板名称"
-  ai_prompts_field_description:
-    en: "Short description"
-    zh-CN: "简介说明"
-  ai_prompts_field_output_dir:
-    en: "Output folder"
-    zh-CN: "默认发布目录"
-  ai_prompts_field_filename:
-    en: "Filename pattern"
-    zh-CN: "文件命名规则"
-  ai_prompts_field_frontmatter:
-    en: "Required frontmatter keys"
-    zh-CN: "必填 Frontmatter 字段"
-  ai_prompts_field_frontmatter_hint:
-    en: "Comma-separated keys, e.g. title, date, tags"
-    zh-CN: "逗号分隔，如 title, date, tags"
-  ai_prompts_field_headings:
-    en: "Required headings"
-    zh-CN: "必填章节标题"
-  ai_prompts_field_headings_hint:
-    en: "Comma-separated heading titles"
-    zh-CN: "逗号分隔，如 今日概览, 核心进展, 待办与行动项"
-  ai_prompts_field_prompt:
-    en: "Writing prompt"
-    zh-CN: "自定义提示词 (Prompt)"
-  ai_prompts_field_prompt_placeholder:
-    en: "Describe writing style, structure, tables, callouts, glossary terms, or action items…"
-    zh-CN: "用大白话写清写作风格、章节要求、表格/流程图/公式/名词解释/行动项等规范…"
-  ai_prompts_cli_hint:
-    en: "CLI: `pica prompt show <id>` exports this prompt + Pica syntax cheat-sheet; `pica artifact publish --template <id> --open` validates and publishes."
-    zh-CN: "CLI 用法：`pica prompt show <id>` 导出提示词与 Pica 语法速查；`pica artifact publish --template <id> --open` 校验并发布。"
-  ai_prompts_saved:
-    en: "AI publish templates saved."
-    zh-CN: "AI 发布模板已保存。"
   default_markdown_view:
     en: "Default Markdown view"
     zh-CN: "Markdown 默认视图"
@@ -2581,12 +2521,63 @@ settings:
   section_files_description:
     en: "Auto save and the folder for pasted and imported media."
     zh-CN: "自动保存，以及粘贴、导入媒体资源的存放位置。"
+  group_appearance:
+    en: "Appearance"
+    zh-CN: "外观与配色"
+  group_language_startup:
+    en: "Language & Startup"
+    zh-CN: "语言与启动"
+  group_tray_background:
+    en: "Quick Note & Menu Bar"
+    zh-CN: "随手记与托盘"
+  group_editor_view:
+    en: "Writing & View Mode"
+    zh-CN: "阅读与编辑视图"
+  group_editor_ime:
+    en: "Input Method Indicator"
+    zh-CN: "输入法状态标签"
+  group_editor_spell:
+    en: "Spell & Grammar"
+    zh-CN: "拼写与语法检查"
+  group_files_open_save:
+    en: "Opening, Saving & Media"
+    zh-CN: "打开、保存与媒体路径"
+  group_files_cleanup:
+    en: "Workspace Cleanup"
+    zh-CN: "工作区整理"
+  group_about_system:
+    en: "Updates & Runtime"
+    zh-CN: "更新与内置引擎"
   section_plugins:
-    en: "Official Plugins"
-    zh-CN: "官方插件"
+    en: "Plugins"
+    zh-CN: "插件"
   section_plugins_description:
-    en: "Choose which bundled plugins to enable."
-    zh-CN: "按需启用随 Pica 提供的插件。"
+    en: "Enable bundled official plugins or install local third-party plugins."
+    zh-CN: "按需启用随包内置的官方插件，或安装本地扩展插件。"
+  plugin_official_badge_tip:
+    en: "Official bundled plugin"
+    zh-CN: "官方随包内置插件"
+  plugins_install_local:
+    en: "Install Local Plugin…"
+    zh-CN: "安装本地插件…"
+  plugins_install_title:
+    en: "Choose local plugin folder containing plugin.toml"
+    zh-CN: "选择包含 plugin.toml 的本地插件目录"
+  plugins_open_dir:
+    en: "Open Plugins Folder"
+    zh-CN: "打开插件目录"
+  plugins_uninstall:
+    en: "Uninstall"
+    zh-CN: "卸载"
+  plugins_external_empty:
+    en: "No third-party plugins installed yet. Select a local folder containing plugin.toml (or run `pica plugins install <dir>`)."
+    zh-CN: "尚未安装第三方扩展插件。可选择包含 plugin.toml 的本地目录安装，或在终端运行 `pica plugins install <目录>`。"
+  plugins_installed_ok:
+    en: "Installed %{name} (%{id}). It starts disabled until you turn it on."
+    zh-CN: "已安装插件 %{name}（%{id}），默认停用，可在下方按需开启。"
+  plugins_uninstalled_ok:
+    en: "Uninstalled plugin %{id}."
+    zh-CN: "已卸载插件 %{id}。"
   plugin_site_publishing:
     en: "Website Publishing"
     zh-CN: "站点发布"
@@ -2620,24 +2611,12 @@ settings:
   plugin_github_description:
     en: "Connect GitHub accounts, create repositories, manage published docs sites, repo files, sync overwrites, and Git branches."
     zh-CN: "连接 GitHub 账号、创建仓库，并管理已发布的文档站、仓库文件、受保护的同步覆盖与 Git 分支。"
-  plugin_ai_prompts:
-    en: "AI Publish Templates"
-    zh-CN: "AI 发布模板与提示词"
-  plugin_ai_prompts_description:
-    en: "Configure reusable Markdown publish templates and writing prompts for external AI agents via Pica CLI."
-    zh-CN: "配置供外部 AI Agent 通过 Pica CLI 调用的 Markdown 发布模板与写作提示词。"
-  plugin_open_ai_prompts_settings:
-    en: "Configure templates"
-    zh-CN: "前往配置"
   plugins_category_publishing:
     en: "Export and publishing"
     zh-CN: "导出与发布"
   plugins_category_connections:
     en: "Sync and version control"
     zh-CN: "同步与版本管理"
-  plugins_category_agents:
-    en: "Agents and review"
-    zh-CN: "Agent 与审阅"
   plugin_feishu_use:
     en: "File tree menu and linked-note status"
     zh-CN: "文件树菜单及已关联笔记的状态栏"
@@ -2647,9 +2626,6 @@ settings:
   plugin_github_use:
     en: "Account button at the bottom of the sidebar"
     zh-CN: "左侧底部的账号按钮"
-  plugin_ai_prompts_use:
-    en: "Settings → AI Publish Templates"
-    zh-CN: "设置 → AI 发布模板与提示词"
   plugins_status_paused:
     en: "Auto-paused"
     zh-CN: "已自动暂停"
@@ -2660,8 +2636,8 @@ settings:
     en: "Disabled · 0 B"
     zh-CN: "已停用 · 0 B"
   plugin_enable_media_preview:
-    en: "Enable Media Preview in Settings → Official Plugins to preview this file."
-    zh-CN: "在「设置 → 官方插件」启用媒体预览后即可预览此文件。"
+    en: "Enable Media Preview in Settings → Plugins to preview this file."
+    zh-CN: "在「设置 → 插件」启用媒体预览后即可预览此文件。"
   feishu_cli_path:
     en: "Lark CLI executable"
     zh-CN: "Lark CLI 可执行文件"
@@ -3259,6 +3235,12 @@ diagnostics:
   VML003:
     en: "%{actual} consecutive blank lines exceed the limit of %{maximum}"
     zh-CN: "连续 %{actual} 个空行超过了 %{maximum} 的上限"
+  VML004:
+    en: "Over-emphasized prose (weighted %{ratio}% > %{limit}%, contrast %{contrast}%) flattens hierarchy"
+    zh-CN: "段落强调密度过高（加权占比 %{ratio}%，上限 %{limit}%，区分度 %{contrast}%），重点过多会削弱信息层次"
+  VML005:
+    en: "[%{id}] %{message}"
+    zh-CN: "[%{id}] %{message}"
 
 fixes:
   close_fence_at_break:
@@ -3303,6 +3285,9 @@ fixes:
   rewrite_relative_path:
     en: "Replace with workspace-relative path"
     zh-CN: "替换为工作区相对路径"
+  apply_custom_rule_fix:
+    en: "Apply custom rule replacement"
+    zh-CN: "应用自定义规则替换"
   plugin_fix:
     en: "Apply plugin fix"
     zh-CN: "应用插件提供的修复"
@@ -5668,9 +5653,6 @@ stats:
   doc_lines:
     en: "Lines"
     zh-CN: "行数"
-  media_summary:
-    en: "%{count} media files · %{size}"
-    zh-CN: "共 %{count} 个媒体文件 · %{size}"
   media_images:
     en: "Images"
     zh-CN: "图片"
@@ -5684,17 +5666,47 @@ stats:
     en: "PDFs"
     zh-CN: "PDF"
   storage_markdown:
-    en: "Markdown"
-    zh-CN: "Markdown"
-  storage_media:
-    en: "Media"
-    zh-CN: "媒体"
-  storage_other:
-    en: "Other"
-    zh-CN: "其他"
-  storage_git:
-    en: ".git"
-    zh-CN: ".git"
+    en: "Markdown Notes"
+    zh-CN: "Markdown 笔记"
+  storage_managed_media:
+    en: "Managed Media (.pica-assets)"
+    zh-CN: "托管媒体 (.pica-assets)"
+  storage_pdfs:
+    en: "Reference PDFs"
+    zh-CN: "参考 PDF"
+  managed_scope_hint:
+    en: "Tracks only Markdown notes, .pica-assets managed media, and reference PDFs. .git and unmanaged files are excluded."
+    zh-CN: "仅统计 Markdown 笔记、.pica-assets 托管媒体与参考 PDF，不计入 .git 与未托管文件。"
+  managed_total_label:
+    en: "Managed storage"
+    zh-CN: "受 Pica 管理数据"
+  usage_and_origin_title:
+    en: "Writing time & edit provenance"
+    zh-CN: "使用时间与创作来源"
+  usage_time_label:
+    en: "Active usage"
+    zh-CN: "使用时长"
+  writing_time_label:
+    en: "Writing time"
+    zh-CN: "编写时长"
+  today_prefix:
+    en: "Today %{t}"
+    zh-CN: "今日 %{t}"
+  origin_title:
+    en: "Human vs. Agent contribution"
+    zh-CN: "手动输入 vs Agent 写入"
+  origin_human:
+    en: "Manual"
+    zh-CN: "手动输入"
+  origin_agent:
+    en: "Agent"
+    zh-CN: "Agent 写入"
+  dir_all_list_title:
+    en: "All directories (%{dirs})"
+    zh-CN: "全部目录明细（%{dirs} 个）"
+  dir_notes_count:
+    en: "%{n} notes"
+    zh-CN: "%{n} 篇"
   dir_lines_title:
     en: "Note lines by directory"
     zh-CN: "各目录笔记行数分布"
@@ -6950,6 +6962,27 @@ bottom_dock:
   tab_activity:
     en: "Activity"
     zh-CN: "活动通知"
+  panel_toggle:
+    en: "Bottom panel"
+    zh-CN: "底部面板"
+  activity_all:
+    en: "All"
+    zh-CN: "全部"
+  activity_alerts:
+    en: "Alerts"
+    zh-CN: "告警"
+  activity_tasks:
+    en: "Tasks"
+    zh-CN: "任务"
+  meta_writable:
+    en: "Writable"
+    zh-CN: "可写模式"
+  meta_readonly:
+    en: "Read-only"
+    zh-CN: "只读锁定"
+  meta_entries:
+    en: "%{count} items"
+    zh-CN: "%{count} 条记录"
 
 
 

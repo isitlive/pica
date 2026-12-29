@@ -69,6 +69,8 @@ pub(crate) enum LocationAction {
     ToggleFileMenu,
     /// Open the Move-to-Workspace migration modal for the active Quick Note / Single File.
     MoveToWorkspace,
+    /// Promote the current read-only preview tab to a permanent editable tab.
+    StartEditingPreview,
 }
 
 /// Read-only view data for one pane's Document Location header bar.
@@ -326,11 +328,20 @@ pub(crate) fn view_with_projection<S: 'static>(
     }
 
     if props.is_preview {
+        let cb_edit = on_action.clone();
+        let label = format!("{} · {}", tr("tabs.preview"), tr("tabs.preview_edit"));
         left = left.child(
-            text(tr("tabs.preview"))
-                .font(theme.detail.italic())
-                .color(theme.muted)
-                .shrink_by(0.0),
+            action_chip_tx(
+                format!("{pfx}location-preview-edit-btn"),
+                label,
+                Tone::Accent,
+                true,
+                false,
+                theme,
+                move |s: &mut S, tx| cb_edit(s, LocationAction::StartEditingPreview, tx),
+            )
+            .help(tr("tabs.preview_edit_tip"))
+            .preserve_focus_on_press(true),
         );
     }
 

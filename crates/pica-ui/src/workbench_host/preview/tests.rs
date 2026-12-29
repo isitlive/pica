@@ -82,6 +82,11 @@ fn preview_replacement_activates_the_requested_file_and_preserves_modified_tabs(
         rt.main_win().sub.dock.active_tab(),
         Some(&PaneTab::Document(second))
     );
+    // Preview tabs start strictly read-only: stray keys must NOT mutate the document.
+    rt.press_key(rune::Key::Text(" ".into()));
+    assert_eq!(rt.doc_text(second), "Second");
+    // Promoting the preview tab via "Start editing" pins it and unlocks editing cleanly.
+    rt.click_settle("location-preview-edit-btn");
     rt.press_key(rune::Key::Text("Edited ".into()));
     open(&mut rt, "third.md", true);
     let pane = rt.main_win().sub.dock.active().unwrap();

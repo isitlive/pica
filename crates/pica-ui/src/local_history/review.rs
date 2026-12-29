@@ -130,6 +130,16 @@ pub(super) fn change_row(
     if piece.first {
         mark = mark.child(number(hunk, active, theme));
     }
+    let frame_border = if active {
+        theme.accent.alpha(if theme.dark { 0.85 } else { 0.78 })
+    } else {
+        theme.accent.alpha(if theme.dark { 0.42 } else { 0.38 })
+    };
+    let frame_fill = if active {
+        theme.accent.alpha(if theme.dark { 0.08 } else { 0.05 })
+    } else {
+        theme.accent.alpha(if theme.dark { 0.03 } else { 0.02 })
+    };
     row()
         .key(format!("history-hunk-card-{index}"))
         .role("button")
@@ -137,22 +147,13 @@ pub(super) fn change_row(
         .w_full()
         .min_w(0.)
         .items_start()
+        .px(10.)
         .py(9.)
-        .pr(4.)
-        .gap(4.)
-        .border_sides(
-            [0., 0., 0., 2.],
-            if active {
-                theme.accent
-            } else {
-                Color::TRANSPARENT
-            },
-        )
-        .fill(if active {
-            theme.accent.alpha(0.018)
-        } else {
-            Color::TRANSPARENT
-        })
+        .my(3.)
+        .gap(6.)
+        .radius(8.0)
+        .border(if active { 1.5 } else { 1.0 }, frame_border)
+        .fill(frame_fill)
         .hover(theme.hover)
         .cursor(Cursor::Pointer)
         .on_press(move |s: &mut S, tx: &mut Tx| {

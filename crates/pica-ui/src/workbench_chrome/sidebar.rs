@@ -4,7 +4,7 @@ use super::*;
 
 /// Renders the collapsible left Sidebar hosting the active [`SidebarTab`].
 pub(crate) fn sidebar_view(
-    state: &WorkbenchState,
+    _state: &WorkbenchState,
     window_view: &WindowView<'_>,
     cx: &mut Cx<WorkbenchState>,
     window_key: &str,
@@ -44,17 +44,6 @@ pub(crate) fn sidebar_view(
     let wk = WinKey::new(window_key);
     let body = match window.sub.sidebar_tab {
         SidebarTab::Files => {
-            let pinned_notes = window
-                .sub
-                .session_persistence
-                .pinned_notes(state.workspace.root())
-                .to_vec();
-            let recent_notes: Vec<(String, String)> = window
-                .sub
-                .empty_stage_recent_notes
-                .iter()
-                .map(|n| (n.rel_path.clone(), n.title.clone()))
-                .collect();
             let gallery_active_folder = (!is_primary_overlay_open(window)
                 && effective_surface(window) == ActiveSurface::FolderBrowser
                 && window.sub.folder_browser.mode == crate::folders::FolderViewMode::Gallery)
@@ -63,8 +52,6 @@ pub(crate) fn sidebar_view(
                 theme,
                 plugins: applied.plugins.clone(),
                 open_gesture: applied.files.open_gesture,
-                pinned_notes,
-                recent_notes,
                 gallery_active_folder,
                 feishu_linked_paths: window.sub.feishu.linked_paths(),
             };

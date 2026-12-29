@@ -440,16 +440,41 @@ pub(crate) fn close_tab_context_menu(state: &mut WorkbenchState, window_key: &st
     });
 }
 
-/// Promotes a temporary preview tab to permanent ("Keep Open").
+/// Promotes a temporary preview tab to permanent ("Keep Open") and, if it was
+/// opened in read-only preview mode, switches the pane cleanly into editing mode.
 pub(crate) fn keep_preview_tab(
     state: &mut WorkbenchState,
     window_key: &str,
     slot: PaneSlotId,
     tab: &PaneTab,
 ) {
-    state.with_window_mut(window_key, |window| {
-        if let Some(pane) = window.sub.dock.panes.get_mut(&slot) {
-            pane.keep_preview(tab);
+    let default_edit = {
+        let pol = crate::workbench_host::default_markdown_projection(state, window_key, None);
+        if pol.is_read_only() {
+            pica_editor::ProjectionPolicy::LiveWysiwyg
+        } else {
+            pol
+        }
+    };
+    state.with_window_ctx(window_key, |ctx| {
+        let Some(pane) = ctx.window.sub.dock.panes.get_mut(&slot) else {
+            return;
+        };
+        let was_preview = pane.is_preview(tab);
+        pane.keep_preview(tab);
+        if was_preview
+            && let PaneTab::Document(id) = *tab
+            && ctx
+                .workspace
+                .document_path(id)
+                .is_some_and(pica_workspace::WorkspacePath::is_markdown)
+            && let Some(pane_id) = pane.editor_panes.get(&id).copied()
+            && let Some(doc) = ctx.workspace.document_mut(id)
+            && let Some(ed_pane) = doc.pane_mut(pane_id)
+            && ed_pane.projection().is_read_only()
+        {
+            ed_pane.set_projection(default_edit);
+            pane.projections.insert(id, default_edit);
         }
     });
 }

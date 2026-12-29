@@ -1136,8 +1136,7 @@ fn status_bar_input_modality_sits_left_of_editor_metrics_with_zero_shift_jitter(
     let ime_en = rt.element_rect("status-input-modality");
     let word_before = rt.element_rect("status-word-count");
     let pos_before = rt.element_rect("status-position");
-    let agent_before = rt.element_rect("status-agent");
-    let act_before = rt.element_rect("status-activity");
+    let dock_before = rt.element_rect("status-bottom-dock");
     let save_before = rt.element_rect("status-document-label");
 
     assert!(
@@ -1176,8 +1175,7 @@ fn status_bar_input_modality_sits_left_of_editor_metrics_with_zero_shift_jitter(
     for (name, before) in [
         ("status-word-count", word_before),
         ("status-position", pos_before),
-        ("status-agent", agent_before),
-        ("status-activity", act_before),
+        ("status-bottom-dock", dock_before),
         ("status-document-label", save_before),
     ] {
         let after = rt.element_rect(name);
@@ -1208,8 +1206,7 @@ fn status_bar_input_modality_sits_left_of_editor_metrics_with_zero_shift_jitter(
     for (name, before) in [
         ("status-word-count", word_before),
         ("status-position", pos_before),
-        ("status-agent", agent_before),
-        ("status-activity", act_before),
+        ("status-bottom-dock", dock_before),
         ("status-document-label", save_before),
     ] {
         let after = rt.element_rect(name);

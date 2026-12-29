@@ -23,10 +23,56 @@ pub(crate) fn activity_center_body_view<S: 'static>(
     theme: WorkbenchTheme,
     on_action: impl Fn(&mut S, StatusAction, &mut Tx) + Clone + 'static,
 ) -> El {
+    activity_center_body_view_filtered(
+        tasks,
+        notices,
+        crate::workbench_host::ActivityFilter::All,
+        in_dock,
+        theme,
+        on_action,
+    )
+}
+
+/// Renders the scrollable Activity & Notices body filtered by [`ActivityFilter`]
+/// (`All | Alerts | Tasks`).
+pub(crate) fn activity_center_body_view_filtered<S: 'static>(
+    tasks: &TaskCenterHost,
+    notices: &NotificationCenterHost,
+    filter: crate::workbench_host::ActivityFilter,
+    in_dock: bool,
+    theme: WorkbenchTheme,
+    on_action: impl Fn(&mut S, StatusAction, &mut Tx) + Clone + 'static,
+) -> El {
     let kit = theme.kit();
     let active = tasks.active();
     let history = tasks.history();
-    let total_count = notices.len() + active.len() + history.len();
+    let show_alerts = !matches!(filter, crate::workbench_host::ActivityFilter::Tasks);
+    let show_tasks = !matches!(filter, crate::workbench_host::ActivityFilter::Alerts);
+
+    let attention_tasks: Vec<&TaskEntry> = active
+        .iter()
+        .chain(history.iter())
+        .filter(|t| task_needs_attention(t))
+        .collect();
+    let running_tasks: Vec<&TaskEntry> = if show_tasks {
+        active.iter().filter(|t| !task_needs_attention(t)).collect()
+    } else {
+        Vec::new()
+    };
+    let recent_tasks: Vec<&TaskEntry> = if show_tasks {
+        history
+            .iter()
+            .filter(|t| matches!(t.phase, Phase::Finished(_)) && !task_needs_attention(t))
+            .collect()
+    } else {
+        Vec::new()
+    };
+    let attention_count = if show_alerts {
+        notices.len() + attention_tasks.len()
+    } else {
+        0
+    };
+    let total_count = attention_count + running_tasks.len() + recent_tasks.len();
 
     if total_count == 0 {
         let mut empty = col()
@@ -55,18 +101,6 @@ pub(crate) fn activity_center_body_view<S: 'static>(
         return empty;
     }
 
-    let attention_tasks: Vec<&TaskEntry> = active
-        .iter()
-        .chain(history.iter())
-        .filter(|t| task_needs_attention(t))
-        .collect();
-    let running_tasks: Vec<&TaskEntry> =
-        active.iter().filter(|t| !task_needs_attention(t)).collect();
-    let recent_tasks: Vec<&TaskEntry> = history
-        .iter()
-        .filter(|t| matches!(t.phase, Phase::Finished(_)) && !task_needs_attention(t))
-        .collect();
-
     let mut list = col()
         .key("activity-center-entries")
         .w_full()
@@ -84,7 +118,6 @@ pub(crate) fn activity_center_body_view<S: 'static>(
         list = list.max_h(370.0);
     }
 
-    let attention_count = notices.len() + attention_tasks.len();
     if attention_count > 0 {
         let mut group = col()
             .w_full()

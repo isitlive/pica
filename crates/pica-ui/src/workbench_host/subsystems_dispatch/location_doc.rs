@@ -94,6 +94,19 @@ pub(crate) fn dispatch_location_action(
             promote_single_file_to_workspace(state, window_key, tx);
         }
         LocationAction::MoveToWorkspace => open_move_to_workspace_modal(state, window_key, tx),
+        LocationAction::StartEditingPreview => {
+            if let Some((slot, tab)) = state
+                .with_window(window_key, |w| {
+                    let slot = w.sub.dock.active_pane;
+                    let tab = w.sub.dock.active().and_then(|p| p.active_tab()).cloned()?;
+                    Some((slot, tab))
+                })
+                .flatten()
+            {
+                crate::workbench_host::keep_preview_tab(state, window_key, slot, &tab);
+                tx.focus(state.active_editor_key(window_key), false);
+            }
+        }
     }
 }
 

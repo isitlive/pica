@@ -147,12 +147,19 @@ pub(crate) fn general_section<S: 'static>(
     col()
         .w_full()
         .min_w(0.0)
-        .gap(14.0)
-        .child(language_item)
-        .child(launch_item)
-        .child(inbox_item)
-        .child(tray_item)
-        .child(keep_running_item)
+        .gap(18.0)
+        .child(setting_item::setting_group_card(
+            "settings-group-language-startup",
+            Some(tr("settings.group_language_startup")),
+            vec![language_item, launch_item, inbox_item],
+            theme,
+        ))
+        .child(setting_item::setting_group_card(
+            "settings-group-tray-background",
+            Some(tr("settings.group_tray_background")),
+            vec![tray_item, keep_running_item],
+            theme,
+        ))
 }
 
 /// Builds the Editor section (Default Markdown View, Spell & Grammar Check,
@@ -401,12 +408,24 @@ pub(crate) fn editor_section<S: 'static>(
     let ime_display_card = build_ime_display_mapping_card(panel, theme, Rc::clone(&lens));
 
     section_heading_block(tr("settings.section_editor"), theme)
-        .child(view_item)
-        .child(ime_mode_item)
-        .child(ime_pos_item)
-        .child(ime_display_card)
-        .child(spell_item)
-        .child(dict_card)
+        .child(setting_item::setting_group_card(
+            "settings-group-editor-view",
+            Some(tr("settings.group_editor_view")),
+            vec![view_item],
+            theme,
+        ))
+        .child(setting_item::setting_group_card(
+            "settings-group-editor-ime",
+            Some(tr("settings.group_editor_ime")),
+            vec![ime_mode_item, ime_pos_item, ime_display_card],
+            theme,
+        ))
+        .child(setting_item::setting_group_card(
+            "settings-group-editor-spell",
+            Some(tr("settings.group_editor_spell")),
+            vec![spell_item, dict_card],
+            theme,
+        ))
 }
 
 fn build_ime_display_mapping_card<S: 'static>(
@@ -874,16 +893,27 @@ pub(crate) fn files_section<S: 'static>(
         section = section.child(maintenance_el);
     }
     section = section
-        .child(gesture_item)
-        .child(location_item)
-        .child(autosave_item)
-        .child(delay_item)
-        .child(auto_clean_item);
+        .child(setting_item::setting_group_card(
+            "settings-group-files-open-save",
+            Some(tr("settings.group_files_open_save")),
+            vec![gesture_item, location_item, autosave_item, delay_item],
+            theme,
+        ))
+        .child(setting_item::setting_group_card(
+            "settings-group-files-cleanup",
+            Some(tr("settings.group_files_cleanup")),
+            vec![auto_clean_item],
+            theme,
+        ));
     if let Some(maintenance_el) = tools {
         section = section.child(maintenance_el);
     }
     if let Some(w) = ws {
-        section = section.child(crate::usage_stats::storage_overview(w, theme));
+        section = section.child(crate::usage_stats::storage_overview(
+            w,
+            panel.usage_insights(),
+            theme,
+        ));
     }
     section
 }

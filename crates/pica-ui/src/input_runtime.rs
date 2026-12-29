@@ -66,6 +66,11 @@ fn open_second_window(rt: &mut TestRuntime, relative: &str) -> String {
         window.click(&row_key);
         window.frame(0.5);
         window.frame(0.5);
+        if window.find("location-preview-edit-btn").is_some() {
+            window.click("location-preview-edit-btn");
+            window.frame(0.5);
+            window.frame(0.5);
+        }
     })
     .expect("secondary window stays open");
     key

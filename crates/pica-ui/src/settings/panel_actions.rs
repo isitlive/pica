@@ -2,10 +2,9 @@ use std::collections::BTreeMap;
 use std::rc::Rc;
 
 use pica_settings::{
-    AccentPalette, AiPromptsSettings, AutoSaveMode, FileOpenGesture, FileOpenLocation,
-    HeadingBadgeMode, ImeIndicatorMode, ImeIndicatorPosition, Language, LaunchBehavior,
-    LiveLineNumbersMode, MarkdownViewMode, PromptTemplate, Settings, SettingsNotice,
-    SpellCheckLevel, ThemeSetting,
+    AccentPalette, AutoSaveMode, FileOpenGesture, FileOpenLocation, HeadingBadgeMode,
+    ImeIndicatorMode, ImeIndicatorPosition, Language, LaunchBehavior, LiveLineNumbersMode,
+    MarkdownViewMode, Settings, SettingsNotice, SpellCheckLevel, ThemeSetting,
 };
 use pica_workbench::actions::rebindable_actions;
 use rune::TextEdit;
@@ -14,7 +13,7 @@ use rune_kit::{NumberFieldState, ShortcutRecorderState};
 use crate::keybindings::{KeybindingsHost, chord_to_rune_shortcut};
 use crate::plugins::PluginTransition;
 
-use super::forms::{PromptEditorForm, TypographyField, sync_number_state};
+use super::forms::{TypographyField, sync_number_state};
 use super::panel::SettingsPanel;
 
 impl SettingsPanel {
@@ -332,140 +331,6 @@ impl SettingsPanel {
         self.preview_draft()
     }
 
-    /// Read-only access to the grouped AI publish template form fields.
-    pub(crate) fn prompt_form(&self) -> &PromptEditorForm {
-        &self.prompt_form
-    }
-
-    /// Mutable access to the grouped AI publish template form fields.
-    pub(crate) fn prompt_form_mut(&mut self) -> &mut PromptEditorForm {
-        &mut self.prompt_form
-    }
-
-    /// Selects an existing AI publish template by slug and loads its fields into the editor.
-    pub(crate) fn select_prompt_template(&mut self, id: &str) {
-        if self.draft.ai_prompts.find(id).is_some() {
-            self.prompt_form.selected_id = Some(id.to_owned());
-            self.prompt_form.sync(&self.draft.ai_prompts);
-        }
-    }
-
-    /// Creates a new custom AI publish template and saves immediately to `settings.toml`.
-    pub(crate) fn create_prompt_template(&mut self) -> bool {
-        let mut next = self.session.borrow().settings().ai_prompts.clone();
-        let new_id = next.next_unique_id("custom-template");
-        next.templates.push(PromptTemplate {
-            id: new_id.clone(),
-            ..PromptTemplate::default()
-        });
-        if self.commit_ai_prompts_immediately(next) {
-            self.prompt_form.selected_id = Some(new_id);
-            self.prompt_form.sync(&self.draft.ai_prompts);
-            true
-        } else {
-            false
-        }
-    }
-
-    /// Duplicates the currently selected AI publish template and saves immediately to `settings.toml`.
-    pub(crate) fn duplicate_selected_prompt_template(&mut self) -> bool {
-        let Some(selected) = self.prompt_form.selected_id.clone() else {
-            return false;
-        };
-        let mut next = self.session.borrow().settings().ai_prompts.clone();
-        let Some(new_id) = next.duplicate(&selected) else {
-            return false;
-        };
-        if self.commit_ai_prompts_immediately(next) {
-            self.prompt_form.selected_id = Some(new_id);
-            self.prompt_form.sync(&self.draft.ai_prompts);
-            true
-        } else {
-            false
-        }
-    }
-
-    /// Deletes the currently selected AI publish template and saves immediately to `settings.toml`.
-    pub(crate) fn delete_selected_prompt_template(&mut self) -> bool {
-        let Some(selected) = self.prompt_form.selected_id.clone() else {
-            return false;
-        };
-        let mut next = self.session.borrow().settings().ai_prompts.clone();
-        if !next.remove(&selected) {
-            return false;
-        }
-        if self.commit_ai_prompts_immediately(next) {
-            self.prompt_form.selected_id = self
-                .draft
-                .ai_prompts
-                .templates
-                .first()
-                .map(|t| t.id.clone());
-            self.prompt_form.sync(&self.draft.ai_prompts);
-            true
-        } else {
-            false
-        }
-    }
-
-    /// Restores the built-in default AI publish templates and saves immediately to `settings.toml`.
-    pub(crate) fn reset_default_prompt_templates(&mut self) -> bool {
-        if self.commit_ai_prompts_immediately(AiPromptsSettings::default()) {
-            self.prompt_form.selected_id = self
-                .draft
-                .ai_prompts
-                .templates
-                .first()
-                .map(|t| t.id.clone());
-            self.prompt_form.sync(&self.draft.ai_prompts);
-            true
-        } else {
-            false
-        }
-    }
-
-    /// Validates the currently edited template inputs and saves immediately to `settings.toml`.
-    pub(crate) fn apply_selected_prompt_edits(&mut self) -> bool {
-        let Some(selected) = self.prompt_form.selected_id.clone() else {
-            return false;
-        };
-        let edited = self.prompt_form.to_template();
-        let mut next = self.session.borrow().settings().ai_prompts.clone();
-        let Some(slot) = next.find_mut(&selected) else {
-            return false;
-        };
-        let new_id = edited.id.clone();
-        *slot = edited;
-        if self.commit_ai_prompts_immediately(next) {
-            self.prompt_form.selected_id = Some(new_id);
-            true
-        } else {
-            false
-        }
-    }
-
-    fn commit_ai_prompts_immediately(&mut self, next_prompts: AiPromptsSettings) -> bool {
-        let result = self.session.borrow_mut().save_prompts(next_prompts);
-        match result {
-            Ok(change) => {
-                self.seen_revision = self.applied_revision();
-                if self.dirty() {
-                    Rc::make_mut(&mut self.draft).ai_prompts = change.current.ai_prompts;
-                } else {
-                    self.accept_baseline(change.current);
-                }
-                self.prompt_form.error = None;
-                self.error = None;
-                self.status = Some(crate::i18n::tr("settings.ai_prompts_saved"));
-                true
-            }
-            Err(err) => {
-                self.prompt_form.error = Some(err.to_string());
-                false
-            }
-        }
-    }
-
     /// Toggles an official plugin in the draft and previews it.
     pub(crate) fn set_plugin_enabled(&mut self, id: &str, enabled: bool) -> bool {
         Rc::make_mut(&mut self.draft)
@@ -563,10 +428,7 @@ impl SettingsPanel {
             return false;
         }
         self.seen_revision = revision;
-        if self.has_pending_changes()
-            || self.prompt_form.error.is_some()
-            || *self.baseline == *self.session.borrow().settings()
-        {
+        if self.has_pending_changes() || *self.baseline == *self.session.borrow().settings() {
             return false;
         }
         self.sync_from_session();
@@ -618,7 +480,6 @@ impl SettingsPanel {
     fn refresh_fields(&mut self) {
         self.typography_form.sync(&self.draft.typography);
         self.core_form.sync(&self.draft);
-        self.prompt_form.sync(&self.draft.ai_prompts);
     }
 
     pub(super) fn reject(&mut self, message: String) {
@@ -644,12 +505,4 @@ impl Drop for SettingsPanel {
             session.cancel_preview(&self.owner);
         }
     }
-}
-
-pub(super) fn parse_csv_list(raw: &str) -> Vec<String> {
-    raw.split([',', '，'])
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .map(str::to_owned)
-        .collect()
 }

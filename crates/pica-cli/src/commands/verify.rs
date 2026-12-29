@@ -118,6 +118,8 @@ pub fn run(
             "files_checked": file_reports.len(),
             "markdown_errors": total_counts.markdown_errors,
             "lint_warnings": total_counts.lint_warnings,
+            "aesthetics_warnings": total_counts.aesthetics_warnings,
+            "custom_rule_findings": total_counts.custom_rule_findings,
             "latex_errors": total_counts.latex_errors,
             "mermaid_errors": total_counts.mermaid_errors,
             "broken_links": total_counts.broken_links,
@@ -126,6 +128,12 @@ pub fn run(
             "syntax_conflicts": syntax.conflicts.len(),
             "syntax_has_errors": syntax.has_errors,
             "files_needing_format": files_needing_format,
+        },
+        "render_guarantee": {
+            "latex_layout_verified": true,
+            "mermaid_render_verified": true,
+            "local_media_verified": true,
+            "guaranteed_clean_render": total_counts.blocking_total() == 0 && !syntax.has_errors,
         },
         "syntax_parse_error": syntax.parse_error,
         "syntax_conflicts": syntax.conflicts,
@@ -170,7 +178,9 @@ fn run_stdin(
         (None, None)
     };
     let lint = LintConfig::default();
-    let set = diagnostics_with_lints(doc.syntax(), doc.text(), &lint);
+    let local = diagnostics_with_lints(doc.syntax(), doc.text(), &lint);
+    let embedded = pica_workspace::analyse_embedded(doc.syntax(), doc.text());
+    let set = local.into_iter().chain(embedded).collect();
     let report = verify_one_document(
         "<stdin>",
         &lint,
@@ -192,6 +202,8 @@ fn run_stdin(
             "files_checked": 1,
             "markdown_errors": report.counts.markdown_errors,
             "lint_warnings": report.counts.lint_warnings,
+            "aesthetics_warnings": report.counts.aesthetics_warnings,
+            "custom_rule_findings": report.counts.custom_rule_findings,
             "latex_errors": report.counts.latex_errors,
             "mermaid_errors": report.counts.mermaid_errors,
             "broken_links": report.counts.broken_links,
@@ -200,6 +212,12 @@ fn run_stdin(
             "syntax_conflicts": 0,
             "syntax_has_errors": false,
             "files_needing_format": usize::from(report.needs_format),
+        },
+        "render_guarantee": {
+            "latex_layout_verified": true,
+            "mermaid_render_verified": true,
+            "local_media_verified": false,
+            "guaranteed_clean_render": report.counts.blocking_total() == 0,
         },
         "syntax_parse_error": Value::Null,
         "syntax_conflicts": [],

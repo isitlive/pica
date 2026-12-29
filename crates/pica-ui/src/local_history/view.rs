@@ -136,13 +136,13 @@ pub(crate) fn local_history_overlay_view(
             tr("history.view_split"),
         ));
 
-    let mut title = row()
+    let title = row()
         .key("history-title")
         .w_full()
         .min_w(0.)
         .items_center()
-        .gap(8.)
-        .child(icon(&ICON_HISTORY, 15.).color(theme.accent))
+        .gap(10.)
+        .child(icon(&ICON_HISTORY, 16.).color(theme.accent))
         .child(
             text(tr("history.title"))
                 .shrink_by(0.)
@@ -158,12 +158,9 @@ pub(crate) fn local_history_overlay_view(
                 .truncate()
                 .help(doc_title.to_owned()),
         );
-    let mut modes = prepared
-        .filter(|p| !p.hunks.is_empty())
+    let stage_modes = prepared
+        .filter(|p| !p.hunks.is_empty() && active_tab != HistorySourceTab::Published)
         .map(|_| mode_switcher.shrink_by(0.));
-    if !narrow && active_tab != HistorySourceTab::Published {
-        title = title.children(modes.take());
-    }
     let title = title
         .child(source_tabs.shrink_by(0.))
         .children(
@@ -183,7 +180,7 @@ pub(crate) fn local_history_overlay_view(
             "history-close-btn",
             "×",
             tr("definitions.close"),
-            24.,
+            26.,
             theme,
             move |s: &mut S, tx| act_close_btn(s, HistoryAction::Close, tx),
         ));
@@ -192,22 +189,11 @@ pub(crate) fn local_history_overlay_view(
         .w_full()
         .min_w(0.)
         .shrink_by(0.)
-        .px(if narrow { 12. } else { 16. })
-        .py(10.)
+        .px(if narrow { 14. } else { 18. })
+        .py(12.)
         .gap(6.)
+        .border_sides([0.0, 0.0, 1.0, 0.0], theme.rule.alpha(0.55))
         .child(title)
-        .children(
-            (active_tab != HistorySourceTab::Published)
-                .then_some(modes)
-                .flatten()
-                .map(|m| {
-                    row()
-                        .key("history-narrow-modes")
-                        .w_full()
-                        .justify_center()
-                        .child(m)
-                }),
-        )
         .children(
             (large && !rows.is_empty() && active_tab != HistorySourceTab::Published).then(|| {
                 text(tr("history.too_large"))
@@ -218,30 +204,47 @@ pub(crate) fn local_history_overlay_view(
             }),
         );
 
-    let mut rail_rows = col().w_full().gap(4.0).padding(8.0);
+    let mut rail_rows = col().w_full().gap(4.0).padding(10.0);
+    let mut last_day_group: Option<String> = None;
     for snap in rows.iter() {
         let is_selected = selected_id == Some(snap.id);
         let same = prepared
             .is_some_and(|p| p.live_len == snap.byte_len && p.live_hash == snap.content_hash);
         let count = tr_fmt!("history.chars_count",count=>snap.char_count);
-        let time = chrono::DateTime::from_timestamp(
+        let local_dt = chrono::DateTime::from_timestamp(
             i64::try_from(snap.created_at_secs).unwrap_or_default(),
             0,
         )
-        .map(|stamp| {
-            stamp
-                .with_timezone(&chrono::Local)
-                .format("%Y-%m-%d %H:%M:%S")
-                .to_string()
-        })
-        .unwrap_or_else(|| format_relative_age(snap.created_at_secs, now_secs));
+        .map(|stamp| stamp.with_timezone(&chrono::Local));
+        let day_header = local_dt.map(|dt| dt.format("%Y-%m-%d").to_string());
+        if let Some(day) = day_header
+            && last_day_group.as_deref() != Some(day.as_str())
+        {
+            let top_pad = if last_day_group.is_some() { 8.0 } else { 2.0 };
+            rail_rows = rail_rows.child(
+                text(day.clone())
+                    .px(6.0)
+                    .pt(top_pad)
+                    .pb(2.0)
+                    .font(theme.micro.features(crate::theme::TNUM))
+                    .color(theme.muted.alpha(0.8)),
+            );
+            last_day_group = Some(day);
+        }
+        let clock_time = local_dt
+            .map(|dt| dt.format("%H:%M:%S").to_string())
+            .unwrap_or_else(|| format_relative_age(snap.created_at_secs, now_secs));
+        let full_time = local_dt
+            .map(|dt| dt.format("%Y-%m-%d %H:%M:%S").to_string())
+            .unwrap_or_else(|| clock_time.clone());
+        let rel_age = format_relative_age(snap.created_at_secs, now_secs);
         let reason = snap.reason.label();
         let status = if same {
             tr("history.same_as_current")
         } else {
             count.clone()
         };
-        let label = format!("{reason} · {time} · {count}");
+        let label = format!("{reason} · {full_time} · {count}");
         let act_sel = on_action.clone();
         let snap_id = snap.id;
         rail_rows = rail_rows.child(
@@ -255,15 +258,23 @@ pub(crate) fn local_history_overlay_view(
                 .w_full()
                 .min_w(0.0)
                 .px(10.0)
-                .py(7.0)
-                .gap(3.0)
-                .radius(6.0)
+                .py(8.0)
+                .gap(4.0)
+                .radius(8.0)
                 .cursor(Cursor::Pointer)
                 .fill(if is_selected {
-                    theme.accent.alpha(if theme.dark { 0.16 } else { 0.11 })
+                    theme.accent.alpha(if theme.dark { 0.16 } else { 0.10 })
                 } else {
                     Color::TRANSPARENT
                 })
+                .border(
+                    1.0,
+                    if is_selected {
+                        theme.accent.alpha(if theme.dark { 0.55 } else { 0.45 })
+                    } else {
+                        Color::TRANSPARENT
+                    },
+                )
                 .hover(if is_selected {
                     theme.accent.alpha(if theme.dark { 0.20 } else { 0.14 })
                 } else {
@@ -273,15 +284,28 @@ pub(crate) fn local_history_overlay_view(
                     act_sel(s, HistoryAction::Select(snap_id), tx)
                 })
                 .child(
-                    text(time)
+                    row()
                         .w_full()
-                        .truncate()
-                        .font(if is_selected {
-                            theme.label_sm
-                        } else {
-                            theme.detail
-                        })
-                        .color(theme.ink),
+                        .items_center()
+                        .justify_between()
+                        .gap(6.0)
+                        .child(
+                            text(clock_time)
+                                .font(if is_selected {
+                                    theme.label_sm.features(crate::theme::TNUM)
+                                } else {
+                                    theme.detail.features(crate::theme::TNUM)
+                                })
+                                .color(theme.ink)
+                                .single_line(),
+                        )
+                        .child(
+                            text(rel_age)
+                                .font(theme.micro)
+                                .color(theme.muted)
+                                .single_line()
+                                .a11y_hidden(),
+                        ),
                 )
                 .child(
                     row()
@@ -347,19 +371,15 @@ pub(crate) fn local_history_overlay_view(
         .map(|p| {
             let target = p.target;
             let act = on_action.clone();
-            row()
-                .w_full()
-                .justify_center()
-                .py(10.)
-                .child(action_chip_tx(
-                    "history-restore-full-btn",
-                    tr("history.restore_version"),
-                    Tone::Neutral,
-                    false,
-                    false,
-                    theme,
-                    move |s: &mut S, tx| act(s, HistoryAction::Restore { target, hunk: None }, tx),
-                ))
+            action_chip_tx(
+                "history-restore-full-btn",
+                tr("history.restore_version"),
+                Tone::Neutral,
+                false,
+                false,
+                theme,
+                move |s: &mut S, tx| act(s, HistoryAction::Restore { target, hunk: None }, tx),
+            )
         });
     let changes = prepared.filter(|p| {
         ui.diff_mode == HistoryDiffMode::Inline
@@ -372,7 +392,8 @@ pub(crate) fn local_history_overlay_view(
         .shrink_by(0.0)
         .h_full()
         .min_h(0.0)
-        .fill(theme.sunken.alpha(0.56))
+        .fill(theme.sunken.alpha(0.62))
+        .border_sides([0.0, 1.0, 0.0, 0.0], theme.rule.alpha(0.5))
         .child({
             let versions = col()
                 .key("history-rail-scroll")
@@ -384,15 +405,14 @@ pub(crate) fn local_history_overlay_view(
                 .child(rail_rows)
                 .scroll_bar_styled(rune_kit::ScrollBarStyle::scroll_view(&kit));
             if changes.is_some() {
-                versions.h((rows.len() as f32 * 56. + 12.).min(168.))
+                versions.h((rows.len() as f32 * 56. + 24.).min(200.))
             } else {
                 versions.grow(1.)
             }
         })
         .children(
             changes.map(|p| change_list(Arc::clone(p), ui.focused, md, theme, on_action.clone())),
-        )
-        .children(restore_all);
+        );
 
     // Right main stage: virtualized diff hunks (`El::virtual_rows`) or full snapshot view.
     let mut restore_footer = el();
@@ -590,6 +610,22 @@ pub(crate) fn local_history_overlay_view(
             )
     };
 
+    let stage_subbar = (stage_modes.is_some() || restore_all.is_some()).then(|| {
+        row()
+            .key("history-stage-subbar")
+            .w_full()
+            .min_w(0.0)
+            .h(42.0)
+            .px(16.0)
+            .gap(10.0)
+            .items_center()
+            .justify_between()
+            .border_sides([0.0, 0.0, 1.0, 0.0], theme.rule.alpha(0.45))
+            .children(stage_modes)
+            .child(rune::spacer())
+            .children(restore_all)
+    });
+
     let right_stage = col()
         .key("history-paper")
         .frame_motion(rune::Anim::INSTANT)
@@ -598,6 +634,7 @@ pub(crate) fn local_history_overlay_view(
         .min_w(0.0)
         .h_full()
         .min_h(0.0)
+        .children(stage_subbar)
         .child(stage_scroll)
         .child(restore_footer);
 
@@ -644,16 +681,16 @@ pub(crate) fn local_history_overlay_view(
             .label(label.clone())
             .w_full()
             .max_w(if large && rows.is_empty() {
-                460.
+                480.
             } else {
-                1060.
+                1100.
             })
             .h_full()
-            .max_h(if large && rows.is_empty() { 146. } else { 730. })
-            .clip_rounded(10.0)
+            .max_h(if large && rows.is_empty() { 156. } else { 760. })
+            .clip_rounded(12.0)
             .on_press(|_: &mut S| {}),
         theme,
-        10.0,
+        12.0,
     )
     .transition(crate::ui_kit::overlay_transition(0.97));
     row()

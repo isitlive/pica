@@ -120,6 +120,10 @@ pub(crate) struct WorkspaceStats {
     pub videos: MediaBucket,
     pub audio: MediaBucket,
     pub pdfs: MediaBucket,
+    /// Media assets stored strictly inside Pica's managed `.pica-assets/` vault.
+    pub managed_images: MediaBucket,
+    pub managed_videos: MediaBucket,
+    pub managed_audio: MediaBucket,
     pub git_bytes: u64,
     pub other_bytes: u64,
     pub total_bytes: u64,
@@ -135,24 +139,22 @@ pub(crate) struct WorkspaceStats {
 }
 
 impl WorkspaceStats {
-    /// Combined byte size of images, videos, audio, and PDFs.
+    /// Combined bytes of media stored strictly inside `.pica-assets/`.
     #[must_use]
-    pub(crate) const fn media_bytes(&self) -> u64 {
-        self.images
+    pub(crate) const fn managed_media_bytes(&self) -> u64 {
+        self.managed_images
             .bytes
-            .saturating_add(self.videos.bytes)
-            .saturating_add(self.audio.bytes)
-            .saturating_add(self.pdfs.bytes)
+            .saturating_add(self.managed_videos.bytes)
+            .saturating_add(self.managed_audio.bytes)
     }
 
-    /// Combined file count of images, videos, audio, and PDFs.
+    /// Total Pica-managed workspace volume: Markdown notes + `.pica-assets/` media + reference PDFs
+    /// (explicitly excluding `.git/` and unmanaged code/auxiliary files).
     #[must_use]
-    pub(crate) const fn media_count(&self) -> usize {
-        self.images
-            .count
-            .saturating_add(self.videos.count)
-            .saturating_add(self.audio.count)
-            .saturating_add(self.pdfs.count)
+    pub(crate) const fn managed_total_bytes(&self) -> u64 {
+        self.markdown_bytes
+            .saturating_add(self.managed_media_bytes())
+            .saturating_add(self.pdfs.bytes)
     }
 }
 
@@ -239,12 +241,13 @@ pub(crate) fn scan_workspace_stats(root: &Path) -> WorkspaceStats {
                 stats.git_bytes = stats.git_bytes.saturating_add(len);
                 continue;
             }
+            let in_managed_assets = top_dir.as_deref() == Some(".pica-assets");
             let ext = path
                 .extension()
                 .and_then(|e| e.to_str())
                 .map(str::to_ascii_lowercase);
             match ext.as_deref() {
-                Some("md" | "markdown") => {
+                Some("md" | "markdown") if !in_managed_assets => {
                     stats.markdown_files += 1;
                     stats.markdown_bytes = stats.markdown_bytes.saturating_add(len);
                     let bucket_name = top_dir.as_deref().unwrap_or("");
@@ -273,14 +276,26 @@ pub(crate) fn scan_workspace_stats(root: &Path) -> WorkspaceStats {
                 ) => {
                     stats.images.count += 1;
                     stats.images.bytes = stats.images.bytes.saturating_add(len);
+                    if in_managed_assets {
+                        stats.managed_images.count += 1;
+                        stats.managed_images.bytes = stats.managed_images.bytes.saturating_add(len);
+                    }
                 }
                 Some("mp4" | "mov" | "webm" | "mkv" | "avi" | "m4v" | "flv" | "wmv") => {
                     stats.videos.count += 1;
                     stats.videos.bytes = stats.videos.bytes.saturating_add(len);
+                    if in_managed_assets {
+                        stats.managed_videos.count += 1;
+                        stats.managed_videos.bytes = stats.managed_videos.bytes.saturating_add(len);
+                    }
                 }
                 Some("mp3" | "wav" | "flac" | "m4a" | "ogg" | "aac" | "opus") => {
                     stats.audio.count += 1;
                     stats.audio.bytes = stats.audio.bytes.saturating_add(len);
+                    if in_managed_assets {
+                        stats.managed_audio.count += 1;
+                        stats.managed_audio.bytes = stats.managed_audio.bytes.saturating_add(len);
+                    }
                 }
                 Some("pdf") => {
                     stats.pdfs.count += 1;

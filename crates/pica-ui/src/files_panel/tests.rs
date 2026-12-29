@@ -444,8 +444,6 @@ fn harness_view(state: &Harness, _cx: &mut Cx<Harness>) -> El {
             theme: WorkbenchTheme::new(true),
             plugins: state.plugins.clone(),
             open_gesture: FileOpenGesture::Preview,
-            pinned_notes: Vec::new(),
-            recent_notes: Vec::new(),
             gallery_active_folder: None,
             feishu_linked_paths: std::collections::BTreeSet::new(),
         },

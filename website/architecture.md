@@ -30,7 +30,7 @@ Pica 用工程纪律兑现产品克制：整个代码库由 **19 个严格单向
  pica-workbench             pica-export / pica-publish    pica-sync / pica-lark
   (零 UI 依赖工作台核心)      - CST → Pandoc JSON AST       - 内容寻址去重备份/同步
   - 标签/历史/审阅/i18n        → 随包 Pandoc / Typst         (Local / S3 / WebDAV)
-  - 5 个官方插件门控          - 免 Pandoc 便携 Markdown     - 飞书 .md / Docx 三方合并
+  - 4 个官方插件门控          - 免 Pandoc 便携 Markdown     - 飞书 .md / Docx 三方合并
   - ActionRegistry & 任务     - 静态站构建 & 内部 Git 发布
          │
          ▼
@@ -43,7 +43,7 @@ Pica 用工程纪律兑现产品克制：整个代码库由 **19 个严格单向
 | **工作区与同步** | `pica-workspace`, `pica-sync` | 单实例文档注册表、媒体库收纳与 GC、空目录清理、去重加密备份与多端同步 |
 | **出版与外部集成** | `pica-export`, `pica-publish`, `pica-git`, `pica-github`, `pica-lark` | 离线多格式与便携 Markdown 批量导出、静态站、受限内部 Git、GitHub 发布与飞书同步 |
 | **基础叶子层** | `pica-settings`, `pica-ipc`, `pica-pdf`, `pica-media` | 版本化设置（`SETTINGS_VERSION = 18`）与 `ProfileGuard`、本机 IPC v2、纯 Rust `hayro` PDF、魔数媒体探测 |
-| **控制面与工作台** | `pica-mcp`, `pica-cli`, `pica-workbench` | 嵌入式语义编辑/CoW 合并内核、34 条 CLI、标签/统一历史/5 个官方内置插件门控与中英双语表 |
+| **控制面与工作台** | `pica-mcp`, `pica-cli`, `pica-workbench` | 嵌入式语义编辑/CoW 合并内核、33 条 CLI、标签/统一历史/4 个官方内置插件门控与中英双语表 |
 | **桌面宿主** | `pica-ui`, `apps/pica-desktop` | Rune 原生 GPU 界面、五层分级动效、按需 `--features tooling` 无头截图与 120Hz 动效门禁 |
 
 ---
@@ -57,7 +57,7 @@ Pica 用工程纪律兑现产品克制：整个代码库由 **19 个严格单向
 5. **五层分级动效边界**：禁止在根容器一刀切关闭弹簧或全局清零过渡；侧栏/抽屉临界阻尼滑展与阅读列锁步，全舞台覆层硬切零闪动，正文零延迟。
 6. **零主线程自旋**：后台扫描与富媒体解码完成时才唤醒 UI，静止态保持 `the window draws none`。
 7. **依赖纯净与内存安全**：全部 19 个 Workspace Crate 强制 `unsafe_code = "forbid"`，零 `[patch.crates-io]`，Rune 统一锁定单一 rev（`f2825b95`）。
-8. **内建核心与插件解耦**：12 项核心写作/阅读能力内建常开，**5 个官方内置插件**停用后不影响正文读写与保存。
+8. **内建核心与插件解耦**：12 项核心写作/阅读能力内建常开，**4 个官方内置插件**停用后不影响正文读写与保存。
 
 ---
 

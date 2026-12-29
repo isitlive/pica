@@ -1886,9 +1886,9 @@ fn floating_review_dock_causes_zero_top_shift_and_hold_original_peeks_pre_agent_
     assert!(!rt.state.app.inline_review.is_peeking_original());
     assert!(rt.has_text("Revised clear paragraph"));
 
-    // 3. Unified status-bar Agent button opens the spacious Bottom Workbench Dock
-    //    on the Agent Review tab with permissions + file review list.
-    rt.click_settle(crate::status_chrome::STATUS_AGENT_KEY);
+    // 3. Unified status-bar Bottom Dock button opens the spacious Bottom Workbench Dock
+    //    directly on the Agent Review tab when pending edits exist.
+    rt.click_settle(crate::status_chrome::STATUS_BOTTOM_DOCK_KEY);
     assert!(rt.has_key("problems-drawer"));
     assert!(rt.has_key("agent-perm-writable"));
     assert!(rt.has_key("agent-perm-readonly"));
@@ -1963,7 +1963,7 @@ fn multi_block_insertion_splits_into_granular_hunks_and_bottom_dock_resizes_and_
     assert!(body_now.contains("Added paragraph two."));
 
     // 2. Unified 3-tab bottom dock opens, switches tabs, expands/restores, and resizes cleanly.
-    rt.click_settle(crate::status_chrome::STATUS_AGENT_KEY);
+    rt.click_settle(crate::status_chrome::STATUS_BOTTOM_DOCK_KEY);
     assert!(rt.has_key("problems-drawer"));
     let h_default = rt.element_rect("problems-drawer")[3];
     rt.click_settle("bottom-dock-expand");
@@ -2000,8 +2000,8 @@ fn multi_block_insertion_splits_into_granular_hunks_and_bottom_dock_resizes_and_
     rt.click_settle("status-word-count");
     assert!(rt.has_key("stats-popover"));
     assert!(!rt.has_key("projection-menu"));
-    rt.click_settle("location-bookmarks-btn");
-    assert!(rt.has_key(crate::bookmarks::BOOKMARKS_POPOVER_KEY));
+    rt.click_settle("projection-control");
+    assert!(rt.has_key("projection-menu"));
     assert!(!rt.has_key("stats-popover"));
     audit_runtime(&rt).assert_clean("unified-3-tab-dock-and-1-click-status-bar");
 }

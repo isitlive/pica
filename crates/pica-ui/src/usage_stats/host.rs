@@ -304,8 +304,14 @@ fn materialize_documents(
 pub(crate) struct DailyUsage {
     pub opens: u32,
     pub active_seconds: u64,
+    #[serde(default)]
+    pub writing_seconds: u64,
     pub lines_edited: u64,
     pub words_edited: u64,
+    #[serde(default)]
+    pub human_words_added: u64,
+    #[serde(default)]
+    pub agent_words_added: u64,
 }
 
 /// Per-workspace high-water mark stored by hashed workspace key (privacy-safe).
@@ -320,9 +326,15 @@ pub(crate) struct WorkspaceHighwater {
 struct PersistedUsageStats {
     version: u32,
     total_active_seconds: u64,
+    #[serde(default)]
+    total_writing_seconds: u64,
     total_opens: u64,
     lifetime_lines_edited: u64,
     lifetime_words_edited: u64,
+    #[serde(default)]
+    lifetime_human_words: u64,
+    #[serde(default)]
+    lifetime_agent_words: u64,
     daily: BTreeMap<String, DailyUsage>,
     #[serde(default)]
     workspaces: BTreeMap<String, WorkspaceHighwater>,
@@ -333,9 +345,12 @@ impl Default for PersistedUsageStats {
         Self {
             version: 1,
             total_active_seconds: 0,
+            total_writing_seconds: 0,
             total_opens: 0,
             lifetime_lines_edited: 0,
             lifetime_words_edited: 0,
+            lifetime_human_words: 0,
+            lifetime_agent_words: 0,
             daily: BTreeMap::new(),
             workspaces: BTreeMap::new(),
         }
@@ -362,11 +377,17 @@ pub(crate) struct UsageInsightsSnapshot {
     pub lifetime_words_processed: u64,
     pub lifetime_lines_edited: u64,
     pub total_active_seconds: u64,
+    pub total_writing_seconds: u64,
     pub total_opens: u64,
     pub active_days: usize,
     pub avg_opens_per_day: f64,
     pub today_opens: u32,
     pub today_active_seconds: u64,
+    pub today_writing_seconds: u64,
+    pub lifetime_human_words: u64,
+    pub lifetime_agent_words: u64,
+    pub today_human_words: u64,
+    pub today_agent_words: u64,
     pub last_7_days: Vec<DailyChartBar>,
     pub workspace: Option<Arc<WorkspaceStats>>,
     pub workspace_scanning: bool,
@@ -387,6 +408,7 @@ pub(crate) struct AppUsageTracker {
     data: PersistedUsageStats,
     observed: BTreeMap<DocumentId, (SyntaxId, Revision, DocumentTextStats)>,
     last_tick: Instant,
+    last_write_activity: Option<Instant>,
     last_persist: Instant,
     dirty: bool,
 }
@@ -433,6 +455,7 @@ impl AppUsageTracker {
             data,
             observed: BTreeMap::new(),
             last_tick: now,
+            last_write_activity: None,
             last_persist: now,
             dirty: !corrupt_on_disk,
         };
@@ -456,6 +479,14 @@ impl AppUsageTracker {
             self.data.total_active_seconds = self.data.total_active_seconds.saturating_add(counted);
             let entry = self.data.daily.entry(today_key()).or_default();
             entry.active_seconds = entry.active_seconds.saturating_add(counted);
+            if let Some(last_write) = self.last_write_activity
+                && now.saturating_duration_since(last_write) <= Duration::from_secs(60)
+            {
+                let writing = counted.min(60);
+                self.data.total_writing_seconds =
+                    self.data.total_writing_seconds.saturating_add(writing);
+                entry.writing_seconds = entry.writing_seconds.saturating_add(writing);
+            }
             trim_daily_buckets(&mut self.data.daily);
             self.dirty = true;
             self.persist_if_due(false);
@@ -489,16 +520,42 @@ impl AppUsageTracker {
         self.observed.insert(id, (baseline, rev, stats));
     }
 
-    /// Records edited line/word delta when a document is saved or edited.
+    /// Records edited line/word delta from direct human typing/editing.
     pub(crate) fn record_edit_delta(&mut self, lines: u64, words: u64) {
         if lines == 0 && words == 0 {
             return;
         }
+        let now = Instant::now();
+        if let Some(prev_write) = self.last_write_activity {
+            let delta_secs = now.saturating_duration_since(prev_write).as_secs();
+            if (1..=60).contains(&delta_secs) {
+                self.data.total_writing_seconds =
+                    self.data.total_writing_seconds.saturating_add(delta_secs);
+                let day = self.data.daily.entry(today_key()).or_default();
+                day.writing_seconds = day.writing_seconds.saturating_add(delta_secs);
+            }
+        }
+        self.last_write_activity = Some(now);
         self.data.lifetime_lines_edited = self.data.lifetime_lines_edited.saturating_add(lines);
         self.data.lifetime_words_edited = self.data.lifetime_words_edited.saturating_add(words);
+        self.data.lifetime_human_words = self.data.lifetime_human_words.saturating_add(words);
         let entry = self.data.daily.entry(today_key()).or_default();
         entry.lines_edited = entry.lines_edited.saturating_add(lines);
         entry.words_edited = entry.words_edited.saturating_add(words);
+        entry.human_words_added = entry.human_words_added.saturating_add(words);
+        trim_daily_buckets(&mut self.data.daily);
+        self.dirty = true;
+        self.persist_if_due(false);
+    }
+
+    /// Records words inserted by an external AI Agent (separate from human typing).
+    pub(crate) fn record_agent_edit(&mut self, added_words: u64) {
+        if added_words == 0 {
+            return;
+        }
+        self.data.lifetime_agent_words = self.data.lifetime_agent_words.saturating_add(added_words);
+        let entry = self.data.daily.entry(today_key()).or_default();
+        entry.agent_words_added = entry.agent_words_added.saturating_add(added_words);
         trim_daily_buckets(&mut self.data.daily);
         self.dirty = true;
         self.persist_if_due(false);
@@ -592,11 +649,17 @@ impl AppUsageTracker {
             lifetime_words_processed,
             lifetime_lines_edited: self.data.lifetime_lines_edited,
             total_active_seconds: self.data.total_active_seconds,
+            total_writing_seconds: self.data.total_writing_seconds,
             total_opens: self.data.total_opens,
             active_days,
             avg_opens_per_day,
             today_opens: today_entry.opens,
             today_active_seconds: today_entry.active_seconds,
+            today_writing_seconds: today_entry.writing_seconds,
+            lifetime_human_words: self.data.lifetime_human_words,
+            lifetime_agent_words: self.data.lifetime_agent_words,
+            today_human_words: today_entry.human_words_added,
+            today_agent_words: today_entry.agent_words_added,
             last_7_days,
             workspace,
             workspace_scanning,

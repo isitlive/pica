@@ -6,8 +6,9 @@ use std::io::Write;
 use std::path::Path;
 
 use pica_settings::{
-    OFFICIAL_PLUGINS, SettingsStore, default_enabled_for_plugin, discover_external_plugins,
-    user_data_dir,
+    ExternalPluginSource, OFFICIAL_PLUGINS, SettingsStore, default_enabled_for_plugin,
+    discover_external_plugins, install_external_plugin_dir, load_external_plugin_dir,
+    uninstall_external_plugin, user_data_dir, user_plugins_dir,
 };
 use pica_workbench::plugin_doctor::{
     DoctorHealth, LiveRuntimeSnapshot, PluginDoctorEntry, run_plugin_doctor,
@@ -156,7 +157,115 @@ pub fn run(args: &PluginsArgs, output: &mut dyn Write) -> Result<Outcome, CliErr
             args.settings.json,
             output,
         ),
+        PluginsAction::Install { path } => run_install(
+            path,
+            args.settings.config_dir.as_deref(),
+            args.settings.json,
+            args.settings.dry_run,
+            output,
+        ),
+        PluginsAction::Uninstall { id } => run_uninstall(
+            id,
+            args.settings.config_dir.as_deref(),
+            args.settings.json,
+            args.settings.dry_run,
+            output,
+        ),
     }
+}
+
+fn run_install(
+    source_dir: &Path,
+    config_dir: Option<&Path>,
+    as_json: bool,
+    dry_run: bool,
+    output: &mut dyn Write,
+) -> Result<Outcome, CliError> {
+    let preview = load_external_plugin_dir(source_dir, ExternalPluginSource::UserConfig)
+        .map_err(|err| CliError::Usage(err.to_string()))?;
+    let dest = user_plugins_dir(config_dir).join(&preview.manifest.id);
+    let installed = if dry_run {
+        preview
+    } else {
+        install_external_plugin_dir(source_dir, config_dir)
+            .map_err(|err| CliError::Usage(err.to_string()))?
+    };
+    if as_json {
+        write_json_pretty(
+            output,
+            &json!({
+                "id": installed.manifest.id,
+                "name": installed.manifest.name,
+                "version": installed.manifest.version,
+                "layer": installed.manifest.layer,
+                "installed_dir": dest.display().to_string(),
+                "enabled": false,
+                "dry_run": dry_run,
+            }),
+        )?;
+    } else if dry_run {
+        write_line(
+            output,
+            &format!(
+                "would install plugin {} v{} -> {} (disabled by default)",
+                installed.manifest.id,
+                installed.manifest.version,
+                dest.display()
+            ),
+        )?;
+    } else {
+        write_line(
+            output,
+            &format!(
+                "installed plugin {} v{} into {} (disabled by default; run `pica plugins enable {}`)",
+                installed.manifest.id,
+                installed.manifest.version,
+                installed.root_dir.display(),
+                installed.manifest.id
+            ),
+        )?;
+    }
+    Ok(Outcome::Success)
+}
+
+fn run_uninstall(
+    id: &str,
+    config_dir: Option<&Path>,
+    as_json: bool,
+    dry_run: bool,
+    output: &mut dyn Write,
+) -> Result<Outcome, CliError> {
+    let dest = user_plugins_dir(config_dir).join(id.trim());
+    let removed = if dry_run {
+        dest.exists()
+    } else {
+        uninstall_external_plugin(id.trim(), config_dir)
+            .map_err(|err| CliError::Usage(err.to_string()))?
+    };
+    if as_json {
+        write_json_pretty(
+            output,
+            &json!({
+                "id": id.trim(),
+                "removed": removed,
+                "dry_run": dry_run,
+                "path": dest.display().to_string(),
+            }),
+        )?;
+    } else if dry_run {
+        write_line(
+            output,
+            &format!("would uninstall plugin {} (present={removed})", id.trim()),
+        )?;
+    } else if removed {
+        write_line(output, &format!("uninstalled plugin {}", id.trim()))?;
+    } else {
+        write_line(
+            output,
+            &format!("plugin {} is not installed in user plugins dir", id.trim()),
+        )?;
+    }
+    Ok(Outcome::Success)
 }
 
 #[derive(Serialize)]

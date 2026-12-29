@@ -287,13 +287,104 @@ pub(super) fn directory_distribution(ws: &WorkspaceStats, theme: WorkbenchTheme)
         );
     }
 
+    let all_active: Vec<&DirectoryNoteStats> =
+        ws.directory_notes.iter().filter(|d| d.lines > 0).collect();
+    let kit = theme.kit();
+    let full_list = (all_active.len() > MAX_NAMED_SLICES).then(|| {
+        let mut rows = col()
+            .key("stats-dir-all-scroll")
+            .w_full()
+            .min_w(0.0)
+            .gap(4.0)
+            .pr(8.0)
+            .scroll(rune::ScrollSpec::default());
+        for (idx, entry) in all_active.iter().enumerate() {
+            let label = if entry.name.is_empty() {
+                tr("stats.dir_root")
+            } else {
+                entry.name.clone()
+            };
+            let share = (entry.lines as f32 / total_lines.max(1) as f32) * 100.0;
+            let dot_color = if idx < MAX_NAMED_SLICES {
+                slice_color(idx, false, theme)
+            } else {
+                slice_color(MAX_NAMED_SLICES, true, theme)
+            };
+            let notes_lbl =
+                tr_fmt!("stats.dir_notes_count", n => format_grouped(entry.notes as u64));
+            rows = rows.child(
+                row()
+                    .key(format!("stats-dir-all-row-{idx}"))
+                    .w_full()
+                    .min_w(0.0)
+                    .py(4.0)
+                    .items_center()
+                    .gap(8.0)
+                    .child(
+                        el().size(6.0, 6.0)
+                            .radius(3.0)
+                            .shrink_by(0.0)
+                            .fill(dot_color),
+                    )
+                    .child(
+                        text(label)
+                            .grow(1.0)
+                            .min_w(0.0)
+                            .truncate()
+                            .font(theme.detail)
+                            .color(theme.ink),
+                    )
+                    .child(
+                        text(notes_lbl)
+                            .shrink_by(0.0)
+                            .font(theme.caption.features(crate::theme::TNUM))
+                            .color(theme.muted),
+                    )
+                    .child(
+                        text(tr_fmt!("stats.lines_value", n => format_grouped(entry.lines)))
+                            .shrink_by(0.0)
+                            .font(theme.detail.features(crate::theme::TNUM))
+                            .color(theme.ink),
+                    )
+                    .child(
+                        row().w(48.0).shrink_by(0.0).justify_end().child(
+                            text(format!("{share:.1}%"))
+                                .font(theme.caption.features(crate::theme::TNUM))
+                                .color(theme.muted),
+                        ),
+                    ),
+            );
+        }
+        col()
+            .key("stats-dir-all-section")
+            .w_full()
+            .min_w(0.0)
+            .pt(10.0)
+            .gap(6.0)
+            .border_sides([1.0, 0.0, 0.0, 0.0], theme.rule.alpha(0.38))
+            .child(
+                text(tr_fmt!("stats.dir_all_list_title", dirs => all_active.len()))
+                    .font(theme.caption_strong)
+                    .color(theme.muted),
+            )
+            .child(
+                rune_kit::scroll_bar(&kit, "stats-dir-all-bar", "stats-dir-all-scroll", rows)
+                    .w_full()
+                    .max_h(240.0),
+            )
+    });
+
     Some(
         col()
             .key("stats-dir-distribution-card")
             .w_full()
             .min_w(0.0)
+            .px(16.0)
+            .py(14.0)
             .gap(12.0)
-            .pt(4.0)
+            .radius(10.0)
+            .fill(theme.sunken.alpha(if theme.dark { 0.62 } else { 0.72 }))
+            .border(1.0, theme.rule.alpha(if theme.dark { 0.50 } else { 0.75 }))
             .child(
                 row()
                     .w_full()
@@ -318,6 +409,7 @@ pub(super) fn directory_distribution(ws: &WorkspaceStats, theme: WorkbenchTheme)
                     .gap(20.0)
                     .child(donut)
                     .child(legend),
-            ),
+            )
+            .children(full_list),
     )
 }

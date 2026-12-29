@@ -476,7 +476,8 @@ pub(crate) fn step_bookmark(
     }
 }
 
-/// Toggles the anchored Bookmarks popover at `anchor_key`.
+/// Opens the Bookmarks panel in the right inspector (or toggles the anchored
+/// popover when explicitly invoked from a split-pane location trigger).
 pub(crate) fn toggle_bookmarks_popover(
     state: &mut WorkbenchState,
     window_key: &str,
@@ -489,19 +490,29 @@ pub(crate) fn toggle_bookmarks_popover(
             }
             return;
         }
-        let target_anchor = anchor_key.map_or_else(
-            || format!("{}location-bookmarks-btn", w.active_pane_key_prefix()),
-            str::to_owned,
-        );
+        let Some(explicit_anchor) = anchor_key else {
+            w.sub.clear_popover();
+            let already_open = w.outline_inspector_open
+                && w.right_inspector_tab == crate::state::RightInspectorTab::Bookmarks;
+            if already_open {
+                w.outline_inspector_open = false;
+            } else {
+                crate::workbench_chrome::actions::show(
+                    w,
+                    crate::state::RightInspectorTab::Bookmarks,
+                );
+            }
+            return;
+        };
         if w.sub
             .bookmarks_popover()
-            .is_some_and(|p| p.anchor_key == target_anchor)
+            .is_some_and(|p| p.anchor_key == explicit_anchor)
         {
             w.sub.clear_popover();
         } else {
             w.sub.set_popover(super::super::ActivePopover::Bookmarks(
                 BookmarksPopoverState {
-                    anchor_key: target_anchor,
+                    anchor_key: explicit_anchor.to_owned(),
                     selected: 0,
                 },
             ));

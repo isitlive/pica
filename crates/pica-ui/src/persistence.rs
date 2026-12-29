@@ -540,14 +540,8 @@ impl SessionPersistence {
         self.app_state.pinned_notes(workspace_root)
     }
 
-    /// Whether note `rel` is starred in `workspace_root`.
-    #[cfg(test)]
-    #[must_use]
-    pub(crate) fn is_note_pinned(&self, workspace_root: &Path, rel: &str) -> bool {
-        self.app_state.is_note_pinned(workspace_root, rel)
-    }
-
     /// Toggles star state for note `rel` in `workspace_root` and persists `AppState`.
+    #[cfg(test)]
     pub(crate) fn toggle_pinned_note(&mut self, workspace_root: &Path, rel: &str) -> bool {
         let starred = self.app_state.toggle_pinned_note(workspace_root, rel);
         self.save_app_state_async();

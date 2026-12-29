@@ -71,95 +71,115 @@ pub(crate) fn outline_inspector_view(
         .sidecar
         .active()
         .map_or(0, crate::sidecar_host::ActiveDocSidecar::open_comment_count);
+    let active_doc = window.active_document_id();
+    let bookmark_count = active_doc
+        .and_then(|id| {
+            let doc = window_view.workspace.document(id)?;
+            Some(crate::workbench_host::resolved_bookmarks_for_doc(window, id, doc).len())
+        })
+        .unwrap_or(0);
     let show_plugins_tab =
         window.sub.external_plugins.has_panel_plugins() || active_tab == Tab::PluginPanel;
     let english = crate::i18n::current_locale() == crate::i18n::ENGLISH;
     let compact = width < 310.;
-    let padding = if width < 204. {
+    let padding = if width < 220. {
         2.
     } else if compact {
         4.
     } else {
         6.
     };
-    let make_tab = |key: &'static str, label: String, tab: Tab| {
-        let selected = active_tab == tab;
-        let k_tab = wk.clone();
-        let accessible = if tab == Tab::Outline && selected {
-            format!("{label} ({headings})")
-        } else if tab == Tab::Comments && open_comments > 0 {
-            format!("{label} ({open_comments})")
-        } else {
-            label.clone()
-        };
-        row()
-            .min_w(0.)
-            .grow(1.)
-            .h(32.)
-            .px(padding)
-            .gap(5.)
-            .center()
-            .radius(7.)
-            .key(key)
-            .role("tab")
-            .label(accessible)
-            .a11y_selected(selected)
-            .focusable(true)
-            .preserve_focus_on_press(true)
-            .cursor(Cursor::Pointer)
-            .fill(if selected {
-                theme.active_tab
+    let make_tab =
+        |key: &'static str, label: String, tab: Tab| {
+            let selected = active_tab == tab;
+            let k_tab = wk.clone();
+            let accessible = if tab == Tab::Outline && selected {
+                format!("{label} ({headings})")
+            } else if tab == Tab::Comments && open_comments > 0 {
+                format!("{label} ({open_comments})")
+            } else if tab == Tab::Bookmarks && bookmark_count > 0 {
+                format!("{label} ({bookmark_count})")
             } else {
-                Color::TRANSPARENT
-            })
-            .hover(theme.hover)
-            .focus_ring(1.5, 1., crate::theme::focus_color(theme))
-            .on_press(move |s: &mut WorkbenchState| {
-                s.with_window_mut(&k_tab, |w| {
-                    if w.right_inspector_tab != tab {
-                        actions::show(w, tab);
-                    }
-                    if tab == Tab::PluginPanel
-                        && let Some(id) =
-                            w.sub.external_plugins.active_panel_id().map(str::to_owned)
-                    {
-                        let _ = w.sub.external_plugins.ensure_booted(&id);
-                    }
-                });
-            })
-            .child(
-                text(label)
-                    .min_w(0.)
-                    .truncate()
-                    .font(theme.ui)
-                    .color(if selected { theme.ink } else { theme.muted })
-                    .a11y_hidden(),
-            )
-            .children((tab == Tab::Outline && selected).then(|| {
-                crate::workspace_search::outline_count(headings, theme)
-                    .transition(rune::Transition::none())
-                    .motion_intent(rune::MotionIntent::CUT)
-            }))
-            .children(
-                (tab == Tab::Comments && open_comments > 0 && (!english || width >= 204.)).then(
-                    || {
-                        el().key("inspector-comments-dot")
-                            .size(5., 5.)
-                            .radius(3.)
-                            .fill(theme.accent)
-                            .transition(rune::Transition::none())
-                            .motion_intent(rune::MotionIntent::CUT)
-                    },
-                ),
-            )
-    };
+                label.clone()
+            };
+            row()
+                .min_w(0.)
+                .grow(1.)
+                .h(32.)
+                .px(padding)
+                .gap(5.)
+                .center()
+                .radius(7.)
+                .key(key)
+                .role("tab")
+                .label(accessible)
+                .a11y_selected(selected)
+                .focusable(true)
+                .preserve_focus_on_press(true)
+                .cursor(Cursor::Pointer)
+                .fill(if selected {
+                    theme.active_tab
+                } else {
+                    Color::TRANSPARENT
+                })
+                .hover(theme.hover)
+                .focus_ring(1.5, 1., crate::theme::focus_color(theme))
+                .on_press(move |s: &mut WorkbenchState| {
+                    s.with_window_mut(&k_tab, |w| {
+                        if w.right_inspector_tab != tab {
+                            actions::show(w, tab);
+                        }
+                        if tab == Tab::PluginPanel
+                            && let Some(id) =
+                                w.sub.external_plugins.active_panel_id().map(str::to_owned)
+                        {
+                            let _ = w.sub.external_plugins.ensure_booted(&id);
+                        }
+                    });
+                })
+                .child(
+                    text(label)
+                        .min_w(0.)
+                        .truncate()
+                        .font(theme.ui)
+                        .color(if selected { theme.ink } else { theme.muted })
+                        .a11y_hidden(),
+                )
+                .children((tab == Tab::Outline && selected).then(|| {
+                    crate::workspace_search::outline_count(headings, theme)
+                        .transition(rune::Transition::none())
+                        .motion_intent(rune::MotionIntent::CUT)
+                }))
+                .children(
+                    (tab == Tab::Comments && open_comments > 0 && (!english || width >= 204.))
+                        .then(|| {
+                            el().key("inspector-comments-dot")
+                                .size(5., 5.)
+                                .radius(3.)
+                                .fill(theme.accent)
+                                .transition(rune::Transition::none())
+                                .motion_intent(rune::MotionIntent::CUT)
+                        }),
+                )
+                .children(
+                    (tab == Tab::Bookmarks && bookmark_count > 0 && (!english || width >= 204.))
+                        .then(|| {
+                            el().key("inspector-bookmarks-dot")
+                                .size(5., 5.)
+                                .radius(3.)
+                                .fill(theme.accent)
+                                .transition(rune::Transition::none())
+                                .motion_intent(rune::MotionIntent::CUT)
+                        }),
+                )
+        };
     let tab_bar = row()
         .key("inspector-tab-bar")
         .role("tablist")
         .w_full()
         .min_w(0.)
         .flex_wrap()
-        .px(10.)
+        .px(8.)
         .py(8.)
         .gap(3.)
         .items_center()
@@ -169,6 +189,11 @@ pub(crate) fn outline_inspector_view(
             "inspector-tab-comments",
             tr("panels.comments"),
             Tab::Comments,
+        ))
+        .child(make_tab(
+            "inspector-tab-bookmarks",
+            tr("panels.bookmarks"),
+            Tab::Bookmarks,
         ))
         .children(show_plugins_tab.then(|| {
             make_tab(
@@ -222,6 +247,35 @@ pub(crate) fn outline_inspector_view(
                 active_doc.is_some(),
                 theme,
                 hooks,
+            )
+        }
+        crate::state::RightInspectorTab::Bookmarks => {
+            let (bookmarks, caret_line, last_id) = active_doc
+                .and_then(|id| {
+                    let (doc, pane) = window_view.document_and_pane(id)?;
+                    let list = crate::workbench_host::resolved_bookmarks_for_doc(window, id, doc);
+                    let line = doc
+                        .text()
+                        .offset_to_point(pane.selections().primary().head)
+                        .row as usize
+                        + 1;
+                    let last = window
+                        .sub
+                        .doc_ephemeral(id)
+                        .and_then(|e| e.last_bookmark_id.clone());
+                    Some((list, line, last))
+                })
+                .unwrap_or_else(|| (Vec::new(), 1, None));
+            let k_bm = wk.clone();
+            crate::bookmarks::view::bookmarks_inspector_panel::<WorkbenchState>(
+                &bookmarks,
+                caret_line,
+                last_id.as_deref(),
+                active_doc.is_some(),
+                theme,
+                move |s, action, tx| {
+                    crate::workbench_host::dispatch_bookmark_ui_action(s, &k_bm, action, tx);
+                },
             )
         }
         crate::state::RightInspectorTab::PluginPanel => {

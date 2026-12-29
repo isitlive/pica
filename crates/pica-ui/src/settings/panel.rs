@@ -15,8 +15,7 @@ use crate::plugins::PluginTransition;
 use crate::settings_sections::SettingsSection;
 
 use super::forms::{
-    CoreSettingsForm, ExportHealthState, FeishuProbeState, PromptEditorForm, SettingsHostRequests,
-    TypographyForm,
+    CoreSettingsForm, ExportHealthState, FeishuProbeState, SettingsHostRequests, TypographyForm,
 };
 use super::panel_actions::build_recorders;
 use super::session::SharedSettings;
@@ -42,7 +41,6 @@ pub(crate) struct SettingsPanel {
     pub(super) seen_revision: u64,
     pub(super) typography_form: Box<TypographyForm>,
     pub(super) core_form: Box<CoreSettingsForm>,
-    pub(super) prompt_form: Box<PromptEditorForm>,
     pub(super) search: TextEdit,
     pub(super) active_section: SettingsSection,
     pub(super) keybindings: SharedKeybindings,
@@ -92,7 +90,6 @@ impl SettingsPanel {
         let seen_revision = session.borrow().revision();
         let typography_form = Box::new(TypographyForm::from_settings(&committed.typography));
         let core_form = Box::new(CoreSettingsForm::from_settings(&committed));
-        let prompt_form = Box::new(PromptEditorForm::from_prompts(&committed.ai_prompts));
         let (recorders, recorders_generation) = {
             let kb = keybindings.borrow();
             (build_recorders(&kb), kb.generation())
@@ -111,7 +108,6 @@ impl SettingsPanel {
             draft: committed,
             typography_form,
             core_form,
-            prompt_form,
             search: TextEdit::default(),
             active_section: SettingsSection::General,
             keybindings,

@@ -90,11 +90,12 @@ pub(crate) fn keybindings_section<S: 'static>(
     }
 
     let mut has_overrides = false;
+    let mut shortcut_rows: Vec<El> = Vec::new();
     for item in matching_shortcuts(panel) {
         let action_id = match item.target {
             ShortcutTarget::Editable(id) => id,
             ShortcutTarget::Fixed { key, label } => {
-                block = block.child(fixed_row(key, item.title, label, theme));
+                shortcut_rows.push(fixed_row(key, item.title, label, theme));
                 continue;
             }
         };
@@ -208,7 +209,7 @@ pub(crate) fn keybindings_section<S: 'static>(
         } else {
             rune::el().w(28.0)
         };
-        block = block.child(
+        shortcut_rows.push(
             row()
                 .key(format!("settings-kb-row-{action_id}"))
                 .flex_wrap()
@@ -225,6 +226,15 @@ pub(crate) fn keybindings_section<S: 'static>(
                 )
                 .child(controls.child(clear)),
         );
+    }
+
+    if !shortcut_rows.is_empty() {
+        block = block.child(crate::setting_item::setting_group_card(
+            "settings-group-keybindings",
+            None,
+            shortcut_rows,
+            theme,
+        ));
     }
 
     if !has_overrides || !query.is_empty() {

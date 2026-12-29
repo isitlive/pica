@@ -10,129 +10,11 @@ pub(in crate::files_panel) fn build_quick_access_section<
     E: EditHook<S>,
     A: ActionHook<S>,
 >(
-    panel: &FilesPanel,
-    config: &FilesViewConfig,
-    hooks: &PanelHooks<S, E, A>,
+    _panel: &FilesPanel,
+    _config: &FilesViewConfig,
+    _hooks: &PanelHooks<S, E, A>,
 ) -> El {
-    let theme = config.theme;
-    // Keep a strict single source of truth: Recently Edited lives on the Empty
-    // Workspace Stage and Quick Open, while the Files sidebar shows a dedicated
-    // ★ Starred strip once the user pins favorite notes.
-    if config.pinned_notes.is_empty() {
-        return el().key("files-quick-access-empty");
-    }
-
-    let ed_toggle = hooks.edit.clone();
-    let header_title = tr("files.starred_section");
-
-    let mut section = col()
-        .key("files-quick-access")
-        .w_full()
-        .min_w(0.0)
-        .px(6.0)
-        .pt(4.0)
-        .pb(6.0)
-        .gap(2.0)
-        .border_sides([0.0, 0.0, 1.0, 0.0], theme.rule.alpha(0.45))
-        .child(
-            button_base("files-quick-access-toggle", header_title.clone(), theme)
-                .w_full()
-                .h(22.0)
-                .px(6.0)
-                .gap(5.0)
-                .items_center()
-                .radius(4.0)
-                .on_press(move |s: &mut S| {
-                    ed_toggle(s).0.toggle_quick_access();
-                })
-                .child(
-                    text(if panel.quick_access_collapsed {
-                        "▸"
-                    } else {
-                        "▾"
-                    })
-                    .font(theme.micro)
-                    .color(theme.muted)
-                    .a11y_hidden(),
-                )
-                .child(
-                    text(header_title)
-                        .font(theme.caption_strong)
-                        .color(theme.muted)
-                        .truncate()
-                        .grow(1.0)
-                        .min_w(0.0)
-                        .a11y_hidden(),
-                ),
-        );
-
-    if panel.quick_access_collapsed {
-        return section;
-    }
-
-    for (idx, rel) in config.pinned_notes.iter().enumerate() {
-        let title = panel
-            .cached_note_title(rel)
-            .map(str::to_owned)
-            .or_else(|| {
-                config
-                    .recent_notes
-                    .iter()
-                    .find(|(p, _)| p == rel)
-                    .map(|(_, t)| t.clone())
-            })
-            .unwrap_or_else(|| {
-                Path::new(rel)
-                    .file_stem()
-                    .and_then(|s| s.to_str())
-                    .unwrap_or(rel)
-                    .to_owned()
-            });
-        let is_active = panel.active.as_ref().is_some_and(|a| a.as_str() == rel);
-        let open_rel = rel.clone();
-        let act_open = hooks.on_action.clone();
-        section = section.child(
-            button_base(format!("files-starred-{idx}"), title.clone(), theme)
-                .help(rel.clone())
-                .w_full()
-                .min_w(0.0)
-                .h(25.0)
-                .px(6.0)
-                .gap(5.0)
-                .items_center()
-                .radius(5.0)
-                .fill(if is_active {
-                    theme.active_tab
-                } else {
-                    Color::TRANSPARENT
-                })
-                .on_press(move |s: &mut S, tx: &mut rune::Tx| {
-                    act_open(s, FilesAction::OpenFile(open_rel.clone()), tx);
-                })
-                .child(star_toggle_btn(
-                    format!("files-starred-unpin-{idx}"),
-                    rel.clone(),
-                    true,
-                    theme,
-                    hooks,
-                ))
-                .child(
-                    text(title)
-                        .font(theme.tree_row_font(is_active))
-                        .color(if is_active {
-                            theme.ink
-                        } else {
-                            theme.ink.alpha(0.88)
-                        })
-                        .truncate()
-                        .grow(1.0)
-                        .min_w(0.0)
-                        .a11y_hidden(),
-                ),
-        );
-    }
-
-    section
+    el().key("files-quick-access-empty")
 }
 
 pub(in crate::files_panel) fn build_tree_row<S: 'static, E: EditHook<S>, A: ActionHook<S>>(
@@ -262,17 +144,6 @@ pub(in crate::files_panel) fn build_tree_row<S: 'static, E: EditHook<S>, A: Acti
                 .color(theme.muted)
                 .a11y_hidden(),
         );
-    }
-    if kind == EntryKind::Markdown {
-        let rel = path.as_str().to_owned();
-        let is_starred = config.pinned_notes.iter().any(|p| p == &rel);
-        row_el = row_el.child(star_toggle_btn(
-            format!("files-star-{}", row_data.row_key),
-            rel,
-            is_starred,
-            theme,
-            hooks,
-        ));
     }
 
     let gesture = config.open_gesture;

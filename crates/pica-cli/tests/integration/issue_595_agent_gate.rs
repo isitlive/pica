@@ -192,12 +192,59 @@ fn verify_unifies_markdown_latex_mermaid_links_custom_syntax_and_format() {
     assert_eq!(json["summary"]["syntax_has_errors"], true, "{json}");
     assert_eq!(json["summary"]["files_needing_format"], 1, "{json}");
 
-    // Clean workspace passes `pica verify` with exit code 0.
+    // Clean workspace passes `pica verify` with exit code 0 and guaranteed clean render.
     let clean = workspace(&[("ok.md", b"# Title\n\nClean paragraph.\n")]);
     let ok = run(&["verify", "--workspace", s(clean.path()), "--json"]);
     assert_eq!(ok.result.unwrap(), Outcome::Success);
     let ok_json: Value = serde_json::from_str(&ok.stdout).unwrap();
     assert_eq!(ok_json["ok"], true);
+    assert_eq!(ok_json["render_guarantee"]["latex_layout_verified"], true);
+    assert_eq!(ok_json["render_guarantee"]["mermaid_render_verified"], true);
+    assert_eq!(ok_json["render_guarantee"]["guaranteed_clean_render"], true);
+}
+
+#[test]
+fn verify_enforces_custom_lint_rules_aesthetics_and_stdin_render_guarantee() {
+    // 1. Strict aesthetic contrast & custom regex error in `.pica-lint.toml` block `pica verify`.
+    let dir = workspace(&[
+        (
+            ".pica-lint.toml",
+            b"version = 1\n\n[rules]\nemphasis_contrast = \"error\"\n\n[[custom_rules]]\nid = \"forbid-tbd\"\nseverity = \"error\"\nscope = \"prose\"\npattern = \"\\\\bTBD\\\\b\"\nmessage = \"Replace TBD before publish\"\nreplacement = \"Confirmed\"\n",
+        ),
+        (
+            "draft.md",
+            "**这一整段几乎全部都是加粗重点**，而且还叠加了==大段高亮标记强调每一个词==，还有 TBD 需要确认。\n".as_bytes(),
+        ),
+    ]);
+    let res = run(&["verify", "--workspace", s(dir.path()), "--json"]);
+    assert_eq!(res.result.unwrap(), Outcome::Problems);
+    let json: Value = serde_json::from_str(&res.stdout).unwrap();
+    assert_eq!(json["ok"], false);
+    assert!(
+        json["summary"]["aesthetics_warnings"].as_u64().unwrap() >= 1,
+        "{json}"
+    );
+    assert!(
+        json["summary"]["custom_rule_findings"].as_u64().unwrap() >= 1,
+        "{json}"
+    );
+
+    // 2. `pica verify --stdin` also runs embedded LaTeX layout & Mermaid render checks!
+    use clap::Parser as _;
+    let mut input = std::io::Cursor::new(b"# Stdin\n\n$$\n\\frac{1}{\n$$\n".as_slice());
+    let mut out = Vec::new();
+    let cli = pica_cli::Cli::try_parse_from(["pica", "verify", "--stdin", "--json"]).unwrap();
+    let outcome = pica_cli::run(&cli, &mut input, &mut out).unwrap();
+    assert_eq!(outcome, Outcome::Problems);
+    let stdin_json: Value = serde_json::from_slice(&out).unwrap();
+    assert!(
+        stdin_json["summary"]["latex_errors"].as_u64().unwrap() >= 1,
+        "{stdin_json}"
+    );
+    assert_eq!(
+        stdin_json["render_guarantee"]["guaranteed_clean_render"],
+        false
+    );
 }
 
 #[test]
