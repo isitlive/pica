@@ -212,11 +212,6 @@ fn list_inbox_notes_is_deterministic_excludes_bookkeeping_and_extracts_cst_title
     write_file(&inbox.join(".pica-assets/ledger.json"), b"{}");
     write_file(&inbox.join(".pica-meta/device/00.json"), b"{}");
     write_file(&inbox.join(".pica-meta/leak.md"), b"# Must Not Appear\n");
-    write_file(&inbox.join(".pica-comments/device/doc.json"), b"{}");
-    write_file(
-        &inbox.join(".pica-comments/leak.md"),
-        b"# Must Not Appear\n",
-    );
     write_file(&inbox.join(".pica-cache/leak.md"), b"# Must Not Appear\n");
     write_file(&inbox.join(".git/leak.md"), b"# Must Not Appear\n");
     write_file(&inbox.join(".hidden-note.md"), b"# Hidden\n");

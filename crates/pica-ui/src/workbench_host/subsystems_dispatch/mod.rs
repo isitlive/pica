@@ -1,15 +1,11 @@
-//! Media import, problems/review/sync/publish/status/location/comment dispatchers,
+//! Media import, problems/review/sync/publish/status/location dispatchers,
 //! and deferred startup (`on_app_ready`).
 
-mod comments;
 mod location_doc;
 mod media_and_startup;
 mod panels;
 mod status;
 
-pub(crate) use self::comments::{
-    dispatch_comment_action, start_new_comment_from_selection, toggle_comments_inspector,
-};
 pub(crate) use self::location_doc::{
     dispatch_comparison_resolution, dispatch_location_action, format_active_document_with_feedback,
     open_location_siblings_popover,

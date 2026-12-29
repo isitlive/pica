@@ -3,14 +3,6 @@ use super::*;
 use crate::async_slot::EventChannel;
 use pica_workspace::{SaveOutcome, SavePlan, SaveReceipt};
 
-/// Whether a background save was explicitly requested by the user or triggered
-/// automatically in the background (`AfterDelay` / `OnFocusChange`, #540 / #542).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum SaveTrigger {
-    Manual,
-    AutoSave,
-}
-
 #[derive(Clone, Copy)]
 enum SaveCheck {
     LastSaved,
@@ -25,8 +17,6 @@ pub(crate) struct SaveCompletion {
     pub document: DocumentId,
     /// This write was explicitly approved against a compared disk version.
     pub reviewed: bool,
-    /// Origin of the save request (manual confirmation vs silent background autosave).
-    pub trigger: SaveTrigger,
     /// The immutable revision requested by the user.
     pub text: pica_buffer::Rope,
     /// Outcome of `SavePlan::write`.
@@ -36,7 +26,6 @@ pub(crate) struct SaveCompletion {
 pub(crate) struct FinishedSave {
     pub document: DocumentId,
     pub reviewed: bool,
-    pub trigger: SaveTrigger,
     pub text: pica_buffer::Rope,
     pub outcome: Result<SaveOutcome, WorkspaceError>,
 }
@@ -129,12 +118,7 @@ impl SaveFlow {
         workspace: &mut WorkspaceSession,
         document: DocumentId,
     ) -> Result<bool, WorkspaceError> {
-        self.start_with_trigger(
-            workspace,
-            document,
-            SaveCheck::LastSaved,
-            SaveTrigger::Manual,
-        )
+        self.start_with_check(workspace, document, SaveCheck::LastSaved)
     }
 
     /// Starts a non-blocking silent background autosave of `document` (#540 / #542).
@@ -143,12 +127,7 @@ impl SaveFlow {
         workspace: &mut WorkspaceSession,
         document: DocumentId,
     ) -> Result<bool, WorkspaceError> {
-        self.start_with_trigger(
-            workspace,
-            document,
-            SaveCheck::LastSaved,
-            SaveTrigger::AutoSave,
-        )
+        self.start_with_check(workspace, document, SaveCheck::LastSaved)
     }
 
     /// Keep the editor responsive while resolving a comparison against a
@@ -160,7 +139,7 @@ impl SaveFlow {
         reviewed: Option<pica_workspace::RecoveryBase>,
     ) -> Result<bool, WorkspaceError> {
         let check = reviewed.map_or(SaveCheck::LastSaved, SaveCheck::Compared);
-        self.start_with_trigger(workspace, document, check, SaveTrigger::Manual)
+        self.start_with_check(workspace, document, check)
     }
 
     /// Save As to a missing original must never replace a file that reappeared.
@@ -169,15 +148,14 @@ impl SaveFlow {
         workspace: &mut WorkspaceSession,
         document: DocumentId,
     ) -> Result<bool, WorkspaceError> {
-        self.start_with_trigger(workspace, document, SaveCheck::Missing, SaveTrigger::Manual)
+        self.start_with_check(workspace, document, SaveCheck::Missing)
     }
 
-    fn start_with_trigger(
+    fn start_with_check(
         &mut self,
         workspace: &mut WorkspaceSession,
         document: DocumentId,
         check: SaveCheck,
-        trigger: SaveTrigger,
     ) -> Result<bool, WorkspaceError> {
         let plan = if !matches!(check, SaveCheck::LastSaved) {
             workspace.begin_save(document)?
@@ -186,7 +164,7 @@ impl SaveFlow {
         } else {
             return Ok(false);
         };
-        self.submit(workspace, plan, check, trigger)?;
+        self.submit(workspace, plan, check)?;
         Ok(true)
     }
 
@@ -195,7 +173,6 @@ impl SaveFlow {
         workspace: &mut WorkspaceSession,
         plan: SavePlan,
         check: SaveCheck,
-        trigger: SaveTrigger,
     ) -> Result<(), WorkspaceError> {
         let document = plan.document();
         self.in_flight.insert(document);
@@ -222,7 +199,6 @@ impl SaveFlow {
             SaveCompletion {
                 document,
                 reviewed: matches!(check, SaveCheck::Compared(_)),
-                trigger,
                 text,
                 result,
             }
@@ -259,17 +235,15 @@ impl SaveFlow {
         results.push(FinishedSave {
             document: done.document,
             reviewed: done.reviewed,
-            trigger: done.trigger,
             text: done.text,
             outcome,
         });
         if let Some(plan) = queued {
             let text = plan.text().clone();
-            if let Err(error) = self.submit(workspace, plan, SaveCheck::LastSaved, done.trigger) {
+            if let Err(error) = self.submit(workspace, plan, SaveCheck::LastSaved) {
                 results.push(FinishedSave {
                     document: done.document,
                     reviewed: false,
-                    trigger: done.trigger,
                     text,
                     outcome: Err(error),
                 });

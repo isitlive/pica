@@ -345,7 +345,7 @@ fn classify_block(rope: &Rope, tree: &SyntaxTree, idx: usize) -> BlockFamily {
         SyntaxKind::MathBlock => BlockFamily::Math,
         SyntaxKind::Table => BlockFamily::Table,
         SyntaxKind::List | SyntaxKind::ListItem => BlockFamily::List,
-        SyntaxKind::BlockQuote => BlockFamily::QuoteOrCallout,
+        SyntaxKind::BlockQuote | SyntaxKind::Callout => BlockFamily::QuoteOrCallout,
         SyntaxKind::ThematicBreak => BlockFamily::ThematicBreak,
         SyntaxKind::HtmlBlock => BlockFamily::Html,
         SyntaxKind::FencedCodeBlock => {

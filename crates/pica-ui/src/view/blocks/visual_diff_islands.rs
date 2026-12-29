@@ -241,16 +241,25 @@ pub(super) fn render_projected_leaf_diff(
         }
     }
 
-    wrap_leaf_containers(txt, leaf, env.theme, env.sheet)
+    wrap_leaf_containers_slice(txt, &leaf.containers, env.theme, env.sheet)
 }
 
-fn wrap_leaf_containers(
-    mut node: El,
+pub(super) fn wrap_leaf_containers(
+    node: El,
     leaf: &Leaf,
     theme: WorkbenchTheme,
     sheet: &DocumentStyleSheet,
 ) -> El {
-    for container in leaf.containers.iter().rev() {
+    wrap_leaf_containers_slice(node, &leaf.containers, theme, sheet)
+}
+
+pub(super) fn wrap_leaf_containers_slice(
+    mut node: El,
+    containers: &[Container],
+    theme: WorkbenchTheme,
+    sheet: &DocumentStyleSheet,
+) -> El {
+    for container in containers.iter().rev() {
         match container {
             Container::ListItem { marker, first, .. } => {
                 let marker_el = if *first {
@@ -290,16 +299,17 @@ fn wrap_leaf_containers(
             }
             Container::Callout { kind, .. } => {
                 let family = CalloutFamily::from_kind(kind);
-                let (bg, accent) = theme.callout_colors(family);
+                let (accent, bg) = theme.callout_colors(family);
                 node = col()
                     .w_full()
                     .min_w(0.0)
-                    .px(10.0)
-                    .py(6.0)
-                    .gap(3.0)
-                    .radius(4.0)
+                    .px(12.0)
+                    .py(8.0)
+                    .gap(4.0)
+                    .radius(6.0)
                     .fill(bg)
-                    .border_sides([0.0, 0.0, 0.0, 2.5], accent)
+                    .border(1.0, accent.alpha(if theme.dark { 0.28 } else { 0.22 }))
+                    .border_sides([0.0, 0.0, 0.0, 3.0], accent)
                     .child(
                         text(callout_default_title(kind))
                             .font(theme.caption_strong)
@@ -418,6 +428,7 @@ pub(super) fn render_single_visual_block(
             env,
             scope_key,
             rope,
+            tree,
             &leaves,
             counterpart,
             side,
@@ -458,6 +469,7 @@ fn render_visual_prose_block(
     env: &VisualDiffEnv<'_>,
     scope_key: &str,
     rope: &Rope,
+    tree: &SyntaxTree,
     leaves: &[Leaf],
     counterpart: Option<(&Rope, &SyntaxTree, &ParsedReviewBlock)>,
     side: DiffSide,
@@ -471,37 +483,216 @@ fn render_visual_prose_block(
         })
         .unwrap_or_default();
 
-    let mut stack = col().w_full().min_w(0.0).gap(4.0);
+    // Check if the entire block shares one outermost Callout or Quote container so
+    // multi-leaf Callouts (including Callouts with embedded tables or multiple
+    // paragraphs) render inside ONE unified container rather than repeating boxes.
+    let shared_callout = leaves.first().and_then(|first| {
+        if let Some(Container::Callout { kind, range, .. }) = first.containers.first() {
+            let all_match = leaves.iter().all(|l| {
+                matches!(
+                    l.containers.first(),
+                    Some(Container::Callout { kind: k, range: r, .. })
+                        if k == kind && r == range
+                )
+            });
+            all_match.then(|| kind.clone())
+        } else {
+            None
+        }
+    });
+    let shared_quote = shared_callout.is_none()
+        && !leaves.is_empty()
+        && leaves
+            .iter()
+            .all(|l| matches!(l.containers.first(), Some(Container::Quote)));
+    let skip_outer = usize::from(shared_callout.is_some() || shared_quote);
+    let inner_width = if shared_callout.is_some() {
+        (pane_width - 28.0).max(120.0)
+    } else if shared_quote {
+        (pane_width - 14.0).max(120.0)
+    } else {
+        pane_width
+    };
+
+    let mut stack = col().w_full().min_w(0.0).gap(5.0);
     for (idx, leaf) in leaves.iter().enumerate() {
-        let changed = match (counterpart, other_leaves.get(idx)) {
-            (Some((orope, _, _)), Some(other_leaf)) => {
-                let (_, _, _, my_atoms) = project_leaf_atoms(rope, leaf);
-                let (_, _, _, other_atoms) = project_leaf_atoms(orope, other_leaf);
-                let (del, ins) = match side {
-                    DiffSide::Before => diff_inline_atoms(&my_atoms, &other_atoms),
-                    DiffSide::After => diff_inline_atoms(&other_atoms, &my_atoms),
-                    DiffSide::Neutral => (HashSet::new(), HashSet::new()),
-                };
-                Some(if side == DiffSide::Before { del } else { ins })
+        // In a Callout, the first leaf carries the optional custom title after `[!KIND]`;
+        // when empty, omit the redundant blank line below the Callout header.
+        if shared_callout.is_some() && idx == 0 && !matches!(leaf.kind, LeafKind::Table) {
+            let (vis, _, math_mounts, _) = project_leaf_atoms(rope, leaf);
+            if vis.trim().is_empty() && math_mounts.is_empty() {
+                continue;
             }
-            (Some(_), None) | (None, _) if side != DiffSide::Neutral => {
-                let (_, _, _, my_atoms) = project_leaf_atoms(rope, leaf);
-                Some((0..my_atoms.len()).collect())
-            }
-            _ => None,
+        }
+        let leaf_el = if matches!(leaf.kind, LeafKind::Table) {
+            render_embedded_table_leaf(
+                env,
+                &format!("{scope_key}-l{idx}"),
+                rope,
+                tree,
+                leaf,
+                counterpart.and_then(|(orope, otree, _)| {
+                    other_leaves
+                        .get(idx)
+                        .filter(|ol| matches!(ol.kind, LeafKind::Table))
+                        .map(|ol| (orope, otree, ol))
+                }),
+                side,
+                inner_width,
+                style,
+            )
+        } else {
+            let changed = match (counterpart, other_leaves.get(idx)) {
+                (Some((orope, _, _)), Some(other_leaf))
+                    if !matches!(other_leaf.kind, LeafKind::Table) =>
+                {
+                    let (_, _, _, my_atoms) = project_leaf_atoms(rope, leaf);
+                    let (_, _, _, other_atoms) = project_leaf_atoms(orope, other_leaf);
+                    let (del, ins) = match side {
+                        DiffSide::Before => diff_inline_atoms(&my_atoms, &other_atoms),
+                        DiffSide::After => diff_inline_atoms(&other_atoms, &my_atoms),
+                        DiffSide::Neutral => (HashSet::new(), HashSet::new()),
+                    };
+                    Some(if side == DiffSide::Before { del } else { ins })
+                }
+                (Some(_), None) | (None, _) if side != DiffSide::Neutral => {
+                    let (_, _, _, my_atoms) = project_leaf_atoms(rope, leaf);
+                    Some((0..my_atoms.len()).collect())
+                }
+                _ => None,
+            };
+            render_projected_leaf_diff_unwrapped(
+                env,
+                &format!("{scope_key}-l{idx}"),
+                rope,
+                leaf,
+                changed.as_ref(),
+                side,
+                inner_width,
+                style,
+            )
         };
-        stack = stack.child(render_projected_leaf_diff(
+        let remaining_containers = leaf.containers.get(skip_outer..).unwrap_or(&[]);
+        stack = stack.child(wrap_leaf_containers_slice(
+            leaf_el,
+            remaining_containers,
+            env.theme,
+            env.sheet,
+        ));
+    }
+
+    if let Some(kind) = shared_callout {
+        let family = CalloutFamily::from_kind(&kind);
+        let (accent, bg) = env.theme.callout_colors(family);
+        let box_el = col()
+            .key(format!("{scope_key}-callout"))
+            .w_full()
+            .min_w(0.0)
+            .px(12.0)
+            .py(8.0)
+            .gap(5.0)
+            .radius(6.0)
+            .fill(bg)
+            .border(1.0, accent.alpha(if env.theme.dark { 0.28 } else { 0.22 }))
+            .border_sides([0.0, 0.0, 0.0, 3.0], accent)
+            .child(
+                text(callout_default_title(&kind))
+                    .font(env.theme.caption_strong)
+                    .color(accent),
+            )
+            .child(stack);
+        wrap_rich_diff_wash(box_el, side, style)
+    } else if shared_quote {
+        let quote_el = col()
+            .w_full()
+            .min_w(0.0)
+            .pl(10.0)
+            .border_sides([0.0, 0.0, 0.0, 2.0], env.sheet.quote.accent_color)
+            .child(stack);
+        wrap_rich_diff_wash(quote_el, side, style)
+    } else {
+        stack
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(super) fn render_projected_leaf_diff_unwrapped(
+    env: &VisualDiffEnv<'_>,
+    scope_key: &str,
+    rope: &Rope,
+    leaf: &Leaf,
+    changed_atoms: Option<&HashSet<usize>>,
+    side: DiffSide,
+    pane_width: f32,
+    style: EditorialDiffStyle,
+) -> El {
+    if leaf.containers.is_empty() {
+        return render_projected_leaf_diff(
             env,
-            &format!("{scope_key}-l{idx}"),
+            scope_key,
             rope,
             leaf,
-            changed.as_ref(),
+            changed_atoms,
             side,
             pane_width,
             style,
-        ));
+        );
     }
-    stack
+    let mut bare = leaf.clone();
+    bare.containers.clear();
+    render_projected_leaf_diff(
+        env,
+        scope_key,
+        rope,
+        &bare,
+        changed_atoms,
+        side,
+        pane_width,
+        style,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(super) fn render_embedded_table_leaf(
+    env: &VisualDiffEnv<'_>,
+    scope_key: &str,
+    rope: &Rope,
+    tree: &SyntaxTree,
+    leaf: &Leaf,
+    other: Option<(&Rope, &SyntaxTree, &Leaf)>,
+    side: DiffSide,
+    pane_width: f32,
+    style: EditorialDiffStyle,
+) -> El {
+    let Some(tv) = TableView::at(tree, leaf.content_range.start) else {
+        return text(rope.slice(leaf.range.clone()).into_owned())
+            .w_full()
+            .min_w(0.0)
+            .font(env.theme.ui)
+            .color(env.theme.ink)
+            .wrap_anywhere();
+    };
+    let model = TableModel::from_table(rope, tree, &tv, &leaf.runs, Revision::default(), scope_key);
+    let other_model = other.and_then(|(orope, otree, oleaf)| {
+        let otv = TableView::at(otree, oleaf.content_range.start)?;
+        Some(TableModel::from_table(
+            orope,
+            otree,
+            &otv,
+            &oleaf.runs,
+            Revision::default(),
+            "other",
+        ))
+    });
+    render_table_grid(
+        env,
+        scope_key,
+        &model,
+        other_model.as_ref(),
+        side,
+        pane_width,
+        style,
+    )
 }
 
 #[allow(clippy::too_many_arguments)]

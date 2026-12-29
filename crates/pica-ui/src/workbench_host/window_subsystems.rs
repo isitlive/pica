@@ -8,7 +8,6 @@ use super::{
 use crate::agent_inline_review::CollisionUiState;
 use crate::async_slot::{TaskSlot, WakerSlot};
 use crate::bookmarks::BookmarksPopoverState;
-use crate::comments_panel::CommentsPanelState;
 use crate::comparison::ComparisonDialog;
 use crate::definitions::DefinitionPopover;
 use crate::dock::{DockPane, PaneSlotId, PaneTab, ReturnOrigin, WindowDock};
@@ -42,7 +41,7 @@ use crate::sidecar_host::SidecarHost;
 use crate::site_export::SiteExportFlow;
 use crate::site_visibility::SiteVisibilityDialog;
 use crate::spell_host::SpellHost;
-use crate::status_chrome::{FeishuSyncBadge, NotificationCenterHost, TaskCenterHost, ToastHost};
+use crate::status_chrome::{FeishuSyncBadge, ToastHost};
 use crate::sync_panel::SyncPanelState;
 use crate::usage_stats::{DocWordStatsCache, WorkspaceStatsHost};
 use crate::workbench_host::{
@@ -54,7 +53,6 @@ use pica_markdown::{CustomSyntaxRuleSet, GlossaryEntry};
 use pica_publish::Registry as PublishRegistry;
 use pica_settings::{SessionState, Settings, WindowFrame, user_data_dir};
 use pica_workbench::plugins::ids as plugin_ids;
-use pica_workbench::tasks::{TaskKind, TaskToken};
 use pica_workspace::{
     BookmarkRecord, DocumentId, GlossaryRecord, RecoveryEntry, WorkspacePath, WorkspaceSession,
 };
@@ -70,42 +68,12 @@ pub(crate) type GlossaryLoadOutcome = (
     CustomSyntaxRuleSet,
 );
 
-/// Active tab inside the unified resizable bottom workbench dock (`Problems | Agent Review | Activity`).
+/// Active tab inside the unified resizable bottom workbench dock (`Problems | Agent Review`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub(crate) enum BottomDockTab {
     #[default]
     Problems,
     AgentReview,
-    Activity,
-}
-
-/// Filter inside the bottom dock's Activity tab (`All | Alerts | Tasks`).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
-pub(crate) enum ActivityFilter {
-    #[default]
-    All,
-    Alerts,
-    Tasks,
-}
-
-impl ActivityFilter {
-    #[must_use]
-    pub(crate) const fn index(self) -> usize {
-        match self {
-            Self::All => 0,
-            Self::Alerts => 1,
-            Self::Tasks => 2,
-        }
-    }
-
-    #[must_use]
-    pub(crate) const fn from_index(idx: usize) -> Self {
-        match idx {
-            1 => Self::Alerts,
-            2 => Self::Tasks,
-            _ => Self::All,
-        }
-    }
 }
 
 /// Per-window full-parity workbench subsystems owned inside [`crate::state::WindowState`].
@@ -145,8 +113,6 @@ pub(crate) struct WindowSubsystems {
     pub(crate) problems_drawer_open: bool,
     /// Active tab inside the unified bottom workbench dock.
     pub(crate) bottom_dock_tab: BottomDockTab,
-    /// Active filter inside the bottom dock's Activity tab.
-    pub(crate) bottom_dock_activity_filter: ActivityFilter,
     /// Whether the bottom workbench dock is temporarily expanded to tall reading height.
     pub(crate) bottom_dock_expanded: bool,
     /// Content-addressed Backup & Sync sidebar panel (`pica-sync`).
@@ -163,12 +129,8 @@ pub(crate) struct WindowSubsystems {
     pub(crate) site_export: SiteExportFlow,
     /// Feishu / Lark online document sync host & modals.
     pub(crate) feishu: FeishuHostState,
-    /// Unified background task registry & floating popover.
-    pub(crate) tasks: TaskCenterHost,
-    /// Floating toast notification stack (`rune_kit::ToastStack`).
+    /// Floating top-center toast notification stack.
     pub(crate) toasts: ToastHost,
-    /// Persistent Notification Center (`Mod+Shift+N`).
-    pub(crate) notifications: NotificationCenterHost,
     /// Idle & focus-change autosave controller.
     pub(crate) autosave: AutosaveController,
     /// Debounced crash-recovery draft writer.
@@ -197,8 +159,6 @@ pub(crate) struct WindowSubsystems {
     pub(crate) last_media_sync_at: Option<f64>,
     /// Non-blocking background workspace corpus, media, and disk-size scanner.
     pub(crate) workspace_stats: WorkspaceStatsHost,
-    /// True once the user explicitly dismissed the scattered-media consolidation suggestion banner.
-    pub(crate) scattered_media_banner_dismissed: bool,
     /// Cached workspace + global glossary entries loaded from `.pica-glossary/` & `.pica-glossary.md`.
     pub(crate) workspace_glossary: Vec<GlossaryEntry>,
     /// Cached workspace-local custom syntax rules parsed from `.pica-syntax.toml`.
@@ -260,16 +220,12 @@ pub(crate) struct WindowSubsystems {
     pub(crate) staged_open: StagedOpenHost,
     /// Navigation intent belonging to the current interactive open only.
     pub(in crate::workbench_host) pending_open: Option<pending_open::PendingOpen>,
-    /// Per-generation Task Center tokens for queued staged opens (e.g. session restore).
-    pub(crate) staged_open_tokens: BTreeMap<u64, TaskToken>,
     /// Pending session-restore view states keyed by [`StagedOpenHost`] generation;
     /// applied strictly after the matching document finishes attaching.
     pub(crate) pending_tab_restores: BTreeMap<u64, PendingTabRestore>,
     /// Monotonic counter bumped on explicit user tab/pane switches so late-finishing
     /// async session restores never hijack focus after user navigation.
     pub(crate) restore_nav_gen: u64,
-    /// Live cancellable Task Center tokens keyed by subsystem [`TaskKind`].
-    pub(crate) tracked_tasks: Vec<(TaskKind, TaskToken)>,
     /// Non-Markdown file passed on the CLI to open once the app is ready.
     pub(crate) pending_initial_file: Option<String>,
     /// Active Save / Don't Save / Cancel modal prompt.
@@ -321,8 +277,6 @@ pub(crate) struct WindowSubsystems {
     pub(crate) glossary_slot: TaskSlot<GlossaryLoadOutcome>,
     /// Per-window workspace sidecar coordinator (disabled outside `Workspace` mode).
     pub(crate) sidecar: SidecarHost,
-    /// Per-window UI state for the W3C Comments right-dock sidebar.
-    pub(crate) comments_panel: CommentsPanelState,
     /// Transient live width preview while dragging a table column divider `(table_key, col_idx, width_pt)`.
     pub(crate) table_resize_preview: Option<(String, usize, f32)>,
     /// Dormant-first external `rune-psychoscript` plugin runtime (`0` VMs at startup).
@@ -463,7 +417,6 @@ impl WindowSubsystems {
             artifacts,
             problems_drawer_open: false,
             bottom_dock_tab: BottomDockTab::Problems,
-            bottom_dock_activity_filter: ActivityFilter::All,
             bottom_dock_expanded: false,
             sync_panel,
             publish_sidebar,
@@ -472,9 +425,7 @@ impl WindowSubsystems {
             site_visibility: SiteVisibilityDialog::new(),
             site_export: SiteExportFlow::new(),
             feishu,
-            tasks: TaskCenterHost::new(),
             toasts: ToastHost::new(),
-            notifications: NotificationCenterHost::new(),
             autosave: AutosaveController::default(),
             recovery,
             session_persistence,
@@ -493,7 +444,6 @@ impl WindowSubsystems {
             doc_word_stats: DocWordStatsCache::default(),
             last_media_sync_at: None,
             workspace_stats: WorkspaceStatsHost::new(root.clone()),
-            scattered_media_banner_dismissed: !is_workspace,
             workspace_glossary: initial_glossary_entries,
             workspace_glossary_records: initial_glossary_records,
             glossary_epoch: 1,
@@ -532,10 +482,8 @@ impl WindowSubsystems {
             startup_ready_done: isolated,
             staged_open: StagedOpenHost::new(),
             pending_open: None,
-            staged_open_tokens: BTreeMap::new(),
             pending_tab_restores: BTreeMap::new(),
             restore_nav_gen: 0,
-            tracked_tasks: Vec::new(),
             last_clock_secs: 0.0,
             pending_initial_file: None,
             unsaved_prompt: None,
@@ -567,7 +515,6 @@ impl WindowSubsystems {
             glossary_slot: TaskSlot::with_waker(waker_slot.clone()),
             waker_slot,
             sidecar,
-            comments_panel: CommentsPanelState::default(),
             table_resize_preview: None,
             external_plugins,
             plugin_approval_modal: None,
@@ -720,9 +667,6 @@ impl WindowSubsystems {
         workspace: &mut LiveWorkspace,
         isolated: bool,
     ) {
-        for &plugin_id in &transition.disabled {
-            self.tasks.retire_plugin(plugin_id);
-        }
         if transition.is_disabled(plugin_ids::SITE_PUBLISHING) {
             self.site_export.retire();
             self.site_visibility.close();
@@ -764,7 +708,6 @@ pub(crate) enum ActivePopover {
     Bookmarks(BookmarksPopoverState),
     ImageProps(Box<crate::image_popover::ImagePropsPopover>),
     Stats,
-    ActivityCenter,
     AgentCenter {
         /// When true, anchor above the in-editor review pill; otherwise above the status bar Agent pill.
         anchor_review_bar: bool,
@@ -927,10 +870,6 @@ impl WindowSubsystems {
             Some(ActivePopover::ProjectionMenu { doc_id, pane_slot }) => Some((doc_id, pane_slot)),
             _ => None,
         }
-    }
-
-    pub(crate) fn activity_center_open(&self) -> bool {
-        matches!(self.active_popover, Some(ActivePopover::ActivityCenter))
     }
 
     pub(crate) fn agent_center_open(&self) -> bool {

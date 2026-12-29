@@ -213,28 +213,6 @@ fn real_window_ime_and_unknown_keys_cannot_edit_another_window() {
 }
 
 #[test]
-fn native_palette_opens_and_routes_commands_per_window() {
-    let (_temp, state) = workspace();
-    let mut runtime = runtime(state);
-    let key = open_second(&mut runtime);
-    runtime.with_window(&key, |window| {
-        window.click(COMMANDS_KEY);
-        window.frame(1.0 / 60.0);
-        assert!(
-            window
-                .state
-                .view(Some(&key))
-                .unwrap()
-                .window
-                .palette
-                .is_open(),
-            "the button opens only the emitting window's palette"
-        );
-        assert!(!window.state.windows[MAIN_WINDOW_KEY].palette.is_open());
-    });
-}
-
-#[test]
 fn primary_close_checks_dirty_secondary_windows() {
     let (_temp, state) = workspace();
     let mut runtime = runtime(state);
@@ -262,9 +240,9 @@ fn primary_close_checks_dirty_secondary_windows() {
             .unwrap()
             .window
             .sub
-            .notifications
-            .prominent()
-            .map(pica_workbench::NoticeEntry::summary),
+            .toasts
+            .latest()
+            .map(|t| t.title.as_str()),
         Some("Save unsaved changes in second.md before closing this window.")
     );
     assert_eq!(runtime.request_quit(QuitReason::User), QuitResponse::Defer);
@@ -321,8 +299,8 @@ fn close_checks_inactive_dirty_tabs_and_detaches_only_the_closed_window() {
             .unwrap()
             .window
             .sub
-            .notifications
-            .prominent()
+            .toasts
+            .latest()
             .is_some()
     );
     assert_eq!(runtime.request_quit(QuitReason::User), QuitResponse::Defer);
@@ -333,12 +311,6 @@ fn close_checks_inactive_dirty_tabs_and_detaches_only_the_closed_window() {
         .route(&key, |window| window.save_active())
         .unwrap()
         .unwrap();
-    let view = runtime.state.view(Some(&key)).unwrap();
-    assert!(view.window.sub.notifications.is_empty());
-    assert_eq!(
-        view.window.sub.toasts.latest().map(|t| t.title.as_str()),
-        Some(crate::i18n::tr("save_state.saved").as_str())
-    );
     assert!(runtime.request_close_window(&key));
     assert!(!runtime.state.windows.contains_key(&key));
     assert!(runtime.state.workspace.document(first).is_some());

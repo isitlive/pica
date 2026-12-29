@@ -107,8 +107,10 @@ pub(crate) enum FeishuHostAction {
     },
     /// Ephemeral user-facing toast message.
     Toast(String),
-    /// Persistent workbench notice (for example skipped media warnings).
+    /// User-facing warning notice (for example skipped media warnings).
     Notice(String),
+    /// User-facing error surfaced from a failed Feishu operation.
+    Error(String),
 }
 
 // ---------------------------------------------------------------------------

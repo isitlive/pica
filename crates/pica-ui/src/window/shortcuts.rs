@@ -2,9 +2,7 @@
 
 use rune::{Key, KeyEvent, Tx};
 
-use crate::commands::CommandEffect;
 use crate::state::{WindowHost as _, WindowState, WorkbenchRead as _, WorkbenchState};
-use crate::workbench_host::dispatch_command_effect;
 
 fn push_overlay_origin(w: &mut WindowState, key: String) {
     if w.overlay_return_focus.last().map(String::as_str) == Some(key.as_str()) {
@@ -17,17 +15,14 @@ fn push_overlay_origin(w: &mut WindowState, key: String) {
 }
 
 /// Records which primary input surface currently owns focus before mounting a
-/// transient overlay (Command Palette, Quick Open, Find, Export, History, etc.)
+/// transient overlay (Quick Open, Find, Export, History, etc.)
 /// so canceling the overlay returns focus to the triggering control (#542).
 pub(crate) fn capture_overlay_origin(w: &mut WindowState, tx: &Tx) {
     if w.pointer_pressing || w.pointer_drag_scroll.is_some() {
         w.clear_pointer_gesture();
     }
     if let Some(focused) = tx.focused()
-        && !matches!(
-            focused,
-            k if k == crate::commands::QUERY_KEY || k == crate::quick_open::QUICK_OPEN_QUERY_KEY
-        )
+        && focused != crate::quick_open::QUICK_OPEN_QUERY_KEY
     {
         push_overlay_origin(w, focused.to_owned());
         return;
@@ -38,11 +33,6 @@ pub(crate) fn capture_overlay_origin(w: &mut WindowState, tx: &Tx) {
         Some(crate::workspace_search::SEARCH_FIELD_KEY.to_owned())
     } else if w.find.is_open() {
         Some(crate::find::QUERY_KEY.to_owned())
-    } else if w.outline_inspector_open
-        && w.right_inspector_tab == crate::state::RightInspectorTab::Comments
-        && w.sub.comments_panel.composer_open
-    {
-        Some(crate::comments_panel::COMMENTS_COMPOSER_INPUT_KEY.to_owned())
     } else if w.sub.active_surface == crate::workbench_host::ActiveSurface::FolderBrowser {
         Some(crate::folders::FOLDER_BROWSER_KEY.to_owned())
     } else if let crate::workbench_host::ActiveSurface::Pdf(path) = &w.sub.active_surface {
@@ -85,16 +75,6 @@ pub(crate) fn restore_surface_focus(w: &mut WindowState, tx: &mut Tx) {
             }
             k if k == crate::find::QUERY_KEY || k == crate::find::REPLACEMENT_KEY => {
                 w.find.is_open()
-            }
-            "comments-reply-input" => {
-                w.outline_inspector_open
-                    && w.right_inspector_tab == crate::state::RightInspectorTab::Comments
-                    && w.sub.comments_panel.replying_thread.is_some()
-            }
-            k if k == crate::comments_panel::COMMENTS_COMPOSER_INPUT_KEY => {
-                w.outline_inspector_open
-                    && w.right_inspector_tab == crate::state::RightInspectorTab::Comments
-                    && w.sub.comments_panel.composer_open
             }
             k if k == crate::folders::FOLDER_BROWSER_KEY => {
                 surface == crate::workbench_host::ActiveSurface::FolderBrowser
@@ -156,20 +136,6 @@ pub(crate) fn restore_surface_focus(w: &mut WindowState, tx: &mut Tx) {
     }
 }
 
-pub(crate) fn open_command_palette(state: &mut WorkbenchState, key: &str, tx: &mut Tx) {
-    let palette = crate::workbench_chrome::actions::available_commands(state, key);
-    state.with_window_ctx(key, |ctx| {
-        let already_open = ctx.window.palette.is_open() || ctx.window.sub.quick_open.is_open();
-        ctx.prepare_modal_mount(
-            crate::ui_layers::ActiveModalLayer::CommandPalette,
-            already_open,
-            Some(tx),
-        );
-        ctx.window.palette = palette;
-        tx.focus_when_shown(crate::commands::QUERY_KEY, false);
-    });
-}
-
 /// Routes keyboard events to overlays in strict reverse visual z-order via the
 /// single-source `G2` state-graph runtime (`#553`, `#563`).
 ///
@@ -199,8 +165,8 @@ pub(super) fn overlay_key(
         let w = state.windows.get(key)?;
         let overlays = w.overlay_set(github_owns);
         let quick = overlays.is_active(OverlayKind::QuickOpen);
-        let palette_shortcut = if quick || overlays.is_active(OverlayKind::CommandPalette) {
-            classify_palette_shortcut(event, quick)
+        let palette_shortcut = if quick {
+            classify_quick_open_shortcut(event)
         } else {
             OverlayPaletteShortcut::None
         };
@@ -263,14 +229,6 @@ pub(super) fn overlay_key(
             }
             Some(true)
         }
-        OverlayKeyResolution::SwitchQuickOpenToPalette => {
-            open_command_palette(state, key, tx);
-            Some(true)
-        }
-        OverlayKeyResolution::SwitchPaletteToQuickOpen => {
-            dispatch_command_effect(state, key, CommandEffect::QuickOpen, tx);
-            Some(true)
-        }
         OverlayKeyResolution::CloseOverlay {
             kind,
             restore_focus,
@@ -299,10 +257,7 @@ pub(super) fn overlay_key(
     }
 }
 
-fn classify_palette_shortcut(
-    event: &KeyEvent,
-    quick: bool,
-) -> crate::ui_layers::OverlayPaletteShortcut {
+fn classify_quick_open_shortcut(event: &KeyEvent) -> crate::ui_layers::OverlayPaletteShortcut {
     use crate::ui_layers::OverlayPaletteShortcut;
     let primary = if cfg!(any(target_os = "macos", target_os = "ios")) {
         event.mods.cmd
@@ -315,22 +270,11 @@ fn classify_palette_shortcut(
         _ => None,
     };
     let plain_mod = primary && !event.mods.alt && !event.mods.shift;
-    let shift_mod = primary && !event.mods.alt && event.mods.shift;
     if event.key == Key::Escape
-        || plain_mod && (command == Some('w') || !quick && command == Some('k'))
-        || cfg!(any(target_os = "macos", target_os = "ios"))
-            && plain_mod
-            && quick
-            && command == Some('p')
-        || shift_mod && !quick && command == Some('p')
+        || plain_mod && command == Some('w')
+        || cfg!(any(target_os = "macos", target_os = "ios")) && plain_mod && command == Some('p')
     {
         OverlayPaletteShortcut::Dismiss
-    } else if (plain_mod && quick && command == Some('k'))
-        || (shift_mod && quick && command == Some('p'))
-    {
-        OverlayPaletteShortcut::SwitchToPalette
-    } else if plain_mod && !quick && command == Some('p') {
-        OverlayPaletteShortcut::SwitchToQuickOpen
     } else {
         OverlayPaletteShortcut::None
     }
@@ -346,7 +290,6 @@ fn dismiss_overlay_kind(w: &mut WindowState, kind: crate::ui_layers::OverlayKind
         | OverlayKind::BookmarksPopover
         | OverlayKind::ImagePropsPopover
         | OverlayKind::StatsPopover
-        | OverlayKind::ActivityCenter
         | OverlayKind::AgentCenter
         | OverlayKind::DefinitionPopover
         | OverlayKind::QuickFixPopover
@@ -381,17 +324,11 @@ fn dismiss_overlay_kind(w: &mut WindowState, kind: crate::ui_layers::OverlayKind
         OverlayKind::RichBlockEditor => {
             w.sub.rich_editor.cancel();
         }
-        OverlayKind::AgentDraft => {
-            w.agent_draft = None;
-        }
         OverlayKind::ExportDrawer => {
             w.sub.export_panel.close();
         }
         OverlayKind::QuickOpen => {
             w.sub.quick_open.close();
-        }
-        OverlayKind::CommandPalette => {
-            w.palette.close();
         }
         OverlayKind::FileMenu => {
             w.file_menu_open = false;
@@ -511,8 +448,8 @@ pub(crate) fn action_available(state: &WorkbenchState, key: &str, action: &str) 
         });
     }
     let command = match action {
-        actions::SHOW_COMMAND_PALETTE_ID => return true,
         actions::OPEN_SETTINGS_ID => CommandId::Settings,
+        actions::QUICK_NOTE_ID => CommandId::QuickNote,
         actions::GITHUB_SIGN_OUT_ID => CommandId::GitHubSignIn,
         actions::TOGGLE_PROJECTION_ID => CommandId::LiveProjection,
         actions::WORKSPACE_SEARCH_ID => CommandId::WorkspaceSearch,

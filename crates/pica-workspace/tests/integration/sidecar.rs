@@ -1,5 +1,5 @@
 //! Integration tests for the zero-intrusion, fingerprint-guarded workspace
-//! sidecar engine (`.pica-meta/` + `.pica-comments/`).
+//! sidecar engine (`.pica-meta/`).
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
@@ -7,11 +7,10 @@ use std::fs;
 
 use pica_editor::FindOptions;
 use pica_workspace::{
-    AnchorMatch, BlockPresentation, CellMerge, CommentStatus, FoldBlockKind, NewCommentInput,
-    NewReplyInput, SearchQuery, SidecarError, SidecarStore, SidecarWorkspaceMode,
-    TablePresentation, TextQuoteSelector, WorkspaceConfig, WorkspaceSession,
-    clean_orphaned_sidecars, compute_document_fingerprints, scan_orphaned_sidecars,
-    shard_file_name,
+    AnchorMatch, BlockPresentation, CellMerge, FoldBlockKind, SearchQuery, SidecarError,
+    SidecarStore, SidecarWorkspaceMode, TablePresentation, TextQuoteSelector, WorkspaceConfig,
+    WorkspaceSession, clean_orphaned_sidecars, compute_document_fingerprints, relocate_selector,
+    scan_orphaned_sidecars, shard_file_name,
 };
 use sha2::{Digest, Sha256};
 
@@ -22,28 +21,6 @@ fn sha256_bytes(bytes: &[u8]) -> String {
         let _ = write!(&mut hex, "{b:02x}");
     }
     hex
-}
-
-fn new_comment(doc: &str, quote: &str, id: Option<&str>, body: &str) -> NewCommentInput {
-    let start = doc.find(quote).expect("quote present");
-    let selector = TextQuoteSelector::from_range(doc, start..start + quote.len(), None)
-        .expect("valid selector");
-    NewCommentInput {
-        id: id.map(str::to_owned),
-        selector,
-        author: "Alice".into(),
-        agent: None,
-        body: body.to_owned(),
-    }
-}
-
-fn new_reply(id: Option<&str>, author: &str, agent: Option<&str>, body: &str) -> NewReplyInput {
-    NewReplyInput {
-        id: id.map(str::to_owned),
-        author: author.to_owned(),
-        agent: agent.map(str::to_owned),
-        body: body.to_owned(),
-    }
 }
 
 fn tbl(widths: &[Option<f32>], nowrap: &[bool], merges: Vec<CellMerge>) -> TablePresentation {
@@ -112,19 +89,6 @@ fn sidecar_writes_never_mutate_markdown_sha256_bytes() {
             .expect("set block");
     }
 
-    let target = "绝不修改 Markdown 正文中的任何字节";
-    let start = original.find(target).expect("quote start");
-    let mut input = new_comment(original, target, None, "确认 C-1..C-4 逐字节无损契约。");
-    input.agent = Some("pica-reviewer".into());
-    let thread = store.add_comment(doc_rel, input).expect("add comment");
-    let reply = new_reply(None, "Bob", None, "已核对 SHA-256 校验通过。");
-    store
-        .reply_comment(doc_rel, &thread.id, reply)
-        .expect("reply");
-    store
-        .set_comment_status(doc_rel, &thread.id, CommentStatus::Resolved)
-        .expect("resolve");
-
     let after_bytes = fs::read(&doc_abs).expect("read after");
     assert_eq!(before_bytes, after_bytes);
     assert_eq!(before_hash, sha256_bytes(&after_bytes));
@@ -135,15 +99,6 @@ fn sidecar_writes_never_mutate_markdown_sha256_bytes() {
     assert_eq!(resolved.presentation.tables.len(), 1);
     assert_eq!(resolved.presentation.blocks.len(), 4);
     assert!(!resolved.presentation.has_stale_keys());
-    assert_eq!(resolved.comments.len(), 1);
-    assert_eq!(resolved.comments[0].thread.status, CommentStatus::Resolved);
-    assert_eq!(resolved.comments[0].thread.replies.len(), 1);
-    assert_eq!(
-        resolved.comments[0].anchor,
-        AnchorMatch::Exact {
-            range: start..start + target.len()
-        }
-    );
 
     let shard = root
         .join(".pica-meta/dev-mac")
@@ -152,7 +107,7 @@ fn sidecar_writes_never_mutate_markdown_sha256_bytes() {
 }
 
 #[test]
-fn external_edits_relocate_comments_and_safely_fallback_altered_tables() {
+fn external_edits_relocate_selectors_and_safely_fallback_altered_tables() {
     let tmp = tempfile::tempdir().expect("tempdir");
     let root = tmp.path();
     let doc_rel = "spec.md";
@@ -198,32 +153,18 @@ fn external_edits_relocate_comments_and_safely_fallback_altered_tables() {
         .set_block_presentation(doc_rel, code_key.clone(), blk(false, true))
         .expect("set code");
 
-    let t_exact = store
-        .add_comment(
-            doc_rel,
-            new_comment(v1, "exact anchor phrase", Some("t-exact"), "Keep"),
-        )
-        .expect("add exact")
-        .id;
-    let t_fuzzy = store
-        .add_comment(
-            doc_rel,
-            new_comment(v1, "the quick brown fox", Some("t-fuzzy"), "Fuzzy"),
-        )
-        .expect("add fuzzy")
-        .id;
-    let t_orphan = store
-        .add_comment(
-            doc_rel,
-            new_comment(
-                v1,
-                "removed entirely later",
-                Some("t-orphan"),
-                "Preserve discussion",
-            ),
-        )
-        .expect("add orphan")
-        .id;
+    let sel_exact = {
+        let s = v1.find("exact anchor phrase").unwrap();
+        TextQuoteSelector::from_range(v1, s..s + "exact anchor phrase".len(), None).unwrap()
+    };
+    let sel_fuzzy = {
+        let s = v1.find("the quick brown fox").unwrap();
+        TextQuoteSelector::from_range(v1, s..s + "the quick brown fox".len(), None).unwrap()
+    };
+    let sel_orphan = {
+        let s = v1.find("removed entirely later").unwrap();
+        TextQuoteSelector::from_range(v1, s..s + "removed entirely later".len(), None).unwrap()
+    };
 
     // External editor shifts offsets, tweaks "brown" -> "silver", deletes para 3,
     // alters Table 0 structure (new column + renamed header), keeps Table 1 & code.
@@ -259,27 +200,18 @@ fn external_edits_relocate_comments_and_safely_fallback_altered_tables() {
         code_key
     );
 
-    let by_id = |id: &str| {
-        resolved
-            .comments
-            .iter()
-            .find(|c| c.thread.id == id)
-            .expect("comment present")
-    };
-    match &by_id(&t_exact).anchor {
-        AnchorMatch::Exact { range } => assert_eq!(&v2[range.clone()], "exact anchor phrase"),
+    match relocate_selector(v2, &sel_exact) {
+        AnchorMatch::Exact { range } => assert_eq!(&v2[range], "exact anchor phrase"),
         other => panic!("expected Exact, got {other:?}"),
     }
-    match &by_id(&t_fuzzy).anchor {
+    match relocate_selector(v2, &sel_fuzzy) {
         AnchorMatch::Fuzzy { range, score } => {
-            assert_eq!(&v2[range.clone()], "the quick silver fox");
-            assert!(*score >= 0.58);
+            assert_eq!(&v2[range], "the quick silver fox");
+            assert!(score >= 0.58);
         }
         other => panic!("expected Fuzzy, got {other:?}"),
     }
-    let orphan_hit = by_id(&t_orphan);
-    assert_eq!(orphan_hit.anchor, AnchorMatch::Orphaned);
-    assert_eq!(orphan_hit.thread.body, "Preserve discussion");
+    assert_eq!(relocate_selector(v2, &sel_orphan), AnchorMatch::Orphaned);
 
     let prune = store
         .prune_stale_presentation(doc_rel, v2)
@@ -314,50 +246,19 @@ fn multi_device_concurrent_writes_converge_deterministically() {
     dev_a
         .set_table_presentation(doc_rel, table_key.clone(), t_init)
         .expect("a set table");
-    let shared_id = dev_a
-        .add_comment(
-            doc_rel,
-            new_comment(doc, "Task", Some("thread-shared"), "Initial"),
-        )
-        .expect("a add shared")
-        .id;
-    let doomed_id = dev_a
-        .add_comment(
-            doc_rel,
-            new_comment(doc, "Task", Some("thread-doomed"), "Tombstone"),
-        )
-        .expect("a add doomed")
-        .id;
 
     // Concurrent updates across separate <device-id> directories.
     dev_a
         .set_block_presentation(doc_rel, fold_key.clone(), blk(true, true))
         .expect("a set fold");
-    dev_a
-        .reply_comment(
-            doc_rel,
-            &shared_id,
-            new_reply(Some("rep-a"), "Alice", None, "From alpha"),
-        )
-        .expect("a reply");
 
     let t_beta = tbl(&[Some(220.0), Some(180.0)], &[true, false], Vec::new());
     dev_b
         .set_table_presentation(doc_rel, table_key.clone(), t_beta)
         .expect("b set table");
-    let rep_b = new_reply(Some("rep-b"), "Bob", Some("agent-b"), "From beta");
-    dev_b
-        .reply_comment(doc_rel, &shared_id, rep_b)
-        .expect("b reply");
-    dev_b
-        .set_comment_status(doc_rel, &shared_id, CommentStatus::Resolved)
-        .expect("b resolve");
-    dev_b.delete_comment(doc_rel, &doomed_id).expect("b delete");
 
     assert!(root.join(".pica-meta/device-alpha").is_dir());
     assert!(root.join(".pica-meta/device-beta").is_dir());
-    assert!(root.join(".pica-comments/device-alpha").is_dir());
-    assert!(root.join(".pica-comments/device-beta").is_dir());
 
     let view_a = dev_a
         .resolve_document_sidecar(doc_rel, doc)
@@ -385,20 +286,6 @@ fn multi_device_concurrent_writes_converge_deterministically() {
             .folded,
         Some(true)
     );
-    assert_eq!(view_a.comments.len(), 1);
-    let merged = &view_a.comments[0].thread;
-    assert_eq!(merged.id, "thread-shared");
-    assert_eq!(merged.status, CommentStatus::Resolved);
-    let reply_ids: Vec<&str> = merged.replies.iter().map(|r| r.id.as_str()).collect();
-    assert_eq!(reply_ids.len(), 2);
-    assert!(reply_ids.contains(&"rep-a") && reply_ids.contains(&"rep-b"));
-
-    let all = dev_a.list_comments_including_deleted(doc_rel).expect("all");
-    assert_eq!(all.len(), 2);
-    assert!(
-        all.iter()
-            .any(|t| t.id == "thread-doomed" && t.is_deleted())
-    );
 }
 
 #[test]
@@ -422,7 +309,6 @@ fn single_file_mode_and_outside_paths_never_create_sidecar_dirs() {
         Err(SidecarError::SingleFileModeDisallowed)
     ));
     assert!(!host_dir.join(".pica-meta").exists());
-    assert!(!host_dir.join(".pica-comments").exists());
 
     let ws = tmp.path().join("workspace");
     fs::create_dir_all(&ws).expect("mkdir ws");
@@ -436,7 +322,6 @@ fn single_file_mode_and_outside_paths_never_create_sidecar_dirs() {
         Err(SidecarError::PathOutsideWorkspace { .. })
     ));
     assert!(!ws.join(".pica-meta").exists());
-    assert!(!ws.join(".pica-comments").exists());
 }
 
 #[test]
@@ -446,8 +331,6 @@ fn sidecar_dirs_are_hidden_from_tree_search_and_folder_browser() {
     fs::write(root.join("note.md"), "# Visible Note\n\nneedle_token\n").expect("write note");
     fs::create_dir_all(root.join(".pica-meta/dev-a")).expect("mkdir meta");
     fs::write(root.join(".pica-meta/dev-a/fake.md"), "needle_token\n").expect("fake meta");
-    fs::create_dir_all(root.join(".pica-comments/dev-a")).expect("mkdir comments");
-    fs::write(root.join(".pica-comments/dev-a/fake.md"), "needle_token\n").expect("fake cmt");
 
     let cfg = WorkspaceConfig {
         show_hidden: true,
@@ -460,16 +343,18 @@ fn sidecar_dirs_are_hidden_from_tree_search_and_folder_browser() {
     assert_eq!(md_files.len(), 1);
     assert_eq!(md_files[0].as_str(), "note.md");
     assert!(
-        session.listed_files().expect("listed").iter().all(|p| {
-            !p.as_str().contains(".pica-meta") && !p.as_str().contains(".pica-comments")
-        })
+        session
+            .listed_files()
+            .expect("listed")
+            .iter()
+            .all(|p| !p.as_str().contains(".pica-meta"))
     );
     assert!(
         session
             .list_dir(None)
             .expect("root")
             .iter()
-            .all(|e| { e.name != ".pica-meta" && e.name != ".pica-comments" })
+            .all(|e| e.name != ".pica-meta")
     );
     let lister = session.file_lister();
     let rules = lister.folder_view_rules(true);
@@ -478,7 +363,7 @@ fn sidecar_dirs_are_hidden_from_tree_search_and_folder_browser() {
             .folder_for_browser(None, &rules)
             .expect("browser")
             .iter()
-            .all(|e| { e.name != ".pica-meta" && e.name != ".pica-comments" })
+            .all(|e| e.name != ".pica-meta")
     );
     let query = SearchQuery {
         pattern: "needle_token".into(),
@@ -502,50 +387,35 @@ fn orphaned_sidecar_cleanup_supports_dry_run_and_apply_preserving_live_docs() {
     let mut dev_a = SidecarStore::open(root, "dev-a").expect("dev-a");
     let mut dev_b = SidecarStore::open(root, "dev-b").expect("dev-b");
     let overlay = blk(true, true);
-    let seed = |store: &mut SidecarStore, doc: &str, text: &str, quote: &str| {
+    let seed = |store: &mut SidecarStore, doc: &str| {
         store
             .set_block_presentation(doc, "fold:fenced_code:abc#0", overlay.clone())
             .expect("set block");
-        store
-            .add_comment(doc, new_comment(text, quote, None, "Note"))
-            .expect("add comment");
     };
-    seed(&mut dev_a, "keep.md", keep_md, "Live content");
-    seed(&mut dev_a, "stale.md", stale_md, "Soon deleted");
-    seed(&mut dev_b, "stale.md", stale_md, "Soon deleted");
+    seed(&mut dev_a, "keep.md");
+    seed(&mut dev_a, "stale.md");
+    seed(&mut dev_b, "stale.md");
 
     fs::remove_file(root.join("stale.md")).expect("remove stale.md");
 
     let plan = scan_orphaned_sidecars(root).expect("scan plan");
     assert!(!plan.is_empty());
     assert_eq!(plan.orphaned_meta_docs, vec!["stale.md"]);
-    assert_eq!(plan.orphaned_comment_docs, vec!["stale.md"]);
     assert_eq!(plan.orphaned_meta_entries, 2);
-    assert_eq!(plan.orphaned_comment_files, 2);
 
-    let stale_a = dev_a.comments_file_path("stale.md").expect("path a");
-    let stale_b = dev_b.comments_file_path("stale.md").expect("path b");
     let dry = clean_orphaned_sidecars(root, true).expect("dry run");
-    assert!(dry.dry_run && dry.removed_meta_entries == 2 && dry.removed_comment_files == 2);
-    assert!(stale_a.is_file() && stale_b.is_file());
+    assert!(dry.dry_run && dry.removed_meta_entries == 2);
 
     let report = clean_orphaned_sidecars(root, false).expect("apply clean");
     assert!(!report.dry_run && report.warnings.is_empty());
     assert_eq!(report.removed_meta_docs, vec!["stale.md"]);
-    assert_eq!(report.removed_comment_docs, vec!["stale.md"]);
     assert_eq!(report.removed_meta_entries, 2);
-    assert_eq!(report.removed_comment_files, 2);
-    assert!(!stale_a.exists() && !stale_b.exists());
 
     assert_eq!(
         dev_a
             .get_block_presentation("keep.md", "fold:fenced_code:abc#0")
             .expect("keep"),
         Some(overlay)
-    );
-    assert_eq!(
-        dev_a.list_comments("keep.md").expect("keep comments").len(),
-        1
     );
     assert!(scan_orphaned_sidecars(root).expect("scan after").is_empty());
 }

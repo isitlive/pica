@@ -97,33 +97,6 @@ fn preview_replacement_activates_the_requested_file_and_preserves_modified_tabs(
 }
 
 #[test]
-fn switching_preview_preserves_unsent_comments_even_from_a_background_tab() {
-    let mut rt = TestWorkbench::new()
-        .unwatched()
-        .with_file("first.md", "First")
-        .with_file("second.md", "Second")
-        .with_file("keep.md", "Keep")
-        .open_markdown("keep.md")
-        .live()
-        .boot_strict((1250., 720.), false);
-    open(&mut rt, "first.md", true);
-    let first = rt.active_doc();
-    rt.select_range(0..5);
-    rt.click_settle("selection-comment");
-    rt.press_key(rune::Key::Text("请再检查这里".into()));
-    open(&mut rt, "keep.md", false);
-    open(&mut rt, "second.md", true);
-    let pane = rt.main_win().sub.dock.active().unwrap();
-    assert!(pane.contains(&PaneTab::Document(first)));
-    assert!(!pane.is_preview(&PaneTab::Document(first)));
-    open(&mut rt, "first.md", false);
-    let panel = &rt.main_win().sub.comments_panel;
-    assert_eq!(panel.composer_body.text, "请再检查这里");
-    assert_eq!(panel.composer_anchor.as_ref().unwrap().doc_id, first);
-    assert_eq!(rt.active_text(), "First");
-}
-
-#[test]
 fn replacement_detaches_only_the_preview_pane_even_when_it_owned_the_first_caret() {
     use crate::commands::CommandEffect;
     let mut rt = TestWorkbench::new()

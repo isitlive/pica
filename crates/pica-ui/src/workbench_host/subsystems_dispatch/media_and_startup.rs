@@ -544,10 +544,9 @@ pub(crate) fn on_app_ready(state: &mut WorkbenchState, tx: &mut Tx) {
             .recovery
             .take_startup_notice_pending(ctx.workspace.root())
         {
-            ctx.window.sub.notifications.show_global(
-                pica_workbench::NoticeKind::Recovery,
-                pica_workbench::NoticeSeverity::Warning,
-                crate::i18n::tr("status.notice_kind_recovery"),
+            ctx.app.record_runtime_error(
+                pica_workbench::RuntimeErrorSeverity::Warning,
+                "recovery",
                 crate::i18n::tr("shell.recovery_notice"),
             );
         }

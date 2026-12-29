@@ -23,6 +23,17 @@ pub(crate) fn open_recent_path(
 ) {
     if !target.exists() {
         let msg = crate::i18n::tr_fmt!("documents.cannot_open", path => target.display(), error => crate::i18n::tr("links.reason_missing"));
+        state.with_window_mut(window_key, |w| {
+            let is_recent_file = w
+                .sub
+                .session_persistence
+                .app_state
+                .recent_files()
+                .any(|e| e.path == target);
+            if is_recent_file {
+                w.sub.session_persistence.forget_recent(target);
+            }
+        });
         state.toast_warning(window_key, msg, tx);
         return;
     }

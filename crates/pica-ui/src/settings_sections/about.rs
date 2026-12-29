@@ -6,8 +6,11 @@ use pica_export::RuntimeStatus;
 use pica_github::release::{
     DOCS_URL, DownloadError, MACOS_INSTALL_COMMAND, PackageKind, RELEASES_URL, ReleasePackage,
 };
-use rune::{El, col, el, row, text};
-use rune_kit::{Badge, BadgeVariant, Button, ButtonVariant, ControlSize};
+use pica_workbench::{RuntimeErrorEntry, RuntimeErrorSeverity};
+use rune::{El, ScrollSpec, col, el, icon, row, text};
+use rune_kit::{
+    Badge, BadgeVariant, Button, ButtonVariant, ControlSize, IconButton, IconButtonVariant, glyphs,
+};
 
 use crate::i18n::{SIMPLIFIED_CHINESE, current_locale, tr, tr_fmt};
 use crate::setting_item::{self, SettingItemMeta};
@@ -20,6 +23,7 @@ use super::{section_heading_block, small_button};
 
 pub(crate) fn about_section<S: 'static>(
     panel: &SettingsPanel,
+    runtime_errors_card: Option<El>,
     theme: WorkbenchTheme,
     lens: PanelLens<S>,
 ) -> El {
@@ -282,6 +286,7 @@ pub(crate) fn about_section<S: 'static>(
     section_heading_block(tr("settings.section_about"), theme)
         .child(app_card)
         .child(system_card)
+        .children(runtime_errors_card)
         .child(
             text(tr("settings.cli_control_plane_note"))
                 .font(theme.detail)
@@ -289,6 +294,245 @@ pub(crate) fn about_section<S: 'static>(
                 .w_full()
                 .min_w(0.0)
                 .wrap_anywhere(),
+        )
+}
+
+/// Renders the Settings → About "Runtime Errors & Diagnostics" card displaying
+/// real session `Warning`/`Error` records (newest first, max 50) with full copy,
+/// per-row copy/dismiss, and clear-all actions.
+pub(crate) fn runtime_errors_card_view<S: 'static>(
+    entries: &[RuntimeErrorEntry],
+    theme: WorkbenchTheme,
+    on_remove: impl Fn(&mut S, u64) + Clone + 'static,
+    on_clear: impl Fn(&mut S) + 'static,
+) -> El {
+    let kit = theme.kit();
+    let count = entries.len();
+    let copy_all_text = entries
+        .iter()
+        .map(RuntimeErrorEntry::format_for_copy)
+        .collect::<Vec<_>>()
+        .join("\n");
+
+    let mut header_left = row().min_w(0.0).items_center().gap(8.0).flex_wrap().child(
+        text(tr("settings.runtime_errors_title"))
+            .font(theme.label_sm)
+            .color(theme.ink),
+    );
+    if count > 0 {
+        let has_err = entries
+            .iter()
+            .any(|e| e.severity == RuntimeErrorSeverity::Error);
+        header_left = header_left.child(
+            Badge::new(count.to_string())
+                .variant(if has_err {
+                    BadgeVariant::Danger
+                } else {
+                    BadgeVariant::Warning
+                })
+                .mono()
+                .build(&kit)
+                .key("settings-runtime-errors-count"),
+        );
+    }
+
+    let mut header_actions = row().items_center().gap(6.0).shrink_by(0.0);
+    if count > 0 {
+        header_actions = header_actions
+            .child(
+                Button::new(tr("settings.runtime_errors_copy_all"))
+                    .variant(ButtonVariant::Outline)
+                    .control_size(ControlSize::Small)
+                    .on_press(move |_s: &mut S, tx: &mut rune::Tx| {
+                        tx.copy(copy_all_text.clone());
+                    })
+                    .build(&kit)
+                    .key("settings-runtime-errors-copy-all"),
+            )
+            .child(
+                Button::new(tr("settings.runtime_errors_clear"))
+                    .variant(ButtonVariant::Ghost)
+                    .control_size(ControlSize::Small)
+                    .on_press(move |s: &mut S| on_clear(s))
+                    .build(&kit)
+                    .key("settings-runtime-errors-clear"),
+            );
+    }
+
+    let header = row()
+        .w_full()
+        .min_w(0.0)
+        .flex_wrap()
+        .items_center()
+        .justify_between()
+        .gap(8.0)
+        .child(header_left)
+        .child(header_actions);
+
+    let body = if entries.is_empty() {
+        text(tr("settings.runtime_errors_empty"))
+            .key("settings-runtime-errors-empty")
+            .font(theme.detail)
+            .color(theme.muted)
+            .w_full()
+            .min_w(0.0)
+            .wrap_anywhere()
+    } else {
+        let mut list = col()
+            .key("settings-runtime-errors-list")
+            .w_full()
+            .min_w(0.0)
+            .max_h(280.0)
+            .pr(10.0)
+            .gap(6.0)
+            .scroll(ScrollSpec::default());
+
+        for entry in entries {
+            let entry_id = entry.id;
+            let copy_line = entry.format_for_copy();
+            let remove_cb = on_remove.clone();
+            let (sev_icon, sev_color, sev_variant, sev_label) = match entry.severity {
+                RuntimeErrorSeverity::Error => (
+                    &glyphs::CIRCLE_X,
+                    theme.error,
+                    BadgeVariant::Danger,
+                    tr("settings.runtime_errors_level_error"),
+                ),
+                RuntimeErrorSeverity::Warning => (
+                    &glyphs::WARNING,
+                    theme.warning,
+                    BadgeVariant::Warning,
+                    tr("settings.runtime_errors_level_warning"),
+                ),
+            };
+            let ts = format_runtime_error_time(entry.timestamp_ms);
+            let meta_row = row()
+                .w_full()
+                .min_w(0.0)
+                .items_center()
+                .justify_between()
+                .gap(8.0)
+                .child(
+                    row()
+                        .min_w(0.0)
+                        .grow(1.0)
+                        .items_center()
+                        .gap(6.0)
+                        .flex_wrap()
+                        .child(icon(sev_icon, 13.0).color(sev_color).shrink_by(0.0))
+                        .child(Badge::new(sev_label).variant(sev_variant).build(&kit))
+                        .child(
+                            Badge::new(entry.source.clone())
+                                .variant(BadgeVariant::Subtle)
+                                .mono()
+                                .build(&kit),
+                        )
+                        .child(
+                            text(ts)
+                                .font(theme.mono_xs)
+                                .color(theme.muted)
+                                .single_line(),
+                        ),
+                )
+                .child(
+                    row()
+                        .items_center()
+                        .gap(2.0)
+                        .shrink_by(0.0)
+                        .child(
+                            IconButton::new(&glyphs::COPY)
+                                .variant(IconButtonVariant::GhostMuted)
+                                .control_size(ControlSize::Small)
+                                .label(tr("settings.runtime_errors_copy_one"))
+                                .help(tr("settings.runtime_errors_copy_one"))
+                                .on_press(move |_s: &mut S, tx: &mut rune::Tx| {
+                                    tx.copy(copy_line.clone());
+                                })
+                                .build(&kit)
+                                .key(format!("settings-runtime-error-copy-{entry_id}")),
+                        )
+                        .child(
+                            IconButton::new(&glyphs::CLOSE)
+                                .variant(IconButtonVariant::GhostMuted)
+                                .control_size(ControlSize::Small)
+                                .label(tr("settings.runtime_errors_remove_one"))
+                                .help(tr("settings.runtime_errors_remove_one"))
+                                .on_press(move |s: &mut S| remove_cb(s, entry_id))
+                                .build(&kit)
+                                .key(format!("settings-runtime-error-remove-{entry_id}")),
+                        ),
+                );
+            let row_card = col()
+                .key(format!("settings-runtime-error-row-{entry_id}"))
+                .w_full()
+                .min_w(0.0)
+                .px(10.0)
+                .py(8.0)
+                .gap(5.0)
+                .radius(8.0)
+                .fill(theme.sunken)
+                .border(1.0, theme.rule.alpha(0.55))
+                .child(meta_row)
+                .child(
+                    text(entry.message.clone())
+                        .key(format!("settings-runtime-error-msg-{entry_id}"))
+                        .font(theme.detail)
+                        .color(theme.ink)
+                        .w_full()
+                        .min_w(0.0)
+                        .wrap_anywhere(),
+                );
+            list = list.child(row_card);
+        }
+
+        rune_kit::scroll_bar(
+            &kit,
+            "settings-runtime-errors-scroll-area",
+            "settings-runtime-errors-list",
+            list,
+        )
+        .w_full()
+        .max_h(280.0)
+    };
+
+    let content = col()
+        .key("settings-about-runtime-errors")
+        .w_full()
+        .min_w(0.0)
+        .gap(10.0)
+        .child(header)
+        .child(
+            text(tr("settings.runtime_errors_desc"))
+                .font(theme.caption)
+                .color(theme.muted)
+                .w_full()
+                .min_w(0.0)
+                .wrap_anywhere(),
+        )
+        .child(body);
+
+    setting_item::setting_group_card(
+        "settings-group-about-runtime-errors",
+        None,
+        vec![content],
+        theme,
+    )
+}
+
+fn format_runtime_error_time(timestamp_ms: u64) -> String {
+    if timestamp_ms == 0 {
+        return pica_workbench::format_utc_hms(0);
+    }
+    i64::try_from(timestamp_ms)
+        .ok()
+        .and_then(chrono::DateTime::from_timestamp_millis)
+        .map_or_else(
+            || pica_workbench::format_utc_hms(timestamp_ms),
+            |at| {
+                at.with_timezone(&chrono::Local)
+                    .format("%H:%M:%S")
+                    .to_string()
+            },
         )
 }
 

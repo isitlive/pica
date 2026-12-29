@@ -44,7 +44,6 @@ pub(super) struct BlockRenderCtx<'a> {
     pub(super) preedit: Option<crate::input_modality::PreeditDisplay<'a>>,
     pub(super) find_matches: &'a FindHighlights,
     pub(super) agent_ranges: &'a [Range<BufferOffset>],
-    pub(super) comment_highlights: &'a [crate::sidecar_host::CommentHighlight],
     pub(super) inline_hunks: &'a [crate::agent_inline_review::InlineHunkSnapshot],
     pub(super) inline_conflicts: &'a [crate::agent_inline_review::InlineConflictSnapshot],
     pub(super) inline_proposals: &'a [crate::agent_inline_review::InlineProposalHunkSnapshot],
@@ -80,7 +79,6 @@ pub(super) struct SharedDocMeta {
     pub(super) selection_buffer: Range<BufferOffset>,
     pub(super) find_matches: FindHighlights,
     pub(super) agent_ranges: Vec<Range<BufferOffset>>,
-    pub(super) comment_highlights: Vec<crate::sidecar_host::CommentHighlight>,
     pub(super) inline_hunks: Vec<crate::agent_inline_review::InlineHunkSnapshot>,
     pub(super) inline_conflicts: Vec<crate::agent_inline_review::InlineConflictSnapshot>,
     pub(super) inline_proposals: Vec<crate::agent_inline_review::InlineProposalHunkSnapshot>,
@@ -115,7 +113,6 @@ pub(super) struct SharedDocMeta {
     pub(super) diff_mode_tag: u8,
     pub(super) sidecar_tables_sig: u64,
     pub(super) sidecar_blocks_sig: u64,
-    pub(super) sidecar_comments_sig: u64,
 }
 
 impl SharedDocMeta {
@@ -435,14 +432,6 @@ impl SharedDocMeta {
                     .is_some_and(|e| e.toggled_heading_sections.contains(&blk_idx))
             },
         );
-        let selected_comment = state.window.sub.comments_panel.selected_thread.as_deref();
-        let comment_highlights = if is_live {
-            sidecar_doc
-                .map(|s| s.comment_highlights(selected_comment))
-                .unwrap_or_default()
-        } else {
-            Vec::new()
-        };
         let mut sidecar_tables_sig = sidecar_doc.map_or(0, |s| s.tables_sig);
         if let Some((ref tk, col, w)) = state.window.sub.table_resize_preview {
             sidecar_tables_sig ^=
@@ -461,10 +450,6 @@ impl SharedDocMeta {
                     ^ ((blk as u64) | 0x4000_0000);
             }
         }
-        let mut sidecar_comments_sig = sidecar_doc.map_or(0, |s| s.comments_sig);
-        if let Some(sel_id) = selected_comment {
-            sidecar_comments_sig ^= fast_hash_bytes(sel_id.as_bytes());
-        }
         Self {
             typography,
             sheet,
@@ -472,7 +457,6 @@ impl SharedDocMeta {
             selection_buffer,
             find_matches,
             agent_ranges,
-            comment_highlights,
             inline_hunks,
             inline_conflicts,
             inline_proposals,
@@ -510,7 +494,6 @@ impl SharedDocMeta {
             diff_mode_tag,
             sidecar_tables_sig,
             sidecar_blocks_sig,
-            sidecar_comments_sig,
         }
     }
 }
@@ -588,7 +571,6 @@ impl<'a> BlockRenderCtx<'a> {
             preedit,
             find_matches: &shared.find_matches,
             agent_ranges: &shared.agent_ranges,
-            comment_highlights: &shared.comment_highlights,
             inline_hunks: &shared.inline_hunks,
             inline_conflicts: &shared.inline_conflicts,
             inline_proposals: &shared.inline_proposals,

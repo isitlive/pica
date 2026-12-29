@@ -24,7 +24,7 @@ features:
   - title: 五层分级动效与克制视觉
     details: 侧栏与问题抽屉采用临界阻尼平滑滑展且与正文同相位锁步，弹层轻巧过渡，设置与语法工坊全舞台零闪动硬切，正文画布零延迟；由 120Hz 官方动效门禁自动化守护。
   - title: 真正为专业长文打磨的富内容
-    details: 实时预览、源码、只读三态零跳变切换；内建 RaTeX 数学公式、原生 GPU 矢量 Mermaid、纯 Rust 80+ 语言高亮、2D 表格、W3C 批注侧车、纯 Rust PDF 阅读与独立词库。
+    details: 实时预览、源码、只读三态零跳变切换；内建 RaTeX 数学公式、原生 GPU 矢量 Mermaid、纯 Rust 80+ 语言高亮、2D 表格、行书签侧车、纯 Rust PDF 阅读与独立词库。
   - title: CLI-First，可审阅的 AI 协作
     details: 34 条 pica CLI 命令与版本绑定 Skill 让外部 Agent 直接操作活跃工作区。强制 revision 乐观锁、默认 inline-review，经统一状态栏 Agent 中心与底部悬浮审阅胶囊按住看原文、逐块签收。
   - title: 随包离线出版与去重备份
@@ -84,6 +84,6 @@ curl -fsSL https://isitlive.github.io/pica/install-macos.sh | bash</code></pre>
 
 - **想先理解产品取舍与设计克制** → 阅读 [设计理念、界面克制与分层动效](/philosophy)
 - **三分钟装好并上手核心快捷键** → 查看 [安装、更新与快速开始](/getting-started)
-- **深入了解日常写作与知识管理** → 从 [写作、富内容与实时排版](/guide/writing) 与 [工作区、批注与统一状态栏](/guide/workspace) 开始
+- **深入了解日常写作与知识管理** → 从 [写作、富内容与实时排版](/guide/writing) 与 [工作区、随手记与统一状态栏](/guide/workspace) 开始
 - **让 Claude Code / Codex / OpenClaw 安全协作** → 查看 [AI Agent 控制面与底部审阅](/agents/)
 - **查验工程细节、五层护栏与离线承诺** → 阅读 [系统架构、五层护栏与隐私](/architecture)

@@ -267,12 +267,12 @@ mod tests {
         let _guard = lock_global_locale_for_test();
         pica_workbench::i18n::set_locale(ENGLISH);
         assert_eq!(
-            tr_fmt!("command_palette.count_of", visible => 3, total => 52),
-            "3 of 52"
+            tr_fmt!("shell.return_to_workspace", name => "笔记 🙂"),
+            "Return to 笔记 🙂"
         );
         assert_eq!(
-            tr_fmt!("command_palette.no_match_for", "query" => "笔记 🙂"; "fallback"),
-            "No commands match “笔记 🙂”"
+            tr_fmt!("search.source_hits", "path" => "notes/测试.md", "count" => 3; "fallback"),
+            "notes/测试.md · 3 matches"
         );
     }
 }

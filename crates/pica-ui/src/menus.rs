@@ -90,7 +90,6 @@ pub(crate) struct MenuSnapshot {
     pub can_close_pane: bool,
     pub sidebar_visible: bool,
     pub outline_visible: bool,
-    pub comments_visible: bool,
     pub focus_writing: bool,
     pub agent_read_only: bool,
 }
@@ -261,7 +260,7 @@ fn plugin_actions_for(
                     resolved.spec.id,
                     actions::OPEN_SETTINGS_ID
                         | actions::NEW_WINDOW_ID
-                        | actions::SHOW_COMMAND_PALETTE_ID
+                        | actions::QUICK_NOTE_ID
                         | actions::TOGGLE_OUTLINE_ID
                         | actions::TOGGLE_PROJECTION_ID
                         | actions::WORKSPACE_SEARCH_ID
@@ -447,7 +446,6 @@ fn build_menu_specs(snapshot: &MenuSnapshot) -> Vec<MenuSpec> {
                 sep;
                 cmd "native-edit-find", tr("menu.find"), has_doc || is_pdf => Cmd::Find;
                 item "native-edit-replace", tr("menu.replace"), S::Action(actions::REPLACE_DOCUMENT_ID), editable => C::Action(actions::REPLACE_DOCUMENT_ID);
-                cmd "native-edit-add-comment", tr("menu.add_comment"), snapshot.target.is_markdown() => Cmd::AddComment;
                 plugins MenuSection::Edit;
             ],
         },
@@ -458,10 +456,12 @@ fn build_menu_specs(snapshot: &MenuSnapshot) -> Vec<MenuSpec> {
             entries: menu_entries![
                 cmd_check "native-view-sidebar", tr("menu.toggle_sidebar"), true, snapshot.sidebar_visible => Cmd::ToggleSidebar;
                 cmd_check "native-view-outline", tr("menu.toggle_outline"), true, snapshot.outline_visible => Cmd::ToggleOutline;
-                cmd_check "native-view-comments", tr("menu.toggle_comments"), true, snapshot.comments_visible => Cmd::ToggleComments;
                 cmd_check "native-view-focus", tr("menu.focus_writing"), snapshot.is_workspace && has_doc, snapshot.focus_writing => Cmd::FocusWriting;
-                cmd "native-view-notifications", tr("menu.view_notifications"), true => Cmd::ToggleNotifications;
-                item "native-view-palette", tr("command_palette.title"), S::Action(actions::SHOW_COMMAND_PALETTE_ID), true => C::Action(actions::SHOW_COMMAND_PALETTE_ID);
+                sep;
+                cmd "native-view-problems", tr("problems.title"), snapshot.is_workspace => Cmd::OpenProblems;
+                cmd "native-view-review", tr("status.agent_review"), snapshot.is_workspace => Cmd::OpenReview;
+                cmd "native-view-glossary", tr("glossary_browser.title"), snapshot.is_workspace => Cmd::OpenGlossaryBrowser;
+                cmd "native-view-sync", tr("activity.sync"), snapshot.is_workspace => Cmd::OpenSync;
                 sep;
                 item "native-view-projection", tr("menu.toggle_projection"), S::Action(actions::TOGGLE_PROJECTION_ID), snapshot.target.is_markdown() => C::Action(actions::TOGGLE_PROJECTION_ID);
                 item "native-view-theme", tr("menu.toggle_theme"), S::None, true => C::ToggleTheme;

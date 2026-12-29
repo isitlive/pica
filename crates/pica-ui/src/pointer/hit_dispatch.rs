@@ -90,6 +90,14 @@ pub(crate) fn press(
         return;
     }
     let key = WorkbenchState::event_key(tx).to_owned();
+    if state
+        .windows
+        .get(&key)
+        .is_some_and(|w| w.settings_panel.is_open() || w.syntax_studio.is_open())
+    {
+        tx.live_only();
+        return;
+    }
     let inside = (0.0..=event.w).contains(&event.x) && (0.0..=event.h).contains(&event.y);
     if !inside {
         state.route(&key, |window| {

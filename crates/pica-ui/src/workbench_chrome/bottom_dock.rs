@@ -1,9 +1,8 @@
-//! Unified, draggable, rounded bottom workbench dock (`Problems | Agent Review | Activity`).
+//! Unified, draggable, rounded bottom workbench dock (`Problems | Agent Review`).
 //!
-//! Uses a cohesive Left-Rail + Top Action Bar morphology across all three modes:
-//! - Left vertical rail (`136pt`): unified navigation across Workspace Problems,
-//!   Agent Review, and Activity & Notices, with quiet contextual metadata
-//!   anchored at the bottom of the rail (never cluttering the top toolbar).
+//! Uses a cohesive Left-Rail + Top Action Bar morphology across both modes:
+//! - Left vertical rail (`138pt`): unified navigation across Problems and
+//!   Agent Review, with quiet contextual metadata anchored at the bottom.
 //! - Right content pane: a calm 38pt top bar with the active mode's segmented
 //!   filter/mode switch on the left and crisp icon-only action buttons + universal
 //!   Expand/Close controls on the right.
@@ -23,7 +22,7 @@ use crate::state::{WinKey, WindowView, WorkbenchState};
 use crate::status_chrome::{ICON_BOT, StatusAction};
 use crate::theme::{TNUM, WorkbenchTheme};
 use crate::ui_kit::{button_base, vertical_resize_handle};
-use crate::workbench_host::{ActivityFilter, BottomDockTab};
+use crate::workbench_host::BottomDockTab;
 
 const LEFT_RAIL_WIDTH: f32 = 138.0;
 const LEFT_RAIL_COMPACT_WIDTH: f32 = 44.0;
@@ -38,12 +37,6 @@ static ICON_RESTORE_DOWN: Icon = Icon {
     name: "pica-dock-restore-down",
     view: 16.0,
     body: r#"<path d="M4.2 6.2L8 10.0L11.8 6.2" stroke="currentColor" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round" fill="none"/>"#,
-};
-
-static ICON_DOCK_BELL: Icon = Icon {
-    name: "pica-dock-bell",
-    view: 16.0,
-    body: r#"<path d="M8 2V1.5M4.2 6a3.8 3.8 0 0 1 7.6 0v1.3c0 1.6.7 2.6 1.5 3.6H2.7c.8-1 1.5-2 1.5-3.6V6ZM6.6 12.9a1.6 1.6 0 0 0 2.8 0" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" fill="none"/>"#,
 };
 
 static ICON_DOCK_REFRESH: Icon = Icon {
@@ -68,12 +61,6 @@ static ICON_DOCK_CHECK_ALL: Icon = Icon {
     name: "pica-dock-check-all",
     view: 16.0,
     body: r#"<path d="M2.2 8.4L5.2 11.4L10.8 4.8M7.6 11.4L13.8 4.8" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" fill="none"/>"#,
-};
-
-static ICON_DOCK_TRASH: Icon = Icon {
-    name: "pica-dock-trash",
-    view: 16.0,
-    body: r#"<path d="M2.8 4.2H13.2M6 4.2V2.8H10V4.2M4.4 4.2L5 13.2H11L11.6 4.2" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round" fill="none"/>"#,
 };
 
 /// Renders the animated bottom workbench dock slot inside `workspace-stage-col`.
@@ -176,16 +163,6 @@ pub(crate) fn bottom_dock_view(
         BottomDockTab::AgentReview => {
             agent_review_panel_view(state, window_view, &wk, content_w, theme)
         }
-        BottomDockTab::Activity => {
-            crate::status_chrome::activity_center_body_view_filtered::<WorkbenchState>(
-                &window.sub.tasks,
-                &window.sub.notifications,
-                window.sub.bottom_dock_activity_filter,
-                true,
-                theme,
-                wk.on_action_tx(crate::workbench_host::dispatch_status_action),
-            )
-        }
     };
 
     let right_pane = col()
@@ -262,7 +239,7 @@ pub(crate) fn bottom_dock_view(
     slot.child(drawer)
 }
 
-/// Left vertical navigation rail unifying Problems, Agent Review, and Activity,
+/// Left vertical navigation rail unifying Problems and Agent Review,
 /// with quiet contextual metadata anchored at the bottom of the rail.
 fn build_left_nav_rail(
     state: &WorkbenchState,
@@ -277,10 +254,6 @@ fn build_left_nav_rail(
     let review_pending = state.unified_review_pending_count(window);
     let locked = window.settings_panel.applied_settings().mcp.write_mode
         == pica_settings::McpWriteMode::ReadOnly;
-    let activity_active = window.sub.tasks.active().len();
-    let activity_attention =
-        window.sub.notifications.len() + window.sub.tasks.attention_task_count();
-    let activity_badge = activity_active + activity_attention;
 
     let nav_item = |key: &'static str,
                     glyph: &'static Icon,
@@ -329,9 +302,6 @@ fn build_left_nav_rail(
                 tx.instant();
                 s.with_window_ctx(&k_tab, |ctx| {
                     ctx.window.sub.bottom_dock_tab = tab;
-                    if tab == BottomDockTab::Activity {
-                        ctx.window.sub.tasks.mark_all_read();
-                    }
                     ctx.window.sub.sync_visibility(ctx.workspace);
                 });
             });
@@ -388,13 +358,6 @@ fn build_left_nav_rail(
     } else {
         None
     };
-    let act_color = if activity_attention > 0 {
-        Some(theme.warning)
-    } else if activity_active > 0 {
-        Some(theme.accent)
-    } else {
-        None
-    };
 
     let footer_meta = if compact {
         None
@@ -408,12 +371,6 @@ fn build_left_nav_rail(
             } else {
                 "bottom_dock.meta_writable"
             })),
-            BottomDockTab::Activity => {
-                let total = window.sub.notifications.len()
-                    + window.sub.tasks.active().len()
-                    + window.sub.tasks.history().len();
-                (total > 0).then(|| tr_fmt!("bottom_dock.meta_entries", count => total))
-            }
         }
     };
 
@@ -435,7 +392,7 @@ fn build_left_nav_rail(
         .child(nav_item(
             "bottom-dock-tab-problems",
             &glyphs::CIRCLE_X,
-            tr("problems.workspace_title"),
+            tr("problems.title"),
             problem_counts.total,
             BottomDockTab::Problems,
             prob_color,
@@ -447,14 +404,6 @@ fn build_left_nav_rail(
             review_pending,
             BottomDockTab::AgentReview,
             rev_color,
-        ))
-        .child(nav_item(
-            "bottom-dock-tab-activity",
-            &ICON_DOCK_BELL,
-            tr("bottom_dock.tab_activity"),
-            activity_badge,
-            BottomDockTab::Activity,
-            act_color,
         ))
         .child(spacer());
 
@@ -498,7 +447,6 @@ fn build_content_top_bar(
         BottomDockTab::AgentReview => {
             build_review_bar(state, window_view, wk, review_pending, theme, &kit)
         }
-        BottomDockTab::Activity => build_activity_bar(window, wk, theme, &kit),
     };
 
     let k_exp = wk.clone();
@@ -999,57 +947,4 @@ fn build_review_bar(
         ));
 
     (left, Some(actions))
-}
-
-fn build_activity_bar(
-    window: &crate::state::WindowState,
-    wk: &WinKey,
-    theme: WorkbenchTheme,
-    kit: &rune_kit::Kit,
-) -> (El, Option<El>) {
-    let filter_labels = [
-        tr("bottom_dock.activity_all"),
-        tr("bottom_dock.activity_alerts"),
-        tr("bottom_dock.activity_tasks"),
-    ];
-    let k_pick = wk.clone();
-    let filter_el = SegmentedControl::new(
-        &filter_labels,
-        Some(window.sub.bottom_dock_activity_filter.index()),
-    )
-    .label(tr("bottom_dock.tab_activity"))
-    .fit()
-    .on_pick(move |s: &mut WorkbenchState, idx: usize, tx: &mut Tx| {
-        tx.instant();
-        s.with_window_mut(&k_pick, |w| {
-            w.sub.bottom_dock_activity_filter = ActivityFilter::from_index(idx);
-        });
-    })
-    .build(kit)
-    .key("activity-filter");
-
-    let has_clearable =
-        !window.sub.notifications.is_empty() || !window.sub.tasks.history().is_empty();
-    let actions = has_clearable.then(|| {
-        row()
-            .key("bottom-dock-activity-controls")
-            .child(dock_icon_action(
-                "activity-center-clear",
-                &ICON_DOCK_TRASH,
-                tr("activity.clear"),
-                theme.muted,
-                theme.hover,
-                theme,
-                wk.on_tx(|s, k, tx| {
-                    crate::workbench_host::dispatch_status_action(
-                        s,
-                        k,
-                        StatusAction::ClearAllActivity,
-                        tx,
-                    );
-                }),
-            ))
-    });
-
-    (filter_el, actions)
 }

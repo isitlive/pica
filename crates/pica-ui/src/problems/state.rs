@@ -388,17 +388,6 @@ impl ProblemsState {
             || self.scan_cancel.as_ref().is_some_and(|c| !c.is_cancelled())
     }
 
-    /// Whether a background workspace scan has been running long enough (`>= 150ms`)
-    /// to warrant surfacing a live spinner pill in the status bar without 1-frame
-    /// visual blips on small workspaces.
-    #[must_use]
-    pub(crate) fn is_long_running_scan(&self) -> bool {
-        self.is_scanning()
-            && self
-                .scan_started_at
-                .is_some_and(|started| started.elapsed() >= Duration::from_millis(150))
-    }
-
     /// Returns `true` when either a workspace scan or the debounced active-document
     /// diagnostic scan is still pending (used by test settling harnesses).
     #[cfg(test)]

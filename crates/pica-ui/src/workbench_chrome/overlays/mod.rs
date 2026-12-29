@@ -15,25 +15,25 @@ use self::{dialogs_status::*, editor_popovers::*, tab_menus::*};
 use super::{dock_view::*, modals::*, *};
 use crate::state::WinKey;
 
-pub(super) struct AnchoredMenuConfig<'a> {
-    pub(super) backdrop_key: &'static str,
-    pub(super) card_key: &'static str,
-    pub(super) role: &'static str,
-    pub(super) label: String,
-    pub(super) anchor_key: &'a str,
-    pub(super) align: rune::Align,
-    pub(super) width: f32,
-    pub(super) max_width: Option<f32>,
-    pub(super) radius: f32,
-    pub(super) scroll_key: &'static str,
-    pub(super) scrollbar_key: &'static str,
-    pub(super) max_height: f32,
-    pub(super) absorb_card_press: bool,
+pub(in crate::workbench_chrome) struct AnchoredMenuConfig<'a> {
+    pub(in crate::workbench_chrome) backdrop_key: &'static str,
+    pub(in crate::workbench_chrome) card_key: &'static str,
+    pub(in crate::workbench_chrome) role: &'static str,
+    pub(in crate::workbench_chrome) label: String,
+    pub(in crate::workbench_chrome) anchor_key: &'a str,
+    pub(in crate::workbench_chrome) align: rune::Align,
+    pub(in crate::workbench_chrome) width: f32,
+    pub(in crate::workbench_chrome) max_width: Option<f32>,
+    pub(in crate::workbench_chrome) radius: f32,
+    pub(in crate::workbench_chrome) scroll_key: &'static str,
+    pub(in crate::workbench_chrome) scrollbar_key: &'static str,
+    pub(in crate::workbench_chrome) max_height: f32,
+    pub(in crate::workbench_chrome) absorb_card_press: bool,
 }
 
 /// Shared frosted anchored scrollable menu/popover shell used by Location Siblings,
 /// Open Tabs Overflow, and Code Language Picker overlays.
-pub(super) fn anchored_menu_overlay(
+pub(in crate::workbench_chrome) fn anchored_menu_overlay(
     cfg: AnchoredMenuConfig<'_>,
     header: Option<El>,
     list: El,
@@ -102,51 +102,16 @@ pub(crate) fn mount_overlays(
     let active_popover = crate::ui_layers::resolve_active_popover(state, window, window_key);
     use crate::ui_layers::{ActiveModalLayer, ActivePopoverLayer};
 
-    // 0. Unified Top-Center Micro-Toast (instant confirmations: Save, Format, Export done, Copy...).
-    // Mounted BEFORE interactive popovers/modals so passive confirmations never steal pointer hits
-    // from open dialogs or anchored popovers; also dodges to bottom-center whenever top banners,
-    // Find bar, popovers, or modals occupy the top-center zone.
-    let has_banner = window
-        .active_document_id()
-        .is_some_and(|id| window.sub.autosave.is_conflicted(id));
-    let dodge_top_zone = has_banner
-        || window.find.is_open()
-        || window.syntax_studio.is_open()
-        || active_popover.is_some()
-        || active_modal.is_some();
-    let toast_top_offset = crate::window::titlebar_band_height(cx.chrome_insets()) + 10.0;
-    let top_pill = window
-        .sub
-        .toasts
-        .top_center_view_with_dismiss::<WorkbenchState>(
-            theme,
-            toast_top_offset,
-            wk.lens(|w| &mut w.sub.toasts),
-            wk.on_action_tx(dispatch_result_action),
-            wk.on_win(|_| {}),
-        );
-    // Export reports progress and the terminal result inside the drawer.
-    // A second pill behind it would leave a clipped path on compact screens.
-    if let Some(pill) = top_pill
-        && active_modal != Some(ActiveModalLayer::ExportDrawer)
-    {
-        let review_dock_active = !is_primary_overlay_open(window)
-            && effective_surface(window) == ActiveSurface::Document
-            && window.pane.tabs().active().is_some()
-            && crate::view::should_show_unified_review_bar(state);
-        let bottom =
-            crate::status_chrome::STATUS_BAR_HEIGHT + if review_dock_active { 72. } else { 12. };
-        // Insert at index 0 so passive toasts also stay below popovers mounted earlier
-        // in the view pass (projection menu, table menu, menubar, notification center).
-        overlays.insert(
-            0,
-            if dodge_top_zone {
-                pill.pin(Some(0.), None, Some(0.), Some(bottom))
-            } else {
-                pill
-            },
-        );
-    }
+    // 0. Unified Top-Center Toast Stack (all severities pinned right below titlebar).
+    // Never teleports to bottom-center or bottom-right; outer centering row is pointer-passthrough.
+    let toast_top_offset = crate::window::titlebar_band_height(cx.chrome_insets()) + 8.0;
+    let top_toast_stack = window.sub.toasts.top_center_stack_view::<WorkbenchState>(
+        theme,
+        toast_top_offset,
+        window.sub.toasts.last_clock(),
+        wk.lens(|w| &mut w.sub.toasts),
+        wk.on_action_tx(dispatch_result_action),
+    );
 
     // 0b. Zero-shift floating Find bar (`⌘F`) pinned to top-right inside document stage.
     if effective_surface(window) == ActiveSurface::Document
@@ -179,12 +144,7 @@ pub(crate) fn mount_overlays(
         overlays.push(el);
     }
 
-    // 2. Command Palette (`Mod+Shift+P` / `Mod+K`)
-    if active_modal == Some(ActiveModalLayer::CommandPalette) {
-        overlays.push(crate::view::palette_view(window_view, cx));
-    }
-
-    // 3. Single-Document Export Drawer (`document_export` plugin)
+    // 2. Single-Document Export Drawer (`document_export` plugin)
     if active_modal == Some(ActiveModalLayer::ExportDrawer) {
         let actions = ExportPanelActions::<WorkbenchState> {
             start: wk.rc_on_tx(|s, k, tx| {
@@ -288,7 +248,20 @@ pub(crate) fn mount_overlays(
                     let k = wk.clone();
                     Rc::new(move |s, ev, tx| {
                         let toast = crate::site_export::terminal_toast(&ev);
-                        s.toast_info(&k, toast.message, tx);
+                        match toast.kind {
+                            crate::status_chrome::ToastSeverity::Error => {
+                                s.toast_error(&k, toast.message, tx)
+                            }
+                            crate::status_chrome::ToastSeverity::Warning => {
+                                s.toast_warning(&k, toast.message, tx)
+                            }
+                            crate::status_chrome::ToastSeverity::Success => {
+                                s.toast_success(&k, toast.message, tx)
+                            }
+                            crate::status_chrome::ToastSeverity::Info => {
+                                s.toast_info(&k, toast.message, tx)
+                            }
+                        }
                     })
                 },
             },
@@ -662,11 +635,14 @@ pub(crate) fn mount_overlays(
         mount_plugin_approval_modal(modal, &wk, theme, overlays);
     }
 
-    // 10d. Tab Right-Click Context Menu (`tabs.*`)
+    // 10d. Tab Right-Click Context Menu (`tabs.*`) & Floating Tab List Popover
     if active_popover == Some(ActivePopoverLayer::TabContextMenu)
         && let Some(ctx_menu) = window.sub.tab_context_menu().cloned()
     {
         mount_tab_context_menu_overlay(state, window_view, &wk, &ctx_menu, theme, overlays);
+    }
+    if active_popover == Some(ActivePopoverLayer::TabOverflow) {
+        mount_tab_overflow_popover(state, window_view, window_key, theme, overlays);
     }
 
     // 10e. Unified Agent Center Popover (in-editor review pill change-list & quick permissions)
@@ -674,9 +650,9 @@ pub(crate) fn mount_overlays(
         mount_agent_center_popover(state, window_view, window_key, &wk, theme, overlays);
     }
 
-    // The notification stack must never paint over a blocking decision while
-    // the click goes to its underlying button. Retain notifications in the host.
-    if matches!(
+    // Mount the unified Top-Center toast stack unless a blocking modal decision
+    // dialog owns the foreground; outer centering row is pointer-passthrough.
+    let suppress_toast_over_blocking = matches!(
         active_modal,
         Some(
             ActiveModalLayer::Comparison
@@ -685,17 +661,8 @@ pub(crate) fn mount_overlays(
                 | ActiveModalLayer::SyntaxStudioGuard
                 | ActiveModalLayer::PluginApproval
         )
-    ) {
-        return;
-    }
-    overlays.insert(
-        0,
-        crate::status_chrome::bottom_right_status_stack_view::<WorkbenchState>(
-            &window.sub.toasts,
-            theme,
-            window.sub.toasts.last_clock(),
-            wk.lens(|w| &mut w.sub.toasts),
-            wk.on_action_tx(dispatch_result_action),
-        ),
     );
+    if !suppress_toast_over_blocking && let Some(toast_stack) = top_toast_stack {
+        overlays.push(toast_stack);
+    }
 }

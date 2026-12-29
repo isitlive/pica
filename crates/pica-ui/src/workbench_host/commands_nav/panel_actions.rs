@@ -131,22 +131,29 @@ pub(crate) fn dispatch_files_action(
                 for window in state.windows.values_mut() {
                     window.search_host.invalidate_search(now);
                 }
+                crate::workbench_host::schedule_empty_stage_recent_notes(state, window_key);
             }
             state.with_window_ctx(window_key, |ctx| {
                 ctx.window.sub.folder_browser.refresh(ctx.workspace);
             });
         }
         FilesAction::Trashed(path) => {
+            let trashed_rel = path.as_str().to_owned();
             for window in state.windows.values_mut() {
                 window
                     .sub
                     .session_persistence
                     .app_state
                     .forget_workspace_entry(state.workspace.root(), path.as_str());
+                window
+                    .sub
+                    .empty_stage_recent_notes
+                    .retain(|n| n.rel_path != trashed_rel);
             }
             state.with_window_mut(window_key, |w| {
                 w.sub.session_persistence.save_app_state_async();
             });
+            crate::workbench_host::schedule_empty_stage_recent_notes(state, window_key);
         }
         FilesAction::FeishuAction(action_id, target) => {
             if let Some(cmd) = FeishuCommand::from_id(action_id) {
@@ -195,6 +202,7 @@ pub(crate) fn dispatch_files_action(
             state.with_window_mut(window_key, |w| {
                 w.sub.session_persistence.save_app_state_async();
             });
+            crate::workbench_host::schedule_empty_stage_recent_notes(state, window_key);
         }
         FilesAction::ShowNotice(msg) => state.toast_info(window_key, msg, tx),
         FilesAction::ShowError(msg) => state.toast_error(window_key, msg, tx),

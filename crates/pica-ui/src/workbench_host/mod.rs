@@ -21,11 +21,6 @@ use pica_settings::{
 #[allow(unused_imports)]
 use pica_workbench::plugins::ids as plugin_ids;
 #[allow(unused_imports)]
-use pica_workbench::tasks::{
-    Completion, Phase as TaskPhase, Progress as TaskProgress, Scope as TaskScope, TaskKind,
-    TaskToken,
-};
-#[allow(unused_imports)]
 use pica_workspace::{DiskState, DocumentId, OpenStart, WorkspacePath, WorkspaceSession};
 #[allow(unused_imports)]
 use rune::Tx;
@@ -103,9 +98,7 @@ pub(crate) use self::types::{
     SavedDocScroll, SidebarTab, TabContextMenuState, UnsavedContent, UnsavedPrompt,
     UnsavedPromptChoice, WindowSessionMode,
 };
-pub(crate) use self::window_subsystems::{
-    ActivePopover, ActivityFilter, BottomDockTab, WindowSubsystems,
-};
+pub(crate) use self::window_subsystems::{ActivePopover, BottomDockTab, WindowSubsystems};
 pub(crate) use workspace_panels::open_files_storage_section;
 
 pub(crate) use self::{

@@ -26,13 +26,12 @@ use serde::{Deserialize, Serialize};
 
 use crate::agent_inline_review::diff_editorial_tokens;
 use crate::diff_ui::{
-    EditorialDiffStyle, editorial_inline_diff_el, editorial_split_diff_el, empty_virtual_row,
-    hunk_header_bar, virtual_diff_list,
+    EditorialDiffStyle, editorial_inline_diff_el, empty_virtual_row, virtual_diff_list,
 };
 use crate::hash::{fnv1a_hex, fnv1a_u64};
 use crate::i18n::{tr, tr_fmt};
 use crate::theme::WorkbenchTheme;
-use crate::ui_kit::{Tone, action_chip_tx, empty_state, icon_button_tx, sunken_card};
+use crate::ui_kit::{Tone, action_chip_tx, empty_state, icon_button_tx};
 
 fn now_unix_secs() -> u64 {
     SystemTime::now()
@@ -96,14 +95,12 @@ pub(crate) enum Detail {
     Source,
 }
 
-/// Presentation style inside the Local History Diff stage.
+/// Presentation style inside the Local History Diff stage (`Snapshot | Inline | Current`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub(crate) enum HistoryDiffMode {
-    /// Unified word/CJK-level track-changes diff per changed paragraph.
+    /// Unified rendered track-changes diff per changed section.
     #[default]
     Inline,
-    /// Two-column side-by-side (`Snapshot` vs `Current`) comparison.
-    Split,
     /// Clean read-only view of the full snapshot content.
     Snapshot,
     /// Read-only rendering of this exact live revision.

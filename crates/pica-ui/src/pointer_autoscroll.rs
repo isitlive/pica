@@ -379,8 +379,8 @@ pub(crate) fn split_pane_prefix(key: &str) -> (&str, &str) {
 #[must_use]
 pub(crate) fn is_overlay_above_drag(key: &str) -> bool {
     let (_, base) = split_pane_prefix(key);
-    "find- toast- command-palette quick-open definition-popover code-lang-popover \
-     selection-formatting-bar selection- agent-draft task-center-"
+    "find- toast- top-center-toast settings-section settings-panel tab-overflow- quick-open \
+     definition-popover code-lang-popover selection-formatting-bar selection-"
         .split_ascii_whitespace()
         .any(|p| base.starts_with(p))
         || "-scrim -popover -menu -dialog -modal -backdrop"
@@ -400,9 +400,10 @@ pub(crate) fn is_opaque_above_leaf(key: &str) -> bool {
         html-details- math-live-preview- agent-hunk- agent-inline- agent-proposal- \
         agent-conflict- agent-cow- agent-staged- rich-obj- task-checkbox- rich-table- \
         table- diag-squiggle- spell-quickfix- media- rich-media- frontmatter- find- toast- \
-        image-resize- callout- style-studio- mermaid- custom-syntax- oversized-notice- \
-        outline-inspector inspector-content actions-panel command-palette quick-open \
-        selection-formatting-bar selection- format- task-center- live-task-card- agent-draft";
+        top-center-toast settings-section settings-panel tab-overflow- image-resize- callout- \
+        style-studio- mermaid- custom-syntax- oversized-notice- \
+        outline-inspector inspector-content actions-panel quick-open \
+        selection-formatting-bar selection- format-";
     let (_, base) = split_pane_prefix(key);
     PREFIXES
         .split_ascii_whitespace()

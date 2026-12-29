@@ -358,15 +358,7 @@ pub(crate) fn toggle_line_bookmark(
         ctx.window.sub.doc_ephemeral_mut(doc_id).last_bookmark_id = Some(id);
         Some((true, target_line))
     });
-
-    if let Some(Some((added, line))) = outcome {
-        let msg = if added {
-            crate::i18n::tr_fmt!("bookmarks.added_toast", line => line)
-        } else {
-            crate::i18n::tr_fmt!("bookmarks.removed_toast", line => line)
-        };
-        state.toast_info(window_key, msg, tx);
-    }
+    let _ = (outcome, tx);
 }
 
 /// Jumps to the bookmark matching `bookmark_id` (or `fallback_line`), pushing

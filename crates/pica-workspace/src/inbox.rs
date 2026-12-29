@@ -30,9 +30,10 @@ use crate::error::WorkspaceError;
 pub use self::handoff::{
     HandoffBlockingIssue, HandoffBlockingIssueKind, HandoffStage, HandoffStageHook,
     NoteHandoffOptions, NoteHandoffPlan, NoteMigrationReport, PlannedHandoffResource,
-    TargetCollisionPolicy, commit_note_handoff, commit_note_handoff_with_hooks,
-    handoff_note_to_workspace, handoff_note_to_workspace_with_hooks,
-    migrate_note_to_workspace_with_options, plan_note_handoff,
+    TargetCollisionPolicy, commit_note_handoff, commit_note_handoff_with_hooks, commit_note_merge,
+    compose_merged_markdown, find_section_insert_offset, handoff_note_to_workspace,
+    handoff_note_to_workspace_with_hooks, migrate_note_to_workspace_with_options,
+    plan_note_handoff,
 };
 pub use self::list::{InboxNoteEntry, list_inbox_notes, list_inbox_notes_cancellable};
 

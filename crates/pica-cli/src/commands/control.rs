@@ -625,6 +625,11 @@ pub fn run_status(args: &StatusArgs, output: &mut dyn Write) -> Result<Outcome, 
                     .get("pending_proposals")
                     .and_then(Value::as_u64)
                     .unwrap_or(0);
+                let runtime_errors = data
+                    .get("runtime_errors")
+                    .and_then(|v| v.get("count"))
+                    .and_then(Value::as_u64)
+                    .unwrap_or(0);
                 let mode = data
                     .get("write_mode")
                     .and_then(Value::as_str)
@@ -644,6 +649,10 @@ pub fn run_status(args: &StatusArgs, output: &mut dyn Write) -> Result<Outcome, 
                     .map_err(|e| CliError::io("writing output", e))?;
                 writeln!(output, "pending_proposals: {proposals}")
                     .map_err(|e| CliError::io("writing output", e))?;
+                if runtime_errors > 0 {
+                    writeln!(output, "runtime_errors: {runtime_errors}")
+                        .map_err(|e| CliError::io("writing output", e))?;
+                }
             }
             Ok(Outcome::Success)
         }

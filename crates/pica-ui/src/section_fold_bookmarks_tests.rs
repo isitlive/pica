@@ -294,11 +294,16 @@ fn ws10_bookmarks_persist_relocate_jump_back_unfold_and_pass_layout_audit() {
     rt.click_settle("inspector-tab-bookmarks");
     assert!(rt.has_key("bookmarks-inspector-panel"));
     audit_runtime(&rt).assert_clean("ws10-bookmarks-inspector-open");
-    // Emulate macOS 78pt traffic-light titlebar inset AND narrow viewport while the bookmark
-    // confirmation toast is still live, reproducing macOS CI geometry locally on every OS.
+    // Adding/removing a bookmark stays quiet (in-place gutter/inspector feedback, no noisy toast).
+    assert!(!rt.has_key(crate::status_chrome::TOP_CENTER_TOAST_KEY));
+    // Push a real warning toast to verify macOS 78pt traffic-light + narrow viewport occlusion safety.
+    rt.with_tx(|s, tx| {
+        s.toast_warning(MAIN_WINDOW_KEY, "Bookmark occlusion probe".to_owned(), tx);
+    });
+    rt.settle();
     assert!(
         rt.has_key(crate::status_chrome::TOP_CENTER_TOAST_KEY),
-        "bookmark confirmation toast must still be live during occlusion regression check"
+        "warning toast must be live during occlusion regression check"
     );
     rt.apply_platform_profile(crate::test_support::PlatformProfile::MacWindowed);
     audit_runtime(&rt).assert_clean("ws10-bookmarks-inspector-mac-windowed-with-toast");

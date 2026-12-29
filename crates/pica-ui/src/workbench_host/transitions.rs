@@ -26,6 +26,9 @@ impl WindowCtx<'_> {
 
     pub(crate) fn toast_error(&mut self, msg: String, now: f64, tx: Option<&mut Tx>) {
         self.window.sub.toasts.push_error(msg, now, tx);
+        for (sev, text) in self.window.sub.toasts.drain_runtime_errors() {
+            self.app.record_runtime_error(sev, "workbench", text);
+        }
     }
 
     /// Aborts active editor gestures (`G3` `OnExit`: IME composition + pointer drag/autoscroll),

@@ -1,6 +1,6 @@
 //! Empty-document fallback and direct-start Workspace Empty Stage views.
 
-use rune::{El, ScrollSpec, col, el, row, text};
+use rune::{El, ScrollSpec, col, el, row, spacer, text};
 
 use crate::state::{WinKey, WindowView, WorkbenchState};
 use crate::theme::WorkbenchTheme;
@@ -12,23 +12,29 @@ pub(crate) fn empty_state(theme: WorkbenchTheme) -> El {
         .min_w(0.0)
         .grow(1.0)
         .min_h(0.0)
-        .items_start()
+        .center()
         .px(24.0)
         .py(32.0)
-        .gap(10.0)
         .child(
-            text(crate::i18n::tr("welcome.empty_doc_title"))
-                .key("empty-title")
-                .font(theme.title)
-                .color(theme.ink)
-                .wrap_anywhere(),
-        )
-        .child(
-            text(crate::i18n::tr("welcome.empty_doc_subtitle"))
-                .key("empty-message")
-                .font(theme.ui)
-                .color(theme.muted)
-                .wrap_anywhere(),
+            col()
+                .w_full()
+                .max_w(440.0)
+                .items_center()
+                .gap(10.0)
+                .child(
+                    text(crate::i18n::tr("welcome.empty_doc_title"))
+                        .key("empty-title")
+                        .font(theme.title)
+                        .color(theme.ink)
+                        .wrap_anywhere(),
+                )
+                .child(
+                    text(crate::i18n::tr("welcome.empty_doc_subtitle"))
+                        .key("empty-message")
+                        .font(theme.ui)
+                        .color(theme.muted)
+                        .wrap_anywhere(),
+                ),
         )
 }
 
@@ -46,18 +52,21 @@ pub(crate) fn workspace_empty_stage_view(
     let recent_notes = &window_view.window.sub.empty_stage_recent_notes;
     let compact_pane = window_view.window.sub.dock.pane_count() > 1
         || window_view.window.sub.viewport_width < 760.0;
-    let pad_x = if compact_pane { 12.0 } else { 48.0 };
-    let pad_y = if compact_pane { 24.0 } else { 48.0 };
+    let pad_x: f32 = if compact_pane { 12.0 } else { 48.0 };
+    let pad_y: f32 = if compact_pane { 24.0 } else { 48.0 };
 
     let mut stage = col()
+        .key("empty-stage-card-content")
         .w_full()
         .min_w(0.0)
-        .max_w(520.0)
+        .max_w(480.0)
+        .items_center()
         .gap(18.0)
         .child(
             col()
                 .w_full()
                 .min_w(0.0)
+                .items_center()
                 .gap(5.0)
                 .child(
                     text(crate::i18n::tr("welcome.empty_doc_title"))
@@ -78,6 +87,7 @@ pub(crate) fn workspace_empty_stage_view(
             row()
                 .w_full()
                 .min_w(0.0)
+                .justify_center()
                 .flex_wrap()
                 .gap(8.0)
                 .child(
@@ -147,9 +157,36 @@ pub(crate) fn workspace_empty_stage_view(
                 .items_center()
                 .radius(5.0)
                 .on_press(wk.on_tx(move |s, k, tx| {
-                    let _ = crate::workbench_host::open_workspace_path_interactive(
+                    let missing = s.workspace.resolve(&rel).ok().is_none_or(|wp| {
+                        !s.workspace.absolute(&wp).is_file() && s.workspace.find_open(&wp).is_none()
+                    });
+                    if missing {
+                        let msg = crate::i18n::tr_fmt!(
+                            "documents.cannot_open",
+                            path => rel.as_str(),
+                            error => crate::i18n::tr("links.reason_missing")
+                        );
+                        s.toast_warning(k, msg, tx);
+                        s.with_window_mut(k, |w| {
+                            w.sub.empty_stage_recent_notes.retain(|n| n.rel_path != rel);
+                        });
+                        crate::workbench_host::schedule_empty_stage_recent_notes(s, k);
+                        return;
+                    }
+                    if let Err(err) = crate::workbench_host::open_workspace_path_interactive(
                         s, k, &rel, false, tx,
-                    );
+                    ) {
+                        let msg = crate::i18n::tr_fmt!(
+                            "documents.cannot_open",
+                            path => rel.as_str(),
+                            error => err.to_string()
+                        );
+                        s.toast_warning(k, msg, tx);
+                        s.with_window_mut(k, |w| {
+                            w.sub.empty_stage_recent_notes.retain(|n| n.rel_path != rel);
+                        });
+                        crate::workbench_host::schedule_empty_stage_recent_notes(s, k);
+                    }
                 }))
                 .child(
                     col()
@@ -177,6 +214,9 @@ pub(crate) fn workspace_empty_stage_view(
             .child(list);
     }
 
+    // Center horizontally and visually vertically inside the card while remaining
+    // scrollable without clipping on short viewports (min_h on flanking spacers).
+    let top_pad = pad_y.min(28.0);
     rune_kit::ScrollBar::scroll_bar(
         col()
             .key("empty-state")
@@ -184,11 +224,12 @@ pub(crate) fn workspace_empty_stage_view(
             .min_w(0.0)
             .grow(1.0)
             .min_h(0.0)
-            .items_start()
+            .items_center()
             .px(pad_x)
-            .py(pad_y)
             .scroll(ScrollSpec::default())
-            .child(stage),
+            .child(spacer().min_h(top_pad))
+            .child(stage)
+            .child(spacer().min_h(top_pad)),
         &theme.kit(),
     )
 }

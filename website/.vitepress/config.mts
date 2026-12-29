@@ -93,7 +93,7 @@ export default defineConfig({
             text: '使用指南',
             items: [
               { text: '写作、富内容与实时排版', link: '/guide/writing' },
-              { text: '工作区、批注与统一状态栏', link: '/guide/workspace' },
+              { text: '工作区、随手记与统一状态栏', link: '/guide/workspace' },
               { text: '排版引擎、语法工坊与插件', link: '/guide/customization' },
               { text: '备份、同步、导出与发布', link: '/guide/sync-and-export' },
             ],
@@ -148,7 +148,7 @@ export default defineConfig({
             text: 'User Guide',
             items: [
               { text: 'Writing, Rich Blocks & Live Layout', link: '/en/guide/writing' },
-              { text: 'Workspaces, Comments & Status Bar', link: '/en/guide/workspace' },
+              { text: 'Workspaces, Quick Note & Status Bar', link: '/en/guide/workspace' },
               { text: 'Typography, Syntax Studio & Plugins', link: '/en/guide/customization' },
               { text: 'Backup, Sync, Export & Publishing', link: '/en/guide/sync-and-export' },
             ],

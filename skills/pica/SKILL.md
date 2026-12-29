@@ -117,3 +117,19 @@ pica op cow merge --json
 | `doc_update_frontmatter` | Patch YAML/TOML frontmatter keys | yes (`cow: true`) |
 | `workspace_search` | Search workspace Markdown with byte ranges | read |
 | `cow_begin` / `cow_read` / `cow_status` / `cow_merge` / `cow_discard` | Explicit multi-agent CoW branch lifecycle | native |
+
+## 5. Global Quick Note Inbox & Runtime Diagnostics
+
+```sh
+# List, inspect, and capture notes in the global Quick Note Inbox (Documents/Pica/Inbox)
+pica inbox list --json
+pica inbox read 2026-12-29-1000.md --json
+pica inbox new --title "Idea" --body "Draft note." --json
+
+# Classify and move or merge an Inbox note (with all referenced media) into a workspace
+pica inbox move 2026-12-29-1000.md --workspace /path/to/ws --dir notes --dry-run --json
+pica inbox merge 2026-12-29-1000.md --workspace /path/to/ws --target notes/log.md --heading "Ideas" --dry-run --json
+
+# Inspect live session state and any recorded non-recoverable runtime errors
+pica status --json
+```

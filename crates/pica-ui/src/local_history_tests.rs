@@ -612,7 +612,8 @@ fn large_historical_note_reuses_analysis_and_only_mounts_visible_snapshot_rows()
     rt.click_settle("history-mode-inline");
     assert!(rt.has_key("history-restore-hunk-0"));
     assert_eq!(rt.keys_with_prefix("history-restore-hunk-").len(), 1);
-    rt.click_settle("history-mode-split");
+    assert!(!rt.has_key("history-mode-split"));
+    rt.click_settle("history-mode-current");
     assert!(Arc::ptr_eq(
         rt.main_win().sub.history_ui.ready(id, rev).unwrap(),
         &weak.upgrade().unwrap()
@@ -777,7 +778,8 @@ fn concurrent_edit_requires_fresh_review_but_a_partial_restore_keeps_the_readers
         });
         assert_eq!(rt.active_text(), concurrent);
     }
-    rt.click_settle("history-mode-split");
+    assert!(!rt.has_key("history-mode-split"));
+    rt.click_settle("history-mode-current");
     assert!(rt.has_key("history-recheck"));
     assert!(!rt.has_key("history-restore-full-btn"));
     rt.click_settle("history-mode-inline");
@@ -961,7 +963,14 @@ fn snapshot_navigation_in_a_text_file_still_points_to_the_reviewed_paragraph() {
         crate::workbench_host::open_local_history_dialog(s, crate::state::MAIN_WINDOW_KEY, tx);
     });
     let snap_key = format!("history-snap-{id}");
-    assert!(rt.settle_until(3_000, 2, |r| r.find(&snap_key).is_some()));
+    assert!(
+        rt.settle_until(3_000, 2, |r| r.find(&snap_key).is_some()),
+        "missing {snap_key}; open={}, active_doc={:?}, rows={:?}, has_overlay={}",
+        rt.main_win().sub.history_ui.open,
+        rt.main_win().active_document_id(),
+        rt.main_win().sub.local_history.rows("demo.txt"),
+        rt.has_key("local-history-overlay"),
+    );
     rt.click_settle(&snap_key);
     rt.click_settle("history-next");
     rt.click_settle("history-mode-snapshot");

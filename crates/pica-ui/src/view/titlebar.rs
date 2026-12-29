@@ -60,7 +60,68 @@ pub(super) fn titlebar(
                         lead =
                             lead.child(crate::window::sidebar_toggle_button(sidebar_open, theme));
                     }
-                    if compact_titlebar {
+                    let prev_ws = is_quick_note
+                        .then(|| state.previous_workspace.clone())
+                        .flatten();
+                    if let Some(folder) = prev_ws {
+                        let ws_name = folder
+                            .file_name()
+                            .and_then(|n| n.to_str())
+                            .unwrap_or("Workspace")
+                            .to_owned();
+                        let return_label =
+                            crate::i18n::tr_fmt!("shell.return_to_workspace", name => ws_name.clone());
+                        let button_text = if compact_titlebar {
+                            format!("← {ws_name}")
+                        } else {
+                            format!("← {return_label}")
+                        };
+                        lead = lead
+                            .child(
+                                button_base(
+                                    "quick-note-return-workspace",
+                                    return_label.clone(),
+                                    theme,
+                                )
+                                .help(return_label)
+                                .h(26.0)
+                                .px(8.0)
+                                .items_center()
+                                .radius(6.0)
+                                .on_press(window_key.on_tx(move |s, k, tx| {
+                                    if folder.is_dir() {
+                                        let _ =
+                                            crate::workbench_host::request_dirty_guarded_action(
+                                                s,
+                                                k,
+                                                crate::workbench_host::PendingDirtyAction::SwitchWorkspace {
+                                                    folder: folder.clone(),
+                                                    open_file: None,
+                                                },
+                                                tx,
+                                            );
+                                    } else {
+                                        s.previous_workspace = None;
+                                        let msg = crate::i18n::tr_fmt!(
+                                            "documents.cannot_open",
+                                            path => folder.display(),
+                                            error => crate::i18n::tr("links.reason_missing")
+                                        );
+                                        s.toast_warning(k, msg, tx);
+                                        crate::workbench_host::show_workspace_launcher(s, k, tx);
+                                    }
+                                }))
+                                .child(
+                                    text(button_text)
+                                        .font(theme.detail)
+                                        .color(theme.ink)
+                                        .max_w(180.0)
+                                        .truncate()
+                                        .a11y_hidden(),
+                                ),
+                            )
+                            .child(crate::window::open_launcher_button(window_key, theme));
+                    } else if compact_titlebar {
                         lead = lead.child(crate::window::open_launcher_button(window_key, theme));
                     } else {
                         lead = lead.child(
@@ -83,10 +144,6 @@ pub(super) fn titlebar(
                                     .a11y_hidden(),
                             ),
                         );
-                    }
-                    if !crate::workbench_chrome::actions::activity_visible(window) {
-                        lead =
-                            lead.child(crate::window::command_palette_button(state, true, theme));
                     }
                     lead.child(el().w(1.0).h(15.0).fill(theme.rule.alpha(0.75)))
                 } else {
@@ -168,6 +225,15 @@ pub(super) fn titlebar(
                     inspector_open,
                     theme,
                 ));
+            } else if prefs {
+                // Keep trailing width constant while Settings overlays the stage so
+                // the titlebar tab strip never jumps horizontally on open/close.
+                tools = tools.child(
+                    el().key("titlebar-inspector-placeholder")
+                        .size(28.0, 28.0)
+                        .shrink_by(0.0)
+                        .a11y_hidden(),
+                );
             }
             tools
         })
@@ -175,7 +241,14 @@ pub(super) fn titlebar(
 }
 pub(super) fn single_tab(window_view: &WindowView<'_>) -> bool {
     let window = window_view.window;
-    crate::workbench_chrome::actions::writing(window)
+    let writing_or_settings = crate::workbench_chrome::actions::writing(window)
+        || (window.settings_panel.is_open()
+            && !window.syntax_studio.is_open()
+            && matches!(
+                window.sub.active_surface,
+                crate::workbench_host::ActiveSurface::Document
+            ));
+    writing_or_settings
         && window.sub.dock.pane_count() == 1
         && window.sub.dock.active().is_some_and(|p| p.tab_count() <= 1)
         && window_view.tabs().tabs().len() <= 1

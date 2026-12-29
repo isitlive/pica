@@ -7,9 +7,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use pica_buffer::{BufferOffset, Rope, TextSource as _};
 use serde::{Deserialize, Serialize};
 
-use crate::sidecar::comments::{AnchorMatch, TextQuoteSelector, relocate_selector};
 use crate::sidecar::fingerprint::{DocumentFingerprints, FoldFingerprint, TableFingerprint};
 use crate::sidecar::hlc::LwwEntry;
+use crate::sidecar::selector::{AnchorMatch, TextQuoteSelector, relocate_selector};
 
 /// Schema version for `.pica-meta/<device-id>/<00..3f>.json` shard files.
 pub const META_SHARD_VERSION: u32 = 1;

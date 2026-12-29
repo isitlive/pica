@@ -46,8 +46,10 @@ impl LintLevel {
 }
 
 /// Rule switches. Missing fields use the defaults.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(default, deny_unknown_fields)]
+///
+/// Legacy `emphasis_contrast` entries in existing `.pica-lint.toml` files are
+/// accepted and silently ignored for backward compatibility.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
 pub struct LintRules {
     /// `VML001`: whitespace before a line ending, except hard breaks/literals.
     pub trailing_whitespace: LintLevel,
@@ -55,9 +57,27 @@ pub struct LintRules {
     pub mixed_list_markers: LintLevel,
     /// `VML003`: more consecutive blank lines than the configured limit.
     pub consecutive_blank_lines: LintLevel,
-    /// `VML004`: aesthetic visual-contrast / over-emphasis warning when too much
-    /// of a paragraph or document is bold/highlighted, flattening hierarchy.
-    pub emphasis_contrast: LintLevel,
+}
+
+#[derive(Default, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+struct RawLintRules {
+    trailing_whitespace: LintLevel,
+    mixed_list_markers: LintLevel,
+    consecutive_blank_lines: LintLevel,
+    #[serde(rename = "emphasis_contrast")]
+    _legacy_emphasis_contrast: Option<serde::de::IgnoredAny>,
+}
+
+impl<'de> Deserialize<'de> for LintRules {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let raw = RawLintRules::deserialize(deserializer)?;
+        Ok(Self {
+            trailing_whitespace: raw.trailing_whitespace,
+            mixed_list_markers: raw.mixed_list_markers,
+            consecutive_blank_lines: raw.consecutive_blank_lines,
+        })
+    }
 }
 
 impl LintRules {
@@ -67,7 +87,6 @@ impl LintRules {
         matches!(self.trailing_whitespace, LintLevel::Off)
             && matches!(self.mixed_list_markers, LintLevel::Off)
             && matches!(self.consecutive_blank_lines, LintLevel::Off)
-            && matches!(self.emphasis_contrast, LintLevel::Off)
     }
 }
 
@@ -86,66 +105,6 @@ impl Default for LintOptions {
         }
     }
 }
-
-/// Configurable visual-contrast / information-density parameters for `VML004`
-/// (`[aesthetics]` in `.pica-lint.toml`).
-///
-/// Each emphasis syntax carries a configurable weight so teams can define how
-/// strongly `**bold**`, `==highlight==`, `*italic*`, and `` `code` `` consume
-/// visual emphasis budget. When weighted emphasis exceeds the configured ceiling,
-/// Pica reports low visual contrast (like LaTeX overfull/badness diagnostics).
-#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
-#[serde(default, deny_unknown_fields)]
-pub struct AestheticsOptions {
-    /// Minimum visible character count before evaluating a paragraph's emphasis ratio.
-    pub min_paragraph_chars: usize,
-    /// Minimum total visible prose characters before evaluating document-wide ratio.
-    pub min_document_chars: usize,
-    /// Maximum weighted emphasis ratio (`0.05..=1.0`) for one paragraph.
-    pub max_paragraph_emphasis_ratio: f64,
-    /// Maximum weighted emphasis ratio (`0.05..=1.0`) across the whole document.
-    pub max_document_emphasis_ratio: f64,
-    /// Information-density weight for `**strong**` spans.
-    pub strong_weight: f64,
-    /// Information-density weight for `==highlight==` spans.
-    pub highlight_weight: f64,
-    /// Information-density weight for `*emphasis*` spans.
-    pub emphasis_weight: f64,
-    /// Information-density weight for `` `code` `` spans.
-    pub code_span_weight: f64,
-}
-
-impl Default for AestheticsOptions {
-    fn default() -> Self {
-        Self {
-            min_paragraph_chars: 40,
-            min_document_chars: 240,
-            max_paragraph_emphasis_ratio: 0.55,
-            max_document_emphasis_ratio: 0.35,
-            strong_weight: 1.0,
-            highlight_weight: 1.4,
-            emphasis_weight: 0.6,
-            code_span_weight: 0.35,
-        }
-    }
-}
-
-impl PartialEq for AestheticsOptions {
-    fn eq(&self, other: &Self) -> bool {
-        self.min_paragraph_chars == other.min_paragraph_chars
-            && self.min_document_chars == other.min_document_chars
-            && self.max_paragraph_emphasis_ratio.to_bits()
-                == other.max_paragraph_emphasis_ratio.to_bits()
-            && self.max_document_emphasis_ratio.to_bits()
-                == other.max_document_emphasis_ratio.to_bits()
-            && self.strong_weight.to_bits() == other.strong_weight.to_bits()
-            && self.highlight_weight.to_bits() == other.highlight_weight.to_bits()
-            && self.emphasis_weight.to_bits() == other.emphasis_weight.to_bits()
-            && self.code_span_weight.to_bits() == other.code_span_weight.to_bits()
-    }
-}
-
-impl Eq for AestheticsOptions {}
 
 /// Document region matched by a user-defined regex rule (`[[custom_rules]]`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -188,8 +147,10 @@ pub struct CustomLintRule {
 }
 
 /// The complete `.pica-lint.toml` value.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
+///
+/// Legacy `[aesthetics]` sections in existing `.pica-lint.toml` files are
+/// accepted and silently ignored for backward compatibility.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct LintConfig {
     /// The configuration schema version. This field is required in a file.
     pub version: u32,
@@ -199,12 +160,35 @@ pub struct LintConfig {
     /// Rule parameters.
     #[serde(default)]
     pub options: LintOptions,
-    /// Aesthetic emphasis-contrast parameters (`[aesthetics]`).
-    #[serde(default)]
-    pub aesthetics: AestheticsOptions,
     /// Optional workspace-defined custom regex lint rules (`[[custom_rules]]`).
     #[serde(default)]
     pub custom_rules: Vec<CustomLintRule>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawLintConfig {
+    version: u32,
+    #[serde(default)]
+    rules: LintRules,
+    #[serde(default)]
+    options: LintOptions,
+    #[serde(default, rename = "aesthetics")]
+    _legacy_aesthetics: Option<serde::de::IgnoredAny>,
+    #[serde(default)]
+    custom_rules: Vec<CustomLintRule>,
+}
+
+impl<'de> Deserialize<'de> for LintConfig {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let raw = RawLintConfig::deserialize(deserializer)?;
+        Ok(Self {
+            version: raw.version,
+            rules: raw.rules,
+            options: raw.options,
+            custom_rules: raw.custom_rules,
+        })
+    }
 }
 
 impl Default for LintConfig {
@@ -213,7 +197,6 @@ impl Default for LintConfig {
             version: LINT_CONFIG_VERSION,
             rules: LintRules::default(),
             options: LintOptions::default(),
-            aesthetics: AestheticsOptions::default(),
             custom_rules: Vec::new(),
         }
     }
@@ -229,7 +212,6 @@ impl LintConfig {
         if !(MIN_CONSECUTIVE_BLANK_LINES..=MAX_CONSECUTIVE_BLANK_LINES).contains(&max) {
             return Err(LintConfigError::InvalidBlankLineLimit(max));
         }
-        validate_aesthetics(&self.aesthetics)?;
         if self.custom_rules.len() > MAX_CUSTOM_LINT_RULES {
             return Err(LintConfigError::TooManyCustomRules {
                 actual: self.custom_rules.len(),
@@ -276,48 +258,6 @@ impl LintConfig {
     }
 }
 
-fn validate_aesthetics(a: &AestheticsOptions) -> Result<(), LintConfigError> {
-    if a.min_paragraph_chars == 0 || a.min_paragraph_chars > 10_000 {
-        return Err(LintConfigError::InvalidAesthetics(
-            "aesthetics.min_paragraph_chars must be in 1..=10000".to_owned(),
-        ));
-    }
-    if a.min_document_chars == 0 || a.min_document_chars > 100_000 {
-        return Err(LintConfigError::InvalidAesthetics(
-            "aesthetics.min_document_chars must be in 1..=100000".to_owned(),
-        ));
-    }
-    for (name, val) in [
-        (
-            "aesthetics.max_paragraph_emphasis_ratio",
-            a.max_paragraph_emphasis_ratio,
-        ),
-        (
-            "aesthetics.max_document_emphasis_ratio",
-            a.max_document_emphasis_ratio,
-        ),
-    ] {
-        if !val.is_finite() || !(0.05..=1.0).contains(&val) {
-            return Err(LintConfigError::InvalidAesthetics(format!(
-                "{name} must be finite and in 0.05..=1.0, got {val}"
-            )));
-        }
-    }
-    for (name, val) in [
-        ("aesthetics.strong_weight", a.strong_weight),
-        ("aesthetics.highlight_weight", a.highlight_weight),
-        ("aesthetics.emphasis_weight", a.emphasis_weight),
-        ("aesthetics.code_span_weight", a.code_span_weight),
-    ] {
-        if !val.is_finite() || !(0.0..=5.0).contains(&val) {
-            return Err(LintConfigError::InvalidAesthetics(format!(
-                "{name} must be finite and in 0.0..=5.0, got {val}"
-            )));
-        }
-    }
-    Ok(())
-}
-
 fn is_valid_rule_id(id: &str) -> bool {
     !id.is_empty()
         && id.len() <= 64
@@ -335,8 +275,6 @@ pub enum LintConfigError {
     UnsupportedVersion(u32),
     /// The blank-line limit is outside its documented range.
     InvalidBlankLineLimit(u32),
-    /// An `[aesthetics]` parameter is out of range or non-finite.
-    InvalidAesthetics(String),
     /// Too many `[[custom_rules]]` entries.
     TooManyCustomRules {
         /// Actual count.
@@ -365,7 +303,6 @@ impl fmt::Display for LintConfigError {
                 "options.max_consecutive_blank_lines must be in \
                  {MIN_CONSECUTIVE_BLANK_LINES}..={MAX_CONSECUTIVE_BLANK_LINES}, got {value}"
             ),
-            Self::InvalidAesthetics(reason) => f.write_str(reason),
             Self::TooManyCustomRules { actual, limit } => write!(
                 f,
                 "custom_rules has {actual} entries; maximum allowed is {limit}"

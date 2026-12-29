@@ -72,6 +72,8 @@ fn relocates_minor_edits_fuzzily_and_marks_deleted_quotes_orphaned() {
 
 #[test]
 fn rope_selection_matches_flat_text_and_rejects_split_scalars() {
+    use pica_buffer::{BufferOffset, Rope};
+
     let prefix = "节🙂e\u{301}\r\n".repeat(1200);
     let quote = "section 😀 需要跟进\n".repeat(310);
     let text = format!("{prefix}{quote}{prefix}");
@@ -83,7 +85,6 @@ fn rope_selection_matches_flat_text_and_rejects_split_scalars() {
         saved,
         TextQuoteSelector::from_range(&text, start.get()..end.get(), None).unwrap()
     );
-    assert!(still_matches(&rope, &saved, start.get()));
     assert_eq!(
         contextual_match(&rope, &saved),
         Some(start.get()..end.get())
@@ -92,7 +93,6 @@ fn rope_selection_matches_flat_text_and_rejects_split_scalars() {
     assert!(TextQuoteSelector::from_rope(&rope, start..end + 1, None).is_none());
     assert!(TextQuoteSelector::from_rope(&rope, start..rope.end() + 1, None).is_none());
     rope.replace(start..start, "另").unwrap();
-    assert!(!still_matches(&rope, &saved, start.get()));
     assert_eq!(
         relocate_selector(&rope.to_string(), &saved).range(),
         Some(start.get() + 3..end.get() + 3)

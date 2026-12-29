@@ -120,21 +120,37 @@ fn emit_studio_toast(
     msg: String,
     tx: Option<&mut Tx>,
 ) {
-    use crate::status_chrome::ToastSeverity;
-    if let Some(tx) = tx {
-        match severity {
-            ToastSeverity::Info => state.toast_info(window_key, msg, tx),
-            ToastSeverity::Success => state.toast_success(window_key, msg, tx),
-            ToastSeverity::Warning => state.toast_warning(window_key, msg, tx),
-            ToastSeverity::Error => state.toast_error(window_key, msg, tx),
-        }
-        return;
+    use crate::status_chrome::{ToastItem, ToastSeverity};
+    match severity {
+        ToastSeverity::Warning => state.app.record_runtime_error(
+            pica_workbench::RuntimeErrorSeverity::Warning,
+            "syntax_studio",
+            msg.clone(),
+        ),
+        ToastSeverity::Error => state.app.record_runtime_error(
+            pica_workbench::RuntimeErrorSeverity::Error,
+            "syntax_studio",
+            msg.clone(),
+        ),
+        ToastSeverity::Info | ToastSeverity::Success => {}
     }
-    state.with_window_mut(window_key, |w| match severity {
-        ToastSeverity::Info => w.sub.toasts.push_info(msg, 0.0, None),
-        ToastSeverity::Success => w.sub.toasts.push_success(msg, 0.0, None),
-        ToastSeverity::Warning => w.sub.toasts.push_warning(msg, 0.0, None),
-        ToastSeverity::Error => w.sub.toasts.push_error(msg, 0.0, None),
+    state.with_window_mut(window_key, |w| {
+        let now = tx
+            .as_deref()
+            .map_or_else(|| w.sub.toasts.last_clock(), |t| t.clock());
+        w.sub.toasts.push(
+            Some("syntax-studio-toast".to_owned()),
+            ToastItem {
+                severity,
+                title: msg,
+                description: None,
+                action: None,
+                duration_secs: None,
+            },
+            now,
+            tx,
+        );
+        let _ = w.sub.toasts.drain_runtime_errors();
     });
 }
 

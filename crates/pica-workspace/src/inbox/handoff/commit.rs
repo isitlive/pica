@@ -418,23 +418,23 @@ pub fn migrate_note_to_workspace_with_options(
     handoff_note_to_workspace(&options)
 }
 
-struct LedgerChange {
-    previous: Option<AssetProvenance>,
-    written: AssetProvenance,
+pub(super) struct LedgerChange {
+    pub(super) previous: Option<AssetProvenance>,
+    pub(super) written: AssetProvenance,
 }
 
 pub(super) struct CommitRollback {
-    target_vault_abs: PathBuf,
+    pub(super) target_vault_abs: PathBuf,
     pub(super) created_asset_files: Vec<(PathBuf, u64, String)>,
     pub(super) created_dirs: Vec<PathBuf>,
-    ledger_committed: bool,
-    ledger_existed_before: bool,
-    touched_ledger_entries: Vec<LedgerChange>,
+    pub(super) ledger_committed: bool,
+    pub(super) ledger_existed_before: bool,
+    pub(super) touched_ledger_entries: Vec<LedgerChange>,
     armed: bool,
 }
 
 impl CommitRollback {
-    fn new(target_vault_abs: PathBuf) -> Self {
+    pub(super) fn new(target_vault_abs: PathBuf) -> Self {
         Self {
             target_vault_abs,
             created_asset_files: Vec::new(),
@@ -446,11 +446,11 @@ impl CommitRollback {
         }
     }
 
-    fn disarm(&mut self) {
+    pub(super) fn disarm(&mut self) {
         self.armed = false;
     }
 
-    fn rollback(mut self) {
+    pub(super) fn rollback(mut self) {
         if !self.armed {
             return;
         }

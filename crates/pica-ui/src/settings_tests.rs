@@ -962,12 +962,10 @@ fn auto_media_gc_emits_toast_when_acting_and_stays_silent_when_clean() {
         },
         &mut toasts,
     );
-    assert_eq!(toasts.len(), 1);
-    assert_eq!(
-        toasts[0].severity,
-        crate::status_chrome::ToastSeverity::Info
+    assert!(
+        toasts.is_empty(),
+        "quiet background auto-GC must not spam success toasts"
     );
-    assert!(toasts[0].title.contains("Trash"), "{:?}", toasts[0].title);
 
     toasts.clear();
     crate::workbench_host::push_media_gc_toast(

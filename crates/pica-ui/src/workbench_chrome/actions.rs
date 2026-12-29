@@ -1,6 +1,5 @@
 //! Document-first chrome visibility helpers and command invocation.
-//! Global command search lives solely in the centered `CommandPalette`
-//! (`Cmd/Ctrl+Shift+P` / `Cmd/Ctrl+K`); formatting lives in the selection bar.
+//! Formatting lives in the selection bar and slash menu.
 use super::*;
 use crate::commands::{self, CommandId as Cmd};
 use crate::state::{RightInspectorTab as Tab, WindowState};
@@ -29,10 +28,7 @@ pub(crate) fn tool_tab(surface: &ActiveSurface) -> bool {
 }
 
 pub(crate) fn activity_visible(w: &WindowState) -> bool {
-    w.sub.session_mode.is_workspace()
-        && !w.syntax_studio.is_open()
-        && (!w.settings_panel.is_open() || w.settings_panel.show_files)
-        && !focused(w)
+    w.sub.session_mode.is_workspace() && !w.syntax_studio.is_open() && !focused(w)
 }
 
 pub(crate) fn leading(w: &WindowState, wk: &WinKey, sidebar_open: bool, t: WorkbenchTheme) -> El {
@@ -86,29 +82,8 @@ pub(crate) fn show(w: &mut WindowState, tab: Tab) {
     if !both_panels_fit(w) {
         w.sub.sidebar_collapsed = true;
     }
-    if tab == Tab::Comments
-        && w.sub.session_mode.is_workspace()
-        && (!w.outline_inspector_open || w.right_inspector_tab != tab)
-    {
-        w.sub.sidecar.mark_disk_dirty();
-    }
     w.outline_inspector_open = true;
     w.right_inspector_tab = tab;
-}
-
-pub(crate) fn available_commands(s: &WorkbenchState, k: &str) -> commands::Palette {
-    let mut palette = commands::Palette::default();
-    if let Some(view) = s.view(Some(k)) {
-        palette.open();
-        palette.prioritize(|id| commands::availability(&view, id).is_ok());
-    }
-    palette
-}
-
-/// Opens the transient modal Command Palette without mutating Focus Mode or
-/// persistent right-sidebar layout (#542).
-pub(crate) fn invoke(s: &mut WorkbenchState, k: &str, tx: &mut Tx) {
-    crate::window::open_command_palette(s, k, tx);
 }
 
 pub(crate) fn run(s: &mut WorkbenchState, k: &str, cmd: Cmd, tx: &mut Tx) {

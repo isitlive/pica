@@ -1,5 +1,4 @@
 //! Bounded, lossless text fragments for virtualized read-only previews.
-use pica_buffer::{Bias, BufferOffset, Rope, TextSource as _};
 use std::ops::Range;
 
 const ROW_BYTES: usize = 1536;
@@ -42,30 +41,10 @@ pub(crate) fn chunks(mut text: &str) -> Vec<Range<usize>> {
     out
 }
 
-/// Absolute byte offsets into a live document. No row owns the source text.
-pub(crate) fn rope_chunks(rope: &Rope, range: Range<BufferOffset>) -> Vec<Range<usize>> {
-    if rope.check_range(&range).is_err() {
-        return Vec::new();
-    }
-    let mut start = range.start;
-    let mut out = Vec::new();
-    let reader = rope.reader();
-    while start < range.end {
-        let end = rope.clip_offset(
-            start + ROW_BYTES.min(range.end.bytes_since(start)),
-            Bias::Left,
-        );
-        let text = reader.slice(start..end);
-        let take = row_bytes(&text, end == range.end);
-        out.push(start.get()..start.get() + take);
-        start += take;
-    }
-    out
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+
     #[test]
     fn snapshot_fragments_are_lossless_and_bounded_for_long_lines_emoji_and_crlf() {
         for s in [
@@ -75,16 +54,6 @@ mod tests {
             "a".repeat(ROW_BYTES - 1) + "\r\n界",
         ] {
             let spans = chunks(&s);
-            let rope = Rope::from(format!("🙂{s}是"));
-            let offset = BufferOffset::new("🙂".len());
-            let parts = rope_chunks(&rope, offset..offset + s.len());
-            assert_eq!(
-                spans,
-                parts
-                    .into_iter()
-                    .map(|r| r.start - offset.get()..r.end - offset.get())
-                    .collect::<Vec<_>>()
-            );
             assert!(
                 spans.iter().all(|r| r.len() <= ROW_BYTES
                     && !r.is_empty()

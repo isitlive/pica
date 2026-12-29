@@ -5,7 +5,6 @@ use std::ops::Range;
 use pica_buffer::BufferOffset;
 use rune::Color;
 
-use crate::sidecar_host::CommentHighlight;
 use crate::view::inline_html::{InlineRichAnnotations, SafeHtmlStyleSpan};
 
 pub(super) type LeafDiag<'a> = (
@@ -76,12 +75,11 @@ impl<'a, T> SortedRangeCursor<'a, T> {
     }
 }
 
-/// Bundles the six monotonic overlay cursors swept inside `leaf_display`.
+/// Bundles the five monotonic overlay cursors swept inside `leaf_display`.
 pub(super) struct RunCursors<'a> {
     styles: SortedRangeCursor<'a, SafeHtmlStyleSpan>,
     code: SortedRangeCursor<'a, (Range<BufferOffset>, Color)>,
     agents: SortedRangeCursor<'a, Range<BufferOffset>>,
-    comments: SortedRangeCursor<'a, CommentHighlight>,
     diags: SortedRangeCursor<'a, LeafDiag<'a>>,
     spell: SortedRangeCursor<'a, &'a pica_workbench::SpellDiagnostic>,
 }
@@ -92,7 +90,6 @@ impl<'a> RunCursors<'a> {
         inline_annotations: Option<&'a InlineRichAnnotations>,
         code_highlights: Option<&'a [(Range<BufferOffset>, Color)]>,
         agent_ranges: &'a [Range<BufferOffset>],
-        comment_highlights: &'a [CommentHighlight],
         leaf_diags: &'a [LeafDiag<'a>],
         spell_diags: &'a [&'a pica_workbench::SpellDiagnostic],
     ) -> Self {
@@ -103,7 +100,6 @@ impl<'a> RunCursors<'a> {
             ),
             code: SortedRangeCursor::new(code_highlights.unwrap_or(&[]), |c| c.0.start.get()),
             agents: SortedRangeCursor::new(agent_ranges, |r| r.start.get()),
-            comments: SortedRangeCursor::new(comment_highlights, |c| c.range.start.get()),
             diags: SortedRangeCursor::new(leaf_diags, |d| d.1.start.get()),
             spell: SortedRangeCursor::new(spell_diags, |d| d.range.start),
         }
@@ -127,11 +123,6 @@ impl<'a> RunCursors<'a> {
     pub(super) fn agents(&mut self, rs: usize, re: usize, f: impl FnMut(&'a Range<BufferOffset>)) {
         let range = |r: &Range<BufferOffset>| (r.start.get(), r.end.get());
         self.agents.for_each_overlapping(rs, re, range, f);
-    }
-
-    pub(super) fn comments(&mut self, rs: usize, re: usize, f: impl FnMut(&'a CommentHighlight)) {
-        let range = |c: &CommentHighlight| (c.range.start.get(), c.range.end.get());
-        self.comments.for_each_overlapping(rs, re, range, f);
     }
 
     pub(super) fn diags(&mut self, rs: usize, re: usize, f: impl FnMut(&'a LeafDiag<'a>)) {

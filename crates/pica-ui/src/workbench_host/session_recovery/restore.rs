@@ -188,47 +188,22 @@ pub(in crate::workbench_host) fn restore_session_state_skipping(
                     Ok(OpenStart::Load(staged)) => {
                         if staged.byte_len() >= STAGED_OPEN_THRESHOLD_BYTES {
                             state.with_window_mut(window_key, |window| {
-                                    let title = crate::i18n::tr_fmt!("documents.opening_tab", name => resolved.file_name());
-                                    let tok = window.sub.tasks.begin(
-                                        TaskKind::Open,
-                                        TaskScope::Workspace,
-                                        title,
-                                    );
-                                    let (gen_id, cancel) = window.sub.staged_open.start_queued(
-                                        staged,
-                                        false,
-                                        Some(tok.id),
-                                    );
-                                    let running_tok = window
-                                        .sub
-                                        .tasks
-                                        .enter(
-                                            tok,
-                                            TaskPhase::Running,
-                                            TaskProgress::Indeterminate,
-                                            Some(Box::new(move || {
-                                                cancel.store(
-                                                    true,
-                                                    std::sync::atomic::Ordering::Relaxed,
-                                                );
-                                            })),
-                                        )
-                                        .unwrap_or(tok);
-                                    window.sub.staged_open_tokens.insert(gen_id, running_tok);
-                                    window.sub.pending_tab_restores.insert(
-                                        gen_id,
-                                        PendingTabRestore {
-                                            target_slot: slot,
-                                            path: resolved,
-                                            position: pos,
-                                            make_active,
-                                            is_active_pane,
-                                            pane_tab_order: pane_tab_order.clone(),
-                                            user_nav_gen: window.sub.restore_nav_gen,
-                                        },
-                                    );
-                                    queued_gens.push(gen_id);
-                                });
+                                let (gen_id, _cancel) =
+                                    window.sub.staged_open.start_queued(staged, false, None);
+                                window.sub.pending_tab_restores.insert(
+                                    gen_id,
+                                    PendingTabRestore {
+                                        target_slot: slot,
+                                        path: resolved,
+                                        position: pos,
+                                        make_active,
+                                        is_active_pane,
+                                        pane_tab_order: pane_tab_order.clone(),
+                                        user_nav_gen: window.sub.restore_nav_gen,
+                                    },
+                                );
+                                queued_gens.push(gen_id);
+                            });
                         } else {
                             match staged
                                 .load()

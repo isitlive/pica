@@ -12,7 +12,6 @@ use pica_workbench::WorkspacePane;
 use pica_workspace::{DocumentId, WorkspaceError, WorkspacePath, WorkspaceSession};
 
 use super::block_layout::VirtualHeightTable;
-use crate::commands::Palette;
 use crate::find::FindPanel;
 use crate::search_host::SearchHost;
 
@@ -194,12 +193,11 @@ pub(crate) struct CaretAffinityState {
     pub upstream_right_dx: f32,
 }
 
-/// Active tab inside the right-side collapsible inspector rail (`Outline | Comments | Bookmarks | Plugins`).
+/// Active tab inside the right-side collapsible inspector rail (`Outline | Bookmarks | Plugins`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub(crate) enum RightInspectorTab {
     #[default]
     Outline,
-    Comments,
     Bookmarks,
     PluginPanel,
 }
@@ -208,11 +206,8 @@ pub(crate) enum RightInspectorTab {
 pub(crate) struct WindowState {
     pub(crate) pane: WorkspacePane,
     pub(crate) find: FindPanel,
-    pub(crate) palette: Palette,
     pub(crate) comparison: Option<crate::workbench_host::comparison::Pair>,
     pub(crate) search_hit: Option<crate::workbench_host::comparison::SearchHit>,
-    pub(crate) agent_draft: Option<crate::workbench_chrome::agent::Draft>,
-    pub(crate) agent_instructions: BTreeMap<DocumentId, rune::TextEdit>,
     pub(crate) file_menu_open: bool,
     pub(crate) search_prev_sidebar: Option<(bool, crate::workbench_host::SidebarTab)>,
     pub(crate) launcher_digits: bool,
@@ -442,7 +437,6 @@ impl WindowState {
         Ok(Self {
             pane: WorkspacePane::new(),
             find: FindPanel::new(),
-            palette: Palette::default(),
             vertical_goal: None,
             visual_goal: None,
             caret_affinity: None,
@@ -490,8 +484,6 @@ impl WindowState {
             right_inspector_tab: RightInspectorTab::Outline,
             comparison: None,
             search_hit: None,
-            agent_draft: None,
-            agent_instructions: BTreeMap::new(),
             file_menu_open: false,
             search_prev_sidebar: None,
             launcher_digits: false,

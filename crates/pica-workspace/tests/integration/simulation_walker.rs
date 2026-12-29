@@ -2,7 +2,7 @@
 //!
 //! Interleaves real editing, two-phase atomic saves, external disk modifications,
 //! disk reloads, reference-rewriting renames, crash recovery drafts/restarts,
-//! multi-device zero-intrusion sidecar presentation & W3C comments, orphan scans,
+//! multi-device zero-intrusion sidecar presentation, orphan scans,
 //! and 10% illegal/fault probes against a lockstep shadow model with `ddmin`
 //! shrinking.
 
@@ -14,11 +14,10 @@ use std::path::Path;
 
 use pica_buffer::{BufferOffset, TextEdit, Timestamp, Transaction};
 use pica_workspace::{
-    BlockPresentation, CellMerge, CommentStatus, DiskState, DocumentId, NewCommentInput,
-    NewReplyInput, RecoveryDraft, RecoveryError, RecoveryStore, SaveOutcome, SidecarError,
-    SidecarStore, SidecarWorkspaceMode, TablePresentation, TextQuoteSelector, WorkspaceConfig,
-    WorkspaceError, WorkspaceSession, compute_document_fingerprints, is_sidecar_rel,
-    scan_orphaned_sidecars,
+    BlockPresentation, CellMerge, DiskState, DocumentId, RecoveryDraft, RecoveryError,
+    RecoveryStore, SaveOutcome, SidecarError, SidecarStore, SidecarWorkspaceMode,
+    TablePresentation, WorkspaceConfig, WorkspaceError, WorkspaceSession,
+    compute_document_fingerprints, is_sidecar_rel, scan_orphaned_sidecars,
 };
 
 const ACTIVE_DOC_REL: &str = "notes/主文档.md";
@@ -71,14 +70,13 @@ enum SimOp {
     CaptureRecoveryDraft,
     CrashRestartAndRestore,
     SidecarWritePresentation,
-    SidecarCommentLifecycle,
     SidecarPruneAndOrphanScan,
     RestoreDiskBytesRollback,
     ReconcileWithDisk,
 }
 
 impl SimOp {
-    const ALL: [Self; 12] = [
+    const ALL: [Self; 11] = [
         Self::EditActiveDoc,
         Self::SaveActiveDoc,
         Self::ExternalDiskModify,
@@ -87,7 +85,6 @@ impl SimOp {
         Self::CaptureRecoveryDraft,
         Self::CrashRestartAndRestore,
         Self::SidecarWritePresentation,
-        Self::SidecarCommentLifecycle,
         Self::SidecarPruneAndOrphanScan,
         Self::RestoreDiskBytesRollback,
         Self::ReconcileWithDisk,
@@ -123,11 +120,11 @@ struct WorkspaceSim {
     dev_b: SidecarStore,
     // Lockstep shadow model
     expected_disk_bytes: Vec<u8>,
+    session_base_bytes: Vec<u8>,
     disk_diverged: bool,
     target_renamed: bool,
     has_draft: bool,
-    draft_base_diverged: bool,
-    live_comments: Vec<String>,
+    draft_base_bytes: Option<Vec<u8>>,
     has_sidecar_meta: bool,
     edit_seq: u32,
     ext_seq: u32,
@@ -167,12 +164,12 @@ impl WorkspaceSim {
             active_id,
             dev_a,
             dev_b,
-            expected_disk_bytes: initial_bytes,
+            expected_disk_bytes: initial_bytes.clone(),
+            session_base_bytes: initial_bytes,
             disk_diverged: false,
             target_renamed: false,
             has_draft: false,
-            draft_base_diverged: false,
-            live_comments: Vec::new(),
+            draft_base_bytes: None,
             has_sidecar_meta: false,
             edit_seq: 0,
             ext_seq: 0,
@@ -191,12 +188,11 @@ impl WorkspaceSim {
     fn fingerprint(&self) -> String {
         let dirty = self.ws.document(self.active_id).unwrap().is_dirty();
         format!(
-            "dirty={}|div={}|ren={}|draft={}|cm={}|meta={}",
+            "dirty={}|div={}|ren={}|draft={}|meta={}",
             u8::from(dirty),
             u8::from(self.disk_diverged),
             u8::from(self.target_renamed),
             u8::from(self.has_draft),
-            self.live_comments.len().min(3),
             u8::from(self.has_sidecar_meta),
         )
     }
@@ -241,10 +237,8 @@ impl WorkspaceSim {
                         if outcome != SaveOutcome::Saved {
                             return Err(format!("expected SaveOutcome::Saved, got {outcome:?}"));
                         }
-                        self.expected_disk_bytes = mem_bytes;
-                        if self.has_draft {
-                            self.draft_base_diverged = true;
-                        }
+                        self.expected_disk_bytes = mem_bytes.clone();
+                        self.session_base_bytes = mem_bytes;
                     }
                     Err(WorkspaceError::DiskChanged { .. }) => {
                         self.ws.cancel_save(self.active_id);
@@ -267,9 +261,6 @@ impl WorkspaceSim {
                 fs::write(self.ws.root().join(ACTIVE_DOC_REL), &bytes).unwrap();
                 self.expected_disk_bytes = bytes;
                 self.disk_diverged = true;
-                if self.has_draft {
-                    self.draft_base_diverged = true;
-                }
             }
             SimOp::ReloadFromDisk => {
                 self.ws
@@ -280,6 +271,7 @@ impl WorkspaceSim {
                 if reloaded != self.expected_disk_bytes {
                     return Err("reloaded document bytes diverged from disk!".into());
                 }
+                self.session_base_bytes = reloaded;
             }
             SimOp::RenameTargetWithRefs => {
                 let (from_rel, to_rel) = if self.target_renamed {
@@ -318,7 +310,7 @@ impl WorkspaceSim {
                         return Err("roundtripped recovery draft mismatch".into());
                     }
                     self.has_draft = true;
-                    self.draft_base_diverged = self.disk_diverged;
+                    self.draft_base_bytes = Some(self.session_base_bytes.clone());
                 }
             }
             SimOp::CrashRestartAndRestore => {
@@ -333,20 +325,35 @@ impl WorkspaceSim {
                         WorkspaceConfig::default(),
                     )
                     .map_err(|e| format!("restarted session open failed: {e}"))?;
+                    let draft_base_diverged = self.draft_base_bytes.as_deref()
+                        != Some(self.expected_disk_bytes.as_slice());
                     match self.recovery.restore(&mut restarted, &draft) {
                         Ok(restored_id) => {
-                            if self.draft_base_diverged {
+                            if draft_base_diverged {
                                 return Err(
                                     "recovery restored stale draft over diverged disk!".into()
                                 );
                             }
                             let doc = restarted.document(restored_id).unwrap();
-                            if !doc.is_dirty() {
-                                return Err("restored draft should be marked dirty".into());
+                            if doc.text() != draft.content.as_str() {
+                                return Err("restored draft content mismatch!".into());
+                            }
+                            let disk_text = std::str::from_utf8(
+                                self.expected_disk_bytes
+                                    .strip_prefix(b"\xEF\xBB\xBF")
+                                    .unwrap_or(&self.expected_disk_bytes),
+                            )
+                            .unwrap();
+                            let expected_dirty = draft.content != disk_text;
+                            if doc.is_dirty() != expected_dirty {
+                                return Err(format!(
+                                    "restored draft dirty mismatch: got {}, expected {expected_dirty}",
+                                    doc.is_dirty()
+                                ));
                             }
                         }
                         Err(RecoveryError::BaseChanged) => {
-                            if !self.draft_base_diverged {
+                            if !draft_base_diverged {
                                 return Err("unexpected BaseChanged on fresh recovery draft".into());
                             }
                         }
@@ -356,7 +363,7 @@ impl WorkspaceSim {
                         .discard(self.ws.root(), &path)
                         .map_err(|e| format!("discard draft failed: {e}"))?;
                     self.has_draft = false;
-                    self.draft_base_diverged = false;
+                    self.draft_base_bytes = None;
                 }
             }
             SimOp::SidecarWritePresentation => {
@@ -405,76 +412,6 @@ impl WorkspaceSim {
                 }
                 self.has_sidecar_meta = true;
             }
-            SimOp::SidecarCommentLifecycle => {
-                let doc_text = self.ws.document(self.active_id).unwrap().text().to_string();
-                if self.live_comments.len() < 3
-                    && let Some(start) = doc_text.find(QUOTE_ANCHOR)
-                {
-                    let selector = TextQuoteSelector::from_range(
-                        &doc_text,
-                        start..start + QUOTE_ANCHOR.len(),
-                        None,
-                    )
-                    .unwrap();
-                    let thread = self
-                        .dev_a
-                        .add_comment(
-                            ACTIVE_DOC_REL,
-                            NewCommentInput {
-                                id: None,
-                                selector,
-                                author: "Alice".into(),
-                                agent: None,
-                                body: format!("模拟批注 {}", self.clock_ms),
-                            },
-                        )
-                        .map_err(|e| format!("add_comment failed: {e}"))?;
-                    self.dev_b
-                        .reply_comment(
-                            ACTIVE_DOC_REL,
-                            &thread.id,
-                            NewReplyInput {
-                                id: None,
-                                author: "Bob".into(),
-                                agent: Some("sim-agent".into()),
-                                body: "已复核".into(),
-                            },
-                        )
-                        .map_err(|e| format!("reply_comment failed: {e}"))?;
-                    self.live_comments.push(thread.id);
-                } else if let Some(tid) = self.live_comments.first().cloned() {
-                    if self.clock_ms.is_multiple_of(2) {
-                        self.dev_a
-                            .set_comment_status(ACTIVE_DOC_REL, &tid, CommentStatus::Resolved)
-                            .map_err(|e| format!("set_comment_status failed: {e}"))?;
-                    } else {
-                        self.dev_b
-                            .delete_comment(ACTIVE_DOC_REL, &tid)
-                            .map_err(|e| format!("delete_comment failed: {e}"))?;
-                        self.live_comments.remove(0);
-                    }
-                }
-                let comments_abs = self.dev_a.comments_file_path(ACTIVE_DOC_REL).unwrap();
-                let rel = comments_abs
-                    .strip_prefix(self.ws.root())
-                    .unwrap()
-                    .to_string_lossy()
-                    .replace('\\', "/");
-                if !is_sidecar_rel(&rel) {
-                    return Err(format!("is_sidecar_rel rejected real comments file {rel}"));
-                }
-                let resolved = self
-                    .dev_a
-                    .resolve_document_sidecar(ACTIVE_DOC_REL, &doc_text)
-                    .map_err(|e| format!("resolve_document_sidecar failed: {e}"))?;
-                if resolved.comments.len() != self.live_comments.len() {
-                    return Err(format!(
-                        "live comments mismatch: resolved {}, shadow {}",
-                        resolved.comments.len(),
-                        self.live_comments.len()
-                    ));
-                }
-            }
             SimOp::SidecarPruneAndOrphanScan => {
                 let doc_text = self.ws.document(self.active_id).unwrap().text().to_string();
                 let _ = self
@@ -487,10 +424,6 @@ impl WorkspaceSim {
                     .orphaned_meta_docs
                     .iter()
                     .any(|d| d == ACTIVE_DOC_REL)
-                    || orphans
-                        .orphaned_comment_docs
-                        .iter()
-                        .any(|d| d == ACTIVE_DOC_REL)
                 {
                     return Err("live document falsely classified as orphaned sidecar!".into());
                 }
@@ -506,6 +439,7 @@ impl WorkspaceSim {
                     .restore_document_disk_bytes(self.active_id, &restore_bytes)
                     .map_err(|e| format!("restore_document_disk_bytes failed: {e}"))?;
                 self.disk_diverged = false;
+                self.session_base_bytes = restore_bytes;
                 let mem_after = self.ws.document(self.active_id).unwrap().to_bytes();
                 let dirty_after = self.ws.document(self.active_id).unwrap().is_dirty();
                 if mem_after != mem_before || dirty_after != dirty_before {
@@ -536,6 +470,7 @@ impl WorkspaceSim {
                                 "reconcile_with_disk reloaded bytes diverging from disk!".into()
                             );
                         }
+                        self.session_base_bytes = reloaded;
                     }
                     other => {
                         return Err(format!(
@@ -593,7 +528,7 @@ impl WorkspaceSim {
                 );
                 let bad_doc = self
                     .dev_a
-                    .list_comments("../escape.md")
+                    .get_document_presentation("../escape.md")
                     .expect_err("traversal doc path must fail");
                 assert!(
                     matches!(
@@ -767,11 +702,9 @@ fn shrink_1_minimal<Op: Clone>(
 }
 
 fn assert_no_sidecar_leak_in_dir(root: &Path) {
-    for sub in [".pica-meta", ".pica-comments"] {
-        let dir = root.join(sub);
-        if dir.is_dir() {
-            assert!(is_sidecar_rel(sub));
-        }
+    let dir = root.join(".pica-meta");
+    if dir.is_dir() {
+        assert!(is_sidecar_rel(".pica-meta"));
     }
 }
 

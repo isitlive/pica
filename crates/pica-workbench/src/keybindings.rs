@@ -514,7 +514,6 @@ pub fn builtin_fixed_bindings(platform: ShortcutPlatform) -> Vec<FixedBinding> {
         ("Focus Next Pane", format!("{primary}-alt-right"), None),
         ("Quick Open", format!("{primary}-p"), None),
         ("Toggle Sidebar", format!("{primary}-shift-b"), None),
-        ("Notifications", format!("{primary}-shift-n"), None),
         ("Reopen Closed Tab", format!("{primary}-shift-t"), None),
         ("Previous Tab", format!("{primary}-shift-["), None),
         ("Next Tab", format!("{primary}-shift-]"), None),
@@ -535,7 +534,6 @@ pub fn builtin_fixed_bindings(platform: ShortcutPlatform) -> Vec<FixedBinding> {
         ("Bold", format!("{primary}-b"), Some("EditorView")),
         ("Italic", format!("{primary}-i"), Some("EditorView")),
         ("Inline Code", format!("{primary}-e"), Some("EditorView")),
-        ("Command Palette", format!("{primary}-k"), None),
         (
             "Paste Plain Text",
             format!("{primary}-shift-v"),

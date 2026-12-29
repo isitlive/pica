@@ -204,15 +204,8 @@ fn focused_editor_routes_typing_arrows_selection_history_and_save() {
         fs::read_to_string(rt.root().join("note.md")).unwrap(),
         "bac"
     );
-    let saved_label = crate::i18n::tr("save_state.saved");
-    assert_eq!(
-        rt.main_win().sub.toasts.latest().map(|t| t.title.as_str()),
-        Some(saved_label.as_str())
-    );
-    assert_eq!(
-        rt.element("status-message").text.as_deref(),
-        Some(saved_label.as_str())
-    );
+    // Manual save relies on the calm left save badge (no noisy "Saved" toast).
+    assert!(rt.main_win().sub.toasts.latest().is_none());
     assert!(rt.element(EDITOR_KEY).focused);
 
     // Replace all with CJK/emoji, Enter, Backspace, undo/redo, and save UTF-8.
@@ -1074,17 +1067,21 @@ fn raw_source_up_down_in_regular_and_ragged_table_moves_visually_without_mutatin
     rt.press_key(Key::Down);
     assert_unchanged(&rt);
 
-    // Live Preview keeps other focused Rune text inputs (Command Palette) un-hijacked,
+    // Live Preview keeps other focused Rune text inputs (Quick Open) un-hijacked,
     // and retains explicit ragged-row Fill + single-step undo when editor is focused.
     rt.set_projection(ProjectionPolicy::LiveWysiwyg);
     rt.place_caret(col_c);
     assert_eq!(rt.state.projection(), Some(ProjectionPolicy::LiveWysiwyg));
 
     rt.with_tx(|s, tx| {
-        s.windows.get_mut(MAIN_WINDOW_KEY).unwrap().palette.open();
-        tx.focus(crate::commands::QUERY_KEY, false);
+        crate::workbench_host::dispatch_command_effect(
+            s,
+            MAIN_WINDOW_KEY,
+            crate::commands::CommandEffect::QuickOpen,
+            tx,
+        );
     });
-    assert!(rt.element(crate::commands::QUERY_KEY).focused);
+    assert!(rt.element(crate::quick_open::QUICK_OPEN_QUERY_KEY).focused);
     rt.press_key(Key::Down);
     assert_unchanged(&rt);
     rt.press_key(Key::Escape);

@@ -14,7 +14,6 @@ pub mod bench_support;
 mod bookmarks;
 mod clipboard;
 mod commands;
-mod comments_panel;
 mod comparison;
 mod custom_syntax;
 mod definitions;
@@ -126,6 +125,8 @@ mod window;
 mod workbench_chrome;
 mod workbench_editorial;
 mod workbench_host;
+#[cfg(test)]
+mod workbench_redesign_tests;
 mod workspace_search;
 
 use std::ffi::OsString;

@@ -192,7 +192,7 @@ pub(crate) fn close_settings(state: &mut WorkbenchState, key: &str, tx: &mut run
         return;
     }
     window.settings_panel.set_open(false);
-    tx.instant();
+    window.ime_indicator_visible_until = None;
     crate::workbench_host::restore_after_tool(state, key, tx);
     crate::window::sync_launcher_window_size(state, key, tx);
     if state.has_workspace {
@@ -207,18 +207,26 @@ pub(crate) fn panel_view_with_backup(
     cx: &mut Cx<WorkbenchState>,
     key: &str,
     backup_card: Option<El>,
+    runtime_errors_card: Option<El>,
     show_close_button: bool,
 ) -> El {
     let window_key = key.to_owned();
     let close_key = key.to_owned();
+    let theme = applied_theme(state, cx.system_dark());
+    let stage_transition = rune::Transition::move_edge(rune::Edge::Bottom)
+        .fade_last(0.05)
+        .springs(rune::SpringPair::new(
+            rune::Spring::SNAPPY,
+            rune::Spring::SNAPPY,
+        ));
     el().key("settings-section")
-        .transition(rune::Transition::none())
-        .mount_whole()
-        .motion_intent(rune::MotionIntent::CUT)
+        .transition(stage_transition)
         .grow(1.0)
         .min_h(0.0)
         .w_full()
         .h_full()
+        .fill(theme.canvas)
+        .on_press(|_: &mut WorkbenchState| {})
         .on_key_preview(|state: &mut WorkbenchState, event: &KeyEvent, tx| {
             if event.key != rune::Key::Escape {
                 return false;
@@ -241,6 +249,7 @@ pub(crate) fn panel_view_with_backup(
             &state.window.settings_panel,
             cx,
             backup_card,
+            runtime_errors_card,
             show_close_button,
             move |state, tx| close_settings(state, &close_key, tx),
             move |state| {

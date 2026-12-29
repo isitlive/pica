@@ -452,21 +452,18 @@ fn default_local_backup_config_is_unencrypted_manual_hourly_and_never_nests() {
 }
 
 #[test]
-fn backups_restores_and_syncs_workspace_sidecar_meta_and_comments() {
+fn backups_restores_and_syncs_workspace_sidecar_meta() {
     let tmp = tempfile::tempdir().unwrap();
     let dev_a = tmp.path().join("ws-a");
     let dev_b = tmp.path().join("ws-b");
     let repo = tmp.path().join("sync-repo");
     std::fs::create_dir_all(dev_a.join(".pica-meta/device-a")).unwrap();
-    std::fs::create_dir_all(dev_a.join(".pica-comments/device-a")).unwrap();
     std::fs::create_dir_all(&dev_b).unwrap();
 
     let note_bytes = b"# Sidecar Note\n\n| A | B |\n| --- | --- |\n| 1 | 2 |\n";
     let meta_a = br#"{"version":1,"device_id":"device-a","documents":{"note.md":{}}}"#;
-    let comment_a = br#"{"version":1,"device_id":"device-a","doc_rel_path":"note.md","doc_hash":"abc","threads":{}}"#;
     std::fs::write(dev_a.join("note.md"), note_bytes).unwrap();
     std::fs::write(dev_a.join(".pica-meta/device-a/1a.json"), meta_a).unwrap();
-    std::fs::write(dev_a.join(".pica-comments/device-a/abc.json"), comment_a).unwrap();
     // Transient atomic temp files must NOT enter snapshots.
     std::fs::write(
         dev_a.join(".pica-meta/device-a/.pica-sidecar-temp.pica-tmp"),
@@ -484,32 +481,20 @@ fn backups_restores_and_syncs_workspace_sidecar_meta_and_comments() {
     let backend = LocalDirBackend::new(repo).unwrap();
     let eng_a = SyncEngine::open(&dev_a, &cfg, &backend, &secrets).unwrap();
 
-    // 1. Backup includes .pica-meta and .pica-comments while excluding transient tmp files.
+    // 1. Backup includes .pica-meta while excluding transient tmp files.
     let b1 = eng_a.backup("with sidecars", |_| {}).unwrap();
-    assert_eq!(b1.total_files, 3);
+    assert_eq!(b1.total_files, 2);
     let snap = eng_a.get_snapshot(&b1.snapshot_id).unwrap();
     let paths: Vec<&str> = snap.entries.iter().map(|e| e.path.as_str()).collect();
-    assert_eq!(
-        paths,
-        vec![
-            ".pica-comments/device-a/abc.json",
-            ".pica-meta/device-a/1a.json",
-            "note.md",
-        ]
-    );
+    assert_eq!(paths, vec![".pica-meta/device-a/1a.json", "note.md"]);
 
     // 2. Delete local sidecars and restore snapshot -> byte-for-byte round-trip.
     std::fs::remove_dir_all(dev_a.join(".pica-meta")).unwrap();
-    std::fs::remove_dir_all(dev_a.join(".pica-comments")).unwrap();
     let restored = eng_a.restore(&b1.snapshot_id, None, |_| {}).unwrap();
-    assert_eq!(restored.restored_files, 3);
+    assert_eq!(restored.restored_files, 2);
     assert_eq!(
         std::fs::read(dev_a.join(".pica-meta/device-a/1a.json")).unwrap(),
         meta_a
-    );
-    assert_eq!(
-        std::fs::read(dev_a.join(".pica-comments/device-a/abc.json")).unwrap(),
-        comment_a
     );
 
     // 3. Multi-device sync: Device B pulls Device A's sidecars, writes its own device-b
@@ -518,7 +503,7 @@ fn backups_restores_and_syncs_workspace_sidecar_meta_and_comments() {
     let pull_b = eng_b
         .sync(ConflictPolicy::KeepBoth, "b initial pull", |_| {})
         .unwrap();
-    assert_eq!(pull_b.downloaded_files, 3);
+    assert_eq!(pull_b.downloaded_files, 2);
     assert!(pull_b.conflict_copies.is_empty());
 
     let meta_b = br#"{"version":1,"device_id":"device-b","documents":{"note.md":{}}}"#;

@@ -1990,11 +1990,12 @@ fn multi_block_insertion_splits_into_granular_hunks_and_bottom_dock_resizes_and_
         "dragging handle up must grow dock: default={h_default}, dragged={h_dragged}"
     );
 
-    // Switch between all 3 dock tabs cleanly + 1-click status-bar popover switching.
+    // Switch between both dock tabs cleanly (Problems | Agent Review) + 1-click status-bar popover switching.
     rt.click_settle("bottom-dock-tab-problems");
     assert!(rt.has_key(crate::problems::PROBLEMS_PAGE_KEY));
-    rt.click_settle("bottom-dock-tab-activity");
-    assert!(rt.has_key("activity-empty-state") || rt.has_key("activity-center-entries"));
+    assert!(!rt.has_key("bottom-dock-tab-activity"));
+    rt.click_settle("bottom-dock-tab-review");
+    assert!(rt.has_key("agent-perm-writable"));
     rt.click_settle("projection-control");
     assert!(rt.has_key("projection-menu"));
     rt.click_settle("status-word-count");
@@ -2003,7 +2004,7 @@ fn multi_block_insertion_splits_into_granular_hunks_and_bottom_dock_resizes_and_
     rt.click_settle("projection-control");
     assert!(rt.has_key("projection-menu"));
     assert!(!rt.has_key("stats-popover"));
-    audit_runtime(&rt).assert_clean("unified-3-tab-dock-and-1-click-status-bar");
+    audit_runtime(&rt).assert_clean("unified-2-tab-dock-and-1-click-status-bar");
 }
 
 #[test]

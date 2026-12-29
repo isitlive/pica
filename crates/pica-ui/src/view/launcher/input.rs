@@ -187,7 +187,6 @@ fn launcher_keyboard_active(state: &WorkbenchState, window_key: &str) -> bool {
         && state.windows.get(window_key).is_some_and(|w| {
             !w.settings_panel.is_open()
                 && !w.syntax_studio.is_open()
-                && !w.palette.is_open()
                 && !w.sub.quick_open.is_open()
                 && w.sub.unsaved_prompt.is_none()
                 && w.sub.move_to_workspace_modal.is_none()

@@ -6,8 +6,9 @@ pub(crate) const FRAME_RADIUS: f32 = 10.0;
 
 /// Calm breathing inset around elevated floating cards inside the recessed shell.
 pub(crate) const SHELL_INSET: f32 = 8.0;
-/// Snug resting bottom gutter directly above the 24pt status bar.
-pub(crate) const BOTTOM_INSET: f32 = 6.0;
+/// Resting bottom gutter directly above the symmetric 32pt status bar
+/// (`20pt` controls centered in `32pt` yield exact `6pt` above and `6pt` below).
+pub(crate) const BOTTOM_INSET: f32 = 0.0;
 
 /// Default, minimum, and expanded heights (points) for the unified bottom workbench dock.
 pub(crate) const BOTTOM_DOCK_DEFAULT_H: f32 = 280.0;
@@ -18,7 +19,7 @@ pub(crate) const BOTTOM_DOCK_MIN_H: f32 = 176.0;
 #[must_use]
 pub(crate) fn bottom_dock_visible(window: &crate::state::WindowState) -> bool {
     window.sub.problems_drawer_open
-        && !is_primary_overlay_open(window)
+        && !window.syntax_studio.is_open()
         && !actions::focused(window)
         && window.sub.session_mode.is_workspace()
 }
@@ -70,8 +71,8 @@ pub(crate) fn sidebar_visible(window: &crate::state::WindowState) -> bool {
     {
         return false;
     }
-    if window.settings_panel.is_open() {
-        return window.settings_panel.show_files;
+    if window.settings_panel.is_open() && window.settings_panel.show_files {
+        return true;
     }
     !window.sub.sidebar_collapsed
         && (sidebar_fits(window) || window.sub.sidebar_tab == SidebarTab::Search)
@@ -87,8 +88,13 @@ pub(crate) fn compact_search(w: &crate::state::WindowState) -> bool {
 /// by `document_stage_frame` and `estimated_pane_width` so layout estimates never drift.
 #[must_use]
 pub(crate) fn document_stage_insets(window: &crate::state::WindowState) -> (f32, f32, f32, f32) {
-    if window.settings_panel.is_open() || window.syntax_studio.is_open() {
+    if window.syntax_studio.is_open() {
         return (0.0, 0.0, 0.0, 0.0);
+    }
+    if actions::focused(window) {
+        // Focus Mode: a single sheet of paper resting inside uniform 8pt recessed
+        // canvas gutters on left, right, and bottom with status bar hidden.
+        return (SHELL_INSET, SHELL_INSET, SHELL_INSET, 1.0);
     }
     let is_quick_note = window.sub.session_mode.is_quick_note();
     let sidebar_open =
@@ -108,11 +114,7 @@ pub(crate) fn document_stage_insets(window: &crate::state::WindowState) -> (f32,
     } else {
         SHELL_INSET
     };
-    let inset_b = if bottom_dock_visible(window) {
-        0.0
-    } else {
-        BOTTOM_INSET
-    };
+    let inset_b = BOTTOM_INSET;
     (inset_l, inset_r, inset_b, 1.0)
 }
 
@@ -122,7 +124,6 @@ pub(crate) fn document_stage_frame(
     window: &crate::state::WindowState,
     theme: WorkbenchTheme,
     recovery_banner: El,
-    scattered_media_banner: Option<El>,
     surface: El,
 ) -> El {
     let (inset_l, inset_r, inset_b, border) = document_stage_insets(window);
@@ -154,18 +155,15 @@ pub(crate) fn document_stage_frame(
         .pr(inset_r)
         .pb(inset_b)
         .child(
-            stage
-                .child(recovery_banner)
-                .children(scattered_media_banner)
-                .child(
-                    col()
-                        .key("main-surface-slot")
-                        .frame_motion(disclosure)
-                        .w_full()
-                        .grow(1.0)
-                        .min_h(0.0)
-                        .child(surface),
-                ),
+            stage.child(recovery_banner).child(
+                col()
+                    .key("main-surface-slot")
+                    .frame_motion(disclosure)
+                    .w_full()
+                    .grow(1.0)
+                    .min_h(0.0)
+                    .child(surface),
+            ),
         )
 }
 
@@ -181,7 +179,7 @@ pub(crate) fn estimated_pane_width(
     }
 }
 
-pub(super) fn sidebar_limit(window: &crate::state::WindowState) -> f32 {
+pub(crate) fn sidebar_limit(window: &crate::state::WindowState) -> f32 {
     (window.sub.viewport_width - ACTIVITY_BAR_WIDTH - SHELL_INSET - 2. - crate::dock::MIN_COLUMN)
         .clamp(
             pica_settings::SIDEBAR_WIDTH_MIN,

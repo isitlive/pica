@@ -88,7 +88,6 @@ pub(super) fn command_key_capture(
         if matches!(event.key, Key::Escape)
             && state.windows.get(&key).is_some_and(|w| {
                 w.syntax_studio.is_open()
-                    && !w.palette.is_open()
                     && !w.sub.quick_open.is_open()
                     && !w.sub.export_panel.is_open()
                     && w.sub.unsaved_prompt.is_none()
@@ -411,7 +410,6 @@ pub(super) fn command_key_capture(
             && matches!(event.key, Key::Function(2))
             && state.windows.get(&key).is_some_and(|w| {
                 w.sub.session_mode.is_workspace()
-                    && !w.palette.is_open()
                     && !w.find.is_open()
                     && !w.settings_panel.is_open()
                     && !w.syntax_studio.is_open()
@@ -458,13 +456,6 @@ pub(super) fn command_key_capture(
         && let Some(command) = primary_char
     {
         match (command, event.mods.shift) {
-            ('k', false) => {
-                if tx.key_repeat() {
-                    return true;
-                }
-                shortcuts::open_command_palette(state, &key, tx);
-                return true;
-            }
             ('p', false) => {
                 if !tx.key_repeat() {
                     dispatch_command_effect(state, &key, CommandEffect::QuickOpen, tx);
@@ -517,7 +508,6 @@ pub(super) fn command_key_capture(
                 }
                 if state.windows.get(&key).is_some_and(|w| {
                     w.composition_doc().is_none()
-                        && !w.palette.is_open()
                         && !w.sub.quick_open.is_open()
                         && !w.sub.export_panel.is_open()
                         && !w.sub.files_panel.has_active_dialog()
@@ -560,12 +550,6 @@ pub(super) fn command_key_capture(
             ('b', true) => {
                 if !tx.key_repeat() {
                     dispatch_command_effect(state, &key, CommandEffect::ToggleSidebar, tx);
-                }
-                return true;
-            }
-            ('n', true) => {
-                if !tx.key_repeat() {
-                    dispatch_command_effect(state, &key, CommandEffect::ToggleNotifications, tx);
                 }
                 return true;
             }

@@ -33,7 +33,7 @@ pub(crate) const RECOVERY_DEBOUNCE: Duration = Duration::from_millis(400);
 pub(crate) const SESSION_DEBOUNCE: Duration = Duration::from_millis(1_500);
 
 mod save;
-pub(crate) use save::{FinishedSave, SaveFlow, SaveTrigger};
+pub(crate) use save::{FinishedSave, SaveFlow};
 
 /// Autosave state machine (`Off` / `AfterDelay` / `OnFocusChange`).
 #[derive(Clone, Debug, Default)]
@@ -780,29 +780,6 @@ impl StagedOpenHost {
         } else {
             None
         }
-    }
-
-    /// Cancels if `task_id` matches the active or any queued staged open,
-    /// returning the cancelled generation ID when matched.
-    pub(crate) fn cancel_task(&mut self, target: pica_workbench::tasks::TaskId) -> Option<u64> {
-        if let Some((gen_id, (_, _, id))) = self.active.as_ref()
-            && *id == Some(target)
-        {
-            let gen_id = *gen_id;
-            let _ = self.cancel();
-            return Some(gen_id);
-        }
-        let queued_gen = self
-            .queued
-            .iter()
-            .find_map(|(&gen_id, (_, _, id))| (*id == Some(target)).then_some(gen_id));
-        if let Some(gen_id) = queued_gen
-            && let Some((_, cancel, _)) = self.queued.remove(&gen_id)
-        {
-            cancel.store(true, Ordering::Relaxed);
-            return Some(gen_id);
-        }
-        None
     }
 
     /// Path currently loading off-thread, if any.

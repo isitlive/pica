@@ -1,30 +1,6 @@
 _version: 2
 
 desk:
-  prepare:
-    en: "Copy for Agent…"
-    zh-CN: "复制给 Agent…"
-  excerpt_title:
-    en: "Agent excerpt"
-    zh-CN: "Agent 摘录"
-  instruction:
-    en: "What should the Agent do?"
-    zh-CN: "希望 Agent 做什么？"
-  excerpt:
-    en: "Excerpt"
-    zh-CN: "摘录"
-  handoff:
-    en: "Only the instruction and excerpt below will be copied. Paste them into your Agent to send."
-    zh-CN: "只复制下方指令和摘录。粘贴到 Agent 后再发送。"
-  copy_prompt:
-    en: "Copy instruction and excerpt"
-    zh-CN: "复制指令与摘录"
-  prompt_copied:
-    en: "Instruction and excerpt copied"
-    zh-CN: "已复制指令和摘录"
-  return_actions:
-    en: "Back to actions"
-    zh-CN: "返回操作"
   menu:
     en: "Menu"
     zh-CN: "菜单"
@@ -99,15 +75,9 @@ menu:
   search_workspace:
     en: "Search in Workspace…"
     zh-CN: "在工作区中搜索…"
-  insert_image:
-    en: "Insert Image or Media…"
-    zh-CN: "插入图片或音视频…"
   insert_media:
     en: "Insert Media…"
     zh-CN: "插入媒体…"
-  command_palette:
-    en: "Command Palette…"
-    zh-CN: "命令面板…"
   format_document:
     en: "Format Document"
     zh-CN: "格式化文档"
@@ -120,9 +90,6 @@ menu:
   toggle_sidebar:
     en: "Toggle Sidebar"
     zh-CN: "切换侧栏"
-  toggle_comments:
-    en: "Toggle Comments"
-    zh-CN: "切换批注侧栏"
   toggle_outline:
     en: "Toggle Outline"
     zh-CN: "切换大纲栏"
@@ -132,18 +99,12 @@ menu:
   show_launcher:
     en: "Open Launcher"
     zh-CN: "打开启动台"
-  add_comment:
-    en: "Add Comment"
-    zh-CN: "添加批注"
   artifacts:
     en: "Artifacts & History"
     zh-CN: "产物历史与对比"
   agent_read_only:
     en: "Agent Read-Only Safety Lock"
     zh-CN: "Agent 只读安全锁"
-  view_notifications:
-    en: "Notification Center"
-    zh-CN: "通知中心"
   toggle_projection:
     en: "Toggle Live / Source"
     zh-CN: "切换实时 / 源码"
@@ -454,12 +415,6 @@ editor:
   print_failed:
     en: "Print failed: %{reason}"
     zh-CN: "打印失败：%{reason}"
-  perf_monitor_enabled:
-    en: "Performance monitor enabled"
-    zh-CN: "已开启性能监视器"
-  perf_monitor_disabled:
-    en: "Performance monitor disabled"
-    zh-CN: "已关闭性能监视器"
   details_default_summary:
     en: "Details"
     zh-CN: "详情"
@@ -510,13 +465,6 @@ bookmarks:
   line_fallback:
     en: "Line %{line}"
     zh-CN: "第 %{line} 行"
-  added_toast:
-    en: "Bookmarked line %{line}"
-    zh-CN: "已在第 %{line} 行添加书签"
-  removed_toast:
-    en: "Removed bookmark on line %{line}"
-    zh-CN: "已移除第 %{line} 行书签"
-
 code:
   language_plain:
     en: "Plain Text"
@@ -589,9 +537,6 @@ history:
   view_inline:
     en: "Changes"
     zh-CN: "修订"
-  view_split:
-    en: "Split"
-    zh-CN: "分栏"
   view_snapshot:
     en: "Snapshot"
     zh-CN: "快照"
@@ -688,9 +633,6 @@ history:
   section_index:
     en: "Change #%{n}"
     zh-CN: "改动 #%{n}"
-  restore_section:
-    en: "Restore section"
-    zh-CN: "还原此段"
   restore_group:
     en: "Restore group"
     zh-CN: "还原这组改动"
@@ -700,13 +642,6 @@ history:
   hunks_summary:
     en: "Changes · %{count}"
     zh-CN: "%{count} 处改动"
-  col_snapshot:
-    en: "Snapshot"
-    zh-CN: "历史版本"
-  col_current:
-    en: "Current"
-    zh-CN: "当前正文"
-
 frontmatter:
   title:
     en: "Metadata"
@@ -761,9 +696,6 @@ panels:
   outline:
     en: "Outline"
     zh-CN: "大纲"
-  comments:
-    en: "Comments"
-    zh-CN: "批注"
   bookmarks:
     en: "Bookmarks"
     zh-CN: "书签"
@@ -773,10 +705,6 @@ panels:
   search:
     en: "Search"
     zh-CN: "搜索"
-  problems:
-    en: "Problems"
-    zh-CN: "问题"
-
 activity:
   sync:
     en: "Backup & Sync"
@@ -790,28 +718,9 @@ activity:
   folders:
     en: "Folders"
     zh-CN: "文件夹"
-  title:
-    en: "Activity & Notices"
-    zh-CN: "活动与通知"
-  clear:
-    en: "Clear"
-    zh-CN: "清空"
   close:
     en: "Close"
     zh-CN: "关闭"
-  empty:
-    en: "No activity or notices"
-    zh-CN: "暂无活动与通知"
-  empty_hint:
-    en: "Background tasks and important alerts will appear here."
-    zh-CN: "后台任务进度、历史记录与重要提醒会展示在这里。"
-  running_multi:
-    en: "%{count} running"
-    zh-CN: "进行中 %{count}"
-  alerts_short:
-    en: "Alerts %{count}"
-    zh-CN: "告警 %{count}"
-
 files:
   nav_up:
     en: "Up"
@@ -1032,9 +941,6 @@ search:
   whole_word:
     en: "Match Whole Word"
     zh-CN: "全字匹配"
-  empty_title:
-    en: "Search your workspace"
-    zh-CN: "搜索工作区"
   empty_description:
     en: "Enter a query to find matches across files."
     zh-CN: "输入查询内容以在文件中查找匹配项。"
@@ -1044,9 +950,6 @@ search:
   no_results_description:
     en: "Try a different query or matching option."
     zh-CN: "请尝试其他查询内容或匹配选项。"
-  idle_hint:
-    en: "Type to search this workspace"
-    zh-CN: "输入关键词搜索工作区"
   press_enter:
     en: "Press Enter to search"
     zh-CN: "按 Enter 开始搜索"
@@ -1246,6 +1149,9 @@ problems:
     en: "Read-only mode: switch to Live or Source to apply QuickFix."
     zh-CN: "只读模式：切换到实时预览或源码模式以应用快速修复。"
 
+  title:
+    en: "Problems"
+    zh-CN: "问题"
 review:
   link_destination:
     en: "Link target"
@@ -1482,9 +1388,6 @@ ime:
     zh-CN: "大写锁定"
 
 status:
-  position:
-    en: "Ln %{line}, Col %{column}"
-    zh-CN: "第 %{line} 行，第 %{column} 列"
   word_count_short:
     en: "%{count} words"
     zh-CN: "%{count} 字"
@@ -1500,9 +1403,6 @@ status:
   word_count_tooltip:
     en: "%{words} words · %{chars} chars · %{lines} lines · %{read} read (click for Statistics)"
     zh-CN: "%{words} 字 · %{chars} 字符 · %{lines} 行 · 阅读 %{read}（点击查看详细统计）"
-  workspace_problems:
-    en: "Workspace Problems"
-    zh-CN: "工作区问题"
   workspace_problems_count:
     en: "%{count} in the workspace scan"
     zh-CN: "工作区扫描发现 %{count} 项"
@@ -1521,12 +1421,6 @@ status:
   agent_ro_unlocked_tip:
     en: "Agent writes are allowed — click to manage Agent access and changes"
     zh-CN: "允许 Agent 写入 — 点击管理 Agent 权限与变更"
-  agent_ro_enabled_toast:
-    en: "Agent Read-Only Safety Lock enabled"
-    zh-CN: "已开启 Agent 只读安全锁"
-  agent_ro_disabled_toast:
-    en: "Agent Read-Only Safety Lock disabled"
-    zh-CN: "已关闭 Agent 只读安全锁"
   source:
     en: "Source"
     zh-CN: "源码"
@@ -1539,34 +1433,9 @@ status:
   notice_close:
     en: "Close"
     zh-CN: "关闭"
-  notice_open_document:
-    en: "Open document"
-    zh-CN: "打开文档"
-  notice_copy:
-    en: "Copy details"
-    zh-CN: "复制详情"
-  notice_dismiss:
-    en: "Dismiss"
-    zh-CN: "关闭通知"
-  notice_kind_general:
-    en: "General"
-    zh-CN: "通用"
-  notice_kind_save:
-    en: "Save"
-    zh-CN: "保存"
-  notice_kind_conflict:
-    en: "Disk conflict"
-    zh-CN: "磁盘冲突"
-  notice_kind_compare:
-    en: "Disk check"
-    zh-CN: "磁盘检查"
   notice_kind_recovery:
     en: "Recovery"
     zh-CN: "恢复"
-  notice_kind_watch:
-    en: "File watching"
-    zh-CN: "文件监听"
-
 pdf:
   outside_workspace:
     en: "The file is outside this workspace."
@@ -1654,9 +1523,6 @@ a11y:
   launcher:
     en: "Pica launcher"
     zh-CN: "Pica 启动台"
-  settings:
-    en: "Pica settings"
-    zh-CN: "Pica 设置"
   syntax_studio:
     en: "Pica Syntax Studio"
     zh-CN: "Pica 语法工作台"
@@ -1743,9 +1609,6 @@ shell:
   moved_to_workspace_no_media_toast:
     en: "Moved to %{workspace}/%{path}"
     zh-CN: "已移入 %{workspace}/%{path}"
-  move_cleanup_warning_title:
-    en: "Moved with source cleanup warning"
-    zh-CN: "已移入目标工作区，但源文件清理失败"
   moved_to_workspace_cleanup_warning:
     en: "Created %{workspace}/%{path}, but cleaning up the original note failed: %{warning}"
     zh-CN: "已创建 %{workspace}/%{path}，但清理原笔记失败：%{warning}"
@@ -1869,9 +1732,6 @@ shell:
   new_window_btn:
     en: "New window"
     zh-CN: "新建窗口"
-  commands_btn:
-    en: "Commands"
-    zh-CN: "命令"
   unsaved_changes:
     en: "Unsaved changes"
     zh-CN: "有未保存更改"
@@ -1890,12 +1750,6 @@ shell:
   tab_overflow:
     en: "Open Tabs"
     zh-CN: "打开的标签页"
-  format_unchanged:
-    en: Already formatted
-    zh-CN: 已符合格式
-  formatted:
-    en: Formatted
-    zh-CN: 已格式化
   format_read_only:
     en: Document is read-only
     zh-CN: 文档已锁定只读
@@ -1922,6 +1776,12 @@ shell:
     en: "Open File"
     zh-CN: "打开文件"
 
+  no_closed_tabs:
+    en: "No closed tabs to reopen"
+    zh-CN: "暂无可恢复的标签页"
+  return_to_workspace:
+    en: "Return to %{name}"
+    zh-CN: "返回 %{name}"
 welcome:
   quick_note:
     en: "New Quick Note"
@@ -2036,9 +1896,6 @@ tabs:
     zh-CN: "重新打开已关闭的标签页"
 
 documents:
-  opening_tab:
-    en: "Opening %{name}…"
-    zh-CN: "正在打开 %{name}…"
   cannot_open:
     en: "Cannot open %{path}: %{error}"
     zh-CN: "无法打开 %{path}：%{error}"
@@ -2048,15 +1905,6 @@ documents:
   save_changes:
     en: "Save changes to %{name}?"
     zh-CN: "要保存对 %{name} 的更改吗？"
-  discard_comments:
-    en: "Discard unsent comments and replies?"
-    zh-CN: "要放弃尚未发送的批注和回复吗？"
-  unsent_detail:
-    en: "Saving the note won't save these drafts. Cancel to keep editing."
-    zh-CN: "保存正文不会保存这些草稿。选择“取消”可继续编辑。"
-  discard_drafts:
-    en: "Discard drafts"
-    zh-CN: "放弃草稿"
   save_changes_detail:
     en: "Your changes will be lost if you do not save them."
     zh-CN: "如果不保存，你的更改将会丢失。"
@@ -2079,10 +1927,13 @@ documents:
     en: "Discard"
     zh-CN: "放弃"
 
+  presentation_save_error:
+    en: "Display settings weren’t saved. Check that the workspace is writable and try again."
+    zh-CN: "显示设置未保存。请检查工作区能否写入后重试。"
+  presentation_error:
+    en: "Can’t load table and fold settings for this note."
+    zh-CN: "暂时无法读取这篇笔记的表格和折叠设置。"
 disk:
-  reloaded:
-    en: "%{name} reloaded from disk."
-    zh-CN: "%{name} 已从磁盘重新加载。"
   conflict:
     en: "%{name} changed on disk while you have unsaved edits. Not saved: the file on disk and your edits are both kept."
     zh-CN: "%{name} 在磁盘上被修改时仍有未保存编辑。未保存：磁盘文件和你的编辑均已保留。"
@@ -2124,15 +1975,9 @@ recovery:
   changed:
     en: "The draft changed or is unavailable. No content was replaced."
     zh-CN: "草稿有更新或暂时无法读取，已保留现有内容。"
-  discarded:
-    en: "Draft discarded."
-    zh-CN: "已放弃草稿。"
   failed:
     en: "Recovery could not update the draft. Save the note manually. %{error}"
     zh-CN: "无法更新恢复草稿，请手动保存笔记。%{error}"
-  restored:
-    en: "Draft restored. Save to update the file."
-    zh-CN: "已恢复草稿，保存后才会更新文件。"
   cannot_restore:
     en: "Cannot restore draft: %{error}"
     zh-CN: "无法恢复草稿：%{error}"
@@ -3092,6 +2937,33 @@ settings:
     en: "Pica v%{version}"
     zh-CN: "Pica v%{version}"
 
+  runtime_errors_title:
+    en: "Runtime Errors & Diagnostics"
+    zh-CN: "运行错误与诊断记录"
+  runtime_errors_desc:
+    en: "Unrecoverable errors and warnings from this session (keeps the latest 50 entries)."
+    zh-CN: "记录本次会话中真实发生的运行错误与警告（最多保留最近 50 条）。"
+  runtime_errors_empty:
+    en: "No runtime errors or warnings in this session."
+    zh-CN: "本次会话暂无运行错误或警告。"
+  runtime_errors_copy_all:
+    en: "Copy all"
+    zh-CN: "复制全部"
+  runtime_errors_clear:
+    en: "Clear"
+    zh-CN: "清空"
+  runtime_errors_copy_one:
+    en: "Copy error"
+    zh-CN: "复制报错"
+  runtime_errors_remove_one:
+    en: "Dismiss entry"
+    zh-CN: "移除此条"
+  runtime_errors_level_error:
+    en: "Error"
+    zh-CN: "错误"
+  runtime_errors_level_warning:
+    en: "Warning"
+    zh-CN: "警告"
 components:
   cancel:
     en: "Cancel"
@@ -3235,9 +3107,6 @@ diagnostics:
   VML003:
     en: "%{actual} consecutive blank lines exceed the limit of %{maximum}"
     zh-CN: "连续 %{actual} 个空行超过了 %{maximum} 的上限"
-  VML004:
-    en: "Over-emphasized prose (weighted %{ratio}% > %{limit}%, contrast %{contrast}%) flattens hierarchy"
-    zh-CN: "段落强调密度过高（加权占比 %{ratio}%，上限 %{limit}%，区分度 %{contrast}%），重点过多会削弱信息层次"
   VML005:
     en: "[%{id}] %{message}"
     zh-CN: "[%{id}] %{message}"
@@ -3423,53 +3292,6 @@ quick_open:
   empty:
     en: "No matching files"
     zh-CN: "没有匹配的文件"
-
-command_palette:
-  title:
-    en: "Command palette"
-    zh-CN: "命令面板"
-  search_placeholder:
-    en: "Search commands"
-    zh-CN: "搜索命令"
-  count_of:
-    en: "%{visible} of %{total}"
-    zh-CN: "%{visible} / %{total}"
-  no_match_for:
-    en: "No commands match “%{query}”"
-    zh-CN: "没有匹配 “%{query}” 的命令"
-  no_match_hint:
-    en: "Try a command name, alias or exact ID."
-    zh-CN: "请尝试命令名称、别名或完整 ID。"
-  single_pane:
-    en: Open another pane first
-    zh-CN: 请先打开另一个分栏
-  no_closed_tabs:
-    en: No closed tabs to reopen
-    zh-CN: 暂无可恢复的标签页
-  reason_no_doc:
-    en: "Open a Markdown document first."
-    zh-CN: "请先打开一篇 Markdown 文档。"
-  reason_nothing_undo:
-    en: "Nothing to undo."
-    zh-CN: "没有可撤销的操作。"
-  reason_nothing_redo:
-    en: "Nothing to redo."
-    zh-CN: "没有可重做的操作。"
-  reason_plugin_disabled:
-    en: "Enable the corresponding plugin in Settings."
-    zh-CN: "请先在设置中启用对应插件。"
-  reason_no_workspace:
-    en: "Open a workspace folder first."
-    zh-CN: "请先打开一个 Workspace 文件夹。"
-  reason_workspace_only:
-    en: "Available only in Workspace mode."
-    zh-CN: "此操作仅在完整 Workspace 模式下可用。"
-  reason_markdown_only:
-    en: "Available only on Markdown documents."
-    zh-CN: "此操作仅适用于 Markdown 文档。"
-  reason_read_only:
-    en: "Not available in read-only mode."
-    zh-CN: "只读模式下不可用。"
 
 pdf_find:
   searching:
@@ -4807,112 +4629,21 @@ publish_progress:
     zh-CN: "推送已取消，远端可能已接收提交。请先重新比较远端分支，再次确认发布。"
 
 tasks:
-  attention:
-    en: "Needs attention"
-    zh-CN: "需要处理"
-  actor_core:
-    en: "Core"
-    zh-CN: "核心"
-  actor_formatter:
-    en: "Formatter"
-    zh-CN: "格式化"
-  actor_exporter:
-    en: "Exporter"
-    zh-CN: "导出"
-  actor_publisher:
-    en: "Publisher"
-    zh-CN: "发布"
-  actor_backup:
-    en: "Backup"
-    zh-CN: "备份"
-  actor_media:
-    en: "Media"
-    zh-CN: "媒体库"
-  actor_feishu:
-    en: "Feishu"
-    zh-CN: "飞书"
-  actor_agent:
-    en: "Agent"
-    zh-CN: "Agent"
   agent_edit_title:
     en: "Edited %{file}"
     zh-CN: "修改 %{file}"
-  media_collect_title:
-    en: "Collect & deduplicate media"
-    zh-CN: "媒体收纳与去重"
-  rename_references:
-    en: "Update links for file move"
-    zh-CN: "更新移动文件的链接"
-  import_files:
-    en: "Import files and folders"
-    zh-CN: "导入文件和文件夹"
-  discover:
-    en: "Finding files"
-    zh-CN: "正在查找文件"
-  active_label:
-    en: "Tasks (%{count} active)\n%{status}"
-    zh-CN: "任务（%{count} 项正在处理）\n%{status}"
-  active:
-    en: "Active"
-    zh-CN: "活动任务"
-  recent:
-    en: "Recent"
-    zh-CN: "最近任务"
-  unread_label:
-    en: "Task Center · %{count} completed"
-    zh-CN: "任务中心 · %{count} 项已完成待查看"
-  dismiss:
-    en: "Dismiss task"
-    zh-CN: "关闭任务"
-  show_details:
-    en: "Show details"
-    zh-CN: "查看详情"
-  hide_details:
-    en: "Hide details"
-    zh-CN: "收起详情"
-  copy_details:
-    en: "Copy details"
-    zh-CN: "复制详情"
-  warnings:
-    en: "Warnings (%{count})"
-    zh-CN: "警告（%{count} 条）"
   cancel:
     en: "Cancel task"
     zh-CN: "取消任务"
   retry:
     en: "Retry"
     zh-CN: "重试"
-  queued:
-    en: "Queued"
-    zh-CN: "已排队"
-  running:
-    en: "Working"
-    zh-CN: "正在处理"
-  stage:
-    en: "%{name} (%{step}/%{total})"
-    zh-CN: "%{name}（%{step}/%{total}）"
-  waiting:
-    en: "Waiting for confirmation"
-    zh-CN: "等待确认"
-  cancelling:
-    en: "Cancelling…"
-    zh-CN: "正在取消…"
   succeeded:
     en: "Completed"
     zh-CN: "已完成"
-  failed:
-    en: "Failed"
-    zh-CN: "失败"
   cancelled:
     en: "Cancelled"
     zh-CN: "已取消"
-  import_file:
-    en: "%{index}/%{total}  %{file}"
-    zh-CN: "%{index}/%{total}  %{file}"
-  status_progress:
-    en: "%{file}\n%{percent}% complete"
-    zh-CN: "%{file}\n已完成 %{percent}%"
-
 agent_center:
   title:
     en: "Agent"
@@ -5924,9 +5655,6 @@ media_vault:
   gc_toast_partial:
     en: "Moved %{count} unreferenced media files to Trash (%{size}); skipped %{skipped} file(s) modified during cleanup."
     zh-CN: "已将 %{count} 个未引用媒体文件移入系统废纸篓（释放 %{size}），跳过 %{skipped} 个清理期间变更的文件。"
-  auto_gc_toast_cleaned:
-    en: "Auto-clean moved %{count} unreferenced media files older than 24h to Trash (reclaimed %{size})."
-    zh-CN: "自动清理已将 %{count} 个超过 24 小时未引用的媒体文件移入系统废纸篓（释放 %{size}）。"
   auto_gc_toast_partial:
     en: "Auto-clean moved %{count} unreferenced media files to Trash (%{size}); skipped %{skipped} file(s) modified during cleanup."
     zh-CN: "自动清理已将 %{count} 个未引用媒体文件移入系统废纸篓（释放 %{size}），跳过 %{skipped} 个变更文件。"
@@ -5963,15 +5691,6 @@ media_vault:
   command_collect:
     en: "Consolidate scattered media into vault"
     zh-CN: "收纳散落媒体到统一资源库"
-  scattered_banner_text:
-    en: "%{notes} notes link to %{files} files outside the media library · %{size}"
-    zh-CN: "%{notes} 篇笔记引用了资源库外的 %{files} 个文件 · %{size}"
-  scattered_banner_details:
-    en: "Review import"
-    zh-CN: "查看方案"
-  scattered_banner_dismiss:
-    en: "Not Now"
-    zh-CN: "暂不"
   collect_title:
     en: "Consolidate Scattered Media"
     zh-CN: "散落媒体收纳"
@@ -6500,134 +6219,6 @@ inbox:
     en: "Empty note"
     zh-CN: "空白笔记"
 
-comments:
-  title:
-    en: "Comments"
-    zh-CN: "批注"
-  new:
-    en: "Add Comment"
-    zh-CN: "添加批注"
-  refresh:
-    en: "Refresh Comments"
-    zh-CN: "刷新批注"
-  filter_open:
-    en: "Open"
-    zh-CN: "未解决"
-  filter_resolved:
-    en: "Resolved"
-    zh-CN: "已解决"
-  filter_all:
-    en: "All"
-    zh-CN: "全部"
-  show_all:
-    en: "Show all comments"
-    zh-CN: "查看全部批注"
-  previous:
-    en: "Previous comments"
-    zh-CN: "上一页批注"
-  next:
-    en: "Next comments"
-    zh-CN: "下一页批注"
-  more_replies:
-    en: "Earlier replies (%{count})"
-    zh-CN: "查看更早的 %{count} 条回复"
-  collapse_replies:
-    en: "Show recent replies"
-    zh-CN: "只看最近回复"
-  reply_removed:
-    en: "This comment was deleted. You can still copy your reply before cancelling."
-    zh-CN: "原批注已删除。你可以先复制回复草稿，再取消。"
-  copy_draft:
-    en: "Copy draft"
-    zh-CN: "复制草稿"
-  draft_copied:
-    en: "Draft copied"
-    zh-CN: "已复制草稿"
-  load_error:
-    en: "Can’t refresh comments. Your draft is safe. Refresh to try again."
-    zh-CN: "暂时无法读取批注。草稿已保留，请刷新重试。"
-  presentation_save_error:
-    en: "Display settings weren’t saved. Check that the workspace is writable and try again."
-    zh-CN: "显示设置未保存。请检查工作区能否写入后重试。"
-  presentation_error:
-    en: "Can’t load table and fold settings for this note."
-    zh-CN: "暂时无法读取这篇笔记的表格和折叠设置。"
-  refreshed:
-    en: "Comments refreshed"
-    zh-CN: "已刷新批注"
-  workspace_only_title:
-    en: "Workspace required"
-    zh-CN: "需要打开工作区"
-  workspace_only_body:
-    en: "Move the note into a workspace to add comments. Comments are saved separately from the note."
-    zh-CN: "将笔记移入工作区后即可添加批注。批注单独保存，正文保持不变。"
-  no_document:
-    en: "Open a Markdown note to view or add comments."
-    zh-CN: "打开一篇 Markdown 笔记以查看或添加批注。"
-  empty_open:
-    en: "No open comments"
-    zh-CN: "暂无未解决批注"
-  empty_resolved:
-    en: "No resolved comments"
-    zh-CN: "暂无已解决批注"
-  empty_all:
-    en: "No comments yet"
-    zh-CN: "暂无批注"
-  empty_hint:
-    en: "Select text or place the cursor on a line to comment."
-    zh-CN: "选中文字，也可以直接批注光标所在行。"
-  confirm_delete:
-    en: "Delete this comment and its replies? This can’t be undone."
-    zh-CN: "删除这条批注及全部回复？删除后无法恢复。"
-  draft_pending:
-    en: "Post or cancel the current draft before starting another comment."
-    zh-CN: "还有草稿，发布或取消后可以开始下一条批注。"
-  composer_placeholder:
-    en: "Write a comment…"
-    zh-CN: "输入批注内容…"
-  reply_placeholder:
-    en: "Write a reply…"
-    zh-CN: "输入回复内容…"
-  post:
-    en: "Post"
-    zh-CN: "发布"
-  cancel:
-    en: "Cancel"
-    zh-CN: "取消"
-  reply:
-    en: "Reply"
-    zh-CN: "回复"
-  resolve:
-    en: "Resolve"
-    zh-CN: "解决"
-  reopen:
-    en: "Reopen"
-    zh-CN: "重新打开"
-  delete:
-    en: "Delete"
-    zh-CN: "删除"
-  jump:
-    en: "Go to quote"
-    zh-CN: "跳到原文"
-  badge_fuzzy:
-    en: "Relocated"
-    zh-CN: "已重定位"
-  badge_orphaned:
-    en: "Original quote changed"
-    zh-CN: "原引用已变更"
-  badge_resolved:
-    en: "Resolved"
-    zh-CN: "已解决"
-  no_selection_hint:
-    en: "Select text or place the caret on a non-empty line to anchor a comment."
-    zh-CN: "请先选中文字或将光标置于非空正文行上以锚定批注。"
-  added_toast:
-    en: "Comment added"
-    zh-CN: "已添加批注"
-  deleted_toast:
-    en: "Comment deleted"
-    zh-CN: "已删除批注"
-
 artifacts:
   title:
     en: "Artifacts"
@@ -6959,30 +6550,12 @@ bottom_dock:
   files_scanned_compact:
     en: "%{files} files"
     zh-CN: "%{files} 文件"
-  tab_activity:
-    en: "Activity"
-    zh-CN: "活动通知"
   panel_toggle:
     en: "Bottom panel"
     zh-CN: "底部面板"
-  activity_all:
-    en: "All"
-    zh-CN: "全部"
-  activity_alerts:
-    en: "Alerts"
-    zh-CN: "告警"
-  activity_tasks:
-    en: "Tasks"
-    zh-CN: "任务"
   meta_writable:
     en: "Writable"
     zh-CN: "可写模式"
   meta_readonly:
     en: "Read-only"
     zh-CN: "只读锁定"
-  meta_entries:
-    en: "%{count} items"
-    zh-CN: "%{count} 条记录"
-
-
-

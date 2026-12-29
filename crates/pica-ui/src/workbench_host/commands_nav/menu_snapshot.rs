@@ -47,7 +47,6 @@ pub(crate) fn build_menu_snapshot(state: &WorkbenchState, window_key: &str) -> M
             can_close_pane: false,
             sidebar_visible: true,
             outline_visible: false,
-            comments_visible: false,
             focus_writing: false,
             agent_read_only: false,
         };
@@ -76,8 +75,6 @@ pub(crate) fn build_menu_snapshot(state: &WorkbenchState, window_key: &str) -> M
             || (window.sub.session_mode.is_quick_note() && !window.sub.inbox_sidebar_collapsed),
         outline_visible: window.outline_inspector_open
             && window.right_inspector_tab == RightInspectorTab::Outline,
-        comments_visible: window.outline_inspector_open
-            && window.right_inspector_tab == RightInspectorTab::Comments,
         focus_writing: window.focus_writing,
         agent_read_only: applied.mcp.write_mode == McpWriteMode::ReadOnly,
     }
@@ -104,7 +101,7 @@ fn hash_menu_signature_fields(
     plugins: &PluginSettings,
     target: &ActionTarget,
     recents: &[RecentEntry],
-    flags: [bool; 16],
+    flags: [bool; 15],
 ) -> u64 {
     let mut hasher = DefaultHasher::new();
     window_key.hash(&mut hasher);
@@ -145,7 +142,7 @@ fn live_menu_signature(state: &WorkbenchState, window_key: &str) -> u64 {
             &[],
             [
                 false, false, false, false, false, false, false, true, false, true, false, false,
-                false, false, false, false,
+                false, false, false,
             ],
         );
     };
@@ -166,8 +163,6 @@ fn live_menu_signature(state: &WorkbenchState, window_key: &str) -> u64 {
             window.sub.dock.pane_count() > 1,
             (is_ws && !window.sub.sidebar_collapsed)
                 || (is_qn && !window.sub.inbox_sidebar_collapsed),
-            window.outline_inspector_open
-                && window.right_inspector_tab == RightInspectorTab::Comments,
             s.mcp.write_mode == McpWriteMode::ReadOnly,
             window.sub.session_mode.is_single_file(),
             is_qn,
@@ -201,7 +196,6 @@ pub(crate) fn menu_snapshot_signature(
         snapshot.can_split,
         snapshot.can_close_pane,
         snapshot.sidebar_visible,
-        snapshot.comments_visible,
         snapshot.agent_read_only,
         snapshot.is_single_file,
         snapshot.is_quick_note,

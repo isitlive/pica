@@ -129,11 +129,6 @@ pub(crate) fn local_history_overlay_view(
             HistoryDiffMode::Current,
             "history-mode-current",
             tr("history.view_current"),
-        ))
-        .child(mode_btn(
-            HistoryDiffMode::Split,
-            "history-mode-split",
-            tr("history.view_split"),
         ));
 
     let title = row()
@@ -468,120 +463,89 @@ pub(crate) fn local_history_overlay_view(
                 on_action.clone(),
             );
         }
-        if mode == HistoryDiffMode::Split && !same {
-            virtual_diff_list(
-                "history-diff-scroll",
-                "history-diff-rows",
-                comparison.pieces.len(),
-                148.,
-                version,
-                12.,
-                &kit,
-                move |_s: &S, idx: usize| Cow::Owned(format!("history-hunk-row-{idx}")),
-                move |_s: &S, idx: usize| {
-                    let Some(piece) = comparison.pieces.get(idx) else {
-                        return empty_virtual_row(148.);
-                    };
-                    col()
-                        .w_full()
-                        .min_w(0.)
-                        .pb(10.)
-                        .child(build_history_hunk_card(
+        let snapshot = mode == HistoryDiffMode::Snapshot || same;
+        // All compared versions share paragraph row indices, including
+        // plain text. Only an unchanged plain note can use raw chunks.
+        let raw_snapshot = same && !md;
+        let count = if raw_snapshot {
+            comparison.chunks.len()
+        } else {
+            comparison.rows.len()
+        };
+        let pad = if width < 520. { 10. } else { 22. };
+        virtual_diff_list(
+            "history-diff-scroll",
+            if snapshot {
+                "history-snapshot-rows"
+            } else {
+                "history-diff-rows"
+            },
+            count.max(1),
+            68.,
+            version,
+            pad,
+            &kit,
+            move |_s: &S, idx: usize| {
+                Cow::Owned(if snapshot {
+                    format!("history-snapshot-row-{idx}")
+                } else {
+                    format!("history-hunk-row-{idx}")
+                })
+            },
+            move |host: &S, idx: usize| {
+                let key = format!("history-fragment-{idx}");
+                let env = VisualDiffEnv {
+                    host,
+                    sheet: &sheet,
+                    theme,
+                    scale,
+                    avail_width: (width - 2. * pad - 40.).max(80.),
+                    key_prefix: &key,
+                };
+                if raw_snapshot && let Some(range) = comparison.chunks.get(idx) {
+                    return raw_text(&comparison.snapshot.content[range.clone()], theme);
+                }
+                match comparison.rows.get(idx) {
+                    Some(preview::Row::Context { source, whole }) => {
+                        let part = &comparison.snapshot.content[source.clone()];
+                        paper_row(read(&env, &key, part, md && *whole))
+                    }
+                    Some(preview::Row::Change(ix)) => {
+                        let piece = &comparison.pieces[*ix];
+                        let hunk = &comparison.hunks[piece.hunk];
+                        let whole = comparison.renderable[piece.hunk]
+                            && piece.first
+                            && piece.before.len() == hunk.before.len()
+                            && piece.after.len() == hunk.after.len();
+                        let before = &hunk.before[piece.before.clone()];
+                        let after = &hunk.after[piece.after.clone()];
+                        if mode != HistoryDiffMode::Inline {
+                            let side = if snapshot { before } else { after };
+                            if side.is_empty() {
+                                return el().h(0.);
+                            }
+                            return paper_row(read(&env, &key, side, md && whole));
+                        }
+                        change_row(
+                            &env,
                             &comparison,
                             piece,
-                            idx,
-                            mode,
-                            read_only,
-                            theme,
+                            *ix,
+                            focused,
+                            detail,
+                            md && whole,
                             on_action.clone(),
-                        ))
-                },
-            )
-        } else {
-            let snapshot = mode == HistoryDiffMode::Snapshot || same;
-            // All compared versions share paragraph row indices, including
-            // plain text. Only an unchanged plain note can use raw chunks.
-            let raw_snapshot = same && !md;
-            let count = if raw_snapshot {
-                comparison.chunks.len()
-            } else {
-                comparison.rows.len()
-            };
-            let pad = if width < 520. { 10. } else { 22. };
-            virtual_diff_list(
-                "history-diff-scroll",
-                if snapshot {
-                    "history-snapshot-rows"
-                } else {
-                    "history-diff-rows"
-                },
-                count.max(1),
-                68.,
-                version,
-                pad,
-                &kit,
-                move |_s: &S, idx: usize| {
-                    Cow::Owned(if snapshot {
-                        format!("history-snapshot-row-{idx}")
-                    } else {
-                        format!("history-hunk-row-{idx}")
-                    })
-                },
-                move |host: &S, idx: usize| {
-                    let key = format!("history-fragment-{idx}");
-                    let env = VisualDiffEnv {
-                        host,
-                        sheet: &sheet,
+                        )
+                    }
+                    None => empty_state(
+                        "history-empty-version",
+                        tr("history.empty_version"),
+                        None,
                         theme,
-                        scale,
-                        avail_width: (width - 2. * pad - 40.).max(80.),
-                        key_prefix: &key,
-                    };
-                    if raw_snapshot && let Some(range) = comparison.chunks.get(idx) {
-                        return raw_text(&comparison.snapshot.content[range.clone()], theme);
-                    }
-                    match comparison.rows.get(idx) {
-                        Some(preview::Row::Context { source, whole }) => {
-                            let part = &comparison.snapshot.content[source.clone()];
-                            paper_row(read(&env, &key, part, md && *whole))
-                        }
-                        Some(preview::Row::Change(ix)) => {
-                            let piece = &comparison.pieces[*ix];
-                            let hunk = &comparison.hunks[piece.hunk];
-                            let whole = comparison.renderable[piece.hunk]
-                                && piece.first
-                                && piece.before.len() == hunk.before.len()
-                                && piece.after.len() == hunk.after.len();
-                            let before = &hunk.before[piece.before.clone()];
-                            let after = &hunk.after[piece.after.clone()];
-                            if mode != HistoryDiffMode::Inline {
-                                let side = if snapshot { before } else { after };
-                                if side.is_empty() {
-                                    return el().h(0.);
-                                }
-                                return paper_row(read(&env, &key, side, md && whole));
-                            }
-                            change_row(
-                                &env,
-                                &comparison,
-                                piece,
-                                *ix,
-                                focused,
-                                detail,
-                                md && whole,
-                                on_action.clone(),
-                            )
-                        }
-                        None => empty_state(
-                            "history-empty-version",
-                            tr("history.empty_version"),
-                            None,
-                            theme,
-                        ),
-                    }
-                },
-            )
-        }
+                    ),
+                }
+            },
+        )
     } else {
         let message = if store.loading || ui.busy() {
             "history.loading"
@@ -708,78 +672,4 @@ pub(crate) fn local_history_overlay_view(
         .modal(true, |_: &mut S| {})
         .on_press(on_dismiss)
         .child(card)
-}
-
-fn build_history_hunk_card(
-    comparison: &preview::Prepared,
-    piece: &preview::Piece,
-    idx: usize,
-    mode: HistoryDiffMode,
-    read_only: bool,
-    theme: WorkbenchTheme,
-    on_action: impl Fn(&mut S, HistoryAction, &mut Tx) + 'static,
-) -> El {
-    let hunk = &comparison.hunks[piece.hunk];
-    let before = &hunk.before[piece.before.clone()];
-    let after = &hunk.after[piece.after.clone()];
-    let ops = source_diff(before, after);
-    let style = EditorialDiffStyle::history(theme);
-    let hunk_idx = piece.hunk;
-    let target = comparison.target;
-    let header = piece.first.then(|| {
-        let button = (!read_only).then(|| {
-            action_chip_tx(
-                format!("history-restore-hunk-{hunk_idx}"),
-                tr(if hunk.grouped {
-                    "history.restore_group"
-                } else {
-                    "history.restore_section"
-                }),
-                Tone::Accent,
-                true,
-                false,
-                theme,
-                move |s: &mut S, tx| {
-                    on_action(
-                        s,
-                        HistoryAction::Restore {
-                            target,
-                            hunk: Some(hunk_idx),
-                        },
-                        tx,
-                    );
-                },
-            )
-        });
-        hunk_header_bar(
-            tr_fmt!("history.section_index", n=>hunk_idx+1),
-            button,
-            theme,
-        )
-    });
-
-    let body = match mode {
-        HistoryDiffMode::Inline => col()
-            .w_full()
-            .min_w(0.0)
-            .padding(12.0)
-            .child(editorial_inline_diff_el(&ops, style)),
-        HistoryDiffMode::Split => editorial_split_diff_el(
-            &ops,
-            tr("history.col_snapshot"),
-            tr("history.col_current"),
-            style,
-            theme,
-        ),
-        HistoryDiffMode::Snapshot | HistoryDiffMode::Current => el(),
-    };
-
-    sunken_card(theme)
-        .key(format!("history-hunk-card-{idx}"))
-        .px(0.0)
-        .py(0.0)
-        .gap(0.0)
-        .clip_rounded(7.0)
-        .children(header)
-        .child(body)
 }

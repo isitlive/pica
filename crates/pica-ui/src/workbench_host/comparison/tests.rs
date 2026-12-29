@@ -70,7 +70,6 @@ fn leaving_search_while_loading_never_opens_an_unwanted_note() {
     assert_eq!(rt.active_doc(), source);
     assert_eq!(rt.state.workspace.open_documents().count(), 1);
     assert_eq!(rt.main_win().sub.dock.pane_count(), 1);
-    assert!(rt.main_win().sub.tasks.active().is_empty());
 }
 
 #[test]
@@ -287,31 +286,6 @@ fn comparison_and_split_keep_their_viewports_on_focus_changes() {
         rt.click_settle(&key);
         check(&rt, source);
     }
-}
-
-#[test]
-fn closing_comparison_keeps_a_comment_draft_and_returns_to_the_right_split() {
-    let mut rt = boot();
-    rt.press_cmd('\\');
-    rt.settle_frames(5);
-    let original = rt.main_win().sub.dock.active_pane;
-    rt.place_caret(3);
-    short_peer(&mut rt, "other.md");
-    let id = rt.active_doc();
-    rt.select_range(0..5);
-    rt.press(crate::test_support::cmd_shift_key('m'));
-    rt.settle();
-    rt.press_key(rune::Key::Text("待确认".into()));
-    rt.click_settle("pane-3-close-pane");
-    assert_eq!(rt.main_win().sub.dock.pane_count(), 2);
-    assert_eq!(rt.main_win().sub.dock.active_pane, original);
-    assert_eq!(rt.caret_head(rt.active_doc()), 3);
-    rt.with_tx(|s, tx| activate_pane_tab(s, MAIN_WINDOW_KEY, original, &PaneTab::Document(id), tx));
-    rt.settle();
-    let panel = &rt.main_win().sub.comments_panel;
-    assert_eq!(panel.composer_body.text, "待确认");
-    assert_eq!(panel.composer_anchor.as_ref().unwrap().doc_id, id);
-    assert_eq!(rt.active_text(), "Other");
 }
 
 #[test]

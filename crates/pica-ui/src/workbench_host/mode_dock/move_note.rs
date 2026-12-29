@@ -333,15 +333,6 @@ pub(crate) fn confirm_move_to_workspace_with_hook(
                     path => final_rel,
                     warning => warning
                 );
-                let summary = crate::i18n::tr("shell.move_cleanup_warning_title");
-                state.with_window_mut(window_key, |w| {
-                    w.sub.notifications.show_global(
-                        pica_workbench::NoticeKind::Save,
-                        pica_workbench::NoticeSeverity::Warning,
-                        summary,
-                        warn_msg.clone(),
-                    );
-                });
                 state.toast_warning(window_key, warn_msg, tx);
             } else {
                 let toast_msg = if total_assets > 0 {

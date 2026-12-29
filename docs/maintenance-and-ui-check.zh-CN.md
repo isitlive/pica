@@ -45,7 +45,7 @@ RUST_TEST_THREADS=4 cargo test --locked -p pica-ui --lib <模块或测试名关�
 python3 -I scripts/pica-visual-check.py --build --out-dir /tmp/pica-snaps
 ```
 
-该脚本自动构建 `pica-desktop --features tooling`（按需开启 Rune 无头工具，零正式发版体积开销），创建隔离临时工作区与配置，复用 `RUNE_PAINT_KEEP_STRICT=1` 与 `--chrome macos` 渲染 12 个真实工作台场景（亮/暗主题、命令面板、设置→插件、分屏、公式+表格+大纲、自定义语法、4 万字虚拟化文档、统计浮层、批注、语法工坊、400 行长表查找），并自动断言：
+该脚本自动构建 `pica-desktop --features tooling`（按需开启 Rune 无头工具，零正式发版体积开销），创建隔离临时工作区与配置，复用 `RUNE_PAINT_KEEP_STRICT=1` 与 `--chrome macos` 渲染 12 个真实工作台场景（亮/暗主题、随手记收件箱、设置→插件、分屏、公式+表格+大纲、自定义语法、4 万字虚拟化文档、统计浮层、书签、语法工坊、400 行长表查找），并自动断言：
 - PNG 有效非空白、尺寸与主题明暗极性一致；
 - macOS 标题栏红绿灯区 `0 overlapping elements`；
 - 静止帧 `the window draws none`（零空闲重绘自旋）；
@@ -66,8 +66,8 @@ python3 -I scripts/pica-motion-check.py --build --strips --out-dir /tmp/pica-mot
 
 覆盖 Pica 五层动效的全部核心交互：
 1. `01-rails-disclosure`：左文件树与右大纲栏平滑滑展（拦截硬跳、阅读列失步或残影）；
-2. `02-overlays-and-bars`：查找条、本地历史、活动与通知中心、Agent 中心、统计浮层与投影菜单（拦截过渡丢失、状态栏重挂或历史纸张过冲）；
-3. `03-settings-stage`：全舞台设置打开、切分节、导航悬停与关闭（拦截全屏交叉淡入闪动、分节重叠、字号跳动与控件弹簧被误杀）；
+2. `02-overlays-and-bars`：查找条、本地历史、底部工作台、Agent 审阅、统计浮层与投影菜单（拦截过渡丢失、状态栏重挂或历史纸张过冲）；
+3. `03-settings-stage`：设置页独立卡片丝滑开合、切分节、导航悬停与关闭（验证平滑开合过渡、拦截分节重叠、字号跳动与控件弹簧被误杀）；
 4. `04-problems-drawer`：底部问题抽屉平滑滑出与收起；
 5. `05-dialog-and-hover`：真实 `rune_kit::Dialog` 未保存退出确认弹窗与顶栏按钮悬停弹簧（拦截全局 `default_transition(Transition::none())` 或根 `.motion(Spring::NONE)` 回归）。
 
@@ -94,11 +94,11 @@ export RUNE_PAINT_KEEP_STRICT=1
 target/debug/pica-desktop "$WS" note.md -- --snap "$OUT/wide.png" --tree "$OUT/tree.json" --chrome macos --size 1440x900 --settle
 target/debug/pica-desktop "$WS" note.md -- --snap "$OUT/narrow.png" --chrome macos --size 680x760 --settle
 
-# 2) 真实交互脚本回放（例：打开命令面板并输入筛选）
+# 2) 真实交互脚本回放（例：打开快速打开并输入筛选）
 cat > "$OUT/flow.json" <<'EOF'
 [
-  {"t": 0.12, "type": "key", "name": "k", "cmd": true},
-  {"t": 0.25, "type": "type", "text": "settings", "every": 0.03}
+  {"t": 0.12, "type": "key", "name": "p", "cmd": true},
+  {"t": 0.25, "type": "type", "text": "note", "every": 0.03}
 ]
 EOF
 target/debug/pica-desktop "$WS" note.md -- --script "$OUT/flow.json" --frames 60 --snap "$OUT/after.png" --chrome macos --size 1440x900

@@ -223,7 +223,6 @@ pub(crate) struct TabContextMenuState {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum UnsavedContent {
     Documents,
-    Comments,
     SyntaxStudio { owner: String },
 }
 
@@ -231,7 +230,7 @@ pub(crate) enum UnsavedContent {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct UnsavedPrompt {
     pub content: UnsavedContent,
-    /// Affected documents, including the owners of unsent comments or replies.
+    /// Affected dirty documents.
     pub documents: Vec<DocumentId>,
     /// Deferred destructive action to resume if the user chooses Save or Don't Save.
     pub action: PendingDirtyAction,

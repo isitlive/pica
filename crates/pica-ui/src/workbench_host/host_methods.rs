@@ -164,19 +164,37 @@ impl WorkbenchState {
         }
     }
 
-    /// Pushes a warning toast to `window_key`.
+    /// Pushes a warning toast to `window_key` and records it in the session runtime error log.
     pub(crate) fn toast_warning(&mut self, window_key: &str, msg: String, tx: &mut Tx) {
         if let Some(w) = self.windows.get_mut(window_key) {
             let now = tx.clock().max(w.sub.last_clock_secs);
             w.sub.toasts.push_warning(msg, now, Some(tx));
+            for (sev, text) in w.sub.toasts.drain_runtime_errors() {
+                self.app.record_runtime_error(sev, "workbench", text);
+            }
+        } else {
+            self.app.record_runtime_error(
+                pica_workbench::RuntimeErrorSeverity::Warning,
+                "workbench",
+                msg,
+            );
         }
     }
 
-    /// Pushes an error toast to `window_key`.
+    /// Pushes an error toast to `window_key` and records it in the session runtime error log.
     pub(crate) fn toast_error(&mut self, window_key: &str, msg: String, tx: &mut Tx) {
         if let Some(w) = self.windows.get_mut(window_key) {
             let now = tx.clock().max(w.sub.last_clock_secs);
             w.sub.toasts.push_error(msg, now, Some(tx));
+            for (sev, text) in w.sub.toasts.drain_runtime_errors() {
+                self.app.record_runtime_error(sev, "workbench", text);
+            }
+        } else {
+            self.app.record_runtime_error(
+                pica_workbench::RuntimeErrorSeverity::Error,
+                "workbench",
+                msg,
+            );
         }
     }
 

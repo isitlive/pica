@@ -4,7 +4,6 @@ use std::path::{Path, PathBuf};
 
 use pica_buffer::TransactionOrigin;
 use pica_mcp::{PreviewStatus, ProposalId, ProposalManifest, ProposalOutcome};
-use pica_workbench::notices::{NoticeDraft, NoticeKind, NoticeSeverity};
 use pica_workbench::plugins::ids as plugin_ids;
 use pica_workbench::review_engine::AgentAttribution;
 use rune::Tx;
@@ -165,15 +164,12 @@ pub(in crate::workbench_host::ipc_save) fn drain_live_workspace_effects_with_rev
             }
             if let Some(err) = &change.save_error {
                 let msg = format!("{}: {err}", change.path);
+                state.app.record_runtime_error(
+                    pica_workbench::RuntimeErrorSeverity::Error,
+                    "agent_save",
+                    msg.clone(),
+                );
                 state.with_window_mut(window_key, |window| {
-                    window.sub.notifications.show_document(NoticeDraft {
-                        document: Some(change.document),
-                        kind: NoticeKind::Save,
-                        severity: NoticeSeverity::Error,
-                        path: Some(change.path.as_str().to_owned()),
-                        summary: crate::i18n::tr("save_state.failed"),
-                        detail: msg.clone(),
-                    });
                     window.sub.toasts.push_error(msg, now_clock, Some(tx));
                 });
             } else if !change.in_memory_only
@@ -181,11 +177,10 @@ pub(in crate::workbench_host::ipc_save) fn drain_live_workspace_effects_with_rev
             {
                 state.with_window_mut(window_key, |window| {
                     let attribution = AgentAttribution::from_client(client);
-                    let actor = attribution.to_task_actor();
+                    let actor_label = attribution.display_name;
                     let file_name = change.path.file_name().to_owned();
                     let title =
                         crate::i18n::tr_fmt!("tasks.agent_edit_title", file => file_name.clone());
-                    let actor_label = crate::status_chrome::task_actor_label(&actor);
                     window.sub.toasts.push_info(
                         format!("{actor_label} · {title}"),
                         now_clock,

@@ -1,26 +1,24 @@
 //! Shared title bar controls.
 
-use rune::{Color, El, Tx, icon, text};
+use rune::{Color, El, Tx, icon};
 use rune_kit::glyphs;
 
 use super::lifecycle::open_workspace_window;
-use super::shortcuts::open_command_palette;
 use crate::state::{WindowHost as _, WorkbenchState};
 use crate::theme::WorkbenchTheme;
 use crate::ui_kit::button_base;
 
 pub(crate) const NEW_WINDOW_KEY: &str = "new-workspace-window";
-pub(crate) const COMMANDS_KEY: &str = "open-command-palette";
 pub(crate) const TITLEBAR_SIDEBAR_KEY: &str = "titlebar-toggle-sidebar";
 pub(crate) const TITLEBAR_OPEN_LAUNCHER_KEY: &str = "titlebar-open-launcher";
 pub(crate) const INSPECTOR_TOGGLE_KEY: &str = "toggle-outline-inspector";
 
-/// Dedicated command-prompt glyph (`>_`) for Command Palette (#598 D8), reserving
-/// the magnifying glass strictly for Search.
-static ICON_COMMAND_PALETTE: rune::Icon = rune::Icon {
-    name: "pica-titlebar-command-palette",
+/// Distinct 2x2 workspace-switcher grid glyph so the titlebar Launcher button
+/// never visually collides with the File Explorer folder icon below it.
+static ICON_WORKSPACE_SWITCHER: rune::Icon = rune::Icon {
+    name: "pica-titlebar-workspace-switcher",
     view: 16.0,
-    body: r#"<path d="M3.0 4.6L6.8 8.0L3.0 11.4M8.2 11.4H13.0" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" fill="none"/>"#,
+    body: r#"<rect x="2.2" y="2.2" width="4.8" height="4.8" rx="1.2" fill="none" stroke="currentColor" stroke-width="1.35"/><rect x="9.0" y="2.2" width="4.8" height="4.8" rx="1.2" fill="none" stroke="currentColor" stroke-width="1.35"/><rect x="2.2" y="9.0" width="4.8" height="4.8" rx="1.2" fill="none" stroke="currentColor" stroke-width="1.35"/><rect x="9.0" y="9.0" width="4.8" height="4.8" rx="1.2" fill="none" stroke="currentColor" stroke-width="1.35"/>"#,
 };
 
 fn titlebar_icon_btn(
@@ -93,7 +91,7 @@ pub(crate) fn open_launcher_button(window_key: &crate::state::WinKey, theme: Wor
     let help = crate::i18n::tr("shell.open_launcher_help");
     titlebar_icon_btn(
         TITLEBAR_OPEN_LAUNCHER_KEY,
-        &glyphs::FOLDER,
+        &ICON_WORKSPACE_SWITCHER,
         label,
         help,
         false,
@@ -135,56 +133,4 @@ pub(crate) fn new_window_button(theme: WorkbenchTheme) -> El {
         theme,
         open_workspace_window,
     )
-}
-
-/// Opens the closed command registry in the originating native window, displaying
-/// its live bound shortcut from `KeybindingStore` rather than a hardcoded chord (#542).
-///
-/// When `compact` is `true` (narrow viewports such as `NOTEBOOK_MIN_SIZE` with
-/// Windows caption insets), collapses to a crisp search icon button while
-/// preserving `COMMANDS_KEY`, accessible `label`, and shortcut tooltip.
-pub(crate) fn command_palette_button(
-    state: &WorkbenchState,
-    compact: bool,
-    theme: WorkbenchTheme,
-) -> El {
-    let shortcut = state
-        .app
-        .keybindings
-        .borrow()
-        .label(pica_workbench::actions::SHOW_COMMAND_PALETTE_ID);
-    let label = crate::i18n::tr("command_palette.title");
-    let help = match shortcut.as_deref() {
-        Some(sc) => format!("{}  {sc}", crate::i18n::tr("menu.command_palette")),
-        None => crate::i18n::tr("menu.command_palette"),
-    };
-    let btn = button_base(COMMANDS_KEY, label, theme)
-        .help(help)
-        .h(28.0)
-        .px(if compact { 7.0 } else { 8.0 })
-        .gap(if compact { 0.0 } else { 5.0 })
-        .items_center()
-        .radius(6.0)
-        .fill(theme.hover)
-        .hover(theme.active_tab)
-        .press(theme.active_tab)
-        .on_press(|state: &mut WorkbenchState, tx: &mut Tx| {
-            let key = WorkbenchState::event_key(tx).to_owned();
-            open_command_palette(state, &key, tx);
-        })
-        .child(
-            icon(&ICON_COMMAND_PALETTE, 15.0)
-                .color(theme.muted.alpha(0.9))
-                .a11y_hidden(),
-        );
-    if compact {
-        btn
-    } else {
-        btn.children(shortcut.map(|sc| {
-            text(sc)
-                .font(theme.mono_xs)
-                .color(theme.muted)
-                .a11y_hidden()
-        }))
-    }
 }

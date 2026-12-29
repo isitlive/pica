@@ -144,7 +144,7 @@ fn presentation(c: &mut Criterion) {
     group.finish();
 }
 
-fn comment_anchors(c: &mut Criterion) {
+fn selector_anchors(c: &mut Criterion) {
     use pica_workspace::{TextQuoteSelector, relocate_selector};
 
     let text = (0..16384)
@@ -153,7 +153,7 @@ fn comment_anchors(c: &mut Criterion) {
     let start = text.rfind("TODO").unwrap();
     let selector = TextQuoteSelector::from_range(&text, start..start + 4, None).unwrap();
     let changed = text.replace("value 第", "value 改");
-    let mut group = c.benchmark_group("comment_anchor");
+    let mut group = c.benchmark_group("selector_anchor");
     group.bench_function("repeated_quote", |b| {
         b.iter(|| relocate_selector(&text, &selector))
     });
@@ -330,7 +330,7 @@ criterion_group!(
     benches,
     workspace,
     presentation,
-    comment_anchors,
+    selector_anchors,
     diagnostics_3000_documents,
     media_probe_5000_images,
     media_audit_500_notes

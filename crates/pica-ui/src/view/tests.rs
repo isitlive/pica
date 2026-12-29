@@ -196,9 +196,7 @@ fn details_metadata_refreshes_when_the_summary_or_a_preceding_block_changes() {
 }
 
 fn open_settings(rt: &mut TestRuntime) {
-    rt.press(crate::test_support::cmd_key('k'));
-    rt.press_key(Key::Text("settings".to_owned()));
-    rt.press_key(Key::Enter);
+    rt.press(crate::test_support::cmd_key(','));
     rt.settle();
 }
 
@@ -251,7 +249,6 @@ fn call_leaf_display<'a>(
         &search.highlights(revision),
         agent,
         false,
-        &[],
         diagnostics,
         &[],
         None,
@@ -333,48 +330,38 @@ fn semantic_tabs_switch_and_close_with_pointer_events_preserving_unicode() {
 }
 
 #[test]
-fn command_palette_shortcut_filters_and_executes_in_the_originating_window() {
-    let mut rt = TestWorkbench::new()
-        .with_file("note.md", "first 中文🙂")
-        .open_markdown("note.md")
-        .boot((900.0, 650.0), true);
-    let id = rt.active_doc();
-    rt.press(cmd_shift_key('p'));
-    assert!(rt.has_key(crate::commands::PALETTE_KEY));
-    assert!(rt.element(crate::commands::QUERY_KEY).focused);
-
-    rt.press_key(Key::Text("实时".to_owned()));
-    rt.press_key(Key::Enter);
-    rt.settle();
-    assert_eq!(rt.state.projection(), Some(ProjectionPolicy::LiveWysiwyg));
-    assert_eq!(rt.doc_text(id), "first 中文🙂");
-}
-
-#[test]
-fn palette_quit_command_checks_shared_dirty_windows_before_quitting() {
+fn quit_command_checks_shared_dirty_windows_before_quitting() {
     let mut rt = TestWorkbench::new()
         .with_file("note.md", "before")
         .auto_save(pica_settings::AutoSaveMode::Off)
         .open_markdown("note.md")
         .boot((900.0, 650.0), true);
     rt.state.insert_text("draft ");
-    rt.press(crate::test_support::cmd_key('k'));
-    rt.press_key(Key::Text("退出".to_owned()));
-    rt.click_settle(&crate::commands::row_key(crate::commands::CommandId::Quit));
+    rt.with_tx(|s, tx| {
+        crate::workbench_chrome::actions::run(
+            s,
+            MAIN_WINDOW_KEY,
+            crate::commands::CommandId::Quit,
+            tx,
+        );
+    });
+    rt.settle();
     assert!(!rt.quitted());
     assert!(rt.state.is_dirty());
-    assert_eq!(
-        rt.element("status-message").text.as_deref(),
-        Some("Save unsaved changes in note.md before closing this window.")
-    );
     assert_eq!(rt.shell_request, None);
     assert!(rt.has_key("unsaved-prompt-cancel"));
     rt.click_frame("unsaved-prompt-cancel");
 
     rt.state.save_active().unwrap();
-    rt.press(crate::test_support::cmd_key('k'));
-    rt.press_key(Key::Text("退出".to_owned()));
-    rt.click_settle(&crate::commands::row_key(crate::commands::CommandId::Quit));
+    rt.with_tx(|s, tx| {
+        crate::workbench_chrome::actions::run(
+            s,
+            MAIN_WINDOW_KEY,
+            crate::commands::CommandId::Quit,
+            tx,
+        );
+    });
+    rt.settle();
     assert_eq!(rt.shell_request, Some(rune::el::Shell::Quit));
 }
 
@@ -406,9 +393,7 @@ fn selection_search_starts_with_literal_text_and_keeps_the_document_intact() {
     let start = md.find("0.2").unwrap();
     rt.select_range(start..start + 3);
     rt.main_win_mut().search_host.search_mut().toggle_regex();
-    rt.press(crate::test_support::cmd_key('k'));
-    rt.press_key(Key::Text("workspace".to_owned()));
-    rt.press_key(Key::Enter);
+    rt.press(cmd_shift_key('f'));
     rt.settle();
     let search = rt.main_win().search_host.search();
     assert_eq!(search.query(), "0.2");
@@ -441,7 +426,8 @@ fn selection_actions_share_shortcuts_and_respect_read_only_mode() {
     rt.select_range(0.."探索率".len());
     rt.settle();
     assert!(!rt.has_key("selection-bold"));
-    assert!(rt.has_key("selection-comment"));
+    assert!(!rt.has_key("selection-comment"));
+    assert!(rt.has_key("selection-search"));
     rt.click_frame("selection-search");
     assert_eq!(rt.main_win().search_host.search().query(), "探索率");
     rt.select_range("探索率与".len().."探索率与奖励".len());
@@ -628,13 +614,8 @@ fn selection_bar_real_mouse_press_hold_and_release_executes_actions() {
         !rt.has_key("selection-formatting-bar"),
         "selection bar must hide when focus leaves editor for workspace search"
     );
-
-    rt.focus_editor();
-    rt.select_range(target_start..target_end);
-    rt.settle();
-    real_pointer_click(&mut rt, "selection-agent-prepare");
-    assert!(rt.main_win().agent_draft.is_some());
-    assert!(rt.has_key("agent-draft"));
+    assert!(!rt.has_key("selection-agent-prepare"));
+    assert!(!rt.has_key("selection-comment"));
 }
 
 #[test]
@@ -674,9 +655,7 @@ fn palette_workspace_search_opens_the_panel_and_results_jump_to_the_hit() {
         .boot((900.0, 650.0), true);
     let first = rt.active_doc();
 
-    rt.press(crate::test_support::cmd_key('k'));
-    rt.press_key(Key::Text("workspace".to_owned()));
-    rt.press_key(Key::Enter);
+    rt.press(cmd_shift_key('f'));
     rt.settle();
     assert!(rt.main_win().is_search_open());
     assert!(rt.has_key(crate::workspace_search::SEARCH_KEY));
@@ -824,9 +803,7 @@ fn escape_closes_workspace_search_and_returns_focus_to_the_editor() {
         .with_file("note.md", "alpha RUNE\n")
         .open_markdown("note.md")
         .boot((900.0, 650.0), true);
-    rt.press(crate::test_support::cmd_key('k'));
-    rt.press_key(Key::Text("workspace".to_owned()));
-    rt.press_key(Key::Enter);
+    rt.press(cmd_shift_key('f'));
     rt.settle();
     assert!(
         rt.element(crate::workspace_search::SEARCH_FIELD_KEY)
@@ -854,11 +831,7 @@ fn workspace_search_runs_per_window_over_the_shared_workspace() {
     rt.click_frame(crate::window::NEW_WINDOW_KEY);
     let key = "workspace-1".to_owned();
     rt.with_window(&key, |window| {
-        window.click(crate::window::COMMANDS_KEY);
-        window.frame(FRAME_DT);
-        window.key(Key::Text("workspace".to_owned()).into());
-        window.frame(FRAME_DT);
-        window.key(KeyEvent::from(Key::Enter));
+        window.key(cmd_shift_key('f'));
         window.frame(FRAME_DT);
         assert!(
             window
@@ -903,10 +876,6 @@ fn palette_settings_opens_the_page_and_escape_closes_it() {
     open_settings(&mut rt);
     assert!(rt.main_win().settings_panel.is_open());
     assert!(rt.has_key(crate::settings::PANEL_KEY));
-    assert!(
-        rt.find(&block_key_for_window(rt.main_win(), id, 0))
-            .is_none()
-    );
 
     rt.click_settle(crate::settings::THEME_DARK_KEY);
     assert!(rt.element(crate::settings::THEME_DARK_KEY).focused);
@@ -1064,11 +1033,7 @@ fn settings_preview_is_shared_and_noted_in_the_other_window() {
     rt.click_frame(crate::window::NEW_WINDOW_KEY);
     let key = "workspace-1".to_owned();
     rt.with_window(&key, |window| {
-        window.click(crate::window::COMMANDS_KEY);
-        window.frame(FRAME_DT);
-        window.key(Key::Text("settings".to_owned()).into());
-        window.frame(FRAME_DT);
-        window.key(KeyEvent::from(Key::Enter));
+        window.key(crate::test_support::cmd_key(','));
         window.settle_all();
         window.frame(FRAME_DT);
         assert_eq!(
@@ -3447,22 +3412,24 @@ fn structural_surface_and_panel_switches_produce_zero_crossfade_ghosts() {
         );
     };
 
-    // Open Settings via real activity-bar click.
+    // Open Settings via real activity-bar click: Settings stage animates smoothly over
+    // the stationary workspace without unmounting/ghosting underlying structural surfaces.
     rt.click(crate::workbench_chrome::ACTIVITY_SETTINGS_KEY);
     assert!(rt.main_win().settings_panel.is_open());
-    assert_no_exiting(&mut rt, "open settings");
+    rt.settle();
 
-    // Switch Settings section (General -> Editor).
+    // Switch Settings section (General -> Editor): section swap cuts cleanly with zero ghost.
     rt.click("settings-nav-editor");
     assert_no_exiting(&mut rt, "switch settings section");
 
-    // Close Settings via Escape.
+    // Close Settings via Escape: smooth reverse exit settles cleanly with zero remaining ghosts.
     rt.press_key(rune::Key::Escape);
     assert!(!rt.main_win().settings_panel.is_open());
-    assert_no_exiting(&mut rt, "close settings");
+    rt.settle();
+    assert_no_exiting(&mut rt, "close settings settled");
 
-    // Switch right inspector Outline -> Comments.
-    rt.click("inspector-tab-comments");
+    // Switch right inspector Outline -> Bookmarks.
+    rt.click("inspector-tab-bookmarks");
     assert_no_exiting(&mut rt, "switch inspector tab");
 
     // Open Workspace Search via activity-bar click: the Files content panel cuts

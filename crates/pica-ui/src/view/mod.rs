@@ -207,14 +207,15 @@ pub(crate) fn view(state: &WorkbenchState, cx: &mut Cx<WorkbenchState>) -> El {
                 let parents = titlebar::tab_parents(&window_view);
                 let mut rendered_docs = std::collections::BTreeSet::new();
                 let mut tab_order_idx = 0usize;
+                let tab_surface = &window.sub.active_surface;
                 // Render mixed Document + non-document (PDF, Resource, Folders, Problems, Review,
                 // Settings) tabs directly in the active dock pane's true reordered sequence first.
                 if let Some(dock_pane) = active_dock_pane {
                     for (_handle, tab) in dock_pane.iter_tabs() {
                         if let crate::dock::PaneTab::Document(id) = tab {
                             if open_doc_tabs.contains(id) && rendered_docs.insert(*id) {
-                                let is_active = active == Some(*id)
-                                    && active_surface == ActiveSurface::Document;
+                                let is_active =
+                                    active == Some(*id) && *tab_surface == ActiveSurface::Document;
                                 strip = strip.child(tab_view(
                                     &window_view,
                                     &window_key,
@@ -230,7 +231,7 @@ pub(crate) fn view(state: &WorkbenchState, cx: &mut Cx<WorkbenchState>) -> El {
                             }
                             continue;
                         }
-                        let is_active = match (tab, &active_surface) {
+                        let is_active = match (tab, tab_surface) {
                             (crate::dock::PaneTab::Pdf(a), ActiveSurface::Pdf(b))
                             | (crate::dock::PaneTab::Resource(a), ActiveSurface::Resource(b)) => {
                                 a == b
@@ -256,7 +257,7 @@ pub(crate) fn view(state: &WorkbenchState, cx: &mut Cx<WorkbenchState>) -> El {
                     if !rendered_docs.insert(id) {
                         continue;
                     }
-                    let is_active = active == Some(id) && active_surface == ActiveSurface::Document;
+                    let is_active = active == Some(id) && *tab_surface == ActiveSurface::Document;
                     let is_preview = active_dock_pane
                         .is_some_and(|p| p.is_preview(&crate::dock::PaneTab::Document(id)));
                     strip = strip.child(tab_view(
@@ -272,25 +273,25 @@ pub(crate) fn view(state: &WorkbenchState, cx: &mut Cx<WorkbenchState>) -> El {
                     ));
                     tab_order_idx += 1;
                 }
-                if has_any_tabs && !single {
-                    row()
-                        .grow(1.0)
-                        .shrink()
-                        .min_w(0.0)
-                        .items_center()
-                        .gap(4.0)
-                        .child(strip)
-                        .child(crate::workbench_chrome::tab_deck_trigger_button(
+                row()
+                    .key("tab-strip-wrap")
+                    .frame_motion(rune::Anim::INSTANT)
+                    .grow(1.0)
+                    .shrink()
+                    .min_w(0.0)
+                    .items_center()
+                    .gap(4.0)
+                    .child(strip)
+                    .children((has_any_tabs && !single && tab_order_idx > 1).then(|| {
+                        crate::workbench_chrome::tab_deck_trigger_button(
                             "tab-overflow-btn",
                             active_slot,
                             tab_order_idx,
                             window.sub.tab_overflow_open() == Some(active_slot),
                             theme,
                             &window_key,
-                        ))
-                } else {
-                    strip
-                }
+                        )
+                    }))
             };
             row()
                 .grow(1.0)
@@ -308,7 +309,8 @@ pub(crate) fn view(state: &WorkbenchState, cx: &mut Cx<WorkbenchState>) -> El {
     let tool_page = window.syntax_studio.is_open()
         || window.settings_panel.is_open()
         || crate::workbench_chrome::actions::tool_tab(&active_surface);
-    let menubar = ((!writing && !tool_page && !window.is_search_open()) || window.menu_expanded)
+    let menubar = ((!writing && !is_quick_note && !tool_page && !window.is_search_open())
+        || window.menu_expanded)
         .then(|| menubar_section(state, &window_key, theme, &mut overlays));
     let activity = if !crate::workbench_chrome::actions::activity_visible(window) {
         el().key("activity-bar-hidden")
@@ -328,20 +330,9 @@ pub(crate) fn view(state: &WorkbenchState, cx: &mut Cx<WorkbenchState>) -> El {
     let inspector = outline_inspector_view(state, &window_view, cx, &window_key, theme);
     let recovery_banner =
         crate::workbench_chrome::recovery_banner_view(state, &window_view, &window_key, theme);
-    let scattered_media_banner =
-        crate::workbench_chrome::can_show_media_reminder(window).then(|| {
-            crate::workbench_chrome::scattered_media_banner_view(
-                &window_view,
-                &window_key,
-                &active_surface,
-                theme,
-            )
-        });
     let surface = main_surface_view(state, &window_view, cx, &window_key, theme, &mut overlays);
-    let status_bar = ((!crate::workbench_chrome::actions::focused(window)
-        && !window.syntax_studio.is_open()
-        && !window.settings_panel.is_open())
-        || window.sub.activity_center_open())
+    let status_bar = (!crate::workbench_chrome::actions::focused(window)
+        && !window.syntax_studio.is_open())
     .then(|| {
         status_bar_section(
             state,
@@ -353,13 +344,68 @@ pub(crate) fn view(state: &WorkbenchState, cx: &mut Cx<WorkbenchState>) -> El {
         )
     });
 
+    let settings_open = window.settings_panel.is_open() && !window.syntax_studio.is_open();
+    let settings_stage_left = if !settings_open || hide_ws_chrome || is_quick_note {
+        0.0
+    } else if window.settings_panel.show_files {
+        let max_w = crate::workbench_chrome::sidebar_limit(window);
+        let sw = window
+            .sub
+            .sidebar_width
+            .clamp(pica_settings::SIDEBAR_WIDTH_MIN, max_w);
+        crate::workbench_chrome::ACTIVITY_BAR_WIDTH + sw
+    } else {
+        crate::workbench_chrome::ACTIVITY_BAR_WIDTH
+    };
+    let settings_stage = if settings_open {
+        let backup_card =
+            crate::workbench_chrome::build_backup_settings_card(&window_view, &window_key, theme);
+        let runtime_errors_card =
+            crate::workbench_chrome::build_runtime_errors_settings_card(state, &window_view, theme);
+        Some(crate::settings_host::panel_view_with_backup(
+            &window_view,
+            cx,
+            &window_key,
+            backup_card,
+            runtime_errors_card,
+            false,
+        ))
+    } else {
+        None
+    };
+
+    let mut chrome_insets = cx.chrome_insets();
+    chrome_insets.leading = chrome_insets.leading.max(cx.titlebar_inset());
+    let settings_top = crate::window::titlebar_band_height(chrome_insets)
+        + if cfg!(not(target_os = "macos")) && menubar.is_some() {
+            30.0
+        } else {
+            0.0
+        };
+    let settings_bottom = if status_bar.is_some() {
+        crate::status_chrome::STATUS_BAR_HEIGHT
+    } else {
+        0.0
+    };
+    let settings_host = el()
+        .key("settings-stage-host")
+        .pin(
+            Some(settings_stage_left),
+            Some(settings_top),
+            Some(0.0),
+            Some(settings_bottom),
+        )
+        .clip_rounded(0.0)
+        .frame_motion(rune::Anim::INSTANT)
+        .children(settings_stage);
+
     window_view
         .window
         .system_reduced_motion
         .set(cx.system_reduced_motion());
     mount_overlays(state, &window_view, cx, &window_key, theme, &mut overlays);
+    overlays.insert(0, settings_host);
 
-    let tab_deck = crate::workbench_chrome::tab_deck_view(state, &window_view, &window_key, theme);
     let titlebar = titlebar::titlebar(
         state,
         &window_view,
@@ -397,39 +443,44 @@ pub(crate) fn view(state: &WorkbenchState, cx: &mut Cx<WorkbenchState>) -> El {
         }))
         .child(col().key("workspace-chrome").w_full().child(titlebar))
         .children(menubar)
-        .child(tab_deck)
         .child(
-            row()
-                .key("workspace-body")
+            col()
+                .key("workspace-content-host")
                 .w_full()
                 .grow(1.0)
                 .min_h(0.0)
-                .child(activity)
-                .child(sidebar)
                 .child(
-                    col()
-                        .key("workspace-stage-col")
-                        .frame_motion(theme.kit().motion.disclosure)
+                    row()
+                        .key("workspace-body")
+                        .w_full()
                         .grow(1.0)
-                        .min_w(0.0)
                         .min_h(0.0)
-                        .child(crate::workbench_chrome::document_stage_frame(
-                            window,
-                            theme,
-                            recovery_banner,
-                            scattered_media_banner,
-                            surface,
-                        ))
-                        .child(crate::workbench_chrome::bottom_dock_view(
-                            state,
-                            &window_view,
-                            &window_key,
-                            theme,
-                        )),
+                        .child(activity)
+                        .child(sidebar)
+                        .child(
+                            col()
+                                .key("workspace-stage-col")
+                                .frame_motion(theme.kit().motion.disclosure)
+                                .grow(1.0)
+                                .min_w(0.0)
+                                .min_h(0.0)
+                                .child(crate::workbench_chrome::document_stage_frame(
+                                    window,
+                                    theme,
+                                    recovery_banner,
+                                    surface,
+                                ))
+                                .child(crate::workbench_chrome::bottom_dock_view(
+                                    state,
+                                    &window_view,
+                                    &window_key,
+                                    theme,
+                                )),
+                        )
+                        .child(inspector),
                 )
-                .child(inspector),
-        )
-        .children(status_bar);
+                .children(status_bar),
+        );
 
     // Rune dispatches native focus changes to the root, above the workbench and overlays.
     rune_kit::root(workbench, overlays)

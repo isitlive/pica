@@ -13,15 +13,12 @@ use crate::dock::PaneTab;
 use crate::ipc_mcp_host::map_write_mode;
 use crate::menus::MenuCommand;
 use crate::state::{WindowHost as _, WorkbenchRead as _, WorkbenchState};
-use crate::status_chrome::StatusAction;
 use crate::workbench_host::{
     PendingDirtyAction, create_quick_blank_note_in_workspace, dispatch_feishu_command,
-    dispatch_status_action, open_backup_section, open_export_for_active,
-    open_files_storage_section, open_github_manager, open_insert_media_dialog,
-    open_local_history_dialog, open_publish_wizard, open_published_artifacts_dialog,
-    open_syntax_studio, pane_tabs, reopen_closed_tab, request_dirty_guarded_action,
-    split_tab_right, start_github_docs_publish, start_new_comment_from_selection,
-    start_site_export, toggle_comments_inspector,
+    open_backup_section, open_export_for_active, open_files_storage_section, open_github_manager,
+    open_insert_media_dialog, open_local_history_dialog, open_publish_wizard,
+    open_published_artifacts_dialog, open_syntax_studio, pane_tabs, reopen_closed_tab,
+    request_dirty_guarded_action, split_tab_right, start_github_docs_publish, start_site_export,
 };
 
 /// Dispatches any [`CommandEffect`] emitted by the Command Palette or shortcuts.
@@ -42,7 +39,6 @@ pub(crate) fn dispatch_command_effect(
             state.with_window_ctx(window_key, |ctx| {
                 ctx.enter_settings();
             });
-            tx.instant();
             crate::window::sync_launcher_window_size(state, window_key, tx);
             tx.focus_when_shown("settings-search", false);
         }
@@ -63,8 +59,7 @@ pub(crate) fn dispatch_command_effect(
                 return;
             }
             state.with_window_ctx(window_key, |ctx| {
-                let already_open =
-                    ctx.window.sub.quick_open.is_open() || ctx.window.palette.is_open();
+                let already_open = ctx.window.sub.quick_open.is_open();
                 ctx.prepare_modal_mount(
                     crate::ui_layers::ActiveModalLayer::QuickOpen,
                     already_open,
@@ -233,11 +228,6 @@ pub(crate) fn dispatch_command_effect(
         CommandEffect::ZoomReset => {
             dispatch_menu_command(state, window_key, MenuCommand::ZoomReset, tx);
         }
-        CommandEffect::RestoreFocus => {
-            state.with_window_mut(window_key, |w| {
-                crate::window::shortcuts::restore_surface_focus(w, tx);
-            });
-        }
         CommandEffect::ToggleSidebar => {
             if state.is_workspace_session(window_key) {
                 state.with_window_ctx(window_key, |ctx| {
@@ -263,24 +253,11 @@ pub(crate) fn dispatch_command_effect(
                 });
             }
         }
-        CommandEffect::ToggleNotifications => {
-            dispatch_status_action(state, window_key, StatusAction::ToggleActivityCenter, tx);
-        }
-        CommandEffect::ToggleComments => toggle_comments_inspector(state, window_key, tx),
-        CommandEffect::AddComment => start_new_comment_from_selection(state, window_key, tx),
         CommandEffect::PrintDocument => {
             crate::native_export::print_active_surface(state, window_key, tx);
         }
         CommandEffect::TogglePerfMonitor => {
-            let enabled = state.app.perf_monitor.toggle();
-            let msg = if enabled {
-                crate::i18n::tr("editor.perf_monitor_enabled")
-            } else {
-                crate::i18n::tr("editor.perf_monitor_disabled")
-            };
-            state.with_window_mut(window_key, |window| {
-                window.sub.toasts.push_info(msg, tx.clock(), Some(tx));
-            });
+            let _ = state.app.perf_monitor.toggle();
         }
         CommandEffect::OpenCodeLanguagePicker => {
             open_code_lang_popover_at_caret(state, window_key, tx);
@@ -528,7 +505,7 @@ pub(crate) fn set_agent_read_only(
     state: &mut WorkbenchState,
     window_key: &str,
     locked: bool,
-    tx: &mut Tx,
+    _tx: &mut Tx,
 ) {
     let current = state.applied_settings(window_key).mcp.write_mode;
     let next = if locked {
@@ -554,10 +531,4 @@ pub(crate) fn set_agent_read_only(
         window.settings_panel.sync_from_session();
     }
     state.workspace.mcp_mut().set_mode(map_write_mode(next));
-    let toast = if locked {
-        crate::i18n::tr("status.agent_ro_enabled_toast")
-    } else {
-        crate::i18n::tr("status.agent_ro_disabled_toast")
-    };
-    state.toast_info(window_key, toast, tx);
 }

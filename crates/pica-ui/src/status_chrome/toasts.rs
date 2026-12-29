@@ -1,38 +1,40 @@
-//! Split Sonner-style transient toast host: top-center micro-confirmations
-//! (`top_stack`) and bottom-right actionable warning/error alerts (`bottom_stack`)
-//! with independent hover/focus pause and OS window focus pause (`ToastPage`).
+//! Unified Top-Center transient toast stack.
+//!
+//! All severities (`Info`, `Success`, `Warning`, `Error`) share one calm,
+//! pointer-passthrough Top-Center stack pinned below the titlebar:
+//! - **Newest on top** (slot 1 below titlebar), older entries slide down (`gap: 6pt`).
+//! - **Enforced finite positive durations**: `Info/Success` 3.0s, action 5.0s,
+//!   `Warning` 5.5s, `Error` 7.0s (no infinite toasts).
+//! - **In-place deduplication**: matching `(severity, title, description)` or
+//!   explicit `key` refreshes countdown in place without stacking duplicates.
+//! - **Max 3 visible + severity protection**: evicts oldest `Info/Success` first;
+//!   `Info/Success` never displaces an unread `Warning/Error`.
+//! - **Hover / focus / window-blur pauses the ENTIRE stack** so interacting with
+//!   one toast never causes neighboring cards to disappear mid-click.
+//! - **Guaranteed wake fallback**: `next_due()` reschedules `Tx::wake_at` during
+//!   `poll()` even when a toast was pushed without a `Tx` reference.
 
-#[cfg(test)]
-use super::STATUS_BAR_HEIGHT;
-use super::{
-    ACTION_TOAST_SECS, DEFAULT_TOAST_SECS, ERROR_TOAST_SECS, ResultAction, TOP_CENTER_TOAST_KEY,
-    TaskActionPayload,
-};
-use crate::elevation::{ElevationLevel, apply_elevation};
-use crate::text_bounds::BoundedElExt;
-use crate::theme::{WorkbenchTheme, frosted_surface};
-pub(crate) use crate::ui_kit::ToastSeverity;
-use crate::ui_kit::{Tone, action_chip_tx};
+use std::collections::BTreeSet;
+
+use pica_workbench::RuntimeErrorSeverity;
 use rune::{
     Color, Edge, El, Icon, LiveRegion, Spring, SpringPair, Transition, Tx, col, el, icon, row, text,
 };
-#[cfg(test)]
-use rune_kit::ToastRegion;
-use rune_kit::{
-    Button, ButtonVariant, ControlSize, IconButton, IconButtonVariant, Kit, Toast, ToastEffect,
-    ToastEvent, ToastPage, ToastStack, glyphs,
+use rune_kit::{Button, ButtonVariant, ControlSize, IconButton, IconButtonVariant, Kit, glyphs};
+
+use super::{
+    ACTION_TOAST_SECS, DEFAULT_TOAST_SECS, ERROR_TOAST_SECS, ResultAction, TOP_CENTER_TOAST_KEY,
+    TaskActionPayload, WARNING_TOAST_SECS,
 };
+use crate::elevation::{ElevationLevel, apply_elevation};
+use crate::text_bounds::BoundedElExt;
+use crate::theme::WorkbenchTheme;
+pub(crate) use crate::ui_kit::ToastSeverity;
 
-/// Screen surface determined strictly by task granularity and urgency.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum ToastPlacement {
-    /// **Top-Center Micro-Toast**: instant or completed single-step confirmations.
-    TopCenter,
-    /// **Bottom-Right Alert / Progress Region**: actionable Errors & Warnings.
-    BottomRight,
-}
+/// Maximum number of simultaneously visible toasts in the Top-Center stack.
+pub(crate) const MAX_VISIBLE_TOASTS: usize = 3;
 
-/// Content stored inside each entry of [`ToastHost`]'s [`rune_kit::ToastStack`]s.
+/// Content stored inside each entry of [`ToastHost`].
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct ToastItem {
     /// Severity tone and live-region role.
@@ -43,33 +45,97 @@ pub(crate) struct ToastItem {
     pub description: Option<String>,
     /// Optional clickable primary action.
     pub action: Option<TaskActionPayload>,
-    /// Auto-dismiss duration in seconds (`None` = persistent until dismissed).
+    /// Optional requested finite duration in seconds (always clamped positive).
     pub duration_secs: Option<f64>,
 }
 
-impl ToastItem {
-    /// Resolves screen placement from severity/granularity.
+#[derive(Clone, Debug)]
+pub(crate) struct ToastEntry {
+    pub(crate) id: u64,
+    pub(crate) key: String,
+    dedup_key: Option<String>,
+    pub(crate) options: ToastItem,
+    pub(crate) duration_secs: f64,
+    remaining_secs: f64,
+    resumed_at: Option<f64>,
+    needs_clock_rebase: bool,
+}
+
+impl ToastEntry {
+    fn remaining_at(&self, now: f64) -> f64 {
+        match self.resumed_at {
+            Some(started) => (self.remaining_secs - (now - started).max(0.0)).max(0.0),
+            None => self.remaining_secs.max(0.0),
+        }
+    }
+
+    fn due_at(&self) -> Option<f64> {
+        self.resumed_at.map(|started| started + self.remaining_secs)
+    }
+
+    fn pause_at(&mut self, now: f64) {
+        if let Some(started) = self.resumed_at.take() {
+            self.remaining_secs = (self.remaining_secs - (now - started).max(0.0)).max(0.0);
+        }
+    }
+
+    fn resume_at(&mut self, now: f64) {
+        if self.resumed_at.is_none() {
+            self.resumed_at = Some(now);
+        }
+    }
+
+    #[cfg(test)]
     #[must_use]
-    pub(crate) const fn placement(&self) -> ToastPlacement {
-        match self.severity {
-            ToastSeverity::Info | ToastSeverity::Success => ToastPlacement::TopCenter,
-            ToastSeverity::Warning | ToastSeverity::Error => ToastPlacement::BottomRight,
+    pub(crate) fn remaining_secs(&self) -> f64 {
+        self.remaining_secs
+    }
+}
+
+fn severity_priority(severity: ToastSeverity) -> u8 {
+    match severity {
+        ToastSeverity::Info | ToastSeverity::Success => 0,
+        ToastSeverity::Warning | ToastSeverity::Error => 1,
+    }
+}
+
+/// Resolves a guaranteed positive, finite auto-dismiss duration for a toast.
+#[must_use]
+pub(crate) fn resolve_toast_duration(
+    severity: ToastSeverity,
+    has_action: bool,
+    requested: Option<f64>,
+) -> f64 {
+    if let Some(secs) = requested
+        && secs.is_finite()
+        && secs > 0.0
+    {
+        return secs.clamp(0.5, 30.0);
+    }
+    match severity {
+        ToastSeverity::Error => ERROR_TOAST_SECS,
+        ToastSeverity::Warning => WARNING_TOAST_SECS,
+        ToastSeverity::Info | ToastSeverity::Success => {
+            if has_action {
+                ACTION_TOAST_SECS
+            } else {
+                DEFAULT_TOAST_SECS
+            }
         }
     }
 }
 
-/// Per-window split transient toast queue backed by two independent
-/// [`rune_kit::ToastStack`] state machines (Top-Center vs. Bottom-Right).
+/// Per-window unified Top-Center transient toast stack.
 #[derive(Clone, Debug)]
 pub(crate) struct ToastHost {
-    pub(super) top_stack: ToastStack<ToastItem>,
-    pub(super) bottom_stack: ToastStack<ToastItem>,
-    next_key: u64,
+    entries: Vec<ToastEntry>,
+    next_id: u64,
     last_now: f64,
+    has_observed_clock: bool,
     window_focused: bool,
-    push_seq: u64,
-    top_push_seq: u64,
-    bottom_push_seq: u64,
+    hovered_ids: BTreeSet<u64>,
+    focused_ids: BTreeSet<u64>,
+    pending_runtime_errors: Vec<(RuntimeErrorSeverity, String)>,
 }
 
 impl Default for ToastHost {
@@ -79,68 +145,73 @@ impl Default for ToastHost {
 }
 
 impl ToastHost {
-    /// Creates an empty split toast host.
+    /// Creates an empty unified top-center toast host.
     #[must_use]
     pub(crate) fn new() -> Self {
         Self {
-            top_stack: ToastStack::default(),
-            bottom_stack: ToastStack::default(),
-            next_key: 1,
+            entries: Vec::new(),
+            next_id: 1,
             last_now: 0.0,
+            has_observed_clock: false,
             window_focused: true,
-            push_seq: 0,
-            top_push_seq: 0,
-            bottom_push_seq: 0,
+            hovered_ids: BTreeSet::new(),
+            focused_ids: BTreeSet::new(),
+            pending_runtime_errors: Vec::new(),
         }
     }
 
-    /// Number of currently visible/queued toasts across both surfaces.
+    /// Number of currently visible toasts (always `<= MAX_VISIBLE_TOASTS`).
     #[cfg(test)]
     #[must_use]
     pub(crate) fn len(&self) -> usize {
-        self.top_stack.entries().len() + self.bottom_stack.entries().len()
+        self.entries.len()
     }
 
-    /// Whether there are no active toasts on either surface.
+    /// Whether there are no active toasts.
     #[cfg(test)]
     #[must_use]
     pub(crate) fn is_empty(&self) -> bool {
-        self.top_stack.entries().is_empty() && self.bottom_stack.entries().is_empty()
+        self.entries.is_empty()
     }
 
-    /// Most recently pushed active toast item.
-    #[must_use]
-    pub(crate) fn latest(&self) -> Option<&ToastItem> {
-        let top = self.top_stack.entries().last();
-        let bottom = self.bottom_stack.entries().last();
-        match (top, bottom) {
-            (Some(t), Some(b)) => {
-                if self.bottom_push_seq >= self.top_push_seq {
-                    Some(&b.options)
-                } else {
-                    Some(&t.options)
-                }
-            }
-            (Some(t), None) => Some(&t.options),
-            (None, Some(b)) => Some(&b.options),
-            (None, None) => None,
-        }
-    }
-
-    /// Earliest next logical clock timestamp when any running toast auto-dismisses.
+    /// Active toast entries ordered newest-first (slot 0 = directly below titlebar).
     #[cfg(test)]
     #[must_use]
-    pub(crate) fn next_due(&self) -> Option<f64> {
-        match (self.top_stack.next_due(), self.bottom_stack.next_due()) {
-            (Some(a), Some(b)) => Some(a.min(b)),
-            (a, b) => a.or(b),
-        }
+    pub(crate) fn entries(&self) -> &[ToastEntry] {
+        &self.entries
     }
 
-    /// Returns `true` when the bottom-right alert stack is expanded (hovered or focused).
+    /// Clears all visible toasts and hover/focus pause tracking in tests.
+    #[cfg(test)]
+    pub(crate) fn clear_all(&mut self) {
+        self.entries.clear();
+        self.hovered_ids.clear();
+        self.focused_ids.clear();
+    }
+
+    /// Most recently pushed active toast item (slot 0).
     #[must_use]
-    pub(crate) fn is_bottom_expanded(&self) -> bool {
-        self.bottom_stack.stack().expanded()
+    pub(crate) fn latest(&self) -> Option<&ToastItem> {
+        self.entries.first().map(|e| &e.options)
+    }
+
+    /// Whether countdown timers across the entire stack are currently paused.
+    #[must_use]
+    pub(crate) fn is_paused(&self) -> bool {
+        !self.window_focused || !self.hovered_ids.is_empty() || !self.focused_ids.is_empty()
+    }
+
+    /// Earliest next logical clock timestamp when any active toast expires.
+    /// Returns `None` while paused or empty.
+    #[must_use]
+    pub(crate) fn next_due(&self) -> Option<f64> {
+        if self.is_paused() {
+            return None;
+        }
+        self.entries
+            .iter()
+            .filter_map(ToastEntry::due_at)
+            .min_by(f64::total_cmp)
     }
 
     /// Most recent logical clock observed by this host.
@@ -149,13 +220,20 @@ impl ToastHost {
         self.last_now
     }
 
+    /// Drains any real `Warning` / `Error` toast messages recorded since the
+    /// last poll so `AppSubsystems::runtime_errors` stays complete across every
+    /// call site (including direct `WindowState::push_toast_*` helpers).
+    pub(crate) fn drain_runtime_errors(&mut self) -> Vec<(RuntimeErrorSeverity, String)> {
+        std::mem::take(&mut self.pending_runtime_errors)
+    }
+
     pub(crate) fn push_info(
         &mut self,
         title: impl Into<String>,
         now: f64,
         tx: Option<&mut Tx>,
     ) -> u64 {
-        self.push_simple(ToastSeverity::Info, title, DEFAULT_TOAST_SECS, now, tx)
+        self.push_simple(ToastSeverity::Info, title, now, tx)
     }
 
     pub(crate) fn push_success(
@@ -164,7 +242,7 @@ impl ToastHost {
         now: f64,
         tx: Option<&mut Tx>,
     ) -> u64 {
-        self.push_simple(ToastSeverity::Success, title, DEFAULT_TOAST_SECS, now, tx)
+        self.push_simple(ToastSeverity::Success, title, now, tx)
     }
 
     pub(crate) fn push_warning(
@@ -173,7 +251,7 @@ impl ToastHost {
         now: f64,
         tx: Option<&mut Tx>,
     ) -> u64 {
-        self.push_simple(ToastSeverity::Warning, title, ACTION_TOAST_SECS, now, tx)
+        self.push_simple(ToastSeverity::Warning, title, now, tx)
     }
 
     pub(crate) fn push_error(
@@ -182,7 +260,7 @@ impl ToastHost {
         now: f64,
         tx: Option<&mut Tx>,
     ) -> u64 {
-        self.push_simple(ToastSeverity::Error, title, ERROR_TOAST_SECS, now, tx)
+        self.push_simple(ToastSeverity::Error, title, now, tx)
     }
 
     pub(crate) fn push_with_action(
@@ -194,17 +272,13 @@ impl ToastHost {
         now: f64,
         tx: Option<&mut Tx>,
     ) -> u64 {
-        let secs = if severity == ToastSeverity::Error {
-            ERROR_TOAST_SECS
-        } else {
-            ACTION_TOAST_SECS
-        };
+        let duration = resolve_toast_duration(severity, true, None);
         let item = ToastItem {
             severity,
             title: title.into(),
             description,
             action: Some(action),
-            duration_secs: Some(secs),
+            duration_secs: Some(duration),
         };
         self.push(None, item, now, tx)
     }
@@ -213,10 +287,10 @@ impl ToastHost {
         &mut self,
         severity: ToastSeverity,
         title: impl Into<String>,
-        secs: f64,
         now: f64,
         tx: Option<&mut Tx>,
     ) -> u64 {
+        let duration = resolve_toast_duration(severity, false, None);
         self.push(
             None,
             ToastItem {
@@ -224,311 +298,289 @@ impl ToastHost {
                 title: title.into(),
                 description: None,
                 action: None,
-                duration_secs: Some(secs),
+                duration_secs: Some(duration),
             },
             now,
             tx,
         )
     }
 
-    pub(crate) fn dismiss_top_center(&mut self, now: f64, tx: Option<&mut Tx>) {
-        self.step_top(ToastEvent::Dismissed { id: None, now }, now, tx);
-    }
-
-    /// Pushes a custom [`ToastItem`] into its surface's independent [`ToastStack`].
+    /// Pushes a toast into the unified Top-Center stack enforcing:
+    /// 1. Finite positive duration (never permanent)
+    /// 2. In-place deduplication & timer refresh
+    /// 3. Max 3 visible with `Warning`/`Error` protection over `Info`/`Success`
+    /// 4. Newest on top (index 0)
+    /// 5. Recording `Warning`/`Error` for the session runtime error log
     pub(crate) fn push(
         &mut self,
         key: Option<String>,
         mut item: ToastItem,
         now: f64,
-        tx: Option<&mut Tx>,
+        mut tx: Option<&mut Tx>,
     ) -> u64 {
-        let is_top = item.placement() == ToastPlacement::TopCenter;
-        if item.duration_secs.is_none() {
-            item.duration_secs = Some(if is_top {
-                if item.action.is_some() {
-                    ACTION_TOAST_SECS
-                } else {
-                    DEFAULT_TOAST_SECS
-                }
-            } else if item.severity == ToastSeverity::Error {
-                ERROR_TOAST_SECS
-            } else {
-                ACTION_TOAST_SECS
-            });
-        }
-        let key = key.unwrap_or_else(|| {
-            if is_top {
-                TOP_CENTER_TOAST_KEY.to_owned()
-            } else {
-                let seq = self.next_key;
-                self.next_key = self.next_key.saturating_add(1);
-                format!("toast-{seq}")
-            }
-        });
-        let secs = item.duration_secs;
-        let ev = ToastEvent::Shown {
-            key: key.clone(),
-            options: item,
-            secs,
-            now,
+        let needs_clock_rebase = tx.is_none() && now <= 0.0;
+        let effective_now = if needs_clock_rebase {
+            self.last_now
+        } else if now > 0.0 || self.has_observed_clock {
+            now.max(self.last_now)
+        } else {
+            0.0
         };
-        self.push_seq = self.push_seq.saturating_add(1);
-        if is_top {
-            self.top_push_seq = self.push_seq;
-        } else {
-            self.bottom_push_seq = self.push_seq;
+        if !needs_clock_rebase && effective_now > 0.0 {
+            self.last_now = effective_now;
+            self.has_observed_clock = true;
         }
-        if is_top {
-            self.step_top(ev, now, tx);
-            self.top_stack
-                .entries()
-                .iter()
-                .rev()
-                .find(|e| e.key == key)
-                .map_or(0, |e| e.id)
-        } else {
-            self.step_bottom(ev, now, tx);
-            self.bottom_stack
-                .entries()
-                .iter()
-                .rev()
-                .find(|e| e.key == key)
-                .map_or(0, |e| e.id)
+
+        // Record real warnings/errors for the session runtime error log.
+        match item.severity {
+            ToastSeverity::Warning => {
+                let full = format_error_log_message(&item);
+                self.pending_runtime_errors
+                    .push((RuntimeErrorSeverity::Warning, full));
+            }
+            ToastSeverity::Error => {
+                let full = format_error_log_message(&item);
+                self.pending_runtime_errors
+                    .push((RuntimeErrorSeverity::Error, full));
+            }
+            ToastSeverity::Info | ToastSeverity::Success => {}
         }
+
+        // Prune any already-expired entries before checking capacity/dedup.
+        self.prune_expired(effective_now);
+
+        let duration =
+            resolve_toast_duration(item.severity, item.action.is_some(), item.duration_secs);
+        item.duration_secs = Some(duration);
+        let paused = self.is_paused();
+
+        // Rule 2: In-place deduplication & timer refresh.
+        if let Some(existing) = self.entries.iter_mut().find(|e| {
+            (key.is_some() && e.dedup_key == key)
+                || (e.options.severity == item.severity
+                    && e.options.title == item.title
+                    && e.options.description == item.description)
+        }) {
+            existing.options = item;
+            existing.duration_secs = duration;
+            existing.remaining_secs = duration;
+            existing.resumed_at = (!paused).then_some(effective_now);
+            existing.needs_clock_rebase = needs_clock_rebase;
+            let id = existing.id;
+            self.schedule_wake(tx.as_deref_mut());
+            return id;
+        }
+
+        // Rule 3: Cap at MAX_VISIBLE_TOASTS (3) while protecting unread Warning/Error.
+        if self.entries.len() >= MAX_VISIBLE_TOASTS {
+            let incoming_prio = severity_priority(item.severity);
+            let evict_idx = if incoming_prio == 0 {
+                // Evict oldest Info/Success; NEVER evict an unread Warning/Error.
+                self.entries
+                    .iter()
+                    .rposition(|e| severity_priority(e.options.severity) == 0)
+            } else {
+                // Prefer evicting oldest Info/Success; else FIFO oldest Warning/Error.
+                self.entries
+                    .iter()
+                    .rposition(|e| severity_priority(e.options.severity) == 0)
+                    .or_else(|| self.entries.len().checked_sub(1))
+            };
+            match evict_idx {
+                Some(idx) => {
+                    let removed = self.entries.remove(idx);
+                    self.hovered_ids.remove(&removed.id);
+                    self.focused_ids.remove(&removed.id);
+                }
+                None => {
+                    // All 3 visible slots hold unread Warning/Error and incoming is Info/Success.
+                    self.schedule_wake(tx.as_deref_mut());
+                    return 0;
+                }
+            }
+        }
+
+        let id = self.next_id;
+        self.next_id = self.next_id.saturating_add(1);
+        let elem_key = key
+            .clone()
+            .unwrap_or_else(|| format!("{TOP_CENTER_TOAST_KEY}-{id}"));
+
+        // Rule 1: Newest on top (slot 0).
+        self.entries.insert(
+            0,
+            ToastEntry {
+                id,
+                key: elem_key,
+                dedup_key: key,
+                options: item,
+                duration_secs: duration,
+                remaining_secs: duration,
+                resumed_at: (!paused).then_some(effective_now),
+                needs_clock_rebase,
+            },
+        );
+        self.schedule_wake(tx);
+        id
     }
 
     pub(crate) fn dismiss(&mut self, id: u64, now: f64, mut tx: Option<&mut Tx>) {
-        if self.top_stack.entries().iter().any(|e| e.id == id) {
-            self.step_top(
-                ToastEvent::Dismissed { id: Some(id), now },
-                now,
-                tx.as_deref_mut(),
-            );
+        let was_paused = self.is_paused();
+        if let Some(pos) = self.entries.iter().position(|e| e.id == id) {
+            self.entries.remove(pos);
         }
-        if self.bottom_stack.entries().iter().any(|e| e.id == id) {
-            self.step_bottom(ToastEvent::Dismissed { id: Some(id), now }, now, tx);
+        self.hovered_ids.remove(&id);
+        self.focused_ids.remove(&id);
+        self.sync_pause_transition(was_paused, now.max(self.last_now), tx.as_deref_mut());
+        self.schedule_wake(tx);
+    }
+
+    pub(crate) fn set_entry_hovered(
+        &mut self,
+        id: u64,
+        hovered: bool,
+        now: f64,
+        tx: Option<&mut Tx>,
+    ) {
+        let was_paused = self.is_paused();
+        if hovered {
+            if self.entries.iter().any(|e| e.id == id) {
+                self.hovered_ids.insert(id);
+            }
+        } else {
+            self.hovered_ids.remove(&id);
         }
+        self.sync_pause_transition(was_paused, now.max(self.last_now), tx);
     }
 
-    pub(crate) fn set_top_hovered(&mut self, hovered: bool, now: f64, tx: Option<&mut Tx>) {
-        let ev = if hovered {
-            ToastEvent::PointerOver { now }
+    pub(crate) fn set_entry_focused(
+        &mut self,
+        id: u64,
+        focused: bool,
+        now: f64,
+        tx: Option<&mut Tx>,
+    ) {
+        let was_paused = self.is_paused();
+        if focused {
+            if self.entries.iter().any(|e| e.id == id) {
+                self.focused_ids.insert(id);
+            }
         } else {
-            ToastEvent::PointerLeft { now }
-        };
-        self.step_top(ev, now, tx);
-    }
-
-    pub(crate) fn set_bottom_hovered(&mut self, hovered: bool, now: f64, tx: Option<&mut Tx>) {
-        let ev = if hovered {
-            ToastEvent::PointerOver { now }
-        } else {
-            ToastEvent::PointerLeft { now }
-        };
-        self.step_bottom(ev, now, tx);
-    }
-
-    /// Pauses or resumes both stacks when pointer hover/focus changes (test compat).
-    #[cfg(test)]
-    pub(crate) fn set_hovered(&mut self, hovered: bool, now: f64, mut tx: Option<&mut Tx>) {
-        self.set_top_hovered(hovered, now, tx.as_deref_mut());
-        self.set_bottom_hovered(hovered, now, tx);
+            self.focused_ids.remove(&id);
+        }
+        self.sync_pause_transition(was_paused, now.max(self.last_now), tx);
     }
 
     /// Pauses auto-dismiss timers while the OS window is blurred/hidden and resumes on focus.
-    pub(crate) fn set_window_focused(&mut self, focused: bool, now: f64, mut tx: Option<&mut Tx>) {
+    pub(crate) fn set_window_focused(&mut self, focused: bool, now: f64, tx: Option<&mut Tx>) {
         if self.window_focused == focused {
             return;
         }
+        let was_paused = self.is_paused();
         self.window_focused = focused;
-        let page = if focused {
-            ToastPage::Shown
-        } else {
-            ToastPage::Hidden
-        };
-        self.step_top(ToastEvent::Page { page, now }, now, tx.as_deref_mut());
-        self.step_bottom(ToastEvent::Page { page, now }, now, tx);
+        self.sync_pause_transition(was_paused, now.max(self.last_now), tx);
     }
 
-    /// Advances toast timers at `now` across both stacks and schedules `tx.wake_at`.
+    /// Advances toast timers at `now` and ALWAYS reschedules `tx.wake_at(due)` for
+    /// any active running toast so even toasts pushed without `tx` auto-dismiss reliably.
     pub(crate) fn poll(&mut self, now: f64, tx: &mut Tx) -> bool {
-        let a = self.step_top(ToastEvent::Tick { now }, now, Some(tx));
-        let b = self.step_bottom(ToastEvent::Tick { now }, now, Some(tx));
-        a || b
-    }
-
-    fn step_top(
-        &mut self,
-        event: ToastEvent<ToastItem>,
-        now: f64,
-        mut tx: Option<&mut Tx>,
-    ) -> bool {
-        self.last_now = now;
-        let mut closed = false;
-        for effect in self.top_stack.step(event) {
-            match effect {
-                ToastEffect::Closed(_) => closed = true,
-                ToastEffect::WakeAt(due) => {
-                    if let Some(tx) = tx.as_deref_mut() {
-                        tx.wake_at(due);
+        if now > 0.0 {
+            self.has_observed_clock = true;
+            // Rebase any toast that was pushed before the first observed frame clock.
+            for entry in &mut self.entries {
+                if entry.needs_clock_rebase {
+                    entry.needs_clock_rebase = false;
+                    if entry.resumed_at.is_some() {
+                        entry.resumed_at = Some(now);
                     }
                 }
-                ToastEffect::Pulse(_) => {}
             }
         }
+        self.last_now = now.max(self.last_now);
+        let closed = self.prune_expired(self.last_now);
+        self.schedule_wake(Some(tx));
         closed
     }
 
-    fn step_bottom(
-        &mut self,
-        event: ToastEvent<ToastItem>,
-        now: f64,
-        mut tx: Option<&mut Tx>,
-    ) -> bool {
-        self.last_now = now;
-        let mut closed = false;
-        for effect in self.bottom_stack.step(event) {
-            match effect {
-                ToastEffect::Closed(_) => closed = true,
-                ToastEffect::WakeAt(due) => {
-                    if let Some(tx) = tx.as_deref_mut() {
-                        tx.wake_at(due);
-                    }
-                }
-                ToastEffect::Pulse(_) => {}
+    fn sync_pause_transition(&mut self, was_paused: bool, now: f64, tx: Option<&mut Tx>) {
+        if now > 0.0 {
+            self.last_now = now;
+            self.has_observed_clock = true;
+        }
+        let is_paused = self.is_paused();
+        if !was_paused && is_paused {
+            for entry in &mut self.entries {
+                entry.pause_at(now);
             }
+        } else if was_paused && !is_paused {
+            for entry in &mut self.entries {
+                entry.resume_at(now);
+            }
+            self.schedule_wake(tx);
         }
-        closed
     }
-}
 
-// ── view.rs ─────────────────────────────────────────────────────────────────
-// Rendering for Top-Center micro-toast pills and Bottom-Right Sonner alert stacks.
+    fn prune_expired(&mut self, now: f64) -> bool {
+        if self.is_paused() || self.entries.is_empty() {
+            return false;
+        }
+        let before = self.entries.len();
+        let mut removed_ids = Vec::new();
+        self.entries.retain(|entry| {
+            let keep = entry.remaining_at(now) > 1e-6;
+            if !keep {
+                removed_ids.push(entry.id);
+            }
+            keep
+        });
+        for id in removed_ids {
+            self.hovered_ids.remove(&id);
+            self.focused_ids.remove(&id);
+        }
+        self.entries.len() != before
+    }
 
-impl ToastHost {
-    #[cfg(test)]
-    pub(crate) fn view<S: 'static>(
+    fn schedule_wake(&self, tx: Option<&mut Tx>) {
+        if let Some(tx) = tx
+            && let Some(due) = self.next_due()
+        {
+            tx.wake_at(due);
+        }
+    }
+
+    /// Renders the unified Top-Center toast stack pinned directly beneath the titlebar.
+    ///
+    /// The outer centering row is pointer- and wheel-passthrough; only individual
+    /// toast cards respond to hover, focus, action clicks, and explicit close clicks.
+    pub(crate) fn top_center_stack_view<S: 'static>(
         &self,
         theme: WorkbenchTheme,
+        top_offset: f32,
         now: f64,
         lens: impl Fn(&mut S) -> &mut ToastHost + Clone + 'static,
         on_action: impl Fn(&mut S, ResultAction, &mut Tx) + Clone + 'static,
-    ) -> El {
-        let mut container = el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0));
-        if let Some(top) = self.top_center_view(
-            theme,
-            crate::window::TITLEBAR_HEIGHT + 10.0,
-            lens.clone(),
-            on_action.clone(),
-        ) {
-            container = container.child(top);
+    ) -> Option<El> {
+        if self.entries.is_empty() {
+            return None;
         }
-        container.child(self.bottom_right_view(theme, now, lens, on_action))
-    }
-
-    #[cfg(test)]
-    pub(crate) fn top_center_view<S: 'static>(
-        &self,
-        theme: WorkbenchTheme,
-        top_offset: f32,
-        lens: impl Fn(&mut S) -> &mut ToastHost + Clone + 'static,
-        on_action: impl Fn(&mut S, ResultAction, &mut Tx) + Clone + 'static,
-    ) -> Option<El> {
-        self.top_center_view_with_dismiss(theme, top_offset, lens, on_action, |_: &mut S| {})
-    }
-
-    pub(crate) fn top_center_view_with_dismiss<S: 'static>(
-        &self,
-        theme: WorkbenchTheme,
-        top_offset: f32,
-        lens: impl Fn(&mut S) -> &mut ToastHost + Clone + 'static,
-        on_action: impl Fn(&mut S, ResultAction, &mut Tx) + Clone + 'static,
-        on_dismiss: impl Fn(&mut S) + Clone + 'static,
-    ) -> Option<El> {
-        let entry = self.top_stack.entries().last()?;
-        let id = entry.id;
-        let item = &entry.options;
-        let (lead_icon, tone, role) = toast_style(item.severity, theme);
-        let pill_icon = if item.severity == ToastSeverity::Success {
-            &glyphs::CHECK
-        } else {
-            lead_icon
-        };
-        let hover_lens = lens.clone();
-        let focus_lens = lens.clone();
-        let dismiss_lens = lens.clone();
-
-        let label = match &item.description {
-            Some(desc) if !desc.is_empty() => format!("{} · {desc}", item.title),
-            _ => item.title.clone(),
-        };
-
-        let mut pill_row = row()
-            .key(entry.key.clone())
-            .role(role)
-            .label(label.clone())
-            .live_region(LiveRegion::Polite)
-            .cursor(rune::Cursor::Pointer)
-            .min_h(30.0)
-            .max_w(460.0)
-            .min_w(0.0)
-            .pl(12.0)
-            .pr(if item.action.is_some() { 6.0 } else { 12.0 })
-            .py(4.0)
-            .gap(8.0)
+        let kit = theme.kit();
+        let effective_now = now.max(self.last_now);
+        let mut stack_col = col()
+            .key(TOP_CENTER_TOAST_KEY)
             .items_center()
-            .hover_fill(theme.raised.alpha(if theme.dark { 0.96 } else { 0.98 }))
-            .on_hover_change(move |s: &mut S, over, tx| {
-                hover_lens(s).set_top_hovered(over, tx.clock(), Some(tx));
-            })
-            .on_focus_within_change(move |s: &mut S, focused, tx| {
-                focus_lens(s).set_top_hovered(focused, tx.clock(), Some(tx));
-            })
-            .on_press(move |s: &mut S, tx: &mut Tx| {
-                let clock = tx.clock();
-                dismiss_lens(s).dismiss(id, clock, Some(tx));
-                on_dismiss(s);
-            })
-            .child(icon(pill_icon, 13.0).color(tone).shrink_by(0.0))
-            .child(
-                text(label)
-                    .key("toast-top-center-title")
-                    .font(theme.label_sm)
-                    .color(theme.ink)
-                    .truncate()
-                    .min_w(0.0)
-                    .shrink(),
-            );
+            .gap(6.0)
+            .wheel_passes_below();
 
-        if let Some(payload) = &item.action {
-            let action_lens = lens;
-            let cb = on_action;
-            let action = payload.action.clone();
-            pill_row = pill_row.child(
-                action_chip_tx(
-                    "toast-inline-action",
-                    payload.display_label(),
-                    Tone::Accent,
-                    false,
-                    false,
-                    theme,
-                    move |s: &mut S, tx| {
-                        let clock = tx.clock();
-                        action_lens(s).dismiss(id, clock, Some(tx));
-                        cb(s, action.clone(), tx);
-                    },
-                )
-                .h(22.0)
-                .radius(4.0),
-            );
+        for entry in &self.entries {
+            stack_col = stack_col.child(build_toast_card(
+                entry,
+                effective_now,
+                theme,
+                &kit,
+                lens.clone(),
+                on_action.clone(),
+            ));
         }
-
-        let pill = frosted_surface(pill_row, theme, 8.0).transition(
-            Transition::move_edge(Edge::Top)
-                .combined(Transition::opacity())
-                .springs(SpringPair::new(Spring::SNAPPY, Spring::SMOOTH)),
-        );
 
         Some(
             row()
@@ -536,209 +588,192 @@ impl ToastHost {
                 .pin(Some(0.0), Some(top_offset), Some(0.0), None)
                 .justify_center()
                 .wheel_passes_below()
-                .child(pill),
+                .child(stack_col),
         )
     }
+}
 
-    #[cfg(test)]
-    pub(crate) fn bottom_right_view<S: 'static>(
-        &self,
-        theme: WorkbenchTheme,
-        now: f64,
-        lens: impl Fn(&mut S) -> &mut ToastHost + Clone + 'static,
-        on_action: impl Fn(&mut S, ResultAction, &mut Tx) + Clone + 'static,
-    ) -> El {
-        let kit = theme.kit();
-        let mut region = ToastRegion::new()
-            .pin(None, None, Some(16.0), Some(STATUS_BAR_HEIGHT + 12.0))
-            .gap(8.0);
-        for el in self.build_bottom_right_alert_cards(theme, &kit, now, lens, on_action) {
-            region = region.toast(el);
-        }
-        region.build(&kit)
+fn build_toast_card<S: 'static>(
+    entry: &ToastEntry,
+    now: f64,
+    theme: WorkbenchTheme,
+    kit: &Kit,
+    lens: impl Fn(&mut S) -> &mut ToastHost + Clone + 'static,
+    on_action: impl Fn(&mut S, ResultAction, &mut Tx) + Clone + 'static,
+) -> El {
+    const TOAST_MIN_W: f32 = 240.0;
+    const TOAST_MAX_W: f32 = 440.0;
+    const TOAST_RADIUS: f32 = 10.0;
+    const TOAST_PROGRESS_H: f32 = 2.0;
+
+    let id = entry.id;
+    let item = &entry.options;
+    let (lead_icon, tone, role) = toast_style(item.severity, theme);
+    let live = if role == "alert" {
+        LiveRegion::Assertive
+    } else {
+        LiveRegion::Polite
+    };
+    let hover_lens = lens.clone();
+    let focus_lens = lens.clone();
+    let close_lens = lens.clone();
+
+    let mut content = col()
+        .key("content")
+        .contain_flex()
+        .gap(2.0)
+        .a11y_hidden()
+        .child(
+            text(item.title.clone())
+                .key(format!("{}-title", entry.key))
+                .font(theme.ui_strong)
+                .color(theme.ink)
+                .wrap_in_box(),
+        );
+    if let Some(description) = &item.description
+        && !description.is_empty()
+    {
+        content = content.child(
+            text(description.clone())
+                .key(format!("{}-description", entry.key))
+                .font(theme.detail)
+                .color(theme.muted)
+                .wrap_in_box(),
+        );
     }
 
-    pub(in crate::status_chrome) fn build_bottom_right_alert_cards<S: 'static>(
-        &self,
-        theme: WorkbenchTheme,
-        kit: &Kit,
-        now: f64,
-        lens: impl Fn(&mut S) -> &mut ToastHost + Clone + 'static,
-        on_action: impl Fn(&mut S, ResultAction, &mut Tx) + Clone + 'static,
-    ) -> Vec<El> {
-        const TOAST_WIDTH: f32 = 316.0;
-        const TOAST_RADIUS: f32 = 8.0;
-        const TOAST_PROGRESS_H: f32 = 2.5;
-        const COLLAPSED_VISIBLE: usize = 3;
-
-        let entries = self.bottom_stack.entries();
-        let expanded = self.is_bottom_expanded();
-        let visible_slice = if expanded || entries.len() <= COLLAPSED_VISIBLE {
-            entries
-        } else {
-            &entries[entries.len() - COLLAPSED_VISIBLE..]
-        };
-
-        let mut cards = Vec::with_capacity(visible_slice.len());
-        for entry in visible_slice {
-            let id = entry.id;
-            let item = &entry.options;
-            let (lead_icon, tone, role) = toast_style(item.severity, theme);
-            let live = if role == "alert" {
-                LiveRegion::Assertive
-            } else {
-                LiveRegion::Polite
-            };
-            let hover_lens = lens.clone();
-            let focus_lens = lens.clone();
-            let close_lens = lens.clone();
-
-            let mut content = col()
-                .key("content")
-                .contain_flex()
-                .gap(3.0)
+    let mut header = row()
+        .key("top")
+        .w_full()
+        .min_w(0.0)
+        .gap(8.0)
+        .items_center()
+        .child(
+            el().key("icon")
+                .size(16.0, 16.0)
+                .shrink_by(0.0)
+                .center()
                 .a11y_hidden()
-                .child(
-                    text(item.title.clone())
-                        .key("title")
-                        .font(theme.ui_strong)
-                        .color(kit.c.text_base)
-                        .wrap_in_box(),
-                );
-            if let Some(description) = &item.description {
-                content = content.child(
-                    text(description.clone())
-                        .key("description")
-                        .font(theme.detail)
-                        .color(kit.c.text_muted)
-                        .wrap_in_box(),
-                );
-            }
+                .child(icon(lead_icon, 14.0).color(tone)),
+        )
+        .child(content);
 
-            let close_btn = IconButton::new(kit.glyph.close)
-                .variant(IconButtonVariant::GhostMuted)
+    if let Some(payload) = &item.action {
+        let action_lens = lens;
+        let cb = on_action;
+        let action = payload.action.clone();
+        header = header.child(
+            Button::new(payload.display_label())
+                .variant(ButtonVariant::Neutral)
                 .control_size(ControlSize::Small)
-                .label(rune::labels::label(rune::Label::Close))
-                .on_press(move |s: &mut S| {
-                    let host = close_lens(s);
-                    let clock = host.last_clock();
-                    host.dismiss(id, clock, None);
+                .on_press(move |s: &mut S, tx: &mut Tx| {
+                    let clock = tx.clock();
+                    action_lens(s).dismiss(id, clock, Some(tx));
+                    cb(s, action.clone(), tx);
                 })
                 .build(kit)
                 .cursor(rune::Cursor::Pointer)
-                .key("close")
-                .shrink_by(0.0);
+                .key(format!("{}-action", entry.key))
+                .shrink_by(0.0),
+        );
+    }
 
-            let top = row()
-                .key("top")
-                .w_full()
-                .min_w(0.0)
-                .gap(9.0)
-                .items_start()
-                .child(
-                    el().key("icon")
-                        .size(16.0, 18.0)
-                        .shrink_by(0.0)
-                        .center()
-                        .a11y_hidden()
-                        .child(icon(lead_icon, 14.5).color(tone)),
-                )
-                .child(content)
-                .child(close_btn);
+    let close_btn = IconButton::new(kit.glyph.close)
+        .variant(IconButtonVariant::GhostMuted)
+        .control_size(ControlSize::Small)
+        .label(rune::labels::label(rune::Label::Close))
+        .on_press(move |s: &mut S, tx: &mut Tx| {
+            let clock = tx.clock();
+            close_lens(s).dismiss(id, clock, Some(tx));
+        })
+        .build(kit)
+        .cursor(rune::Cursor::Pointer)
+        .key(format!("{}-close", entry.key))
+        .shrink_by(0.0);
 
-            let mut inner = col()
-                .key("toast-inner")
-                .w_full()
-                .min_w(0.0)
-                .px(10.0)
-                .py(9.0)
-                .gap(8.0)
-                .clip_rounded(TOAST_RADIUS)
-                .child(top);
+    header = header.child(close_btn);
 
-            if let Some(payload) = &item.action {
-                let action_lens = lens.clone();
-                let cb = on_action.clone();
-                let action = payload.action.clone();
-                let btn = Button::new(payload.display_label())
-                    .variant(ButtonVariant::Neutral)
-                    .control_size(ControlSize::Small)
-                    .on_press(move |s: &mut S, tx: &mut Tx| {
-                        let clock = tx.clock();
-                        action_lens(s).dismiss(id, clock, Some(tx));
-                        cb(s, action.clone(), tx);
-                    })
-                    .build(kit)
-                    .cursor(rune::Cursor::Pointer);
-                inner = inner.child(
-                    row()
-                        .key("actions")
-                        .w_full()
-                        .min_w(0.0)
-                        .pl(25.0)
-                        .gap(6.0)
-                        .flex_wrap()
-                        .child(btn),
-                );
-            }
-
-            let mut surface = apply_elevation(
-                col()
-                    .w(TOAST_WIDTH)
-                    .max_w(TOAST_WIDTH)
-                    .min_w(0.0)
-                    .radius(TOAST_RADIUS)
-                    .fill(kit.c.layer_01),
-                ElevationLevel::Toast,
-                theme.dark,
-            )
-            .child(inner);
-
-            if let Some(total) = item.duration_secs
-                && let Some(fraction) = Toast::countdown_fraction(entry.timer, total, now)
-            {
-                let track = row()
-                    .key("progress")
-                    .pin(Some(0.0), None, Some(0.0), Some(0.0))
-                    .h(TOAST_PROGRESS_H)
-                    .fill(kit.c.surface_base)
-                    .a11y_hidden()
-                    .child(
-                        el().key("progress-fill")
-                            .h_full()
-                            .w_frac(fraction)
-                            .fill(tone)
-                            .a11y_hidden(),
-                    );
-                surface = surface.child(
-                    el().key("progress-clip")
-                        .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-                        .clip_rounded(TOAST_RADIUS)
-                        .a11y_hidden()
-                        .child(track),
-                );
-            }
-
-            let mut toast_el = el()
-                .key(entry.key.clone())
-                .role(role)
-                .label(item.title.clone())
-                .live_region(live)
-                .on_hover_change(move |s: &mut S, over, tx| {
-                    hover_lens(s).set_bottom_hovered(over, tx.clock(), Some(tx));
-                })
-                .on_focus_within_change(move |s: &mut S, focused, tx| {
-                    focus_lens(s).set_bottom_hovered(focused, tx.clock(), Some(tx));
-                })
-                .child(surface)
-                .transition(Transition::move_edge(Edge::Bottom))
-                .motion(Spring::new(0.28, 0.0));
-            if let Some(description) = &item.description {
-                toast_el = toast_el.description(description.clone());
-            }
-            cards.push(toast_el);
+    let border_color = match item.severity {
+        ToastSeverity::Error => theme.error.alpha(if theme.dark { 0.42 } else { 0.34 }),
+        ToastSeverity::Warning => theme.warning.alpha(if theme.dark { 0.42 } else { 0.34 }),
+        ToastSeverity::Info | ToastSeverity::Success => {
+            theme.rule.alpha(if theme.dark { 0.72 } else { 0.90 })
         }
-        cards
+    };
+
+    let fraction = (entry.remaining_at(now) / entry.duration_secs.max(0.1)).clamp(0.0, 1.0) as f32;
+    let progress_bar = el()
+        .key("progress-clip")
+        .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+        .clip_rounded(TOAST_RADIUS)
+        .a11y_hidden()
+        .child(
+            row()
+                .key("progress")
+                .pin(Some(0.0), None, Some(0.0), Some(0.0))
+                .h(TOAST_PROGRESS_H)
+                .fill(theme.rule.alpha(0.22))
+                .a11y_hidden()
+                .child(
+                    el().key("progress-fill")
+                        .h_full()
+                        .w_frac(fraction)
+                        .fill(tone.alpha(0.75))
+                        .a11y_hidden(),
+                ),
+        );
+
+    let surface = apply_elevation(
+        col()
+            .min_w(TOAST_MIN_W)
+            .max_w(TOAST_MAX_W)
+            .radius(TOAST_RADIUS)
+            .fill(theme.raised)
+            .border(1.0, border_color),
+        ElevationLevel::Toast,
+        theme.dark,
+    )
+    .child(
+        col()
+            .key("toast-inner")
+            .w_full()
+            .min_w(0.0)
+            .pl(12.0)
+            .pr(6.0)
+            .py(7.0)
+            .clip_rounded(TOAST_RADIUS)
+            .child(header),
+    )
+    .child(progress_bar);
+
+    let mut card = el()
+        .key(entry.key.clone())
+        .role(role)
+        .label(item.title.clone())
+        .live_region(live)
+        .frame_motion(Spring::SNAPPY)
+        .on_hover_change(move |s: &mut S, over, tx| {
+            hover_lens(s).set_entry_hovered(id, over, tx.clock(), Some(tx));
+        })
+        .on_focus_within_change(move |s: &mut S, focused, tx| {
+            focus_lens(s).set_entry_focused(id, focused, tx.clock(), Some(tx));
+        })
+        .child(surface)
+        .transition(
+            Transition::move_edge(Edge::Top)
+                .combined(Transition::opacity())
+                .springs(SpringPair::new(Spring::SNAPPY, Spring::SMOOTH)),
+        );
+    if let Some(description) = &item.description {
+        card = card.description(description.clone());
+    }
+    card
+}
+
+fn format_error_log_message(item: &ToastItem) -> String {
+    match &item.description {
+        Some(desc) if !desc.trim().is_empty() => format!("{} — {}", item.title, desc.trim()),
+        _ => item.title.clone(),
     }
 }
 

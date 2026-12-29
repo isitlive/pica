@@ -1135,7 +1135,6 @@ fn status_bar_input_modality_sits_left_of_editor_metrics_with_zero_shift_jitter(
 
     let ime_en = rt.element_rect("status-input-modality");
     let word_before = rt.element_rect("status-word-count");
-    let pos_before = rt.element_rect("status-position");
     let dock_before = rt.element_rect("status-bottom-dock");
     let save_before = rt.element_rect("status-document-label");
 
@@ -1144,8 +1143,8 @@ fn status_bar_input_modality_sits_left_of_editor_metrics_with_zero_shift_jitter(
         "status-input-modality {ime_en:?} must sit strictly to the left of status-word-count {word_before:?}"
     );
     assert!(
-        word_before[0] + word_before[2] <= pos_before[0] + 0.5,
-        "status-word-count {word_before:?} must sit to the left of status-position {pos_before:?}"
+        word_before[0] + word_before[2] <= dock_before[0] + 0.5,
+        "status-word-count {word_before:?} must sit to the left of status-bottom-dock {dock_before:?}"
     );
 
     // Holding Shift widens `EN` -> `EN ⇧` leftward into the empty spacer
@@ -1174,7 +1173,6 @@ fn status_bar_input_modality_sits_left_of_editor_metrics_with_zero_shift_jitter(
     );
     for (name, before) in [
         ("status-word-count", word_before),
-        ("status-position", pos_before),
         ("status-bottom-dock", dock_before),
         ("status-document-label", save_before),
     ] {
@@ -1205,7 +1203,6 @@ fn status_bar_input_modality_sits_left_of_editor_metrics_with_zero_shift_jitter(
     );
     for (name, before) in [
         ("status-word-count", word_before),
-        ("status-position", pos_before),
         ("status-bottom-dock", dock_before),
         ("status-document-label", save_before),
     ] {

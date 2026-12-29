@@ -232,7 +232,7 @@ impl FeishuHostState {
                 Err(LarkError::Cancelled) => {}
                 Err(error) => {
                     self.reload_links(workspace);
-                    actions.push(FeishuHostAction::Toast(failure_text(&error)));
+                    actions.push(FeishuHostAction::Error(failure_text(&error)));
                 }
                 Ok(outcome) => actions.extend(self.handle_outcome(outcome, workspace, cli_path)),
             }

@@ -1,6 +1,5 @@
 //! Inline Agent review keep/revert actions, hunk navigation, and cross-window state sync.
 
-use pica_workbench::notices::{NoticeDraft, NoticeKind, NoticeSeverity};
 use pica_workspace::{DocumentId, WorkspaceError};
 use rune::Tx;
 
@@ -41,22 +40,21 @@ pub(in crate::workbench_host) fn sync_windows_after_inline_review(
                 .notify_document_changed(Some(doc_id), &state.workspace);
         }
         for (doc_id, err) in &save_errors {
-            let path_str = state
-                .workspace
-                .document_path(*doc_id)
-                .map(|p| p.as_str().to_owned());
             if matches!(err, WorkspaceError::DiskChanged { .. }) {
                 window.sub.autosave.mark_conflict(*doc_id);
             }
-            window.sub.notifications.show_document(NoticeDraft {
-                document: Some(*doc_id),
-                kind: NoticeKind::Save,
-                severity: NoticeSeverity::Error,
-                path: path_str,
-                summary: crate::i18n::tr("save_state.failed"),
-                detail: err.to_string(),
-            });
         }
+    }
+    for (doc_id, err) in &save_errors {
+        let message = state
+            .workspace
+            .document_path(*doc_id)
+            .map_or_else(|| err.to_string(), |p| format!("{}: {err}", p.as_str()));
+        state.app.record_runtime_error(
+            pica_workbench::RuntimeErrorSeverity::Error,
+            "review_save",
+            message,
+        );
     }
 }
 

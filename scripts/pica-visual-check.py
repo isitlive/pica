@@ -7,14 +7,14 @@ headless GPU snapshots with `--snap`, `--chrome macos`, `--frames`, and
 
   1. Showcase (dark, en)
   2. Showcase (light, en)
-  3. All commands in the actions inspector (dark, zh-CN)
+  3. Quick Note Inbox card & return-to-workspace button (dark, zh-CN)
   4. Chinese Settings -> Plugins (light, zh-CN)
   5. Side-by-side Split Pane (dark, en)
   6. Math + 2D Table + Outline + Bold Color (dark, zh-CN)
   7. Custom Syntax Block & Inline Styles (`[styles.*]`, dark, zh-CN)
   8. Large 40k-byte Virtualized Document (dark, zh-CN)
   9. Statistics from the document word count (light, zh-CN)
-  10. Comment composer from the actions inspector (dark, zh-CN)
+  10. Right inspector Bookmarks tab (dark, zh-CN)
   11. Syntax studio via typography preferences (dark, zh-CN)
   12. Find the last row of a 400-row table (light, zh-CN)
 
@@ -510,12 +510,12 @@ def main() -> int:
             ("01-showcase-dark-en.png", "showcase.md", cfg_en, "dark", None, 25),
             ("02-showcase-light-en.png", "showcase.md", cfg_en, "light", None, 25),
             (
-                "03-palette-dark-zh.png",
+                "03-quick-note-dark-zh.png",
                 "showcase.md",
                 cfg_zh,
                 "dark",
                 [
-                    {"t": 0.12, "type": "click", "key": "open-command-palette"},
+                    {"t": 0.12, "type": "click", "key": "activity-quick-note"},
                 ],
                 55,
             ),
@@ -526,9 +526,9 @@ def main() -> int:
                 "light",
                 [
                     {"t": 0.1, "type": "key", "name": ",", "cmd": True, "ctrl": True},
-                    {"t": 0.25, "type": "click", "key": "settings-nav-plugins"},
+                    {"t": 0.35, "type": "click", "key": "settings-nav-plugins"},
                 ],
-                45,
+                55,
             ),
             (
                 "05-split-pane-dark-en.png",
@@ -571,12 +571,12 @@ def main() -> int:
                 80,
             ),
             (
-                "10-comment-dark-zh.png",
+                "10-bookmarks-dark-zh.png",
                 "math-table-outline.md",
                 cfg_zh,
                 "dark",
                 [
-                    {"t": 0.18, "type": "click", "key": "inspector-tab-comments"},
+                    {"t": 0.18, "type": "click", "key": "inspector-tab-bookmarks"},
                 ],
                 75,
             ),

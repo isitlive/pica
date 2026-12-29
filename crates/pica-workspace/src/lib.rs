@@ -96,13 +96,13 @@ pub use inbox::{
     CreatedInboxNote, DEFAULT_MAX_NAME_ATTEMPTS, HandoffBlockingIssue, HandoffBlockingIssueKind,
     HandoffStage, HandoffStageHook, InboxNoteEntry, MarkdownSummary, NoteHandoffOptions,
     NoteHandoffPlan, NoteMigrationReport, PendingNoteSync, PlannedHandoffResource,
-    TargetCollisionPolicy, commit_note_handoff, commit_note_handoff_with_hooks,
-    create_quick_note_file_at, default_inbox_dir, extract_markdown_preview,
-    extract_markdown_summary, extract_markdown_title, handoff_note_to_workspace,
-    handoff_note_to_workspace_with_hooks, list_inbox_notes, list_inbox_notes_cancellable,
-    markdown_preview_prefix, migrate_note_to_workspace_with_options, next_quick_note_filename,
-    plan_note_handoff, reserve_quick_note, resolve_inbox_dir, suggest_note_filename,
-    unique_target_rel_path,
+    TargetCollisionPolicy, commit_note_handoff, commit_note_handoff_with_hooks, commit_note_merge,
+    compose_merged_markdown, create_quick_note_file_at, default_inbox_dir,
+    extract_markdown_preview, extract_markdown_summary, extract_markdown_title,
+    find_section_insert_offset, handoff_note_to_workspace, handoff_note_to_workspace_with_hooks,
+    list_inbox_notes, list_inbox_notes_cancellable, markdown_preview_prefix,
+    migrate_note_to_workspace_with_options, next_quick_note_filename, plan_note_handoff,
+    reserve_quick_note, resolve_inbox_dir, suggest_note_filename, unique_target_rel_path,
 };
 pub use index::{IndexedDocument, LinkStatus, WorkspaceIndex, WorkspaceLink};
 pub use media::{MediaProbeError, MediaProber, ResolvedMedia, sniff_image_header};
@@ -126,19 +126,17 @@ pub use session::{
     WorkspaceSession,
 };
 pub use sidecar::{
-    AnchorMatch, BlockPresentation, BookmarkRecord, COMMENTS_FILE_VERSION, CellMerge, CommentReply,
-    CommentStatus, CommentThread, DocumentCommentsFile, DocumentFingerprints,
+    AnchorMatch, BlockPresentation, BookmarkRecord, CellMerge, DocumentFingerprints,
     DocumentPresentationRecord, FoldBlockKind, FoldFingerprint, HlcClock, HlcStamp, LwwEntry,
-    LwwValue, META_SHARD_VERSION, MetaShardFile, NewCommentInput, NewReplyInput, PresentationIndex,
-    PruneStalePresentationReport, ResolvedBlockPresentation, ResolvedBookmark,
-    ResolvedCommentThread, ResolvedDocumentPresentation, ResolvedDocumentSidecar,
-    ResolvedTablePresentation, SELECTOR_CONTEXT_CHARS, SHARD_COUNT, SIDECAR_COMMENTS_DIR,
+    LwwValue, META_SHARD_VERSION, MetaShardFile, PresentationIndex, PruneStalePresentationReport,
+    ResolvedBlockPresentation, ResolvedBookmark, ResolvedDocumentPresentation,
+    ResolvedDocumentSidecar, ResolvedTablePresentation, SELECTOR_CONTEXT_CHARS, SHARD_COUNT,
     SIDECAR_META_DIR, SidecarError, SidecarStore, SidecarWorkspaceMode, TableFingerprint,
     TablePresentation, TextQuoteSelector, build_line_bookmark_record,
     compute_document_fingerprints, compute_document_fingerprints_from_tree,
-    compute_document_fingerprints_with_rules, document_comments_hash, fnv1a_64, fnv1a_64_hex,
-    is_sidecar_rel, relocate_selector, resolve_bookmarks, resolve_presentation, sha1_digest,
-    sha1_hex, shard_file_name, shard_index,
+    compute_document_fingerprints_with_rules, fnv1a_64, fnv1a_64_hex, is_sidecar_rel,
+    relocate_selector, resolve_bookmarks, resolve_presentation, sha1_digest, sha1_hex,
+    shard_file_name, shard_index,
 };
 pub use site_config::{SITE_CONFIG_FILE, SiteConfigSnapshot};
 pub use site_visibility::{

@@ -25,8 +25,10 @@ pub struct SearchPalette {
     pub dark: bool,
     /// Panel background.
     pub canvas: Color,
-    /// Field and row background.
-    pub paper: Color,
+    /// Recessed input / chip fill on top of a floating `paper` card.
+    pub sunken: Color,
+    /// Subtle hairline border / divider.
+    pub rule: Color,
     /// Primary text.
     pub ink: Color,
     /// Secondary text.
@@ -52,7 +54,8 @@ impl SearchPalette {
         Self {
             dark: theme.dark,
             canvas: theme.canvas,
-            paper: theme.paper,
+            sunken: theme.sunken,
+            rule: theme.rule,
             ink: theme.ink,
             muted: theme.muted,
             hover: theme.hover,
@@ -110,8 +113,13 @@ where
         .w_full()
         .px(10.0)
         .py(6.0)
-        .fill(palette.paper)
+        .radius(6.0)
         .clip_rounded(6.0)
+        .fill(palette.sunken)
+        .border(
+            1.0,
+            palette.rule.alpha(if palette.dark { 0.65 } else { 0.80 }),
+        )
         .focus_ring(1.5, 1.0, palette.accent)
         .on_edit({
             let lens = Rc::clone(&lens);
@@ -175,12 +183,20 @@ where
             .min_h(24.0)
             .px(7.0)
             .center()
-            .radius(4.0)
+            .radius(5.0)
             .fill(if active {
                 palette.active
             } else {
-                palette.paper
+                palette.sunken
             })
+            .border(
+                1.0,
+                if active {
+                    palette.accent.alpha(if palette.dark { 0.50 } else { 0.40 })
+                } else {
+                    palette.rule.alpha(if palette.dark { 0.50 } else { 0.65 })
+                },
+            )
             .checked(active)
             .hover(palette.hover)
             .focus_ring(1.5, 1.0, palette.accent)
@@ -204,7 +220,7 @@ where
     };
     let options_row = row()
         .w_full()
-        .px(14.0)
+        .px(12.0)
         .pb(10.0)
         .gap(6.0)
         .items_center()
@@ -245,16 +261,15 @@ where
         .h_full()
         .min_w(0.0)
         .min_h(0.0)
-        .fill(palette.canvas)
         .child(
             row()
                 .w_full()
-                .px(14.0)
-                .pt(14.0)
-                .pb(10.0)
+                .h(38.0)
+                .px(12.0)
                 .items_center()
                 .justify_between()
                 .gap(8.0)
+                .border_sides([0.0, 0.0, 1.0, 0.0], palette.rule.alpha(0.48))
                 .child(
                     text(crate::i18n::tr("panels.search"))
                         .font(TextStyle {
@@ -275,7 +290,7 @@ where
                         .color(if failed { palette.error } else { palette.muted }),
                 ),
         )
-        .child(row().w_full().px(14.0).pb(8.0).child(field))
+        .child(row().w_full().px(12.0).pt(10.0).pb(8.0).child(field))
         .child(options_row)
         .child(
             col()
@@ -412,7 +427,7 @@ fn summary(search: &WorkspaceSearch) -> (String, bool) {
     match search.phase() {
         SearchPhase::Idle => (
             if search.query().trim().is_empty() {
-                crate::i18n::tr("search.idle_hint")
+                String::new()
             } else {
                 crate::i18n::tr("search.press_enter")
             },
@@ -490,9 +505,9 @@ fn guidance_box(
 fn idle_guidance(palette: SearchPalette) -> El {
     guidance_box(
         SEARCH_IDLE_KEY,
-        crate::i18n::tr("search.empty_title"),
-        Some(crate::i18n::tr("search.empty_description")),
-        true,
+        crate::i18n::tr("search.empty_description"),
+        None,
+        false,
         palette,
     )
 }

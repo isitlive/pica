@@ -16,7 +16,7 @@
 2. **尊重人的物理与认知瓶颈**：
    - **工作记忆有限（4±1 组块）**：同一导航栏、侧栏、菜单分组或设置页不堆砌互相竞争的平行选项；超过认知容量的列表必须归并或分级。
    - **注意力与心流连续性**：写作过程中杜绝非预期的焦点偷窃、页面跳变（layout shift）、静默态常驻红点、1 帧旋转器闪烁或全屏交叉淡入闪动。
-   - **空间记忆稳定性与物理连续感**：核心地标（侧栏开关、视图切换、命令面板、状态栏输入法/字数/Agent/铃铛）位置与语义保持稳定，不随窗口宽度或输入法文本长度横向抖动；侧栏与抽屉展开遵循临界阻尼平滑滑展而非瞬间硬跳。
+   - **空间记忆稳定性与物理连续感**：核心地标（侧栏开关、视图切换、状态栏输入法/字数/底部面板图标）位置与语义保持稳定，不随窗口宽度或输入法文本长度横向抖动；侧栏与抽屉展开遵循临界阻尼平滑滑展而非瞬间硬跳。
    - **决策零摩擦**：同一用户意图只保留一条最清晰的主路径，避免让用户在 2–5 个相似入口/弹窗之间猜测“该点哪一个”。
 3. **按四拍压短完整路径**：每项高频意图必须显式设计「**触发 → 执行 → 反馈 → 退回**」完整闭环，尽量减少跳转层数、弹窗嵌套与上下文切换。
 4. **默认克制，渐进暴露**：默认画布只为最高频的「读 / 写 / 找」留白；选中文本、表格/代码块与审阅胶囊按需浮现；低频工具（站点发布、语法工坊、存储维护、外部同步、诊断排查）退居二线，按需召唤。
@@ -52,7 +52,7 @@
 ## 2. 三项交互铁律
 
 1. **一意图一主入口**：禁止同一用户意图在主界面并存两套互相竞争的入口。新需求优先收敛进现有主路径，而不是新增弹窗、侧栏 Tab 或按钮。
-2. **正文第一公民与焦点必回**：开关工具侧栏不抢走正文编辑焦点；关闭任意临时弹窗、浮层、命令面板或全舞台覆层后，焦点必须严格回到原正文或触发控件。
+2. **正文第一公民与焦点必回**：开关工具侧栏不抢走正文编辑焦点；关闭任意临时弹窗、浮层、快速打开或全舞台覆层后，焦点必须严格回到原正文或触发控件。
 3. **渐进暴露、克制动效与统一反馈**：常态写作保持低噪声界面；上下文工具按需浮现；五层动效物理克制且静止零重绘；所有瞬时确认与报错走统一反馈通道，拒绝多套提示叠加或残留。
 
 ## 3. 用户意图业务逻辑思维导图（v1.4.2）
@@ -74,7 +74,7 @@ flowchart LR
     D1 --> B1["底座: WorkspaceCatalog / note_meta / async_slot / CST"]
     D2 --> B2["底座: pica-buffer Rope / pica-markdown CST / SaveFlow 原子写入"]
     D3 --> B3["底座: CommandId / KeybindingsHost / OverlayKind 单一弹层表"]
-    D4 --> B4["底座: ToastHost / ActivityCenter / AgentCenter / Sidecar & MCP"]
+    D4 --> B4["底座: 上方居中 ToastHost / RuntimeErrorLog / BottomDock / MCP"]
     D5 --> B5["底座: SettingsStore(v18) / pica-export / pica-publish::SiteRequest"]
 ```
 
@@ -142,14 +142,12 @@ flowchart LR
 ```mermaid
 flowchart LR
     D4["4. 状态掌控、排错与 AI 协作"]
-    D4 --> N41["4.1 瞬时成功/报错反馈 (Toast)"]
-    D4 --> N42["4.2 统一活动与通知中心 (状态栏最右入口)"]
-    D4 --> N43["4.3 文档问题诊断与底部平滑抽屉 (Problems)"]
-    D4 --> N44["4.4 批注与协作评论 (右栏 Comments)"]
-    D4 --> N45["4.5 统一 AgentCenter 与底部悬浮审阅胶囊"]
-    N41 & N42 --> E4A["ToastHost + ActivityCenter (150ms 检查防抖)"]
-    N43 --> E4B["ProblemsDrawer + QuickFix Popover"]
-    N44 & N45 --> E4C["SidecarHost + MCP WriteGate + InlineReview"]
+    D4 --> N41["4.1 上方居中瞬时反馈 (Toast) 与设置运行错误记录"]
+    D4 --> N43["4.2 文档问题诊断与二标签底部工作台 (Problems)"]
+    D4 --> N45["4.3 统一 Agent 审阅与底部悬浮审阅胶囊"]
+    N41 --> E4A["Top-Center ToastHost + RuntimeErrorLog (Settings → About)"]
+    N43 --> E4B["BottomWorkbenchDock (Problems | Agent Review) + QuickFix Popover"]
+    N45 --> E4C["MCP WriteGate + InlineReview + pica-cli / pica inbox"]
 ```
 
 ### 3.7 域 5：样式定制、存储维护与对外输出
@@ -178,9 +176,9 @@ flowchart LR
 | ID | 叶子意图 | 唯一主入口（触发） | 四拍闭环（执行 → 反馈 → 退回） | 底层单一真相源 | 体检结论 |
 | --- | --- | --- | --- | --- | --- |
 | `0.1` | 打开或切换工作区 | 启动台 `Welcome` / 顶栏 Launcher 按钮 / `File → Open Folder` | 选文件夹（含置顶/最近）→ 异步加载树与会话并提示缺失路径 → 关闭启动台返回文档 | `SessionPersistence` / `AppState` / `SingleInstanceHost` | **健康** |
-| `0.2` | 随手记 (Quick Note) | 启动行为配置 / Launcher / 系统托盘 | 独立 `900×640` 窗口写收件箱草稿 → 自动保存无噪声 → 退出或切回工作区 | `WindowSessionMode::QuickNote` / `InboxPanel` | **健康** |
+| `0.2` | 随手记 (Quick Note) 与快速往返 | 活动栏「随手记」图标 / `⇧⌘N` / 启动器 / 系统托盘 | 全局收件箱采用同款圆角浮动卡片，自动保存无噪声 → 顶栏一键 **`← 返回 <工作区>`** 往返工作区，并由 `pica inbox` 向外部 Agent 开放结构化整理能力 | `WindowSessionMode::QuickNote` / `InboxPanel` / `pica inbox` | **健康** |
 | `0.3` | 单文件独立编辑 | 拖入/命令行传入单文件 / `File → Open File` | 独立窄框原路径读写，不扫描父目录、不建 `.pica-*` → 原子保存 → 关窗结束 | `WindowSessionMode::SingleFile` | **健康** |
-| `0.4` | 升级单文件/随手记为工作区 | 菜单/命令面板 `Move to Workspace` | `Plan → Commit → Source Cleanup` 三阶段迁移并重绑标签 → 失败显式告警 → `Esc` 取消不改磁盘 | `MoveToWorkspaceModal` | **健康** |
+| `0.4` | 升级单文件/随手记为工作区 | 原生菜单 / 收件箱 `Move to Workspace` | `Plan → Commit → Source Cleanup` 三阶段迁移并重绑标签 → 失败显式告警 → `Esc` 取消不改磁盘 | `MoveToWorkspaceModal` | **健康** |
 
 ### 4.2 域 1：找东西与精准定位
 
@@ -191,7 +189,7 @@ flowchart LR
 | `1.3` | 目录层级浏览 | 活动栏 `Files`、面包屑目录点击 | 左侧文件树（平滑滑展）或主舞台文件夹画廊/列表 → `note_meta` 异步补标题不抖行高 → 点击笔记或收起侧栏 | `SidebarTab::Files` / `ActiveSurface::FolderBrowser` | **健康** |
 | `1.4` | 文内查找与替换 | `⌘F / Ctrl+F`、`⌥⌘F / Ctrl+H` | 右上角悬浮卡片输入，**正文垂直零位移** → 实时计数与高亮跳转 → `Esc` 关闭并还焦正文 | `FindPanel` / `pica-editor::FindState` | **健康** |
 | `1.5` | 结构定位（大纲/面包屑/书签） | 右栏 `Outline`（克制高亮无蓝条）、顶栏面包屑、底栏书签 | 同步解析未保存标题，单窗格书签位于底栏左侧向上弹出，支持 `⌘F2` 标行与 `⌥F2` 跳书签 → 平滑定位 → `Esc` 关闭弹层并还焦 | CST Outline / `Bookmarks` / `LocationSiblings` | **健康** |
-| `1.6` | 多标签总览、历史导航与分栏对照 | 顶栏多行 `Tab Deck` 展开钮、`Go → Back / Forward`、`Window → Split Right` | 多标签点击展开全宽多行圆角芯片总览一键定位/清理；最多 4 栏独立视图，同文件共享 `Rope` 与撤销 → 关栏保留另一份编辑态 | `WindowDock` / `tab_deck` / `rune_kit::Dock` | **健康** |
+| `1.6` | 多标签悬浮列表、历史导航与分栏对照 | 顶栏悬浮标签列表钮、`Go → Back / Forward`、`Window → Split Right` | 多标签点击在按钮正下方悬浮弹出紧凑竖排标签列表（零布局推挤、一键定位/关闭/关闭其他）；最多 4 栏独立视图，同文件共享 `Rope` 与撤销 → 关栏保留另一份编辑态 | `WindowDock` / `tab_deck` / `rune_kit::Dock` | **健康** |
 
 ### 4.3 域 2：专注阅读与写作
 
@@ -200,7 +198,7 @@ flowchart LR
 | `2.1` | 连续读写与三态投影 | 打开即编辑；单窗格底栏左侧（分屏窗格头）投影切换器（实时预览 / 源码 / 只读） | 单一 `Rope` + CST 直接块渲染，实时与只读垂直排版 1:1 零跳变；选区等高连续高亮，默认复制纯净 Markdown 源码 → `Mod+Z` 逐步撤销 | `Rope` / `ProjectionPolicy` / `pica-markdown` | **健康** |
 | `2.2` | 富文本块编辑 | 文内点击表格/公式/Mermaid/代码/图片，或 `/` 斜杠菜单 | 2D 表格原位流、公式/Mermaid 智能贴靠预览、`ImagePropsPopover` 宽幅调整 → 不遮挡源码 → `Esc` 恢复光标 | `rich_islands` / `RichBlockEditor` / `ImagePropsPopover` | **健康** |
 | `2.3` | 媒体资源与附件 | 粘贴图片、外部拖入文件、点击 PDF/音视频标签 | 异步拷贝去重入 `.pica-assets/` 并追踪插入点 → 进度入活动中心、结果入 Toast → 只读模式拒绝写入 | `AssetStore` / `MediaImportHost` / `ActiveSurface::{Pdf,Resource}` | **健康** |
-| `2.4` | 无打扰专注、分层动效与可配输入法 | 左侧活动栏「专注写作」按钮 / 命令面板；自动 IME 指示器 | 侧栏与底栏临界阻尼滑展，正文零延迟；无黑边光标上方 `中`/`A` 轻脉冲，状态栏最左端极简可配短标（`EN`/`中`/`EN ⇧`）仅向左伸展零邻位位移 | `focus_writing` / 五层动效模型 / `ImeDisplayConfig` | **健康** |
+| `2.4` | 无打扰专注、分层动效与可配输入法 | 左侧活动栏「专注模式」按钮 / 原生菜单；自动 IME 指示器 | 侧栏、右栏与底栏滑展隐藏，正文卡片成为四周均匀 `8pt` 凹槽的「桌上的一张纸」；无黑边光标上方 `中`/`A` 轻脉冲，状态栏输入法短标（`EN`/`中`/`EN ⇧`）零邻位位移 | `focus_writing` / 五层动效模型 / `ImeDisplayConfig` | **健康** |
 | `2.5` | 拼写语法检查与词条浮窗 | 自动后台检查；点击波浪线/脚注/术语 | 浮窗提供拼写建议、词库收录或公式/术语渲染预览 → 事务替换可撤销 → `Esc`/外点关闭 | `SpellHost` / `definitions_preview` / `GlossaryVault` | **健康** |
 | `2.6` | 保存、外部冲突与统一历史回溯 | 自动保存 / `⌘S` / 冲突横幅 / 统一 `Local History` | 原子写盘保 CRLF/BOM；冲突对比不覆盖本地；历史统一 `全部 \| 本地快照 \| 已发布版本`，共享渲染 Diff 与**按住看原文**，按段/整篇还原均可 `Mod+Z` 撤销 | `SaveFlow` / `LocalHistoryStore` / `ArtifactHistoryService` / `VirtualDiffState` | **健康** |
 
@@ -209,7 +207,7 @@ flowchart LR
 | ID | 叶子意图 | 唯一主入口（触发） | 四拍闭环（执行 → 反馈 → 退回） | 底层单一真相源 | 体检结论 |
 | --- | --- | --- | --- | --- | --- |
 | `3.1` | 全局命令检索 | 左侧活动栏 `>_`、`⌘⇧P / Ctrl+Shift+P`、`⌘K / Ctrl+K` | 居中浮窗模糊搜索全部可用命令（按上下文自动过滤）→ 即时执行并提示 → `Esc` 严格还焦原正文 | `CommandId` / `commands::Palette` | **健康** |
-| `3.2` | 上下文浮动选区栏与源码复制 | 选中正文后自动于当前文档底部居中浮现 | 拖选与 IME 组词期隐藏，最左主按钮一键复制纯净 Markdown 源码，窄栏低频项收进 `•••`；提供格式、AI 摘录、批注与搜索 → 操作完自动更新或隐藏 | `SelectionToolbar` / `selection_actions` / `clipboard` | **健康**（Wave 7 已删除冗余右栏 `Actions` 轨道） |
+| `3.2` | 上下文浮动选区栏与源码复制 | 选中正文后自动于当前文档底部居中浮现 | 拖选与 IME 组词期隐藏，最左主按钮一键复制纯净 Markdown 源码，窄栏低频项收进 `•••`；提供格式与搜索（已移除冗余批注与 AI 摘录表单）→ 操作完自动更新或隐藏 | `SelectionToolbar` / `selection_actions` / `clipboard` | **健康** |
 | `3.3` | 顶部五菜单 | macOS 原生菜单栏 / Linux & Win `Menu`（`F10`） | 固定 `File / Edit / View / Go / Window` 五类，插件动作按 `MenuSection` 注入 → 执行反馈 → `Esc`/外点关闭 | `menus::build_menu_specs` / `MenuCommand::Command(CommandId)` | **健康** |
 | `3.4` | 快捷键自定义与弹层仲裁 | `Settings → Keybindings`；全局 `Esc` | 录制快捷键自动冲突检测；所有浮层遵循 `OverlayKind::ALL_BY_Z_DESC` 单一仲裁表 → 即时落盘 | `KeybindingsHost` / `OverlayKind` | **健康** |
 
@@ -217,10 +215,8 @@ flowchart LR
 
 | ID | 叶子意图 | 唯一主入口（触发） | 四拍闭环（执行 → 反馈 → 退回） | 底层单一真相源 | 体检结论 |
 | --- | --- | --- | --- | --- | --- |
-| `4.1` | 瞬时成功/报错反馈 | 系统自动触发（保存、格式、复制、导出完成、失败） | 顶中微胶囊自动避让横幅/查找条/弹窗；右下角仅留可操作错误 Toast → 自动淡出或点击消除 | `ToastHost` | **健康** |
-| `4.2` | 静谧活动与通知中心 | 状态栏最右侧单一铃铛入口（`⌘⇧N`）与底部工作台 `活动通知` 标签 | 空闲时静谧无字，运行/告警时显现徽标；支持底部工作台全宽检视与快速弹层，后台快检带 `150ms` 防抖防 1 帧闪烁 | `NotificationCenterHost` / `TaskCenterHost` / `BottomDockTab::Activity` | **健康** |
-| `4.3` | 文档问题诊断与可拖拽底部工作台 | 状态栏问题角标（>0 才显示）/ 命令面板 `Open Problems` | 舞台列底部平滑滑出可拖拽调高、可展开的 3 标签 `BottomWorkbenchDock`（`工作区问题 \| Agent 审阅 \| 活动通知`），正文波浪线点击弹 QuickFix → 修复走事务可撤销 → 再次点击或 `Esc` 收起 | `ProblemsState` / `BottomWorkbenchDock` / `problems-drawer-slot` | **健康**（Wave 12 升级为可拖拽 3 标签统一底栏） |
-| `4.4` | 批注与协作评论 | 右栏 `Comments` tab / `⇧⌘M / Ctrl+Shift+M` | 锚定 W3C `TextQuoteSelector` 添加/回复/解决批注，正文改动重定位 → 侧车存 `.pica-comments/` 不污染正文 → 切回 `Outline` 或收起右栏 | `SidecarHost` / `CommentsPanelState` | **健康** |
+| `4.1` | 上方居中 Toast 与设置运行错误记录 | 系统自动触发（仅真正出错、无原位反馈确认与边界防呆） | 全部级别统一固定标题栏正下方居中（最新置顶、同类去重、上限 3 条保护警告/错误、悬停全栈暂停、强制有限消退）；真实 `Warning/Error` 同步写入「设置 → 关于」运行错误记录（支持复制/清除）及 `pica status --json` | `ToastHost` / `RuntimeErrorLog` | **健康** |
+| `4.2` | 文档问题诊断与二标签可拖拽底部工作台 | 底栏轻巧面板切换图标 / `View → Problems` | 舞台列底部平滑滑出可拖拽调高、可展开的 2 标签 `BottomWorkbenchDock`（`问题 \| Agent 审阅`），彻底去除底栏 `99+` 红字压迫与无意义流水账；正文波浪线点击弹 QuickFix → 修复走事务可撤销 → `Esc` 收起 | `ProblemsState` / `BottomWorkbenchDock` / `problems-drawer-slot` | **健康**（Wave 13 收束为 2 标签纯净底部工作台） |
 | `4.5` | 逐块边框高亮 Agent 审阅 | 状态栏静谧 `Agent` 图标（空闲无字、只读/待审显现徽标）+ 底部工作台 `Agent 审阅` 标签 + 底部悬浮审阅胶囊 | 正文每处改动按顶层块拆分并以圆角主题边框圈出；默认干净 **`终稿`** + **`按住看原文`** + **`终稿 \| 修订`**；胶囊提供醒目带框 **`↑ / ↓`**、逐项 **`放弃此项 / 采纳此项`**、`Alt+↑/↓/↵/⌫` 与 **`全部放弃 / 全部采纳`**；底栏常驻读写锁切换与全宽 Diff 清单 | `McpWriteMode` / `WriteGate` / `InlineReview` / `BottomDockTab::AgentReview` | **健康** |
 
 ### 4.6 域 5：样式定制、存储维护与对外输出
@@ -229,7 +225,7 @@ flowchart LR
 | --- | --- | --- | --- | --- | --- |
 | `5.1` | 即时落盘全舞台设置 | 活动栏齿轮 / `⌘, / Ctrl+,`（3 组 9 节） | 全舞台零闪动硬切打开（`Appearance` 已并入 `General`），支持顶部搜索，修改**即时落盘**无保存/放弃页脚 → `⌘W / Esc` 仅关闭覆层回原正文 | `SettingsStore`（`SETTINGS_VERSION = 18`） | **健康** |
 | `5.2` | 排版与实时样稿 | `Settings → Typography` | 宽屏中区实时样稿、右侧参数指标；汇总自定义语法规则数并一键直达 `SyntaxStudio` → 即时生效 | `TypographyForm` / `typography_view` | **健康** |
-| `5.3` | 全舞台语法工坊 | `View → Syntax Studio` / 命令面板 / `Settings → Typography` | 全舞台覆层实时调试全局/工作区自定义规则与内置 `:::fold`/`:::proof` → 对比预览与一键恢复默认 → `⌘W / Esc` 关闭 | `SyntaxStudioOverlay` / `CustomSyntaxRuleSet` | **健康** |
+| `5.3` | 全舞台语法工坊 | `View → Syntax Studio` / `Settings → Typography` | 全舞台覆层实时调试全局/工作区自定义规则与内置 `:::fold`/`:::proof` → 对比预览与一键恢复默认 → `⌘W / Esc` 关闭 | `SyntaxStudioOverlay` / `CustomSyntaxRuleSet` | **健康** |
 | `5.4` | 统计洞察 × 文件与存储维护 | **统计只读**：点击状态栏字数弹出紧凑统计浮层<br>**存储维护**：浮层「管理存储…」或 `Settings → Files & Storage` | 统计浮层轻盈只读（字数/近 7 天活跃/工作区概览）；`Files & Storage` 集中承载自动保存、目录行数分布环形图、`.pica-assets` GC、散落媒体收纳与空目录清理 → 后台异步唤醒 | `WorkspaceStatsHost` / `ActivePopover::Stats` / `usage_stats::maintenance` | **健康** |
 | `5.5` | 单文档导出与模态发布中心 | **单篇导出**：`ExportDrawer`（含常驻重新检查按钮）<br>**整站发布**：模态 `PublishCenter`（`File → Publish`） | 单篇走随包 Pandoc/Typst 或免 Pandoc 便携 Markdown；整站走模态 `PublishCenter` 与各向导统一 `← 返回`，共用 `pica_publish::SiteRequest` → 完成后弹 Reveal Toast → `Esc` 逐层回正文 | `ExportPanel` / `PublishCenter` / `pica_publish::SiteRequest` | **健康** |
 | `5.6` | 4 个官方内置插件与沙箱扩展 | `Settings → Plugins`（**4 个官方内置插件**开关 + 本地第三方 `plugin.toml` 安装/卸载与健康体检） | 12 项核心能力已内建常开；默认仅启用 `backup_sync`，其余 3 项（`github`、`site_publishing`、`feishu`）按需热启停并带绿色官方认证勾标；外部扩展走纯 Rust `rune-psychoscript` 休眠态沙箱与 `DecisionCard` 三态审批 | `OFFICIAL_PLUGINS`（4 个） / `ExternalPluginRuntime` | **持续演进**（`ai_prompts` 已移除，新增本地目录安装与卸载机制） |

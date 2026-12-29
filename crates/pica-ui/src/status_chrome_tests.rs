@@ -1,13 +1,14 @@
-use std::cell::Cell;
-use std::rc::Rc;
+use std::path::PathBuf;
 
-use pica_workbench::plugins::ids::SITE_PUBLISHING;
-use pica_workspace::WorkspaceSession;
-use rune::{Cx, Env, Key, KeyEvent, Mods, PathAction, PathRequest, Runtime};
+use pica_buffer::{BufferOffset, Rope};
+use pica_media::MediaKind;
+use pica_settings::PluginSettings;
+use pica_workbench::RuntimeErrorSeverity;
+use pica_workbench::plugins::ids::FEISHU;
+use rune::{Cx, Env, PathAction, PathRequest, Runtime, col};
 use rune_kit::root;
 
 use super::*;
-use crate::test_support::open_workspace_session;
 
 fn settle<S: 'static>(rt: &mut Runtime<S>) {
     rt.frame(0.0);
@@ -15,187 +16,114 @@ fn settle<S: 'static>(rt: &mut Runtime<S>) {
     rt.frame(1.0 / 60.0);
 }
 
-fn open_test_docs() -> (tempfile::TempDir, WorkspaceSession, DocumentId, DocumentId) {
-    let (dir, mut session) =
-        open_workspace_session(&[("alpha.md", "# Alpha"), ("中文🙂.md", "# 你好")]);
-    let p1 = session.resolve("alpha.md").expect("p1");
-    let p2 = session.resolve("中文🙂.md").expect("p2");
-    let d1 = session.open_document(&p1).expect("d1");
-    let d2 = session.open_document(&p2).expect("d2");
-    (dir, session, d1, d2)
-}
-
 #[test]
-fn task_lifecycle_cancel_isolation_and_drop_cleanup() {
-    let cancel_import_hits = Rc::new(Cell::new(0_usize));
-    let cancel_other_hits = Rc::new(Cell::new(0_usize));
+fn top_center_toast_stack_newest_on_top_dedup_priority_eviction_and_pause() {
+    let mut host = ToastHost::new();
 
-    {
-        let mut host = TaskCenterHost::new();
-        let publish = host.begin(TaskKind::Publish, Scope::Workspace, "笔记站点 🙂");
-        let import = host.begin(TaskKind::Import, Scope::Workspace, "媒体导入");
-        let search = host.begin(TaskKind::Search, Scope::Workspace, "Search");
+    // 1. Newest on top (slot 0), older pushed downward.
+    host.push_info("First info", 10.0, None);
+    host.push_success("Second success", 11.0, None);
+    assert_eq!(host.len(), 2);
+    assert_eq!(host.entries()[0].options.title, "Second success");
+    assert_eq!(host.entries()[1].options.title, "First info");
 
-        let publish_waiting = host
-            .enter(
-                publish,
-                Phase::WaitingForConfirmation,
-                TaskProgress::Indeterminate,
-                None,
-            )
-            .expect("publish waiting");
-        let c1 = Rc::clone(&cancel_import_hits);
-        let import_running = host
-            .enter(
-                import,
-                Phase::Running,
-                TaskProgress::Import {
-                    file: "录音.wav".to_owned(),
-                    files_done: 1,
-                    files_total: 2,
-                    bytes_done: 768,
-                    bytes_total: 1024,
-                },
-                Some(Box::new(move || c1.set(c1.get() + 1))),
-            )
-            .expect("import running");
-        let c2 = Rc::clone(&cancel_other_hits);
-        let _search_running = host
-            .enter(
-                search,
-                Phase::Running,
-                TaskProgress::Label("tasks.discover"),
-                Some(Box::new(move || c2.set(c2.get() + 1))),
-            )
-            .expect("search running");
+    // 2. Duplicate (same severity + title) deduplicates in-place & refreshes duration.
+    host.push_info("First info", 12.0, None);
+    assert_eq!(host.len(), 2);
+    assert_eq!(host.entries()[1].options.title, "First info");
+    assert!((host.entries()[1].remaining_secs() - DEFAULT_TOAST_SECS).abs() < 0.01);
 
-        assert_eq!(host.active_count(), 3);
-        assert!(host.cancel(import_running.id));
-        assert_eq!(cancel_import_hits.get(), 1);
-        assert!(!host.cancel(import_running.id));
-        assert_eq!(cancel_import_hits.get(), 1);
-        assert_eq!(host.active()[0].token, publish_waiting);
-        assert_eq!(host.active()[0].phase, Phase::WaitingForConfirmation);
-        assert_eq!(host.active()[1].phase, Phase::Cancelling);
-        assert_eq!(host.active()[2].phase, Phase::Running);
-        assert_eq!(cancel_other_hits.get(), 0);
+    // 3. Explicit key deduplication updates card in place.
+    host.push(
+        Some("export".to_owned()),
+        ToastItem {
+            severity: ToastSeverity::Info,
+            title: "Exporting…".to_owned(),
+            description: None,
+            action: None,
+            duration_secs: Some(3.0),
+        },
+        12.5,
+        None,
+    );
+    assert_eq!(host.len(), 3);
+    host.push(
+        Some("export".to_owned()),
+        ToastItem {
+            severity: ToastSeverity::Success,
+            title: "Exported!".to_owned(),
+            description: None,
+            action: None,
+            duration_secs: Some(3.0),
+        },
+        13.0,
+        None,
+    );
+    assert_eq!(host.len(), 3);
+    assert_eq!(host.entries()[0].options.title, "Exported!");
 
-        assert!(!host.finish(import, Completion::Failed, "stale", vec![], []));
-        assert!(host.finish(
-            import_running,
-            Completion::Cancelled,
-            "已保留完成的文件",
-            vec![],
-            [],
-        ));
-        assert_eq!(host.active_count(), 2);
-        assert_eq!(host.history().len(), 1);
-        assert_eq!(
-            host.history()[0].phase,
-            Phase::Finished(Completion::Cancelled)
-        );
-    }
-
-    // Dropping the host cancels any still-running background worker.
-    assert_eq!(cancel_other_hits.get(), 1);
-}
-
-#[test]
-fn plugin_retirement_cancels_running_and_finishes_waiting_tasks_only_for_that_plugin() {
-    let mut host = TaskCenterHost::new();
-    let pub_cancelled = Rc::new(Cell::new(0_usize));
-    let exp_cancelled = Rc::new(Cell::new(0_usize));
-
-    let pub_confirm = host.begin(TaskKind::Publish, Scope::Plugin(SITE_PUBLISHING), "Confirm");
-    let pub_confirm = host
-        .enter(
-            pub_confirm,
-            Phase::WaitingForConfirmation,
-            TaskProgress::Indeterminate,
-            None,
-        )
-        .expect("confirm");
-    let pub_run = host.begin(TaskKind::Publish, Scope::Plugin(SITE_PUBLISHING), "Upload");
-    let pc = Rc::clone(&pub_cancelled);
-    let pub_run = host
-        .enter(
-            pub_run,
-            Phase::Running,
-            TaskProgress::Label("publish_progress.upload"),
-            Some(Box::new(move || pc.set(pc.get() + 1))),
-        )
-        .expect("run");
-
-    let exp_run = host.begin(TaskKind::Export, Scope::Workspace, "Export PDF");
-    let ec = Rc::clone(&exp_cancelled);
-    let exp_run = host
-        .enter(
-            exp_run,
-            Phase::Running,
-            TaskProgress::Label("export.task_converting"),
-            Some(Box::new(move || ec.set(ec.get() + 1))),
-        )
-        .expect("exp");
-    let ws_task = host.begin(TaskKind::Index, Scope::Workspace, "Index");
-
-    assert_eq!(host.retire_plugin(SITE_PUBLISHING), 2);
-    assert_eq!(pub_cancelled.get(), 1);
-    assert_eq!(exp_cancelled.get(), 0);
+    // 4. Max-3 visible + severity protection: Info/Success NEVER evicts unread Warning/Error.
+    let mut prio = ToastHost::new();
+    prio.push_error("Disk full", 0.0, None);
+    prio.push_warning("Link broken", 0.1, None);
+    prio.push_info("Copied", 0.2, None);
+    assert_eq!(prio.len(), 3);
+    // Push another Info -> evicts oldest Info ("Copied"), keeps Error & Warning intact!
+    prio.push_info("Another info", 0.3, None);
+    assert_eq!(prio.len(), 3);
     assert!(
-        host.history()
+        prio.entries()
             .iter()
-            .any(|t| t.token == pub_confirm && t.phase == Phase::Finished(Completion::Cancelled))
+            .any(|e| e.options.title == "Disk full")
     );
     assert!(
-        host.active()
+        prio.entries()
             .iter()
-            .any(|t| t.token == pub_run && t.phase == Phase::Cancelling)
+            .any(|e| e.options.title == "Link broken")
     );
     assert!(
-        host.active()
+        prio.entries()
             .iter()
-            .any(|t| t.token == exp_run && t.phase == Phase::Running)
+            .any(|e| e.options.title == "Another info")
     );
-    assert!(host.active().iter().any(|t| t.token == ws_task));
+    assert!(!prio.entries().iter().any(|e| e.options.title == "Copied"));
+
+    // Fill all 3 slots with Warning/Error -> Info must NOT displace any unread Warning/Error.
+    prio.push_error("Write denied", 0.4, None);
+    assert_eq!(prio.len(), 3);
+    assert!(prio.entries().iter().all(|e| matches!(
+        e.options.severity,
+        ToastSeverity::Warning | ToastSeverity::Error
+    )));
+    prio.push_info("Low priority ignored", 0.5, None);
+    assert_eq!(prio.len(), 3);
+    assert!(
+        !prio
+            .entries()
+            .iter()
+            .any(|e| e.options.title == "Low priority ignored")
+    );
+
+    // 5. Only Warning/Error emit runtime error records (Info/Success never pollute error log).
+    let errs = prio.drain_runtime_errors();
+    assert_eq!(errs.len(), 3);
+    assert_eq!(
+        errs[0],
+        (RuntimeErrorSeverity::Error, "Disk full".to_owned())
+    );
+    assert_eq!(
+        errs[1],
+        (RuntimeErrorSeverity::Warning, "Link broken".to_owned())
+    );
+    assert_eq!(
+        errs[2],
+        (RuntimeErrorSeverity::Error, "Write denied".to_owned())
+    );
+    assert!(prio.drain_runtime_errors().is_empty());
 }
 
 #[test]
-fn attention_follows_notable_and_failure_rules_and_clears_on_mark_read() {
-    let mut host = TaskCenterHost::new();
-
-    let search = host.begin(TaskKind::Search, Scope::Workspace, "Search");
-    assert!(host.finish(search, Completion::Succeeded, "", vec![], []));
-    assert!(!host.attention());
-    assert_eq!(host.unread_count(), 1);
-
-    let check = host.begin(TaskKind::Check, Scope::Workspace, "Check");
-    assert!(host.finish(check, Completion::Failed, "Lint crash", vec![], []));
-    assert!(host.attention());
-    assert!(host.has_failed_task());
-    assert_eq!(host.attention_task_count(), 1);
-
-    host.mark_all_read();
-    assert!(!host.attention());
-    assert_eq!(host.unread_count(), 0);
-    // History is preserved when marked read (never silently erased).
-    assert_eq!(host.history().len(), 2);
-
-    for kind in [
-        TaskKind::Export,
-        TaskKind::SiteExport,
-        TaskKind::Publish,
-        TaskKind::Import,
-    ] {
-        let tok = host.begin(kind, Scope::Workspace, "Job");
-        assert!(host.finish(tok, Completion::Succeeded, "", vec![], []));
-        assert!(host.attention(), "expected attention for {kind:?}");
-        host.mark_all_read();
-        assert!(!host.attention());
-    }
-}
-
-#[test]
-fn toast_stack_auto_dismisses_pauses_on_hover_and_emits_reveal_action() {
+fn toast_stack_enforces_finite_duration_pauses_whole_stack_on_hover_and_wakes_without_tx() {
     struct App {
         toasts: ToastHost,
         now: f64,
@@ -204,16 +132,21 @@ fn toast_stack_auto_dismisses_pauses_on_hover_and_emits_reveal_action() {
 
     fn view(s: &App, _: &mut Cx<App>) -> El {
         let theme = WorkbenchTheme::new(true);
-        let overlay = s.toasts.view(
-            theme,
-            s.now,
-            |app: &mut App| &mut app.toasts,
-            |app: &mut App, action, tx| {
-                let _ = action.execute_platform(tx);
-                app.actions.push(action);
-            },
-        );
-        root(col().w_full().h_full(), [overlay])
+        let overlays: Vec<El> = s
+            .toasts
+            .top_center_stack_view(
+                theme,
+                44.0,
+                s.now,
+                |app: &mut App| &mut app.toasts,
+                |app: &mut App, action, tx| {
+                    let _ = action.execute_platform(tx);
+                    app.actions.push(action);
+                },
+            )
+            .into_iter()
+            .collect();
+        root(col().w_full().h_full(), overlays)
     }
 
     let mut rt = Runtime::new(
@@ -228,6 +161,26 @@ fn toast_stack_auto_dismisses_pauses_on_hover_and_emits_reveal_action() {
     );
     settle(&mut rt);
 
+    // Infinite / NaN duration requests are clamped to positive finite durations.
+    rt.update(|s, tx| {
+        s.toasts.push(
+            None,
+            ToastItem {
+                severity: ToastSeverity::Info,
+                title: "Finite clamp".to_owned(),
+                description: None,
+                action: None,
+                duration_secs: Some(f64::INFINITY),
+            },
+            0.0,
+            Some(tx),
+        );
+    });
+    assert!(rt.state.toasts.entries()[0].duration_secs.is_finite());
+    assert!(rt.state.toasts.entries()[0].duration_secs <= 30.0);
+    rt.update(|s, _| s.toasts.clear_all());
+
+    // Push two toasts: hovering card #1 pauses the ENTIRE stack (both card #0 and card #1).
     rt.update(|s, tx| {
         s.toasts.push_with_action(
             ToastSeverity::Success,
@@ -237,19 +190,25 @@ fn toast_stack_auto_dismisses_pauses_on_hover_and_emits_reveal_action() {
             0.0,
             Some(tx),
         );
+        s.toasts.push_info("Top newest toast", 0.5, Some(tx));
     });
     settle(&mut rt);
-    assert_eq!(rt.state.toasts.len(), 1);
-    assert_eq!(rt.state.toasts.next_due(), Some(ACTION_TOAST_SECS));
+    assert_eq!(rt.state.toasts.len(), 2);
+    let second_id = rt.state.toasts.entries()[1].id;
 
     rt.update(|s, tx| {
-        s.now = 2.0;
-        s.toasts.set_hovered(true, 2.0, Some(tx));
-        s.now = 20.0;
-        assert!(!s.toasts.poll(20.0, tx));
+        s.now = 1.0;
+        s.toasts.set_entry_hovered(second_id, true, 1.0, Some(tx));
+        s.now = 25.0;
+        assert!(!s.toasts.poll(25.0, tx));
     });
-    assert_eq!(rt.state.toasts.len(), 1);
+    assert_eq!(
+        rt.state.toasts.len(),
+        2,
+        "hovering any single toast must pause countdown for the entire stack"
+    );
 
+    // Click reveal action button on card #1 -> executes RevealPath and dismisses that card.
     let reveal_label = tr("export.reveal");
     let btn = rt
         .elements()
@@ -262,7 +221,6 @@ fn toast_stack_auto_dismisses_pauses_on_hover_and_emits_reveal_action() {
     rt.pointer_up(cx, cy);
     settle(&mut rt);
 
-    assert!(rt.state.toasts.is_empty());
     assert_eq!(
         rt.state.actions,
         vec![ResultAction::RevealPath(PathBuf::from("/tmp/周报🙂.pdf"))]
@@ -275,14 +233,37 @@ fn toast_stack_auto_dismisses_pauses_on_hover_and_emits_reveal_action() {
         }]
     );
 
-    rt.update(|s, tx| {
-        s.now = 30.0;
-        s.toasts.push_info("Saved", 30.0, Some(tx));
+    // Push WITHOUT tx at clock=0.0 -> poll rebases clock, schedules wake, and auto-dismisses cleanly!
+    rt.update(|s, _| {
+        s.toasts.clear_all();
+        s.toasts.push_warning("No-tx warning", 0.0, None);
     });
     assert_eq!(rt.state.toasts.len(), 1);
     rt.update(|s, tx| {
-        s.now = 30.0 + DEFAULT_TOAST_SECS + 0.1;
+        s.now = 50.0;
+        assert!(!s.toasts.poll(50.0, tx));
+        assert!(s.toasts.next_due().is_some());
+    });
+    rt.update(|s, tx| {
+        s.now = 50.0 + WARNING_TOAST_SECS + 0.2;
         assert!(s.toasts.poll(s.now, tx));
+    });
+    assert!(
+        rt.state.toasts.is_empty(),
+        "toast pushed without tx must still auto-dismiss after its finite deadline"
+    );
+
+    // Window blur pauses countdown; refocus resumes cleanly.
+    rt.update(|s, tx| {
+        s.now = 100.0;
+        s.toasts.push_info("Blur pause", 100.0, Some(tx));
+        s.toasts.set_window_focused(false, 101.0, Some(tx));
+        assert!(!s.toasts.poll(120.0, tx));
+    });
+    assert_eq!(rt.state.toasts.len(), 1);
+    rt.update(|s, tx| {
+        s.toasts.set_window_focused(true, 120.0, Some(tx));
+        assert!(s.toasts.poll(120.0 + DEFAULT_TOAST_SECS + 0.1, tx));
     });
     assert!(rt.state.toasts.is_empty());
 }
@@ -307,64 +288,7 @@ fn result_action_blocks_unsafe_external_urls() {
 }
 
 #[test]
-fn notification_center_dedups_guards_generations_and_prioritizes_severity() {
-    let (_dir, _session, d1, d2) = open_test_docs();
-    let mut center = NotificationCenterHost::new();
-
-    let g1 = center.show_document(NoticeDraft::document(
-        d1,
-        NoticeKind::Save,
-        NoticeSeverity::Error,
-        "目录🚀/中文🙂.md".to_owned(),
-        "保存失败：磁盘已满 🙂".to_owned(),
-        "no space left on device".to_owned(),
-    ));
-    let g1_dup = center.show_document(NoticeDraft::document(
-        d1,
-        NoticeKind::Save,
-        NoticeSeverity::Error,
-        "目录🚀/中文🙂.md".to_owned(),
-        "保存失败：磁盘已满 🙂".to_owned(),
-        "no space left on device".to_owned(),
-    ));
-    assert_eq!(g1, g1_dup);
-    assert_eq!(center.len(), 1);
-
-    let g2 = center.show_document(NoticeDraft::document(
-        d1,
-        NoticeKind::Save,
-        NoticeSeverity::Error,
-        "目录🚀/中文🙂.md".to_owned(),
-        "权限不足".to_owned(),
-        "permission denied".to_owned(),
-    ));
-    assert_ne!(g1, g2);
-    assert!(!center.clear_for(d1, NoticeKind::Save, g1));
-    assert_eq!(center.len(), 1);
-
-    let g_info = center.show_notice("Saved alpha.md");
-    let _g_warn = center.show_document(NoticeDraft::document(
-        d2,
-        NoticeKind::Conflict,
-        NoticeSeverity::Warning,
-        "alpha.md".to_owned(),
-        "Disk changed".to_owned(),
-        "Disk changed".to_owned(),
-    ));
-    assert_eq!(center.prominent().expect("prominent").generation(), g2);
-    assert_eq!(
-        center.entries()[0].clipboard_text(),
-        "权限不足\n目录🚀/中文🙂.md\npermission denied"
-    );
-
-    assert!(center.clear_for(d1, NoticeKind::Save, g2));
-    assert!(center.dismiss(g_info));
-    assert!(center.clear_all());
-    assert!(center.is_empty());
-}
-
-#[test]
-fn badge_cap_compact_threshold_and_import_percent_math() {
+fn badge_cap_and_compact_threshold_math() {
     assert_eq!(format_badge_count(0), "0");
     assert_eq!(format_badge_count(1), "1");
     assert_eq!(format_badge_count(99), "99");
@@ -374,70 +298,28 @@ fn badge_cap_compact_threshold_and_import_percent_math() {
     assert!(is_compact_status_bar(719.9));
     assert!(!is_compact_status_bar(720.0));
     assert!(!is_compact_status_bar(1280.0));
-
-    assert_eq!(import_percent(768, 1024), Some(75));
-    assert_eq!(import_percent(5, 0), None);
-    assert_eq!(import_percent(9, 8), Some(100));
-    assert_eq!(import_percent(u64::MAX / 2 + 1, u64::MAX), Some(50));
+    assert_eq!(STATUS_BAR_HEIGHT, 32.0);
 }
 
 #[test]
-fn status_bar_renders_unified_activity_agent_and_clipboard_details_in_headless_runtime() {
-    let (_dir, _session, d1, _d2) = open_test_docs();
-    let clip = rune::clipboard::memory();
-
+fn calm_status_bar_omits_position_and_99plus_while_preserving_stats_dock_pdf_and_media() {
     struct App {
         props: StatusBarProps,
-        tasks: TaskCenterHost,
-        notices: NotificationCenterHost,
         actions: Vec<StatusAction>,
     }
 
     fn view(s: &App, _: &mut Cx<App>) -> El {
         let theme = WorkbenchTheme::new(false);
-        let mut overlays = Vec::new();
-        let dispatch = |app: &mut App, action: StatusAction, _tx: &mut rune::Tx| {
-            match &action {
-                StatusAction::ToggleActivityCenter => {
-                    app.tasks.mark_all_read();
-                    app.props.activity_open = !app.props.activity_open;
-                }
-                StatusAction::CloseActivityCenter => {
-                    app.tasks.mark_all_read();
-                    app.props.activity_open = false;
-                }
-                StatusAction::ClearAllActivity => {
-                    app.notices.clear_all();
-                    app.tasks.clear_completed();
-                }
-                StatusAction::ToggleTaskDetails(id) => {
-                    app.tasks.toggle_expanded(*id);
-                }
-                StatusAction::DismissTask(id) => {
-                    app.tasks.dismiss_task(*id);
-                }
-                StatusAction::DismissNotice(gen_id) => {
-                    app.notices.dismiss(*gen_id);
-                }
-                _ => {}
-            }
+        let bar = status_bar_view(&s.props, theme, |app: &mut App, action, _| {
             app.actions.push(action);
-        };
-        let bar = status_bar_view(
-            &s.props,
-            &s.tasks,
-            &s.notices,
-            theme,
-            &mut overlays,
-            dispatch,
-        );
+        });
         root(
             col()
                 .w_full()
                 .h_full()
                 .child(el().grow(1.0).min_h(0.))
                 .child(bar),
-            overlays,
+            [],
         )
     }
 
@@ -446,27 +328,16 @@ fn status_bar_renders_unified_activity_agent_and_clipboard_details_in_headless_r
 
     let rope = Rope::from("第一行\n你好😀世界");
     let target =
-        ActiveTargetStatus::from_editor_rope(&rope, BufferOffset::new("第一行\n你好😀".len()));
-
-    let mut tasks = TaskCenterHost::new();
-    let fail_tok = tasks.begin(TaskKind::Publish, Scope::Workspace, "Docs site");
-    assert!(tasks.finish(
-        fail_tok,
-        Completion::Failed,
-        "Publish failed",
-        vec!["Old site still live".to_owned()],
-        [],
-    ));
-
-    let mut notices = NotificationCenterHost::new();
-    let n_gen = notices.show_document(NoticeDraft::document(
-        d1,
-        NoticeKind::Save,
-        NoticeSeverity::Error,
-        "notes/周记.md".to_owned(),
-        "Save failed".to_owned(),
-        "Disk full".to_owned(),
-    ));
+        ActiveTargetStatus::from_editor_rope(&rope, BufferOffset::new("第一行\n你好😀".len()))
+            .with_word_count(crate::usage_stats::ActiveDocWordCount {
+                total: crate::usage_stats::DocumentTextStats {
+                    words: 8,
+                    chars_no_ws: 8,
+                    lines: 2,
+                    reading_seconds: 2,
+                },
+                selected_words: None,
+            });
 
     let mut rt = Runtime::new(
         App {
@@ -479,85 +350,39 @@ fn status_bar_renders_unified_activity_agent_and_clipboard_details_in_headless_r
                 problem_count: 150,
                 review_pending_count: 120,
                 agent_read_only: false,
-                workspace_bottom_dock: false,
+                workspace_bottom_dock: true,
                 bottom_dock_open: false,
-                activity_open: false,
                 agent_open: false,
                 feishu_status: Some(FeishuSyncBadge::LocalChanges),
                 target: Some(target),
                 input_modality: None,
                 ime_display: pica_settings::ImeDisplayConfig::default(),
             },
-            tasks,
-            notices,
             actions: Vec::new(),
         },
         view,
         (1024.0, 500.0),
         Env::new(false, 1.0),
     );
-    rt.use_clipboard(&clip);
     settle(&mut rt);
 
     let texts: Vec<String> = rt.elements().into_iter().filter_map(|e| e.text).collect();
-    assert!(texts.iter().any(|t| t == "99+"));
-    assert!(texts.iter().any(|t| t == &tr("panels.problems")));
-    assert!(
-        texts
-            .iter()
-            .any(|t| t.contains("99+") && t.contains("Agent"))
-    );
-    assert!(texts.iter().any(|t| t.contains('2') && t.contains('4')));
+    // No oppressive 99+ pill and no line/column position readout.
+    assert!(!texts.iter().any(|t| t == "99+"));
+    assert!(rt.find("status-position").is_none());
     assert!(rt.find(STATUS_FEISHU_KEY).is_some());
-    assert!(rt.find(STATUS_AGENT_KEY).is_some());
-    assert!(rt.find(STATUS_ACTIVITY_KEY).is_some());
+    assert!(rt.find(STATUS_WORD_COUNT_KEY).is_some());
+    assert!(rt.find(STATUS_BOTTOM_DOCK_KEY).is_some());
 
-    // Compact < 720px collapses words while preserving 99+ counts.
-    rt.update(|s, _| s.props.viewport_width = 640.0);
+    // Clicking calm Bottom Dock icon toggles the bottom dock.
+    rt.click(STATUS_BOTTOM_DOCK_KEY);
     settle(&mut rt);
-    let compact_texts: Vec<String> = rt.elements().into_iter().filter_map(|e| e.text).collect();
-    assert!(compact_texts.iter().any(|t| t == "99+"));
-    assert!(!compact_texts.iter().any(|t| t == &tr("panels.problems")));
+    assert!(rt.state.actions.contains(&StatusAction::ToggleBottomDock));
 
-    // Open unified Activity & Notices popover -> displays both notice AND failed task in Needs Attention.
-    rt.update(|s, _| s.props.viewport_width = 1024.0);
+    // Clicking stats chip opens the statistics popover.
+    rt.click(STATUS_WORD_COUNT_KEY);
     settle(&mut rt);
-    rt.click(STATUS_ACTIVITY_KEY);
-    settle(&mut rt);
-    assert!(rt.state.props.activity_open);
-    assert!(!rt.state.tasks.attention());
-    assert!(rt.find(ACTIVITY_POPOVER_KEY).is_some());
-    assert!(rt.find("activity-section-attention").is_some());
-
-    // Copy failed task details.
-    rt.click(&format!("task-details-toggle-{}", fail_tok.id.0));
-    settle(&mut rt);
-    rt.click(&format!("task-copy-details-{}", fail_tok.id.0));
-    settle(&mut rt);
-    assert_eq!(
-        clip.text().map(|s| s.as_str().to_owned()),
-        Some("Publish failed\nOld site still live".to_owned())
-    );
-
-    // Copy persistent notice details, then dismiss notice.
-    rt.click(&format!("notice-copy-{n_gen}"));
-    settle(&mut rt);
-    assert_eq!(
-        clip.text().map(|s| s.as_str().to_owned()),
-        Some("Save failed\nnotes/周记.md\nDisk full".to_owned())
-    );
-    rt.click(&format!("notice-dismiss-{n_gen}"));
-    settle(&mut rt);
-    assert!(rt.state.notices.is_empty());
-
-    // Escape closes the popover without erasing task history.
-    rt.key(KeyEvent {
-        key: Key::Escape,
-        mods: Mods::default(),
-    });
-    settle(&mut rt);
-    assert!(!rt.state.props.activity_open);
-    assert_eq!(rt.state.tasks.history().len(), 1);
+    assert!(rt.state.actions.contains(&StatusAction::OpenStatistics));
 
     // PDF status renders separate Page X / Y (Go to page) and Z% (Cycle zoom) buttons.
     rt.update(|s, _| {
@@ -589,162 +414,6 @@ fn status_bar_renders_unified_activity_agent_and_clipboard_details_in_headless_r
 }
 
 #[test]
-fn task_center_lifecycle_preserves_history_across_read_until_dismiss_or_clear() {
-    let mut host = TaskCenterHost::new();
-
-    // State 1: Running task.
-    let running = host.begin(TaskKind::Export, Scope::Workspace, "Exporting PDF");
-    let running = host
-        .enter(
-            running,
-            Phase::Running,
-            TaskProgress::Indeterminate,
-            Some(Box::new(|| {})),
-        )
-        .expect("enter running");
-    assert_eq!(host.active_count(), 1);
-    assert_eq!(host.unread_count(), 0);
-    // Active task cannot be dismissed as completed.
-    assert!(!host.dismiss_task(running.id));
-
-    // State 2: Completed tasks mark unread & attention.
-    let backup = host.begin(TaskKind::Sync, Scope::Workspace, "Local backup");
-    assert!(host.finish(backup, Completion::Succeeded, "Done", vec![], []));
-    let pub_task = host.begin(TaskKind::Publish, Scope::Workspace, "Publish site");
-    assert!(host.finish(pub_task, Completion::Failed, "Network error", vec![], []));
-    assert_eq!(host.unread_count(), 2);
-    assert!(host.attention());
-    assert!(host.has_failed_task());
-    assert_eq!(host.history().len(), 2);
-
-    // Marking read clears unread badge & attention without deleting completed history.
-    host.mark_all_read();
-    assert!(!host.attention());
-    assert_eq!(host.unread_count(), 0);
-    assert_eq!(host.history().len(), 2);
-
-    // Individual dismiss removes only that single completed task immediately.
-    assert!(host.dismiss_task(backup.id));
-    assert_eq!(host.history().len(), 1);
-    assert_eq!(host.history()[0].token.id, pub_task.id);
-
-    // Header Clear immediately removes all completed tasks while leaving running tasks intact.
-    assert_eq!(host.clear_completed(), 1);
-    assert!(host.history().is_empty());
-    assert_eq!(host.unread_count(), 0);
-    assert!(!host.attention());
-    assert_eq!(host.active_count(), 1);
-    assert_eq!(host.active()[0].token.id, running.id);
-}
-
-#[test]
-fn activity_popover_dismiss_clear_and_compact_empty_height_work_in_headless_runtime() {
-    struct App {
-        props: StatusBarProps,
-        tasks: TaskCenterHost,
-        notices: NotificationCenterHost,
-    }
-
-    fn view(s: &App, _: &mut Cx<App>) -> El {
-        let theme = WorkbenchTheme::new(true);
-        let mut overlays = Vec::new();
-        let dispatch = |app: &mut App, action: StatusAction, _tx: &mut rune::Tx| match action {
-            StatusAction::ToggleActivityCenter => {
-                app.tasks.mark_all_read();
-                app.props.activity_open = !app.props.activity_open;
-            }
-            StatusAction::CloseActivityCenter => {
-                app.tasks.mark_all_read();
-                app.props.activity_open = false;
-            }
-            StatusAction::DismissTask(id) => {
-                app.tasks.dismiss_task(id);
-            }
-            StatusAction::ClearAllActivity => {
-                app.notices.clear_all();
-                app.tasks.clear_completed();
-            }
-            _ => {}
-        };
-        let bar = status_bar_view(
-            &s.props,
-            &s.tasks,
-            &s.notices,
-            theme,
-            &mut overlays,
-            dispatch,
-        );
-        root(
-            col()
-                .w_full()
-                .h_full()
-                .child(el().grow(1.0).min_h(0.))
-                .child(bar),
-            overlays,
-        )
-    }
-
-    let mut tasks = TaskCenterHost::new();
-    let t1 = tasks.begin(TaskKind::Sync, Scope::Workspace, "Backup #1");
-    let t2 = tasks.begin(TaskKind::Export, Scope::Workspace, "Export #2");
-    assert!(tasks.finish(t1, Completion::Succeeded, "OK", vec![], []));
-    assert!(tasks.finish(t2, Completion::Succeeded, "OK", vec![], []));
-
-    let mut rt = Runtime::new(
-        App {
-            props: StatusBarProps::default(),
-            tasks,
-            notices: NotificationCenterHost::new(),
-        },
-        view,
-        (900.0, 500.0),
-        Env::new(true, 1.0),
-    );
-    settle(&mut rt);
-
-    // Unread count surfaces cleanly as readable text before opening.
-    assert_eq!(rt.state.tasks.unread_count(), 2);
-
-    // Open Activity Center -> both completed tasks visible with dismiss buttons + Clear button.
-    rt.click(STATUS_ACTIVITY_KEY);
-    settle(&mut rt);
-    assert!(rt.find(ACTIVITY_POPOVER_KEY).is_some());
-    assert!(rt.find(&format!("task-dismiss-{}", t1.id.0)).is_some());
-    assert!(rt.find(&format!("task-dismiss-{}", t2.id.0)).is_some());
-    assert!(rt.find("activity-center-clear").is_some());
-
-    // Dismiss one task via its × button.
-    rt.click(&format!("task-dismiss-{}", t1.id.0));
-    settle(&mut rt);
-    assert_eq!(rt.state.tasks.history().len(), 1);
-    assert!(rt.find(&format!("task-dismiss-{}", t1.id.0)).is_none());
-    assert!(rt.find(&format!("task-dismiss-{}", t2.id.0)).is_some());
-
-    // Clear removes remaining completed tasks -> popover shrinks to compact empty state (< 160px tall).
-    rt.click("activity-center-clear");
-    settle(&mut rt);
-    assert!(rt.state.tasks.history().is_empty());
-    assert!(rt.find("activity-empty-state").is_some());
-    let empty_rect = rt
-        .elements()
-        .into_iter()
-        .find(|e| e.key.as_deref() == Some(ACTIVITY_POPOVER_KEY))
-        .expect("popover")
-        .rect;
-    assert!(
-        empty_rect[3] < 160.0,
-        "empty Activity popover must adapt height instead of staying 380px tall, got h={}",
-        empty_rect[3]
-    );
-
-    // Escape closes popover cleanly.
-    assert!(rt.find("activity-center-close").is_some());
-    rt.key(rune::KeyEvent::from(rune::Key::Escape));
-    settle(&mut rt);
-    assert!(!rt.state.props.activity_open);
-}
-
-#[test]
 fn status_bar_save_indicator_shows_circular_badge_states_timer_and_click_to_save() {
     use super::SavedElapsedBucket;
 
@@ -752,11 +421,8 @@ fn status_bar_save_indicator_shows_circular_badge_states_timer_and_click_to_save
         save: SaveIndicatorKind,
         elapsed: Option<SavedElapsedBucket>,
         saved_clicks: usize,
-        tasks: TaskCenterHost,
-        notices: NotificationCenterHost,
     }
     fn view(state: &App, _: &mut Cx<App>) -> El {
-        let mut overlays = Vec::new();
         let props = StatusBarProps {
             document_save: Some(state.save),
             saved_elapsed: state.elapsed,
@@ -764,10 +430,7 @@ fn status_bar_save_indicator_shows_circular_badge_states_timer_and_click_to_save
         };
         status_bar_view(
             &props,
-            &state.tasks,
-            &state.notices,
             WorkbenchTheme::new(true),
-            &mut overlays,
             |s: &mut App, action, _| {
                 if action == StatusAction::SaveActiveDocument {
                     s.saved_clicks += 1;
@@ -781,8 +444,6 @@ fn status_bar_save_indicator_shows_circular_badge_states_timer_and_click_to_save
             save: SaveIndicatorKind::Saved,
             elapsed: Some(SavedElapsedBucket::JustNow),
             saved_clicks: 0,
-            tasks: TaskCenterHost::new(),
-            notices: NotificationCenterHost::new(),
         },
         view,
         (900.0, 200.0),

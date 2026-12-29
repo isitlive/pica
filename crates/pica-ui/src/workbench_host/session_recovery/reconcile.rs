@@ -65,23 +65,17 @@ pub(crate) fn reconcile_open_documents_for_changes(
                     } else {
                         err_text
                     };
-                    let summary = crate::i18n::tr("save_state.conflict");
+                    state.app.record_runtime_error(
+                        pica_workbench::RuntimeErrorSeverity::Warning,
+                        "disk",
+                        format!("{}: {display_detail}", rel.as_str()),
+                    );
                     state.with_window_mut(window_key, |window| {
-                        window
-                            .sub
-                            .notifications
-                            .show_document(pica_workbench::NoticeDraft {
-                                document: Some(doc_id),
-                                kind: pica_workbench::NoticeKind::Conflict,
-                                severity: pica_workbench::NoticeSeverity::Warning,
-                                path: Some(rel.as_str().to_owned()),
-                                summary: summary.clone(),
-                                detail: display_detail.clone(),
-                            });
                         window
                             .sub
                             .toasts
                             .push_warning(display_detail, now, Some(tx));
+                        let _ = window.sub.toasts.drain_runtime_errors();
                     });
                 }
             }
@@ -92,8 +86,6 @@ pub(crate) fn reconcile_open_documents_for_changes(
                     }
                 }
                 notify_windows_doc_reloaded(state, doc_id, false);
-                let msg = crate::i18n::tr_fmt!("disk.reloaded", name => rel.file_name());
-                state.with_window_mut(window_key, |w| w.sub.toasts.push_info(msg, now, Some(tx)));
             }
             Ok(DiskState::Diverged) => {
                 let mut newly_marked = false;
@@ -111,20 +103,11 @@ pub(crate) fn reconcile_open_documents_for_changes(
                 }
                 if newly_marked {
                     let detail = crate::i18n::tr_fmt!("disk.conflict", name => rel.file_name());
-                    let summary = crate::i18n::tr("save_state.conflict");
-                    state.with_window_mut(window_key, |window| {
-                        window
-                            .sub
-                            .notifications
-                            .show_document(pica_workbench::NoticeDraft {
-                                document: Some(doc_id),
-                                kind: pica_workbench::NoticeKind::Conflict,
-                                severity: pica_workbench::NoticeSeverity::Warning,
-                                path: Some(rel.as_str().to_owned()),
-                                summary: summary.clone(),
-                                detail: detail.clone(),
-                            });
-                    });
+                    state.app.record_runtime_error(
+                        pica_workbench::RuntimeErrorSeverity::Warning,
+                        "disk",
+                        format!("{}: {detail}", rel.as_str()),
+                    );
                 }
             }
         }
@@ -429,7 +412,6 @@ fn apply_attached_draft(state: &mut WorkbenchState, window_key: &str, rel_path: 
             window.sub.files_panel.sync_open_documents(&state.workspace);
         }
         tx.focus(state.active_editor_key(window_key), false);
-        state.toast_info(window_key, crate::i18n::tr("recovery.restored"), tx);
     } else {
         compare_recovery_draft(state, window_key, rel_path);
     }
@@ -480,6 +462,5 @@ pub(crate) fn confirm_discard_recovery_draft(
         for window in state.windows.values_mut() {
             window.sub.recovery.forget_entry(&draft);
         }
-        state.toast_info(window_key, crate::i18n::tr("recovery.discarded"), tx);
     }
 }

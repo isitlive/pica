@@ -75,6 +75,7 @@ pub(crate) fn view_with_plugin_cards<S: 'static>(
     panel: &SettingsPanel,
     cx: &mut Cx<S>,
     backup_card: Option<El>,
+    runtime_errors_card: Option<El>,
     show_close_button: bool,
     close_settings: impl Fn(&mut S, &mut rune::Tx) + 'static,
     lens: impl for<'a> Fn(&'a mut S) -> &'a mut SettingsPanel + 'static,
@@ -235,6 +236,7 @@ pub(crate) fn view_with_plugin_cards<S: 'static>(
             body = body.child(
                 card(crate::settings_sections::about_section(
                     panel,
+                    runtime_errors_card,
                     theme,
                     Rc::clone(&lens),
                 ))
@@ -407,9 +409,10 @@ pub(crate) fn view_with_plugin_cards<S: 'static>(
         .min_w(0.0)
         .h_full()
         .min_h(0.0)
-        .radius(14.0)
-        .clip_rounded(14.0)
+        .radius(10.0)
+        .clip_rounded(10.0)
         .fill(theme.paper)
+        .border(1.0, theme.rule.alpha(if theme.dark { 0.65 } else { 0.85 }))
         .child(main_content);
     if show_footer {
         let footer = if typography_wide {
@@ -542,6 +545,7 @@ pub(crate) fn view<S: 'static>(
     view_with_plugin_cards(
         panel,
         cx,
+        None,
         None,
         true,
         move |host, _| close(host).set_open(false),

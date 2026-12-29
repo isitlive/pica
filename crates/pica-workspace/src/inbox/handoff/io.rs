@@ -186,7 +186,10 @@ pub(super) fn commit_target_note_noclobber(
     }
 }
 
-fn build_rewritten_bytes(plan: &NoteHandoffPlan, target_wp: &WorkspacePath) -> (Vec<u8>, usize) {
+pub(super) fn build_rewritten_bytes(
+    plan: &NoteHandoffPlan,
+    target_wp: &WorkspacePath,
+) -> (Vec<u8>, usize) {
     let mut edits: Vec<(std::ops::Range<usize>, String)> =
         Vec::with_capacity(plan.span_rewrites.len());
     for item in &plan.span_rewrites {

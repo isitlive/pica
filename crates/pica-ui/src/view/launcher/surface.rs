@@ -362,32 +362,6 @@ fn record_launcher_layout(
     }
 }
 
-fn launcher_settings_view(
-    state: &WorkbenchState,
-    window_view: &WindowView<'_>,
-    cx: &mut Cx<WorkbenchState>,
-    wk: &WinKey,
-    titlebar: El,
-    theme: WorkbenchTheme,
-    overlays: &mut Vec<El>,
-) -> El {
-    let menubar = menubar_section(state, wk, theme, overlays);
-    let backup = crate::workbench_chrome::build_backup_settings_card(window_view, wk, theme);
-    let settings_body =
-        crate::settings_host::panel_view_with_backup(window_view, cx, wk, backup, true);
-    let root_el = col()
-        .key("workbench")
-        .label(crate::i18n::tr("a11y.settings"))
-        .w_full()
-        .h_full()
-        .fill(theme.canvas)
-        .on_layout_tx(wk.on_action_tx(record_launcher_layout))
-        .child(col().key("workspace-chrome").w_full().child(titlebar))
-        .child(menubar)
-        .child(col().w_full().grow(1.0).min_h(0.0).child(settings_body));
-    rune_kit::root(root_el, overlays.clone())
-}
-
 fn launcher_syntax_studio_view(
     state: &WorkbenchState,
     window_view: &WindowView<'_>,
@@ -492,9 +466,31 @@ pub(in crate::view) fn welcome_window_view(
     if studio_open {
         return launcher_syntax_studio_view(state, window_view, &wk, titlebar, theme, overlays);
     }
-    if settings_open {
-        return launcher_settings_view(state, window_view, cx, &wk, titlebar, theme, overlays);
-    }
+
+    let settings_stage = if settings_open {
+        let backup = crate::workbench_chrome::build_backup_settings_card(window_view, &wk, theme);
+        let runtime_errors =
+            crate::workbench_chrome::build_runtime_errors_settings_card(state, window_view, theme);
+        Some(crate::settings_host::panel_view_with_backup(
+            window_view,
+            cx,
+            &wk,
+            backup,
+            runtime_errors,
+            true,
+        ))
+    } else {
+        None
+    };
+    let mut chrome_insets = cx.chrome_insets();
+    chrome_insets.leading = chrome_insets.leading.max(cx.titlebar_inset());
+    let settings_top = crate::window::titlebar_band_height(chrome_insets) + 1.0;
+    let settings_host = el()
+        .key("settings-stage-host")
+        .pin(Some(0.0), Some(settings_top), Some(0.0), Some(0.0))
+        .clip_rounded(0.0)
+        .frame_motion(rune::Anim::INSTANT)
+        .children(settings_stage);
 
     let items = launcher_items_from_window(window_view.window);
     let selected_idx = effective_launcher_selected(window_view.window, items.len());
@@ -571,14 +567,23 @@ pub(in crate::view) fn welcome_window_view(
         )
         .child(
             col()
+                .key("welcome-content-host")
                 .w_full()
                 .grow(1.0)
                 .min_h(0.0)
-                .items_center()
-                .child(launcher_surface),
-        )
-        .child(el().w_full().h(1.0).fill(theme.rule.alpha(0.45)))
-        .child(launcher_footer(filter_active, mod_key, theme));
+                .child(
+                    col()
+                        .w_full()
+                        .grow(1.0)
+                        .min_h(0.0)
+                        .items_center()
+                        .child(launcher_surface),
+                )
+                .child(el().w_full().h(1.0).fill(theme.rule.alpha(0.45)))
+                .child(launcher_footer(filter_active, mod_key, theme)),
+        );
 
-    rune_kit::root(root_el, overlays.clone())
+    let mut all_overlays = overlays.clone();
+    all_overlays.insert(0, settings_host);
+    rune_kit::root(root_el, all_overlays)
 }

@@ -168,7 +168,7 @@ fn named_agent_attribution_inline_review_task_center_and_collision_banner() {
     assert!(rt.has_key("agent-review-changes-trigger"));
     assert!(has_text(&rt, "1 change"));
     assert!(has_text(&rt, "Claude Code"));
-    assert!(rt.main_win().sub.tasks.history().is_empty());
+    assert!(rt.state.app.runtime_errors.is_empty());
     assert!(!rt.has_key("agent-collision-banner"));
 
     // Second distinct agent ("codex") edits a disjoint span on the same doc ->
@@ -300,9 +300,11 @@ fn agent_read_only_safety_lock_blocks_writes_and_allows_reads() {
     );
     rt.click_settle("problems-drawer-close");
     assert!(!rt.has_key("problems-drawer"));
-    assert_eq!(
-        rt.element(STATUS_BOTTOM_DOCK_KEY).label.as_deref(),
-        Some(crate::i18n::tr("status.agent_ro_locked_short").as_str())
+    assert!(
+        rt.element(STATUS_BOTTOM_DOCK_KEY)
+            .label
+            .as_deref()
+            .is_some_and(|l| l.contains(&crate::i18n::tr("status.agent_ro_locked_short")))
     );
     let status = cli_cmd(&mut rt, "ui_status", json!({}), Some("claude-code"), None).unwrap();
     assert_eq!(status["write_mode"], json!("read-only"));

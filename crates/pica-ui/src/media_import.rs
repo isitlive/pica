@@ -34,11 +34,6 @@ impl ImportCancel {
         Self(Arc::new(AtomicBool::new(false)))
     }
 
-    /// Signals cancellation.
-    pub(crate) fn cancel(&self) {
-        self.0.store(true, Ordering::Release);
-    }
-
     /// Whether cancellation was requested.
     #[must_use]
     pub(crate) fn is_cancelled(&self) -> bool {
@@ -145,6 +140,7 @@ impl MediaImportHost {
     }
 
     /// Whether any background media import or deferred insertion is currently pending.
+    #[cfg(test)]
     #[must_use]
     pub(crate) fn is_busy(&self) -> bool {
         !self.in_flight_jobs.is_empty() || !self.pending_insertions.is_empty()
@@ -173,13 +169,6 @@ impl MediaImportHost {
     #[cfg(test)]
     pub(crate) fn clear_in_flight_for_tests(&mut self, job_id: u64) {
         self.in_flight_jobs.remove(&job_id);
-    }
-
-    /// Cancels the currently active import batch, if any.
-    pub(crate) fn cancel_active(&mut self) {
-        if let Some((_, cancel)) = &self.active_cancel {
-            cancel.cancel();
-        }
     }
 
     /// Imports raw PNG bytes (from clipboard paste) off the UI thread.

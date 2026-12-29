@@ -18,7 +18,7 @@ Switch modes instantly from the **bottom-left status bar** in single-pane view (
 
 - **Live Preview**: Editorial typography by default; Markdown delimiters reveal cleanly when your caret enters a line or inline span and collapse seamlessly when you move on.
 - **Source**: Exact raw Markdown with a monospace line-number rail for inspecting complex syntax or fine-grained edits.
-- **Reading**: Distraction-free reading mode that **shares the exact blank-line and paragraph-spacing formula with Live**, delivering 1:1 vertical layout with zero jump when toggling. Full folding support for headings, `:::fold`, `:::proof`, and callouts stays active, and workspace Reading mode keeps comments and search available.
+- **Reading**: Distraction-free reading mode that **shares the exact blank-line and paragraph-spacing formula with Live**, delivering 1:1 vertical layout with zero jump when toggling. Full folding support for headings, `:::fold`, `:::proof`, and callouts stays active, and workspace Reading mode keeps search and source copy available.
 
 ---
 
@@ -30,8 +30,8 @@ Selecting across mixed CJK, Latin, bold, inline code, and math renders as a **si
 
 - **Default copy emits pure Markdown source**: Pressing <kbd>⌘C</kbd> / <kbd>Ctrl+C</kbd> or clicking the leftmost **Copy** button on the selection bar writes exact raw Markdown source directly to the clipboard with no unwanted rich HTML wrapper;
 - **Automatically hidden** during mouse dragging and IME composition so it never covers words you are actively selecting;
-- **Adaptive narrow layout**: Inline code, strikethrough, heading controls, and "Send to Agent" fold neatly into an overflow `•••` menu in narrow splits;
-- Workspace Reading mode trims the toolbar to Copy, Comments, and Search; single-file Reading hides it completely.
+- **Adaptive narrow layout**: Inline code, strikethrough, and heading controls fold neatly into an overflow `•••` menu in narrow splits;
+- Workspace Reading mode trims the toolbar to Copy and Search; single-file Reading hides it completely.
 
 ### Smart Pairing & IME Safety
 

@@ -1,6 +1,5 @@
 //! Per-window workspace sidecar coordinator bridging `pica_workspace::SidecarStore`
-//! into desktop table/block presentation overlays and W3C `TextQuoteSelector`
-//! comment threads.
+//! into desktop table/block presentation overlays and per-line bookmarks.
 //!
 //! Enforces C-1..C-4 (zero `.md` byte mutation), single-file zero-pollution
 //! (strictly disabled outside [`WindowSessionMode::Workspace`]), and Invariant
@@ -8,15 +7,12 @@
 
 use crate::async_slot::{TaskSlot, WakerSlot};
 use crate::workbench_host::WindowSessionMode;
-use pica_buffer::{BufferOffset, Revision, TextSource as _};
+use pica_buffer::{BufferOffset, Revision};
 use pica_editor::DocumentSession;
-use pica_markdown::SyntaxKind;
 use pica_workspace::{
-    AnchorMatch, BlockPresentation, BookmarkRecord, CellMerge, CommentStatus, CommentThread,
-    DocumentId, DocumentPresentationRecord, FoldBlockKind, NewCommentInput, NewReplyInput,
-    PresentationIndex, PruneStalePresentationReport, ResolvedCommentThread,
-    ResolvedDocumentPresentation, SidecarError, SidecarStore, SidecarWorkspaceMode,
-    TablePresentation, sha1_hex,
+    BlockPresentation, BookmarkRecord, CellMerge, DocumentId, DocumentPresentationRecord,
+    FoldBlockKind, PresentationIndex, PruneStalePresentationReport, ResolvedDocumentPresentation,
+    SidecarError, SidecarStore, SidecarWorkspaceMode, TablePresentation, sha1_hex,
 };
 use rune::Waker;
 use std::collections::hash_map::DefaultHasher;
@@ -43,14 +39,6 @@ pub(crate) enum TableOverlayOp {
     Reset,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct CommentHighlight {
-    pub thread_id: String,
-    pub range: Range<BufferOffset>,
-    pub resolved: bool,
-    pub selected: bool,
-}
-
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct TableOverlayLookup<'a> {
     pub table_key: &'a str,
@@ -66,7 +54,6 @@ pub(crate) struct FoldOverlayLookup<'a> {
 #[derive(Clone, Debug, Default)]
 pub(crate) struct ResolvedOverlays {
     pub presentation: ResolvedDocumentPresentation,
-    pub comments: Vec<ResolvedCommentThread>,
 }
 
 #[derive(Clone, Debug)]
@@ -79,10 +66,8 @@ pub(crate) struct ActiveDocSidecar {
     pub resolved: ResolvedOverlays,
     pub tables_sig: u64,
     pub blocks_sig: u64,
-    pub comments_sig: u64,
     pub bookmarks: Vec<pica_workspace::ResolvedBookmark>,
     pub bookmarks_sig: u64,
-    pub comments_error: Option<String>,
     pub presentation_error: Option<String>,
 }
 
@@ -123,46 +108,17 @@ impl ActiveDocSidecar {
     fn refresh(&mut self, doc: &DocumentSession) {
         self.index.update(doc.syntax(), &doc.text().reader());
         self.resolved.presentation = self.index.resolve(&self.raw_presentation);
-        ResolvedCommentThread::relocate_all(&mut self.resolved.comments, doc.text());
         self.bookmarks =
             pica_workspace::resolve_bookmarks(&self.raw_presentation.live_bookmarks(), doc.text());
         self.bookmarks_sig = crate::bookmarks::bookmarks_signature(&self.bookmarks);
-        (self.tables_sig, self.blocks_sig, self.comments_sig) =
-            hash_sidecar_sigs(&self.resolved.presentation, &self.resolved.comments);
+        (self.tables_sig, self.blocks_sig) = hash_sidecar_sigs(&self.resolved.presentation);
         self.revision = doc.revision();
-    }
-
-    #[must_use]
-    pub(crate) fn comment_highlights(&self, selected_id: Option<&str>) -> Vec<CommentHighlight> {
-        self.resolved
-            .comments
-            .iter()
-            .filter_map(|item| {
-                let r = item.anchor.range()?;
-                (r.start < r.end).then(|| CommentHighlight {
-                    thread_id: item.thread.id.clone(),
-                    range: BufferOffset::new(r.start)..BufferOffset::new(r.end),
-                    resolved: item.thread.status == CommentStatus::Resolved,
-                    selected: selected_id == Some(item.thread.id.as_str()),
-                })
-            })
-            .collect()
-    }
-
-    #[must_use]
-    pub(crate) fn open_comment_count(&self) -> usize {
-        self.resolved
-            .comments
-            .iter()
-            .filter(|c| c.thread.status == CommentStatus::Open)
-            .count()
     }
 }
 
 struct DiskDocSidecar {
     doc_rel: String,
     presentation: Result<DocumentPresentationRecord, String>,
-    threads: Result<Vec<CommentThread>, String>,
 }
 
 /// Per-window workspace sidecar coordinator.
@@ -405,46 +361,6 @@ impl SidecarHost {
         })
     }
 
-    pub(crate) fn add_comment(
-        &mut self,
-        target: SidecarDocRef<'_>,
-        input: NewCommentInput,
-    ) -> Result<CommentThread, SidecarError> {
-        self.write_and_reload(target, |s| s.add_comment(target.doc_rel, input))
-    }
-
-    pub(crate) fn reply_comment(
-        &mut self,
-        target: SidecarDocRef<'_>,
-        thread_id: &str,
-        input: NewReplyInput,
-    ) -> Result<CommentThread, SidecarError> {
-        self.write_and_reload(target, |s| {
-            s.reply_comment(target.doc_rel, thread_id, input)
-        })
-    }
-
-    pub(crate) fn set_comment_status(
-        &mut self,
-        target: SidecarDocRef<'_>,
-        thread_id: &str,
-        status: CommentStatus,
-    ) -> Result<CommentThread, SidecarError> {
-        self.write_and_reload(target, |s| {
-            s.set_comment_status(target.doc_rel, thread_id, status)
-        })
-    }
-
-    pub(crate) fn delete_comment(
-        &mut self,
-        target: SidecarDocRef<'_>,
-        thread_id: &str,
-    ) -> Result<(), SidecarError> {
-        self.write_and_reload(target, |s| {
-            s.delete_comment(target.doc_rel, thread_id).map(|_| ())
-        })
-    }
-
     fn write_and_reload<T>(
         &mut self,
         target: SidecarDocRef<'_>,
@@ -455,18 +371,12 @@ impl SidecarHost {
             .as_mut()
             .ok_or(SidecarError::SingleFileModeDisallowed)?;
         let out = op(store).inspect_err(|_| {
-            // A different device may have removed a thread between the
-            // last watcher tick and a reply. Reconcile even on write errors.
             self.disk_dirty = true;
         })?;
         self.reload_now(target)?;
         Ok(out)
     }
 
-    // Comments and presentation live in separate files. Retain the last
-    // readable snapshot per file, never a snapshot from a different note.
-    // In particular, a failure to refresh the other file after a successful
-    // post must not invite the user to post the same comment twice.
     fn install_resolved(&mut self, target: SidecarDocRef<'_>, disk: DiskDocSidecar) {
         let mut current = self
             .active
@@ -480,14 +390,11 @@ impl SidecarHost {
                 index: PresentationIndex::default(),
                 resolved: ResolvedOverlays {
                     presentation: ResolvedDocumentPresentation::default(),
-                    comments: Vec::new(),
                 },
                 tables_sig: 0,
                 blocks_sig: 0,
-                comments_sig: 0,
                 bookmarks: Vec::new(),
                 bookmarks_sig: 0,
-                comments_error: None,
                 presentation_error: None,
             });
         current.presentation_error = match disk.presentation {
@@ -497,76 +404,9 @@ impl SidecarHost {
             }
             Err(reason) => Some(reason),
         };
-        current.comments_error = match disk.threads {
-            Ok(threads) => {
-                current.resolved.comments = threads
-                    .into_iter()
-                    .map(|thread| ResolvedCommentThread {
-                        thread,
-                        anchor: AnchorMatch::Orphaned,
-                    })
-                    .collect();
-                None
-            }
-            Err(reason) => Some(reason),
-        };
         current.refresh(target.doc);
         self.active = Some(current);
     }
-}
-
-/// Computes a structural CST block path hint (`"heading:Intro/p[1]"`) for a W3C selector.
-#[must_use]
-pub(crate) fn compute_block_path(doc: &DocumentSession, offset: BufferOffset) -> Option<String> {
-    let syntax = doc.syntax();
-    let idx = syntax.top_level_index_at(offset)?;
-    let kind = syntax.top_level_kind(idx)?;
-    let slug = match kind {
-        SyntaxKind::Heading => "h",
-        SyntaxKind::Paragraph => "p",
-        SyntaxKind::Table => "table",
-        SyntaxKind::FencedCodeBlock | SyntaxKind::IndentedCodeBlock => "code",
-        SyntaxKind::BlockQuote => "quote",
-        SyntaxKind::Callout => "callout",
-        SyntaxKind::List => "list",
-        SyntaxKind::MathBlock => "math",
-        _ => "block",
-    };
-    let (mut heading, mut ord) = (None, 0_usize);
-    for (cur, r) in syntax.top_level_spans_from(0).take(idx) {
-        if cur == SyntaxKind::Heading {
-            let title: String = doc
-                .text()
-                .slice(r)
-                .trim()
-                .trim_start_matches('#')
-                .trim()
-                .chars()
-                .take(28)
-                .collect();
-            if !title.is_empty() {
-                heading = Some(title);
-                ord = 0;
-            }
-        }
-        if cur == kind {
-            ord += 1;
-        }
-    }
-    Some(heading.map_or_else(
-        || format!("{slug}[{ord}]"),
-        |h| format!("heading:{h}/{slug}[{ord}]"),
-    ))
-}
-
-#[must_use]
-pub(crate) fn default_comment_author() -> String {
-    std::env::var("USER")
-        .or_else(|_| std::env::var("USERNAME"))
-        .ok()
-        .map(|s| s.trim().to_owned())
-        .filter(|s| !s.is_empty())
-        .unwrap_or_else(|| "User".to_owned())
 }
 
 #[must_use]
@@ -583,7 +423,6 @@ fn load_disk_sidecar(store: &SidecarStore, doc_rel: &str) -> DiskDocSidecar {
         presentation: store
             .get_document_presentation(doc_rel)
             .map_err(|e| e.to_string()),
-        threads: store.list_comments(doc_rel).map_err(|e| e.to_string()),
     }
 }
 
@@ -623,15 +462,8 @@ fn merges_overlap(a: &CellMerge, b: &CellMerge) -> bool {
         && b.col < a.col.saturating_add(a.col_span)
 }
 
-fn hash_sidecar_sigs(
-    pres: &pica_workspace::ResolvedDocumentPresentation,
-    comments: &[ResolvedCommentThread],
-) -> (u64, u64, u64) {
-    let (mut th, mut bh, mut ch) = (
-        DefaultHasher::new(),
-        DefaultHasher::new(),
-        DefaultHasher::new(),
-    );
+fn hash_sidecar_sigs(pres: &pica_workspace::ResolvedDocumentPresentation) -> (u64, u64) {
+    let (mut th, mut bh) = (DefaultHasher::new(), DefaultHasher::new());
     for t in &pres.tables {
         t.fingerprint.table_key.hash(&mut th);
         for w in &t.presentation.widths {
@@ -650,17 +482,7 @@ fn hash_sidecar_sigs(
         )
             .hash(&mut bh);
     }
-    for c in comments {
-        (&c.thread.id, c.thread.status == CommentStatus::Resolved).hash(&mut ch);
-        match &c.anchor {
-            AnchorMatch::Exact { range } => (1u8, range.start, range.end).hash(&mut ch),
-            AnchorMatch::Fuzzy { range, score } => {
-                (2u8, range.start, range.end, score.to_bits()).hash(&mut ch);
-            }
-            AnchorMatch::Orphaned => 3u8.hash(&mut ch),
-        }
-    }
-    (th.finish(), bh.finish(), ch.finish())
+    (th.finish(), bh.finish())
 }
 
 // ── bookmarks.rs ─────────────────────────────────────────────────────────────────

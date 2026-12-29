@@ -465,15 +465,7 @@ pub(crate) fn dispatch_feishu_action(
             );
         }
         FeishuHostAction::Toast(msg) => state.toast_info(window_key, msg, tx),
-        FeishuHostAction::Notice(msg) => {
-            state.with_window_mut(window_key, |window| {
-                window.sub.notifications.show_global(
-                    pica_workbench::NoticeKind::General,
-                    pica_workbench::NoticeSeverity::Info,
-                    msg.clone(),
-                    msg,
-                );
-            });
-        }
+        FeishuHostAction::Notice(msg) => state.toast_warning(window_key, msg, tx),
+        FeishuHostAction::Error(msg) => state.toast_error(window_key, msg, tx),
     }
 }

@@ -9,7 +9,6 @@ use pica_editor::{DocumentSession, PaneId, PaneState, ProjectionPolicy};
 use pica_workbench::TabStrip;
 use pica_workspace::{DocumentId, WorkspacePath, WorkspaceSession};
 
-use crate::commands::Palette;
 use crate::find::FindPanel;
 
 use super::MAIN_WINDOW_KEY;
@@ -27,6 +26,9 @@ pub struct WorkbenchState {
     pub(super) welcome_placeholder: Option<std::path::PathBuf>,
     /// Known canonical workspace roots opened in this application session (multi-workspace pool).
     pub(crate) workspace_pool: std::collections::BTreeSet<std::path::PathBuf>,
+    /// Last active workspace folder remembered before entering global Quick Note Inbox,
+    /// powering the one-click `← Return to <workspace>` button in Quick Note's top bar.
+    pub(crate) previous_workspace: Option<std::path::PathBuf>,
     pub(crate) windows: BTreeMap<String, WindowState>,
     pub(crate) next_timestamp: u64,
     /// The waker from `AppSpec::setup`, shared by every window's background hosts.
@@ -274,10 +276,8 @@ pub(crate) trait WindowHost: 'static {
     /// Returns the window selected by Rune, without rerouting unknown keys.
     fn view(&self, key: Option<&str>) -> Option<WindowView<'_>>;
     fn find_mut(&mut self, key: &str) -> Option<&mut FindPanel>;
-    fn palette_mut(&mut self, key: &str) -> Option<&mut Palette>;
     fn search_mut(&mut self, key: &str) -> Option<&mut crate::workspace_search::WorkspaceSearch>;
     fn settings_panel_mut(&mut self, key: &str) -> Option<&mut crate::settings::SettingsPanel>;
-    fn command_effect(&mut self, effect: crate::commands::CommandEffect, tx: &mut rune::Tx);
     /// Follows an inline Markdown link target (`http(s)://` or workspace-relative path).
     fn follow_link(&mut self, _target: &str, _tx: &mut rune::Tx) {}
     /// Cycles keyboard focus across embedded audio/video players (`F6`/`Shift+F6`).
@@ -321,21 +321,12 @@ impl WindowHost for WorkbenchState {
         Some(&mut self.windows.get_mut(key)?.find)
     }
 
-    fn palette_mut(&mut self, key: &str) -> Option<&mut Palette> {
-        Some(&mut self.windows.get_mut(key)?.palette)
-    }
-
     fn search_mut(&mut self, key: &str) -> Option<&mut crate::workspace_search::WorkspaceSearch> {
         Some(self.windows.get_mut(key)?.search_host.search_mut())
     }
 
     fn settings_panel_mut(&mut self, key: &str) -> Option<&mut crate::settings::SettingsPanel> {
         Some(&mut self.windows.get_mut(key)?.settings_panel)
-    }
-
-    fn command_effect(&mut self, effect: crate::commands::CommandEffect, tx: &mut rune::Tx) {
-        let key = Self::event_key(tx).to_owned();
-        crate::workbench_host::dispatch_command_effect(self, &key, effect, tx);
     }
 
     fn follow_link(&mut self, target: &str, tx: &mut rune::Tx) {

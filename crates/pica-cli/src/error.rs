@@ -319,10 +319,6 @@ impl From<SidecarError> for CliError {
                 code: "INVALID_SIDECAR_DATA".to_owned(),
                 message: format!("invalid sidecar data in {}: {reason}", path.display()),
             },
-            SidecarError::NotFound { id } => Self::CommandFailed {
-                code: "COMMENT_NOT_FOUND".to_owned(),
-                message: format!("comment thread not found: {id}"),
-            },
             SidecarError::Io { path, source } => {
                 Self::io(format!("sidecar i/o error on {}", path.display()), source)
             }

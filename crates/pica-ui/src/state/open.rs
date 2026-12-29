@@ -373,6 +373,7 @@ impl WorkbenchState {
             has_workspace: opts.has_workspace,
             welcome_placeholder: opts.welcome_placeholder,
             workspace_pool: pool,
+            previous_workspace: None,
             windows: BTreeMap::from([(MAIN_WINDOW_KEY.to_owned(), window)]),
             next_timestamp: 0,
             search_waker: None,

@@ -4,6 +4,7 @@
 mod cleanup;
 mod commit;
 mod io;
+mod merge;
 mod paths;
 mod plan;
 
@@ -19,6 +20,7 @@ pub use self::commit::{
     commit_note_handoff, commit_note_handoff_with_hooks, handoff_note_to_workspace,
     handoff_note_to_workspace_with_hooks, migrate_note_to_workspace_with_options,
 };
+pub use self::merge::{commit_note_merge, compose_merged_markdown, find_section_insert_offset};
 pub use self::plan::plan_note_handoff;
 
 #[cfg(unix)]

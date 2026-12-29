@@ -22,7 +22,6 @@ fn single_spec_builds_all_five_menus_and_native_items() {
         can_close_pane: false,
         sidebar_visible: true,
         outline_visible: false,
-        comments_visible: false,
         focus_writing: false,
         agent_read_only: false,
     };
@@ -76,7 +75,6 @@ fn edit_menu_exposes_markdown_formatting_submenus_and_respects_read_only() {
         can_close_pane: false,
         sidebar_visible: true,
         outline_visible: false,
-        comments_visible: false,
         focus_writing: false,
         agent_read_only: false,
     };

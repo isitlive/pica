@@ -101,19 +101,6 @@ pub(crate) fn tone_colors(
     }
 }
 
-/// Elevated paper card container (opaque tonal surface, zero `backdrop_blur`).
-#[must_use]
-pub(crate) fn card(theme: WorkbenchTheme) -> El {
-    col()
-        .w_full()
-        .min_w(0.0)
-        .px(12.0)
-        .py(10.0)
-        .gap(8.0)
-        .radius(8.0)
-        .fill(theme.paper)
-}
-
 /// Recessed sunken card container (opaque tonal surface, zero `backdrop_blur`).
 #[must_use]
 pub(crate) fn sunken_card(theme: WorkbenchTheme) -> El {

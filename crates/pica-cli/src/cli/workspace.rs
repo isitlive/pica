@@ -347,7 +347,7 @@ pub struct CleanArgs {
     /// Preview which empty folders and stale sidecar records would be removed without touching disk.
     #[arg(long)]
     pub dry_run: bool,
-    /// Only clean stale `.pica-meta/` and `.pica-comments/` sidecar records for deleted notes (skip empty-folder pruning).
+    /// Only clean stale `.pica-meta/` sidecar records for deleted notes (skip empty-folder pruning).
     #[arg(long)]
     pub sidecars: bool,
     /// Output format (`text` or `json`).

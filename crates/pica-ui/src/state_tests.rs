@@ -210,14 +210,7 @@ fn crlf_is_preserved_by_enter_and_atomic_save() {
         fs::read_to_string(temp.path().join("workspace/windows.md")).unwrap(),
         "前\r\n\r\n后\r\n"
     );
-    assert_eq!(
-        state.windows[MAIN_WINDOW_KEY]
-            .sub
-            .toasts
-            .latest()
-            .map(|t| t.title.as_str()),
-        Some(crate::i18n::tr("save_state.saved").as_str())
-    );
+    assert!(state.windows[MAIN_WINDOW_KEY].sub.toasts.latest().is_none());
 }
 
 #[test]
@@ -331,14 +324,7 @@ fn dirty_close_is_refused_until_save() {
         1
     );
     state.save_active().unwrap();
-    assert_eq!(
-        state.windows[MAIN_WINDOW_KEY]
-            .sub
-            .toasts
-            .latest()
-            .map(|t| t.title.as_str()),
-        Some(crate::i18n::tr("save_state.saved").as_str())
-    );
+    assert!(!state.document_is_dirty(id).unwrap());
     assert_eq!(state.main().close(id).unwrap(), None);
     assert!(state.workspace().document(id).is_none());
     assert!(state.tabs().tabs().is_empty());

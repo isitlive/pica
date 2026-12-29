@@ -17,13 +17,13 @@ Press <kbd>⌘,</kbd> (Windows/Linux <kbd>Ctrl+,</kbd>) to open full-stage Setti
 | **Workspace** | **Files & Storage** | Autosave policy, active usage vs. writing time, Human vs. Agent contribution, Pica-managed storage scope (Markdown / `.pica-assets` / reference PDFs, excluding `.git`), full directory breakdown, and cleanup tools |
 | | **Backup** | Shown when `backup_sync` is enabled: Local / S3 / R2 / OSS / MinIO / WebDAV schedules, encryption, and snapshot restore |
 | **App** | **Plugins** | Hot-toggle the **4 official built-in plugins** (marked with a green verified badge), install/uninstall local `plugin.toml` third-party plugins, and run Plugin Doctor |
-| | **About** | Version info, `pica` CLI path status, bundled export runtime check, and verified release updates |
+| | **About** | Version info, `pica` CLI path status, bundled export runtime check, session runtime error log, and verified release updates |
 
 ---
 
 ## 2. Full-Stage Syntax Studio & `.pica-syntax.toml`
 
-One `DocumentStyleSheet` drives Live editing, Reading view, document exports, and static site CSS. Open full-stage **Syntax Studio** from **Settings → Typography** or the Command Palette:
+One `DocumentStyleSheet` drives Live editing, Reading view, document exports, and static site CSS. Open full-stage **Syntax Studio** from **Settings → Typography** or **View → Syntax Studio**:
 
 - **Global vs. Workspace scope**: Switch between personal defaults and workspace-local `.pica-syntax.toml` files you can commit to Git;
 - **Built-in containers made explicit**: Built-in `:::fold` and `:::proof` rules appear right alongside custom blocks—override colors, borders, or labels and reset to defaults in one click;

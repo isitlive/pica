@@ -25,7 +25,7 @@ use crate::i18n::tr;
 use crate::settings::{PanelLens, SettingsPanel};
 use crate::theme::WorkbenchTheme;
 
-pub(crate) use self::about::about_section;
+pub(crate) use self::about::{about_section, runtime_errors_card_view};
 pub(crate) use self::core_sections::{editor_section, files_section, general_section};
 pub(crate) use self::export_keybindings::keybindings_section;
 pub(crate) use self::plugins::plugins_section;

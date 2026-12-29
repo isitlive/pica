@@ -297,13 +297,6 @@ impl WorkbenchState {
             return false;
         };
         if dirty.is_empty() {
-            self.route(key, |window| {
-                window
-                    .window
-                    .sub
-                    .notifications
-                    .clear_global_kind(pica_workbench::NoticeKind::Save);
-            });
             return false;
         }
         let paths = dirty
@@ -312,15 +305,10 @@ impl WorkbenchState {
             .map(|path| path.as_str())
             .collect::<Vec<_>>()
             .join(", ");
+        let msg = format!("Save unsaved changes in {paths} before closing this window.");
         self.route(key, |window| {
             window.activate(dirty[0]);
-            let msg = format!("Save unsaved changes in {paths} before closing this window.");
-            window.window.sub.notifications.show_global(
-                pica_workbench::NoticeKind::Save,
-                pica_workbench::NoticeSeverity::Warning,
-                msg.clone(),
-                msg,
-            );
+            window.window.push_toast_warning(msg);
         });
         true
     }
@@ -343,6 +331,7 @@ impl WorkbenchState {
             has_workspace,
             welcome_placeholder: _,
             workspace_pool: _,
+            previous_workspace: _,
             windows,
             next_timestamp,
             search_waker: _,

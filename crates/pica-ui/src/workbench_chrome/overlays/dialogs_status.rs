@@ -63,12 +63,6 @@ pub(super) fn mount_unsaved_prompt_dialog(
 
     let kit = theme.kit();
     let (title, detail, save_label, discard_label) = match &prompt.content {
-        UnsavedContent::Comments => (
-            tr("documents.discard_comments"),
-            tr("documents.unsent_detail"),
-            None,
-            tr("documents.discard_drafts"),
-        ),
         UnsavedContent::SyntaxStudio { owner } => {
             let workspace = state.windows.get(owner).is_some_and(|w| {
                 w.syntax_studio.scope == crate::syntax_studio::StudioScope::Workspace
@@ -125,10 +119,7 @@ pub(super) fn mount_unsaved_prompt_dialog(
             .min_w(0.0)
             .wrap_anywhere(),
     );
-    if names.len() > 1
-        || prompt.content == UnsavedContent::Comments
-        || names.first().is_some_and(|name| name.chars().count() > 56)
-    {
+    if names.len() > 1 || names.first().is_some_and(|name| name.chars().count() > 56) {
         let mut list = col().w_full().min_w(0.0).gap(4.0).pl(8.0);
         for path in names {
             list = list.child(

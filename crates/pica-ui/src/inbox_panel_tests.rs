@@ -799,13 +799,15 @@ fn handoff_guards_preflight_blocking_autosuffix_recovery_cleanup_and_cleanup_war
     assert!(last_toast.title.contains("simulated source delete denied"));
     assert!(
         rt_warn
-            .main_win()
-            .sub
-            .notifications
-            .entries()
+            .state
+            .app
+            .runtime_errors
+            .snapshot()
             .iter()
-            .any(|n| n.severity() == pica_workbench::NoticeSeverity::Warning
-                && n.detail().contains("simulated source delete denied"))
+            .any(
+                |e| e.severity == pica_workbench::RuntimeErrorSeverity::Warning
+                    && e.message.contains("simulated source delete denied")
+            )
     );
 }
 

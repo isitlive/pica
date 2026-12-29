@@ -79,7 +79,7 @@ pub(in crate::workbench_host) fn reopen_closed_tab(
             .is_ok_and(|path| state.workspace.absolute(&path).is_file())
     });
     let Some(closed) = closed else {
-        state.toast_info(key, crate::i18n::tr("command_palette.no_closed_tabs"), tx);
+        state.toast_info(key, crate::i18n::tr("shell.no_closed_tabs"), tx);
         return;
     };
     w.sub.begin_navigation();

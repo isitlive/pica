@@ -11,7 +11,6 @@ mod backup;
 mod block_ref_and_attribution;
 mod check;
 mod cli;
-mod comment;
 mod control;
 mod export;
 mod export_site;
@@ -19,6 +18,7 @@ mod format;
 mod glossary;
 #[cfg(unix)]
 mod hardening;
+mod inbox;
 mod issue_420;
 mod issue_506;
 mod issue_595_agent_gate;

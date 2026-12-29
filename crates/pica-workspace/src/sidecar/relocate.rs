@@ -4,9 +4,8 @@
 //!    refinement, or bounded seed-guided character similarity search);
 //! 3. [`AnchorMatch::Orphaned`] fallback preserving thread data safely.
 
-use crate::sidecar::ResolvedCommentThread;
-use crate::sidecar::comments::{AnchorMatch, SELECTOR_CONTEXT_CHARS, TextQuoteSelector};
-use pica_buffer::{BufferOffset, Rope, TextSource};
+use crate::sidecar::selector::{AnchorMatch, SELECTOR_CONTEXT_CHARS, TextQuoteSelector};
+use pica_buffer::TextSource;
 use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 
@@ -75,64 +74,6 @@ fn contextual_match(
     pattern.push_str(suffix);
     let start = source.find_literal(&pattern)?.get() + prefix.len();
     Some(start..start + exact.len())
-}
-
-/// An unchanged quote can usually be checked against just a few neighbouring
-/// rope chunks. Always verify both flanks before reusing an old position.
-fn still_matches(text: &Rope, selector: &TextQuoteSelector, at: usize) -> bool {
-    if selector.exact.is_empty() {
-        return false;
-    }
-    let Some(mut pos) = at.checked_sub(selector.prefix.len()) else {
-        return false;
-    };
-    for part in [&selector.prefix, &selector.exact, &selector.suffix] {
-        let Some(end) = pos.checked_add(part.len()) else {
-            return false;
-        };
-        let range = BufferOffset::new(pos)..BufferOffset::new(end);
-        if text.check_range(&range).is_err() {
-            return false;
-        }
-        let mut rest = part.as_str();
-        for chunk in text.chunks_in_range(range) {
-            let Some(tail) = rest.strip_prefix(chunk) else {
-                return false;
-            };
-            rest = tail;
-        }
-        if !rest.is_empty() {
-            return false;
-        }
-        pos = end;
-    }
-    true
-}
-
-impl ResolvedCommentThread {
-    /// Refreshes anchors after an edit. Once positions and complete context
-    /// have been tried directly on the rope, only a changed quote or context
-    /// requires a flat snapshot, shared across the remaining slow searches.
-    pub fn relocate_all(threads: &mut [Self], text: &Rope) {
-        let mut snapshot = None;
-        for item in threads {
-            let selector = &item.thread.selector;
-            if let AnchorMatch::Exact { range } = &item.anchor
-                && range.len() == selector.exact.len()
-                && still_matches(text, selector, range.start)
-            {
-                continue;
-            }
-            item.anchor = if text.is_empty() || selector.exact.is_empty() {
-                AnchorMatch::Orphaned
-            } else if let Some(range) = contextual_match(text, selector) {
-                AnchorMatch::Exact { range }
-            } else {
-                let doc = snapshot.get_or_insert_with(|| text.to_string());
-                relocate_after_context_miss(doc, selector)
-            };
-        }
-    }
 }
 
 fn relocate_after_context_miss(doc_text: &str, selector: &TextQuoteSelector) -> AnchorMatch {

@@ -54,8 +54,6 @@ pub(crate) const FILES_TREE_LIST_KEY: &str = "files-tree";
 pub(crate) const FILES_WORKSPACE_ROOT_KEY: &str = "files-workspace-root";
 /// Key of the New Note toolbar button.
 pub(crate) const FILES_NEW_NOTE_KEY: &str = "files-new-note";
-/// Key of the Show/Hide `.gitignore` eye toggle in the toolbar.
-pub(crate) const FILES_GITIGNORE_TOGGLE_KEY: &str = "files-toggle-gitignored";
 /// Key of the Workspace Actions overflow menu in the toolbar.
 pub(crate) const FILES_WORKSPACE_MENU_KEY: &str = "files-workspace-menu";
 /// Key of the row/root right-click context menu.

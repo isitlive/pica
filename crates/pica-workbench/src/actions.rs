@@ -1,5 +1,5 @@
 //! Closed product-action metadata registry shared by menus, toolbars, context
-//! menus, keybindings, and the command palette.
+//! menus, and keybindings.
 
 use crate::export_model::Unavailable;
 use crate::keybindings::ShortcutPlatform;
@@ -17,10 +17,6 @@ pub const LOCAL_HISTORY_ID: &str = "document.local_history";
 pub const FIND_DOCUMENT_ID: &str = "editor.find";
 /// Show the replacement field for the active editable note.
 pub const REPLACE_DOCUMENT_ID: &str = "editor.replace";
-/// Stable identifier for commenting on the selection or current line.
-pub const ADD_COMMENT_ID: &str = "editor.add_comment";
-/// Stable identifier for showing and hiding the comment inspector.
-pub const TOGGLE_COMMENTS_ID: &str = "workbench.toggle_comments";
 /// Stable identifier of the Format Document command.
 pub const FORMAT_DOCUMENT_ID: &str = "editor.format_document";
 /// Stable identifier of the live table operations menu command.
@@ -29,6 +25,8 @@ pub const TABLE_OPERATIONS_ID: &str = "editor.table_operations";
 pub const INSERT_PDF_PAGE_LINK_ID: &str = "editor.insert_pdf_page_link";
 /// Stable identifier of the new workbench window command.
 pub const NEW_WINDOW_ID: &str = "workbench.new_window";
+/// Stable identifier of the global Quick Note Inbox command.
+pub const QUICK_NOTE_ID: &str = "workbench.quick_note";
 /// Stable identifier of the settings command.
 pub const OPEN_SETTINGS_ID: &str = "workbench.open_settings";
 /// Stable identifier of the Live/Source projection command.
@@ -43,8 +41,6 @@ pub const NEXT_BOOKMARK_ID: &str = "editor.next_bookmark";
 pub const PREV_BOOKMARK_ID: &str = "editor.prev_bookmark";
 /// Stable identifier for opening the active document's bookmarks jump-back popover.
 pub const LIST_BOOKMARKS_ID: &str = "workbench.list_bookmarks";
-/// Stable identifier of the command palette itself.
-pub const SHOW_COMMAND_PALETTE_ID: &str = "workbench.show_command_palette";
 /// Stable identifier for toggling the Outline inspector tab.
 pub const TOGGLE_OUTLINE_ID: &str = "workbench.toggle_outline";
 /// Stable identifier of the workspace search command.
@@ -145,13 +141,11 @@ pub enum ActionSurface {
     Toolbar,
     /// Tab or file-tree context menu.
     ContextMenu,
-    /// Command palette (`Mod+Shift+P`).
-    CommandPalette,
 }
 
 impl ActionSurface {
     fn explains_unavailable(self) -> bool {
-        matches!(self, Self::Menu | Self::CommandPalette)
+        matches!(self, Self::Menu)
     }
 }
 
@@ -273,8 +267,6 @@ pub struct ActionSpec {
     pub unavailable_key: Option<&'static str>,
     /// Menu bar section if exposed in menus.
     pub menu_section: Option<MenuSection>,
-    /// Whether shown in the command palette.
-    pub command_palette: bool,
     /// Whether users may rebind this action in `keybindings.toml`.
     pub rebindable: bool,
 }
@@ -285,7 +277,6 @@ impl ActionSpec {
     pub fn allows(&self, surface: ActionSurface) -> bool {
         match surface {
             ActionSurface::Menu => self.menu_section.is_some(),
-            ActionSurface::CommandPalette => self.command_palette,
             ActionSurface::Toolbar | ActionSurface::ContextMenu => true,
         }
     }
@@ -422,7 +413,6 @@ pub const ACTIONS: &[ActionSpec] = &[
         unavailable: UnavailablePolicy::Disable,
         unavailable_key: None,
         menu_section: Some(MenuSection::File),
-        command_palette: true,
         rebindable: true,
     },
     ActionSpec {
@@ -434,23 +424,21 @@ pub const ACTIONS: &[ActionSpec] = &[
         unavailable: UnavailablePolicy::Disable,
         unavailable_key: None,
         menu_section: Some(MenuSection::File),
-        command_palette: true,
         rebindable: true,
     },
     ActionSpec {
-        id: SHOW_COMMAND_PALETTE_ID,
-        title_key: "menu.command_palette",
-        accessibility_key: "menu.command_palette",
+        id: QUICK_NOTE_ID,
+        title_key: "welcome.quick_note",
+        accessibility_key: "welcome.quick_note",
         default_binding: Some(DefaultBinding {
-            mac: "cmd-shift-p",
-            other: "ctrl-shift-p",
+            mac: "cmd-shift-n",
+            other: "ctrl-shift-n",
             context: None,
         }),
         target: ANY_TARGET,
         unavailable: UnavailablePolicy::Disable,
         unavailable_key: None,
-        menu_section: Some(MenuSection::View),
-        command_palette: false,
+        menu_section: None,
         rebindable: true,
     },
     ActionSpec {
@@ -466,7 +454,6 @@ pub const ACTIONS: &[ActionSpec] = &[
         unavailable: UnavailablePolicy::Disable,
         unavailable_key: None,
         menu_section: None,
-        command_palette: true,
         rebindable: true,
     },
     ActionSpec {
@@ -482,7 +469,6 @@ pub const ACTIONS: &[ActionSpec] = &[
         unavailable: UnavailablePolicy::Disable,
         unavailable_key: None,
         menu_section: Some(MenuSection::View),
-        command_palette: true,
         rebindable: true,
     },
     ActionSpec {
@@ -498,7 +484,6 @@ pub const ACTIONS: &[ActionSpec] = &[
         unavailable: UnavailablePolicy::Disable,
         unavailable_key: None,
         menu_section: Some(MenuSection::View),
-        command_palette: true,
         rebindable: true,
     },
     ActionSpec {
@@ -514,7 +499,6 @@ pub const ACTIONS: &[ActionSpec] = &[
         unavailable: UnavailablePolicy::Disable,
         unavailable_key: None,
         menu_section: Some(MenuSection::View),
-        command_palette: true,
         rebindable: true,
     },
     ActionSpec {
@@ -530,7 +514,6 @@ pub const ACTIONS: &[ActionSpec] = &[
         unavailable: UnavailablePolicy::Disable,
         unavailable_key: None,
         menu_section: Some(MenuSection::View),
-        command_palette: true,
         rebindable: true,
     },
     ActionSpec {
@@ -546,7 +529,6 @@ pub const ACTIONS: &[ActionSpec] = &[
         unavailable: UnavailablePolicy::Disable,
         unavailable_key: None,
         menu_section: Some(MenuSection::View),
-        command_palette: true,
         rebindable: true,
     },
     ActionSpec {
@@ -562,7 +544,6 @@ pub const ACTIONS: &[ActionSpec] = &[
         unavailable: UnavailablePolicy::Disable,
         unavailable_key: None,
         menu_section: Some(MenuSection::View),
-        command_palette: true,
         rebindable: true,
     },
     ActionSpec {
@@ -578,7 +559,6 @@ pub const ACTIONS: &[ActionSpec] = &[
         unavailable: UnavailablePolicy::Explain,
         unavailable_key: None,
         menu_section: Some(MenuSection::File),
-        command_palette: true,
         rebindable: true,
     },
     ActionSpec {
@@ -594,7 +574,6 @@ pub const ACTIONS: &[ActionSpec] = &[
         unavailable: UnavailablePolicy::Disable,
         unavailable_key: None,
         menu_section: Some(MenuSection::Edit),
-        command_palette: true,
         rebindable: true,
     },
     ActionSpec {
@@ -610,7 +589,6 @@ pub const ACTIONS: &[ActionSpec] = &[
         unavailable: UnavailablePolicy::Disable,
         unavailable_key: None,
         menu_section: None,
-        command_palette: true,
         rebindable: true,
     },
     ActionSpec {
@@ -626,36 +604,6 @@ pub const ACTIONS: &[ActionSpec] = &[
         unavailable: UnavailablePolicy::Disable,
         unavailable_key: None,
         menu_section: None,
-        command_palette: true,
-        rebindable: true,
-    },
-    // The inspector and native menu use explicit positions for both entries.
-    ActionSpec {
-        id: ADD_COMMENT_ID,
-        title_key: "menu.add_comment",
-        accessibility_key: "menu.add_comment",
-        default_binding: Some(DefaultBinding {
-            mac: "cmd-shift-m",
-            other: "ctrl-shift-m",
-            context: Some("EditorView"),
-        }),
-        target: MARKDOWN_TARGET,
-        unavailable: UnavailablePolicy::Disable,
-        unavailable_key: None,
-        menu_section: None,
-        command_palette: true,
-        rebindable: true,
-    },
-    ActionSpec {
-        id: TOGGLE_COMMENTS_ID,
-        title_key: "menu.toggle_comments",
-        accessibility_key: "menu.toggle_comments",
-        default_binding: None,
-        target: ANY_TARGET,
-        unavailable: UnavailablePolicy::Disable,
-        unavailable_key: None,
-        menu_section: None,
-        command_palette: true,
         rebindable: true,
     },
     ActionSpec {
@@ -671,7 +619,6 @@ pub const ACTIONS: &[ActionSpec] = &[
         unavailable: UnavailablePolicy::Disable,
         unavailable_key: None,
         menu_section: Some(MenuSection::Edit),
-        command_palette: true,
         rebindable: true,
     },
     ActionSpec {
@@ -687,7 +634,6 @@ pub const ACTIONS: &[ActionSpec] = &[
         unavailable: UnavailablePolicy::Disable,
         unavailable_key: None,
         menu_section: None,
-        command_palette: false,
         rebindable: false,
     },
     ActionSpec {
@@ -703,7 +649,6 @@ pub const ACTIONS: &[ActionSpec] = &[
         unavailable: UnavailablePolicy::Disable,
         unavailable_key: None,
         menu_section: Some(MenuSection::Edit),
-        command_palette: true,
         rebindable: false,
     },
     ActionSpec {
@@ -719,7 +664,6 @@ pub const ACTIONS: &[ActionSpec] = &[
         unavailable: UnavailablePolicy::Disable,
         unavailable_key: None,
         menu_section: Some(MenuSection::Edit),
-        command_palette: true,
         rebindable: true,
     },
     ActionSpec {
@@ -731,7 +675,6 @@ pub const ACTIONS: &[ActionSpec] = &[
         unavailable: UnavailablePolicy::Disable,
         unavailable_key: None,
         menu_section: None,
-        command_palette: true,
         rebindable: true,
     },
     ActionSpec {
@@ -743,7 +686,6 @@ pub const ACTIONS: &[ActionSpec] = &[
         unavailable: UnavailablePolicy::Disable,
         unavailable_key: None,
         menu_section: None,
-        command_palette: true,
         rebindable: true,
     },
     ActionSpec {
@@ -755,7 +697,6 @@ pub const ACTIONS: &[ActionSpec] = &[
         unavailable: UnavailablePolicy::Disable,
         unavailable_key: None,
         menu_section: None,
-        command_palette: true,
         rebindable: false,
     },
     ActionSpec {
@@ -767,7 +708,6 @@ pub const ACTIONS: &[ActionSpec] = &[
         unavailable: UnavailablePolicy::Disable,
         unavailable_key: None,
         menu_section: None,
-        command_palette: true,
         rebindable: false,
     },
     ActionSpec {
@@ -779,7 +719,6 @@ pub const ACTIONS: &[ActionSpec] = &[
         unavailable: UnavailablePolicy::Disable,
         unavailable_key: None,
         menu_section: None,
-        command_palette: true,
         rebindable: false,
     },
     ActionSpec {
@@ -791,7 +730,6 @@ pub const ACTIONS: &[ActionSpec] = &[
         unavailable: UnavailablePolicy::Disable,
         unavailable_key: None,
         menu_section: None,
-        command_palette: true,
         rebindable: false,
     },
     ActionSpec {
@@ -803,7 +741,6 @@ pub const ACTIONS: &[ActionSpec] = &[
         unavailable: UnavailablePolicy::Disable,
         unavailable_key: None,
         menu_section: Some(MenuSection::File),
-        command_palette: true,
         rebindable: false,
     },
     ActionSpec {
@@ -815,7 +752,6 @@ pub const ACTIONS: &[ActionSpec] = &[
         unavailable: UnavailablePolicy::Disable,
         unavailable_key: None,
         menu_section: None,
-        command_palette: true,
         rebindable: false,
     },
     ActionSpec {
@@ -827,7 +763,6 @@ pub const ACTIONS: &[ActionSpec] = &[
         unavailable: UnavailablePolicy::Disable,
         unavailable_key: None,
         menu_section: None,
-        command_palette: true,
         rebindable: false,
     },
     ActionSpec {
@@ -839,7 +774,6 @@ pub const ACTIONS: &[ActionSpec] = &[
         unavailable: UnavailablePolicy::Disable,
         unavailable_key: None,
         menu_section: Some(MenuSection::File),
-        command_palette: true,
         rebindable: false,
     },
     ActionSpec {
@@ -851,7 +785,6 @@ pub const ACTIONS: &[ActionSpec] = &[
         unavailable: UnavailablePolicy::Disable,
         unavailable_key: None,
         menu_section: None,
-        command_palette: true,
         rebindable: false,
     },
     ActionSpec {
@@ -863,7 +796,6 @@ pub const ACTIONS: &[ActionSpec] = &[
         unavailable: UnavailablePolicy::Disable,
         unavailable_key: None,
         menu_section: None,
-        command_palette: true,
         rebindable: false,
     },
     ActionSpec {
@@ -875,7 +807,6 @@ pub const ACTIONS: &[ActionSpec] = &[
         unavailable: UnavailablePolicy::Disable,
         unavailable_key: None,
         menu_section: None,
-        command_palette: true,
         rebindable: false,
     },
     ActionSpec {
@@ -887,7 +818,6 @@ pub const ACTIONS: &[ActionSpec] = &[
         unavailable: UnavailablePolicy::Disable,
         unavailable_key: None,
         menu_section: None,
-        command_palette: true,
         rebindable: false,
     },
     ActionSpec {
@@ -899,7 +829,6 @@ pub const ACTIONS: &[ActionSpec] = &[
         unavailable: UnavailablePolicy::Disable,
         unavailable_key: None,
         menu_section: None,
-        command_palette: true,
         rebindable: false,
     },
 ];
@@ -917,11 +846,11 @@ mod tests {
         let all_on = crate::plugins::all_plugins_enabled();
         let resolved = resolve_action(
             EXPORT_DOCUMENT_ID,
-            ActionSurface::CommandPalette,
+            ActionSurface::Menu,
             &ActionTarget::Pdf,
             &all_on,
         )
-        .expect("export visible on palette");
+        .expect("export visible on menu");
         assert!(resolved.visible);
         assert!(resolved.enabled);
         assert_eq!(resolved.unavailable, Some(Unavailable::Pdf));

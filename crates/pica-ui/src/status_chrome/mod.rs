@@ -1,64 +1,43 @@
-//! Rune-native Status Bar, Task Center, Notification Center, and Toast Stack.
-//!
-//! All lifecycle state is backed by Pica's framework-free workbench primitives
-//! (`pica_workbench::tasks::Registry`, `pica_workbench::NoticeCollection`,
-//! `pica_workbench::line_column`) and rendered with Rune's native components
-//! (`rune_kit::{Toast, ToastRegion, ToastStack, Spinner, Progress, Badge, Button,
-//! IconButton}`, `El::anchored_fit`, and `crate::theme::frosted_surface`).
+//! Rune-native Status Bar and unified Top-Center Toast Stack.
 
-mod notifications;
 mod status_bar;
 mod status_bar_controls;
-mod task_center;
-mod task_center_rows;
-mod task_center_view;
 mod toasts;
 
 use std::path::PathBuf;
 
 use rune::{El, Icon, Tx, el, icon, row, text};
-use rune_kit::{
-    Button, ButtonVariant, ControlSize, IconButton, IconButtonVariant, ToastRegion, glyphs,
-};
+use rune_kit::{Button, ButtonVariant, ControlSize, IconButton, IconButtonVariant};
 
 use crate::i18n::{tr, tr_fmt};
 use crate::theme::WorkbenchTheme;
 use crate::ui_kit::button_base;
 
-#[allow(unused_imports)]
-pub(crate) use notifications::NotificationCenterHost;
 #[cfg(test)]
 #[allow(unused_imports)]
 pub(crate) use status_bar::status_bar_view;
 #[allow(unused_imports)]
 pub(crate) use status_bar::{
     ActiveTargetStatus, FeishuSyncBadge, PdfStatusInfo, PdfZoomDisplay, StatusAction,
-    StatusBarProps, format_badge_count, is_compact_status_bar, mount_activity_center_popover,
-    status_bar_view_with_doc_tools,
+    StatusBarProps, format_badge_count, is_compact_status_bar, status_bar_view_with_doc_tools,
 };
 #[allow(unused_imports)]
-pub(crate) use task_center::{
-    TaskCenterHost, TaskEntry, TaskProgress, TaskRegistry, task_activity_summary, task_actor_label,
+pub(crate) use toasts::{ToastHost, ToastItem, ToastSeverity};
+
+pub(crate) static ICON_CLOUD_SYNC: Icon = Icon {
+    name: "pica-cloud-sync",
+    view: 16.0,
+    body: r#"<path d="M4.2 12.2H11.6A2.6 2.6 0 0 0 11.9 7.05A3.9 3.9 0 0 0 4.4 6.1A2.9 2.9 0 0 0 4.2 12.2Z" stroke="currentColor" stroke-linejoin="round"/><path d="M6.4 9.6L8 8L9.6 9.6M8 8V11.2" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"/>"#,
 };
-#[allow(unused_imports)]
-pub(crate) use task_center_view::{
-    activity_center_body_view, activity_center_body_view_filtered, activity_center_popover_view,
-};
-#[allow(unused_imports)]
-pub(crate) use toasts::{ToastHost, ToastItem, ToastPlacement, ToastSeverity};
 
 /// Element key of the bottom status bar container.
 pub(crate) const STATUS_BAR_KEY: &str = "status-bar";
-/// Element key of the Workspace Problems status badge button.
-pub(crate) const STATUS_PROBLEMS_KEY: &str = "status-problems";
-/// Element key of the unified Agent status/permission/review trigger button.
+/// Element key of the unified Agent status/permission/review trigger button (standalone mode).
 pub(crate) const STATUS_AGENT_KEY: &str = "status-agent";
 /// Element key of the unified Agent popover dialog.
 pub(crate) const AGENT_POPOVER_KEY: &str = "agent-center-popover";
 /// Element key of the Feishu sync badge button.
 pub(crate) const STATUS_FEISHU_KEY: &str = "status-feishu";
-/// Element key of the editor cursor position readout.
-pub(crate) const STATUS_POSITION_KEY: &str = "status-position";
 /// Element key of the clickable live document word count chip.
 pub(crate) const STATUS_WORD_COUNT_KEY: &str = "status-word-count";
 /// Element key of the clickable PDF page button.
@@ -69,24 +48,22 @@ pub(crate) const STATUS_PDF_ZOOM_KEY: &str = "status-pdf-zoom";
 pub(crate) const STATUS_MEDIA_KEY: &str = "status-media";
 /// Element key of the unified workspace Bottom Workbench Dock trigger button.
 pub(crate) const STATUS_BOTTOM_DOCK_KEY: &str = "status-bottom-dock";
-/// Element key of the unified Activity & Notices trigger button (far right of status bar).
-pub(crate) const STATUS_ACTIVITY_KEY: &str = "status-activity";
-/// Element key of the unified Activity & Notices popover dialog.
-pub(crate) const ACTIVITY_POPOVER_KEY: &str = "activity-center-popover";
 
 /// Window width threshold below which status bar badges collapse to compact form.
 pub(crate) const STATUS_COMPACT_WIDTH: f32 = 720.0;
-/// Fixed logical height of the bottom status bar.
-pub(crate) const STATUS_BAR_HEIGHT: f32 = 24.0;
+/// Fixed logical height of the bottom status bar (symmetric 6pt above/below 20pt controls).
+pub(crate) const STATUS_BAR_HEIGHT: f32 = 32.0;
 /// Maximum displayed numeric count before switching to `"99+"`.
 pub(crate) const BADGE_COUNT_CAP: usize = 99;
-/// Default auto-dismiss duration for instant top-center informational/success toasts (seconds).
+/// Default auto-dismiss duration for informational/success toasts (seconds).
 pub(crate) const DEFAULT_TOAST_SECS: f64 = 3.0;
 /// Auto-dismiss duration for toasts carrying a clickable primary action (seconds).
-pub(crate) const ACTION_TOAST_SECS: f64 = 5.5;
-/// Auto-dismiss duration for bottom-right error alert toasts (seconds).
-pub(crate) const ERROR_TOAST_SECS: f64 = 8.0;
-/// Element key of the single-slot screen top-center micro-toast pill.
+pub(crate) const ACTION_TOAST_SECS: f64 = 5.0;
+/// Auto-dismiss duration for warning toasts (seconds).
+pub(crate) const WARNING_TOAST_SECS: f64 = 5.5;
+/// Auto-dismiss duration for error toasts (seconds).
+pub(crate) const ERROR_TOAST_SECS: f64 = 7.0;
+/// Element key of the top-center toast stack container.
 pub(crate) const TOP_CENTER_TOAST_KEY: &str = "toast-top-center";
 
 pub(crate) static ICON_BOT: Icon = Icon {
@@ -94,30 +71,15 @@ pub(crate) static ICON_BOT: Icon = Icon {
     view: 16.0,
     body: r#"<rect x="2.5" y="4.5" width="11" height="8" rx="2" stroke="currentColor"/><path d="M8 2V4.5M5.75 8.5H6.25M9.75 8.5H10.25" stroke="currentColor" stroke-linecap="round"/>"#,
 };
-pub(super) static ICON_BELL: Icon = Icon {
-    name: "pica-bell",
-    view: 16.0,
-    body: r#"<path d="M8 2V1.5M4 6a4 4 0 0 1 8 0v1.2c0 1.7.7 2.8 1.6 3.8H2.4C3.3 10 4 8.9 4 7.2V6ZM6.5 13a1.7 1.7 0 0 0 3 0" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"/>"#,
-};
 pub(super) static ICON_REFRESH: Icon = Icon {
     name: "pica-refresh",
     view: 16.0,
     body: r#"<path d="M13 8A5 5 0 1 1 11.4 4.35M13 2.5V5.5H10" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"/>"#,
 };
-pub(super) static ICON_EXTERNAL_LINK: Icon = Icon {
-    name: "pica-external-link",
-    view: 16.0,
-    body: r#"<path d="M9.5 2.5H13.5V6.5M13.5 2.5L7.5 8.5M11.5 9V12.5H3.5V4.5H7" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"/>"#,
-};
 pub(super) static ICON_PENCIL: Icon = Icon {
     name: "pica-pencil",
     view: 16.0,
     body: r#"<path d="M11 2.5L13.5 5L5.5 13H3V10.5L11 2.5Z" stroke="currentColor" stroke-linejoin="round"/>"#,
-};
-pub(super) static ICON_CLOUD_SYNC: Icon = Icon {
-    name: "pica-cloud-sync",
-    view: 16.0,
-    body: r#"<path d="M4.2 12.2H11.6A2.6 2.6 0 0 0 11.9 7.05A3.9 3.9 0 0 0 4.4 6.1A2.9 2.9 0 0 0 4.2 12.2Z" stroke="currentColor" stroke-linejoin="round"/><path d="M6.4 9.6L8 8L9.6 9.6M8 8V11.2" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"/>"#,
 };
 /// Crisp bold checkmark rendered in white inside the green circular Saved badge.
 static ICON_BADGE_CHECK: Icon = Icon {
@@ -334,7 +296,7 @@ pub(crate) fn save_status_view<S: 'static>(
     }
 }
 
-/// Action attached to a completed task row or terminal toast notification.
+/// Action attached to a terminal toast notification.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum ResultAction {
     /// Reveal a local file or directory in the OS file manager via [`Tx::reveal_path`].
@@ -354,22 +316,6 @@ impl ResultAction {
             Self::OpenUrl(_) => tr("github.docs_open_site"),
             Self::OpenUpdates => tr("settings.update_review"),
         }
-    }
-
-    /// Vector glyph displayed beside this action's button label.
-    #[must_use]
-    pub(crate) fn icon(&self) -> &'static Icon {
-        match self {
-            Self::RevealPath(_) => &glyphs::FOLDER,
-            Self::OpenUrl(_) => &ICON_EXTERNAL_LINK,
-            Self::OpenUpdates => &glyphs::INFO,
-        }
-    }
-
-    /// Whether invoking this action from the Activity Center should close its popover.
-    #[must_use]
-    pub(crate) const fn closes_task_center(&self) -> bool {
-        !matches!(self, Self::RevealPath(_))
     }
 
     /// Executes platform-level actions directly on [`Tx`].
@@ -397,7 +343,7 @@ impl ResultAction {
     }
 }
 
-/// Clickable follow-up action attached to a completed task or toast.
+/// Clickable follow-up action attached to a toast.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct TaskActionPayload {
     /// Optional custom button label; falls back to [`ResultAction::label`] when `None`.
@@ -435,30 +381,6 @@ impl TaskActionPayload {
     }
 }
 
-/// Renders the bottom-right region exclusively for actionable Warning / Error
-/// alert toasts from [`ToastHost`]. Active background tasks live cleanly inside
-/// the status bar trigger and unified Activity & Notices popover.
-pub(crate) fn bottom_right_status_stack_view<S: 'static>(
-    toasts: &ToastHost,
-    theme: WorkbenchTheme,
-    now: f64,
-    toast_lens: impl Fn(&mut S) -> &mut ToastHost + Clone + 'static,
-    on_result_action: impl Fn(&mut S, ResultAction, &mut Tx) + Clone + 'static,
-) -> El {
-    let kit = theme.kit();
-    let mut region = ToastRegion::new()
-        .pin(None, None, Some(16.0), Some(STATUS_BAR_HEIGHT + 12.0))
-        .gap(7.0);
-
-    let alert_cards =
-        toasts.build_bottom_right_alert_cards(theme, &kit, now, toast_lens, on_result_action);
-    for alert_el in alert_cards {
-        region = region.toast(alert_el);
-    }
-
-    region.build(&kit)
-}
-
 pub(super) fn small_ghost_button(label: impl Into<String>) -> Button {
     Button::new(label)
         .variant(ButtonVariant::GhostMuted)
@@ -472,19 +394,6 @@ pub(super) fn small_icon_button(glyph: &'static Icon, label: String) -> IconButt
         .label(label.clone())
         .help(label)
 }
-
-#[cfg(test)]
-use {
-    pica_buffer::{BufferOffset, Rope},
-    pica_media::MediaKind,
-    pica_settings::PluginSettings,
-    pica_workbench::plugins::ids::FEISHU,
-    pica_workbench::tasks::{Completion, Phase, Scope, TaskKind},
-    pica_workbench::{NoticeDraft, NoticeKind, NoticeSeverity},
-    pica_workspace::DocumentId,
-    rune::col,
-    task_center::import_percent,
-};
 
 #[cfg(test)]
 #[path = "../status_chrome_tests.rs"]

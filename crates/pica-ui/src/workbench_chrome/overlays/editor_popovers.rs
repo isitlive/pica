@@ -559,10 +559,4 @@ pub(super) fn mount_editor_popovers_and_bars(
     if active_popover == Some(ActivePopoverLayer::SlashMenu) {
         crate::slash_menu::view::mount_slash_menu_popover(window_view, wk, theme, overlays);
     }
-    // Prepare-for-Agent excerpt handoff modal
-    if active_modal == Some(ActiveModalLayer::AgentDraft)
-        && let Some(modal_el) = crate::workbench_chrome::agent::modal_view(window_view, wk, theme)
-    {
-        overlays.push(modal_el);
-    }
 }

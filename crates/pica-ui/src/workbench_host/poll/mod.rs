@@ -326,22 +326,6 @@ pub(crate) fn poll_all(
             w.sub.autosave.clear_conflict(*doc_id);
             w.sub.autosave.clear_failure(*doc_id);
             w.sub.clear_save_status(*doc_id);
-            let notice_gen = w
-                .sub
-                .notifications
-                .generation(*doc_id, pica_workbench::NoticeKind::Save);
-            w.sub
-                .notifications
-                .clear_for(*doc_id, pica_workbench::NoticeKind::Save, notice_gen);
-            let conflict_gen = w
-                .sub
-                .notifications
-                .generation(*doc_id, pica_workbench::NoticeKind::Conflict);
-            w.sub.notifications.clear_for(
-                *doc_id,
-                pica_workbench::NoticeKind::Conflict,
-                conflict_gen,
-            );
             w.sub.files_panel.sync_open_documents(&state.workspace);
             if !newer_edits && let Some(ref rel) = rel {
                 w.sub.recovery.discard(&root, rel);
@@ -506,15 +490,15 @@ pub(super) fn poll_github_and_fs(
         if should_report {
             changed = true;
             let msg = crate::i18n::tr_fmt!("disk.watch_degraded", reason => reason.clone());
+            state.app.record_runtime_error(
+                pica_workbench::RuntimeErrorSeverity::Warning,
+                "watcher",
+                msg.clone(),
+            );
             state.with_window_mut(window_key, |window| {
                 window.sub.watch_degraded_reported = Some(reason);
-                window.sub.notifications.show_global(
-                    pica_workbench::NoticeKind::Watch,
-                    pica_workbench::NoticeSeverity::Warning,
-                    msg.clone(),
-                    msg.clone(),
-                );
                 window.sub.toasts.push_warning(msg, now, Some(tx));
+                let _ = window.sub.toasts.drain_runtime_errors();
             });
         }
     }
@@ -599,6 +583,15 @@ pub(super) fn poll_github_and_fs(
             }
         }
         reconcile_open_documents_for_changes(state, window_key, Some(&fs_update.changes), tx);
+        let ws_keys: Vec<String> = state
+            .windows
+            .iter()
+            .filter(|(_, w)| w.sub.session_mode.is_workspace())
+            .map(|(k, _)| k.clone())
+            .collect();
+        for key in ws_keys {
+            schedule_empty_stage_recent_notes(state, &key);
+        }
         match &fs_update.changes {
             pica_workspace::FileChanges::None => {}
             pica_workspace::FileChanges::Rescan => {

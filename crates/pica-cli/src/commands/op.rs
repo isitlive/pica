@@ -324,6 +324,40 @@ pub fn render_skill_markdown() -> String {
         out,
         "| `cow_begin` / `cow_read` / `cow_status` / `cow_merge` / `cow_discard` | Explicit multi-agent CoW branch lifecycle | native |"
     );
+    let _ = writeln!(out);
+    let _ = writeln!(out, "## 5. Global Quick Note Inbox & Runtime Diagnostics");
+    let _ = writeln!(out);
+    let _ = writeln!(out, "```sh");
+    let _ = writeln!(
+        out,
+        "# List, inspect, and capture notes in the global Quick Note Inbox (Documents/Pica/Inbox)"
+    );
+    let _ = writeln!(out, "pica inbox list --json");
+    let _ = writeln!(out, "pica inbox read 2026-12-29-1000.md --json");
+    let _ = writeln!(
+        out,
+        "pica inbox new --title \"Idea\" --body \"Draft note.\" --json"
+    );
+    let _ = writeln!(out);
+    let _ = writeln!(
+        out,
+        "# Classify and move or merge an Inbox note (with all referenced media) into a workspace"
+    );
+    let _ = writeln!(
+        out,
+        "pica inbox move 2026-12-29-1000.md --workspace /path/to/ws --dir notes --dry-run --json"
+    );
+    let _ = writeln!(
+        out,
+        "pica inbox merge 2026-12-29-1000.md --workspace /path/to/ws --target notes/log.md --heading \"Ideas\" --dry-run --json"
+    );
+    let _ = writeln!(out);
+    let _ = writeln!(
+        out,
+        "# Inspect live session state and any recorded non-recoverable runtime errors"
+    );
+    let _ = writeln!(out, "pica status --json");
+    let _ = writeln!(out, "```");
     out
 }
 

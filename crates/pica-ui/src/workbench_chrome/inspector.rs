@@ -66,11 +66,6 @@ pub(crate) fn outline_inspector_view(
 
     let active_tab = window.right_inspector_tab;
     let headings = window.search_host.outline().entries().len();
-    let open_comments = window
-        .sub
-        .sidecar
-        .active()
-        .map_or(0, crate::sidecar_host::ActiveDocSidecar::open_comment_count);
     let active_doc = window.active_document_id();
     let bookmark_count = active_doc
         .and_then(|id| {
@@ -83,113 +78,94 @@ pub(crate) fn outline_inspector_view(
     let english = crate::i18n::current_locale() == crate::i18n::ENGLISH;
     let compact = width < 310.;
     let padding = if width < 220. {
-        2.
-    } else if compact {
         4.
-    } else {
+    } else if compact {
         6.
+    } else {
+        8.
     };
-    let make_tab =
-        |key: &'static str, label: String, tab: Tab| {
-            let selected = active_tab == tab;
-            let k_tab = wk.clone();
-            let accessible = if tab == Tab::Outline && selected {
-                format!("{label} ({headings})")
-            } else if tab == Tab::Comments && open_comments > 0 {
-                format!("{label} ({open_comments})")
-            } else if tab == Tab::Bookmarks && bookmark_count > 0 {
-                format!("{label} ({bookmark_count})")
-            } else {
-                label.clone()
-            };
-            row()
-                .min_w(0.)
-                .grow(1.)
-                .h(32.)
-                .px(padding)
-                .gap(5.)
-                .center()
-                .radius(7.)
-                .key(key)
-                .role("tab")
-                .label(accessible)
-                .a11y_selected(selected)
-                .focusable(true)
-                .preserve_focus_on_press(true)
-                .cursor(Cursor::Pointer)
-                .fill(if selected {
-                    theme.active_tab
-                } else {
-                    Color::TRANSPARENT
-                })
-                .hover(theme.hover)
-                .focus_ring(1.5, 1., crate::theme::focus_color(theme))
-                .on_press(move |s: &mut WorkbenchState| {
-                    s.with_window_mut(&k_tab, |w| {
-                        if w.right_inspector_tab != tab {
-                            actions::show(w, tab);
-                        }
-                        if tab == Tab::PluginPanel
-                            && let Some(id) =
-                                w.sub.external_plugins.active_panel_id().map(str::to_owned)
-                        {
-                            let _ = w.sub.external_plugins.ensure_booted(&id);
-                        }
-                    });
-                })
-                .child(
-                    text(label)
-                        .min_w(0.)
-                        .truncate()
-                        .font(theme.ui)
-                        .color(if selected { theme.ink } else { theme.muted })
-                        .a11y_hidden(),
-                )
-                .children((tab == Tab::Outline && selected).then(|| {
-                    crate::workspace_search::outline_count(headings, theme)
-                        .transition(rune::Transition::none())
-                        .motion_intent(rune::MotionIntent::CUT)
-                }))
-                .children(
-                    (tab == Tab::Comments && open_comments > 0 && (!english || width >= 204.))
-                        .then(|| {
-                            el().key("inspector-comments-dot")
-                                .size(5., 5.)
-                                .radius(3.)
-                                .fill(theme.accent)
-                                .transition(rune::Transition::none())
-                                .motion_intent(rune::MotionIntent::CUT)
-                        }),
-                )
-                .children(
-                    (tab == Tab::Bookmarks && bookmark_count > 0 && (!english || width >= 204.))
-                        .then(|| {
-                            el().key("inspector-bookmarks-dot")
-                                .size(5., 5.)
-                                .radius(3.)
-                                .fill(theme.accent)
-                                .transition(rune::Transition::none())
-                                .motion_intent(rune::MotionIntent::CUT)
-                        }),
-                )
+    let make_tab = |key: &'static str, label: String, tab: Tab| {
+        let selected = active_tab == tab;
+        let k_tab = wk.clone();
+        let accessible = if tab == Tab::Outline && selected {
+            format!("{label} ({headings})")
+        } else if tab == Tab::Bookmarks && bookmark_count > 0 {
+            format!("{label} ({bookmark_count})")
+        } else {
+            label.clone()
         };
+        row()
+            .min_w(0.)
+            .grow(1.)
+            .h(26.)
+            .px(padding)
+            .gap(5.)
+            .center()
+            .radius(6.)
+            .key(key)
+            .role("tab")
+            .label(accessible)
+            .a11y_selected(selected)
+            .focusable(true)
+            .preserve_focus_on_press(true)
+            .cursor(Cursor::Pointer)
+            .fill(if selected {
+                theme.active_tab
+            } else {
+                Color::TRANSPARENT
+            })
+            .hover(theme.hover)
+            .focus_ring(1.5, 1., crate::theme::focus_color(theme))
+            .on_press(move |s: &mut WorkbenchState| {
+                s.with_window_mut(&k_tab, |w| {
+                    if w.right_inspector_tab != tab {
+                        actions::show(w, tab);
+                    }
+                    if tab == Tab::PluginPanel
+                        && let Some(id) =
+                            w.sub.external_plugins.active_panel_id().map(str::to_owned)
+                    {
+                        let _ = w.sub.external_plugins.ensure_booted(&id);
+                    }
+                });
+            })
+            .child(
+                text(label)
+                    .min_w(0.)
+                    .truncate()
+                    .font(theme.ui)
+                    .color(if selected { theme.ink } else { theme.muted })
+                    .a11y_hidden(),
+            )
+            .children((tab == Tab::Outline && selected).then(|| {
+                crate::workspace_search::outline_count(headings, theme)
+                    .transition(rune::Transition::none())
+                    .motion_intent(rune::MotionIntent::CUT)
+            }))
+            .children(
+                (tab == Tab::Bookmarks && bookmark_count > 0 && (!english || width >= 204.)).then(
+                    || {
+                        el().key("inspector-bookmarks-dot")
+                            .size(5., 5.)
+                            .radius(3.)
+                            .fill(theme.accent)
+                            .transition(rune::Transition::none())
+                            .motion_intent(rune::MotionIntent::CUT)
+                    },
+                ),
+            )
+    };
     let tab_bar = row()
         .key("inspector-tab-bar")
         .role("tablist")
         .w_full()
         .min_w(0.)
-        .flex_wrap()
+        .h(38.0)
         .px(8.)
-        .py(8.)
-        .gap(3.)
+        .gap(4.)
         .items_center()
-        .border_sides([0.0, 0.0, 1.0, 0.0], theme.rule.alpha(0.5))
+        .border_sides([0.0, 0.0, 1.0, 0.0], theme.rule.alpha(0.48))
         .child(make_tab("desk-outline", tr("panels.outline"), Tab::Outline))
-        .child(make_tab(
-            "inspector-tab-comments",
-            tr("panels.comments"),
-            Tab::Comments,
-        ))
         .child(make_tab(
             "inspector-tab-bookmarks",
             tr("panels.bookmarks"),
@@ -206,48 +182,6 @@ pub(crate) fn outline_inspector_view(
     let body = match active_tab {
         crate::state::RightInspectorTab::Outline => {
             crate::view::outline_section(host, window_view, cx, window_key)
-        }
-        crate::state::RightInspectorTab::Comments => {
-            let workspace_enabled = host.is_workspace_session(window_key);
-            let active_doc = window.active_document_id();
-            let sidecar_active = active_doc.and_then(|id| window.sub.sidecar.for_document(id));
-            let k_act = wk.clone();
-            let k_comp = wk.clone();
-            let k_rep = wk.clone();
-            let hooks = crate::comments_panel::CommentsPanelHooks::<WorkbenchState> {
-                width: (width - 6.0 - super::width::SHELL_INSET).max(140.0),
-                on_action: Rc::new(move |s, action, tx| {
-                    if s.with_window(&k_act, |w| w.active_document_id()) == Some(active_doc) {
-                        crate::workbench_host::dispatch_comment_action(s, &k_act, action, tx);
-                    }
-                }),
-                edit_composer: Rc::new(move |s| {
-                    &mut s
-                        .windows
-                        .get_mut(k_comp.as_str())
-                        .unwrap_or_else(|| unreachable!("window exists"))
-                        .sub
-                        .comments_panel
-                        .composer_body
-                }),
-                edit_reply: Rc::new(move |s| {
-                    &mut s
-                        .windows
-                        .get_mut(k_rep.as_str())
-                        .unwrap_or_else(|| unreachable!("window exists"))
-                        .sub
-                        .comments_panel
-                        .reply_body
-                }),
-            };
-            crate::comments_panel::view(
-                &window.sub.comments_panel,
-                sidecar_active,
-                workspace_enabled,
-                active_doc.is_some(),
-                theme,
-                hooks,
-            )
         }
         crate::state::RightInspectorTab::Bookmarks => {
             let (bookmarks, caret_line, last_id) = active_doc

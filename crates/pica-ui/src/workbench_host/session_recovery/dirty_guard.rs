@@ -186,14 +186,6 @@ pub(crate) fn resolve_unsaved_prompt(
                 request_dirty_guarded_action(state, window_key, prompt.action, tx);
                 return;
             }
-            UnsavedContent::Comments => {
-                // Only release the composer on actual close. Cancelling a subsequent
-                // document prompt or a failed save must keep its text intact.
-                if choice == UnsavedPromptChoice::DontSave {
-                    request_document_action(state, window_key, prompt.action, tx);
-                }
-                return;
-            }
             UnsavedContent::Documents => {}
         }
     }
@@ -455,6 +447,11 @@ pub(in crate::workbench_host) fn execute_pending_dirty_action(
                 sync_window_title(state, window_key, tx);
                 crate::window::restore_normal_notebook_window(state, window_key, tx);
             } else {
+                let prev_workspace = (state.has_workspace
+                    && state
+                        .with_window(window_key, |w| w.sub.session_mode.is_workspace())
+                        .unwrap_or(false))
+                .then(|| state.workspace.root().to_path_buf());
                 cleanup_untouched_quick_note(state, window_key);
                 flush_session_async(state, window_key);
                 let mut placeholders = BTreeSet::new();
@@ -464,6 +461,7 @@ pub(in crate::workbench_host) fn execute_pending_dirty_action(
                 };
                 match state.force_switch_workspace_with_mode(&inbox_dir, mode, false, None) {
                     Ok(()) => {
+                        state.previous_workspace = prev_workspace;
                         state.app.save_flow.sync_creation(pending);
                         state.with_window_mut(window_key, |w| {
                             w.sub.inbox_panel.set_active_rel(Some(note_rel.clone()));
@@ -579,10 +577,7 @@ pub(in crate::workbench_host) fn release_document(
             }
         }
         state.with_window_ctx(window_key, |ctx| {
-            let sub = &mut ctx.window.sub;
-            sub.comments_panel
-                .forget_document(id, sub.sidecar.active().map(|a| a.doc_id));
-            sub.autosave.clear_conflict(id);
+            ctx.window.sub.autosave.clear_conflict(id);
             ctx.window.sub.clear_conflict_and_missing(id);
             for pane in ctx.window.sub.dock.panes.values_mut() {
                 pane.close_tab(&PaneTab::Document(id));
@@ -596,6 +591,20 @@ pub(in crate::workbench_host) fn release_document(
                 .files_panel
                 .sync_open_documents(ctx.workspace);
         });
+        let returned_to_empty = state
+            .with_window(window_key, |w| {
+                w.sub.session_mode.is_workspace()
+                    && w.pane.tabs().is_empty()
+                    && w.sub
+                        .dock
+                        .panes
+                        .values()
+                        .all(|p| p.ordered_tabs().is_empty())
+            })
+            .unwrap_or(false);
+        if returned_to_empty {
+            schedule_empty_stage_recent_notes(state, window_key);
+        }
         mark_session_dirty(state, window_key);
     }
 }

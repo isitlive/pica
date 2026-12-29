@@ -33,7 +33,6 @@ pub(in crate::view) fn leaf_display(
     find_matches: &FindHighlights,
     agent_ranges: &[Range<BufferOffset>],
     review_insertions: bool,
-    comment_highlights: &[crate::sidecar_host::CommentHighlight],
     leaf_diags: &[(
         usize,
         Range<BufferOffset>,
@@ -108,7 +107,6 @@ pub(in crate::view) fn leaf_display(
         inline_annotations,
         code_highlights,
         agent_ranges,
-        comment_highlights,
         leaf_diags,
         spell_diags,
     );
@@ -494,26 +492,6 @@ pub(in crate::view) fn leaf_display(
                 }
             }
         });
-        if is_live {
-            cur.comments(rs, re, |ch| {
-                if let Some(cr) = map_buf_range(&ch.range, &content) {
-                    let (ul_alpha, bg_alpha) = if ch.selected {
-                        (0.90, if theme.dark { 0.24 } else { 0.18 })
-                    } else if ch.resolved {
-                        (0.30, if theme.dark { 0.06 } else { 0.05 })
-                    } else {
-                        (0.68, if theme.dark { 0.14 } else { 0.11 })
-                    };
-                    let tone = if ch.resolved {
-                        theme.muted
-                    } else {
-                        theme.warning
-                    };
-                    spans.push(Span::new(cr.start, cr.end).underline(tone.alpha(ul_alpha)));
-                    highlights.push((cr, tone.alpha(bg_alpha)));
-                }
-            });
-        }
         cur.diags(rs, re, |(_, diag_range, severity, _, _)| {
             if let Some(d) = map_buf_range(diag_range, &content) {
                 let sev_color = severity_color(*severity, theme);

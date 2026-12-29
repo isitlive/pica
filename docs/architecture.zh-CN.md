@@ -84,13 +84,13 @@ pica-ui + apps/pica-desktop（唯一 Rune GPU 桌面宿主）
 - **启动模式与窗口策略**：紧凑键盘启动器（`560×500`）→ 随手记（`Quick Note`，独立 `900×640` 窗口 + 轻量收件箱，三阶段 `Plan → Commit → Source Cleanup` 移入工作区） / 单文件模式（原路径读写，不创建 `.pica-*`） / 完整工作区模式（独立持久化几何，互不覆盖）。
 - **四表面主舞台与全舞台覆层**：
   - 主舞台 `ActiveSurface` 严格收敛为 4 种内容表面：`Document`、`FolderBrowser`（画廊/列表）、`Pdf`、`Resource`。
-  - 左侧栏 `SidebarTab` 仅保留 `Files` 与 `Search`；右侧栏 `RightInspectorTab` 仅保留 `Outline`（纯柔和高亮，无左侧蓝色竖条）、`Comments`（`.pica-comments/` W3C `TextQuoteSelector`）与动态 `PluginPanel`。
-  - `Settings`（即时落盘、3 组 9 节、无底部保存/放弃栏）与 `Syntax Studio` 作为全舞台覆层挂载，`⌘W / Esc` 仅关闭覆层而不误关后台标签。
-  - `Problems` 作为舞台列底部可平滑滑展的抽屉；`Local History` 融合已发布版本（`全部 | 本地快照 | 已发布版本`），共享渲染态 Markdown Diff 与「按住看原文」。
-- **浮动圆角壳层、多行 Tab Deck 与统一三标签底部工作台**：
-  - 壳层采用对称 `8pt` 凹陷底色与统一 `10pt` 圆角纸面卡片（正文舞台、右栏大纲/批注、可拖拽底部工作台、多行 Tab Deck），活动栏零硬竖线分隔；命令面板 `>_` 位于左侧活动栏，多标签溢出在标题栏下方平滑展开全宽多行 **Tab Deck**。
-  - **统一底部状态栏**：左侧为保存圆点 + 单窗格视图模式切换（`实时预览` 向上弹出）+ 书签 + 可选飞书状态；右侧（从左至右）为紧贴 `spacer()` 的极简可配输入法短标（`EN`/`中`/`EN ⇧`，按住 `Shift` 仅向左伸展零邻位位移）、字数/阅读时间统计浮层、光标行列、仅 >0 显现的问题角标、静谧 `Agent` 入口（空闲无字、只读/待审显现徽标）与最右静谧铃铛（空闲无字，快速扫描带 `150ms` 防抖）。底栏弹层支持单击直切且 `Esc` 严格还焦。
-  - **统一可拖拽三标签底部工作台（`BottomWorkbenchDock`）**：收敛 `工作区问题 | Agent 审阅 | 活动通知` 于一体，支持 120fps 顶部手柄拖拽调高、双击复原与一键展开/还原；文档内按需悬浮条包括右上角零位移查找/替换卡片（`⌘F` / `⌥⌘F`）、底部居中选区工具栏（首钮一键复制纯净 Markdown 源码，等高连续选区高亮）与底部居中 Agent 审阅胶囊（默认 `终稿`、按顶层块精准拆分与圆角边框高亮、醒目 `↑/↓`、逐项 `放弃此项 / 采纳此项`、`按住看原文` 与 `终稿 | 修订`）。
+  - 左侧栏 `SidebarTab` 仅保留 `Files` 与 `Search`（与随手记收件箱栏统一为 `10pt` 圆角浮动 `paper` 卡片）；右侧栏 `RightInspectorTab` 仅保留 `Outline`（纯柔和高亮，无左侧蓝色竖条）、`Bookmarks` 与动态 `PluginPanel`。
+  - `Settings`（即时落盘、3 组 9 节、无底部保存/放弃栏，「关于」页内置运行错误记录）与 `Syntax Studio` 作为全舞台覆层挂载，`⌘W / Esc` 仅关闭覆层而不误关后台标签。
+  - `Problems` 与 `Agent 审阅` 收敛为舞台列底部可平滑滑展的 2 标签底部工作台；`Local History` 融合已发布版本（`全部 | 本地快照 | 已发布版本`），共享 `快照 | 修订 | 当前稿` 渲染态 Markdown Diff（含 Callout 合并与内嵌表格渲染）与「按住看原文」。
+- **统一圆角浮动卡片壳层、悬浮标签列表与二标签底部工作台**：
+  - 壳层采用对称 `8pt` 凹陷底色与统一 `10pt` 圆角纸面卡片（左栏文件/搜索/随手记、正文舞台、右栏大纲/书签、可拖拽底部工作台、设置内容卡），三卡内部顶栏齐平为 `38pt`；活动栏顶部收束为极简 4 图标（`文件`、`搜索`、`随手记`、`专注模式`，零硬竖线分隔，已移除低频命令面板），多标签溢出在标题栏按钮正下方悬浮弹出紧凑竖排标签列表（零布局推挤）。
+  - **轻快对称底部状态栏**：左侧为保存圆点 + 视图模式切换（`实时预览 ▾`）+ 可选飞书状态；右侧为输入法短标（`EN`/`中`/`EN ⇧`，按住 `Shift` 仅向左伸展零邻位位移）、字数/阅读时间统计浮层与轻巧底部面板切换图标（彻底移除 `99+` 压迫红字、行列号与活动通知铃铛）；所有瞬时提示收敛至标题栏正下方的**上方居中 Toast 栈**（最新置顶、同类去重、上限 3 条保护警告/错误、悬停全栈暂停、强制有限消退）。
+  - **统一可拖拽二标签底部工作台（`BottomWorkbenchDock`）**：收敛 `问题 | Agent 审阅` 于一体，支持 120fps 顶部手柄拖拽调高、双击复原与一键展开/还原；文档内按需悬浮条统一遵循 `10pt` 圆角与零位移规范，包括右上角查找/替换卡片（`⌘F` / `⌥⌘F`）、底部居中选区工具栏（首钮一键复制纯净 Markdown 源码，等高连续选区高亮）与底部居中 Agent 审阅胶囊（默认 `终稿`、按顶层块精准拆分与圆角边框高亮、醒目 `↑/↓`、逐项 `放弃此项 / 采纳此项`、带眼睛图标的 `按住看原文` 按钮与 `终稿 | 修订`）。
 - **直接渲染与异步 Islands**：正文直接从 `DocumentSession` + CST run 构建（严禁用 `rune::TextEdit` 镜像正文）；超过 64 个顶层块自动切换 `El::virtual_rows`；公式（RaTeX）、高亮（纯 Rust `rune-highlights`，80+ 语言）、Mermaid、表格、媒体与 PDF 均复用统一 `DocumentStyleSheet` 与主题。
 - **媒体库、历史与备份**：图片/音频/视频统一收纳于隐藏 `.pica-assets/{images,audio,video}/` 并由 `ledger.json` 按 SHA-256 溯源；本地历史快照隔离存放在用户数据目录；`pica-sync` 提供本地/S3/WebDAV 去重备份。
 - **导出运行时安全**：非 Markdown 导出只调用随包固定的 Pandoc 3.14 / Typst 0.15.1 / Noto Sans SC（见 [随包导出运行时](export-runtime.zh-CN.md)），参数数组 + 清空环境 + 死代理（`127.0.0.1:9`）运行，绝不联网或扫描用户 `PATH`。
@@ -107,7 +107,7 @@ Pica 严格禁止一刀切关闭全局动画（如根容器 `.motion(Spring::NON
 | **L1 微交互** | 按钮、标签、列表项、开关、导航项悬停/激活/选中 | 保留 Rune OKLab 色彩与控件弹簧；需要冻结单容器尺寸但不破坏子控件悬停时，使用**非继承**的 `.frame_motion(Anim::INSTANT)` 而非继承式 `.motion(Spring::NONE)` |
 | **L2 浮层与悬浮条** | `rune_kit::Dialog`、状态栏弹层、查找条、选区栏、审阅胶囊、Toast | 保留 `rune_kit::Dialog` 默认居中入场过渡；锚定弹层用 `anchored_popover_transition`，文档悬浮条用 `floating_bar_transition`；透明点击遮罩用 `Transition::none()` + `MotionIntent::CUT` 防整屏闪动 |
 | **L3 侧栏与抽屉滑展** | 左侧栏 `navigation-column-slot`、右侧栏 `outline-inspector-slot`、底部 `problems-drawer-slot` | 统一绑定 `theme.kit().motion.disclosure` 临界阻尼弹簧 + `.clip_soft(0.0)`，与文档阅读列宽变严格同相位滑展；OS 窗口拖拽缩放时调用 `tx.instant()` 消除拖尾 |
-| **L4 全舞台与标签硬切** | 设置全舞台覆层、语法工坊、设置分节、主标签切换、启动台切工作区 | `Transition::none()` + `mount_whole()` + `MotionIntent::CUT` + 切页 `tx.instant()`，零半透明重叠与旧帧重影 |
+| **L4 全舞台与标签切页** | 设置全舞台独立卡片、语法工坊、设置分节、主标签切换、启动台切工作区 | 设置页以独立不透明舞台卡实现轻缩放/位移克制弹簧开合（零底层穿透重影），内部设置分节、语法工坊与主标签切换保持 `Transition::none()` + `mount_whole()` + `MotionIntent::CUT` 零闪动硬切 |
 | **L5 零延迟正文画布** | 文档正文块、虚拟行、光标、输入法上浮标识 | 正文容器 `.motion(Spring::NONE).instant_changes()`，严守 `T0–T4` 瞬态帧不变量；仅允许光标上方 `中`/`A` 切换时做轻克制脉冲缩放 |
 
 该五层模型由官方 120Hz `RUNE_MOTION_GATE` 自动化门禁（`scripts/pica-motion-check.py`，5 个真实交互场景）持续守护。

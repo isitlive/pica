@@ -459,6 +459,7 @@ impl WorkspaceSearch {
     }
 
     /// Cancels the active scan and clears the visible result.
+    #[cfg(test)]
     pub fn clear(&mut self) {
         self.invalidate_results();
         self.phase = SearchPhase::Idle;

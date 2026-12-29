@@ -38,8 +38,7 @@ pub(super) fn analyse<S: TextSource + ?Sized>(
             cancelled,
         );
     }
-    super::aesthetics::analyse_aesthetics(tree, source, config, &mut out, cancelled);
-    super::aesthetics::analyse_custom_rules(tree, source, config, &mut out, cancelled);
+    super::custom_rules::analyse_custom_rules(tree, source, config, &mut out, cancelled);
     out
 }
 

@@ -411,7 +411,19 @@ impl LauncherCtx<'_> {
         let on_press: Option<LauncherPressHandler> = exists.then(|| {
             let open_p = path.to_path_buf();
             Box::new(self.wk.on_tx(move |s, k, tx| {
-                crate::workbench_host::open_single_file_mode(s, k, open_p.clone(), tx);
+                if !open_p.exists() {
+                    let msg = crate::i18n::tr_fmt!(
+                        "documents.cannot_open",
+                        path => open_p.display(),
+                        error => crate::i18n::tr("links.reason_missing")
+                    );
+                    s.with_window_mut(k, |w| {
+                        w.sub.session_persistence.forget_recent(&open_p);
+                    });
+                    s.toast_warning(k, msg, tx);
+                } else {
+                    crate::workbench_host::open_single_file_mode(s, k, open_p.clone(), tx);
+                }
             })) as LauncherPressHandler
         });
         let icon_color = if exists && is_selected {

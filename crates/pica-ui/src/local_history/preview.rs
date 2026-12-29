@@ -261,13 +261,9 @@ impl LocalHistoryUiState {
         };
         let key = match self.diff_mode {
             HistoryDiffMode::Snapshot => format!("history-snapshot-row-{row}"),
-            HistoryDiffMode::Split => {
-                let Some(Row::Change(index)) = p.rows.get(row) else {
-                    return;
-                };
-                format!("history-hunk-row-{index}")
+            HistoryDiffMode::Inline | HistoryDiffMode::Current => {
+                format!("history-hunk-row-{row}")
             }
-            _ => format!("history-hunk-row-{row}"),
         };
         tx.scroll_center_unless_visible_in_instant("history-diff-scroll", key);
         if self.diff_mode == HistoryDiffMode::Inline {

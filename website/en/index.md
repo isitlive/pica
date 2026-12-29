@@ -24,7 +24,7 @@ features:
   - title: Five-Tier Layered Motion & Editorial Restraint
     details: Rails and drawers glide in critically-damped phase lockstep with the reading column; overlays animate cleanly; full-stage Settings and Syntax Studio cut without flashes; the editor body stays zero-latency—verified at 120Hz.
   - title: Rich Content Built for Serious Long-Form Work
-    details: Zero-jump switching across Live, Source, and Reading views; built-in RaTeX math, native GPU Mermaid diagrams, 80+ language pure-Rust syntax highlighting, 2D tables, W3C sidecar comments, pure-Rust PDF reader, and a local glossary vault.
+    details: Zero-jump switching across Live, Source, and Reading views; built-in RaTeX math, native GPU Mermaid diagrams, 80+ language pure-Rust syntax highlighting, 2D tables, line bookmarks, pure-Rust PDF reader, and a local glossary vault.
   - title: CLI-First, Reviewable AI Collaboration
     details: 34 pica CLI commands and a version-locked Skill connect any terminal agent directly to your live workspace. Optimistic revision locking, inline-review by default, a unified status-bar Agent Center, and a bottom floating review dock with Hold for Original.
   - title: Bundled Offline Publishing & Deduplicated Backup
@@ -84,6 +84,6 @@ curl -fsSL https://isitlive.github.io/pica/install-macos.sh | bash</code></pre>
 
 - **Understand the design tradeoffs and visual restraint** → [Design Philosophy, Restraint & Motion](/en/philosophy)
 - **Install in minutes and learn core shortcuts** → [Install, Update & Quick Start](/en/getting-started)
-- **Explore daily writing and workspace workflows** → [Writing, Rich Blocks & Live Layout](/en/guide/writing) and [Workspaces, Comments & Status Bar](/en/guide/workspace)
+- **Explore daily writing and workspace workflows** → [Writing, Rich Blocks & Live Layout](/en/guide/writing) and [Workspaces, Quick Note & Status Bar](/en/guide/workspace)
 - **Connect Claude Code, Codex, or OpenClaw safely** → [AI Agent Control Plane & Review](/en/agents/)
 - **Inspect the 19-crate architecture, 5-layer guardrails & privacy** → [Architecture, 5-Layer Guardrails & Privacy](/en/architecture)

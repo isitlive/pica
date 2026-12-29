@@ -110,11 +110,7 @@ pub(super) fn poll_caret_blink_and_surface_sync(
 }
 
 pub(super) fn emit_export_terminal(
-    sub: &mut WindowSubsystems,
     deferred_toasts: &mut Vec<ToastItem>,
-    kind: TaskKind,
-    scope: TaskScope,
-    completion: Completion,
     toast: crate::ui_kit::RevealToast,
 ) {
     let action = toast.reveal_path.map(|path| {
@@ -124,21 +120,6 @@ pub(super) fn emit_export_terminal(
         }
         payload
     });
-    let tok = take_tracked_task(&mut sub.tracked_tasks, kind).unwrap_or_else(|| {
-        sub.tasks.begin_with_actor(
-            kind,
-            scope,
-            pica_workbench::tasks::TaskActor::Exporter,
-            toast.message.clone(),
-        )
-    });
-    sub.tasks.finish(
-        tok,
-        completion,
-        toast.message.clone(),
-        Vec::new(),
-        action.clone().into_iter().collect::<Vec<_>>(),
-    );
     deferred_toasts.push(ToastItem {
         severity: toast.kind,
         title: toast.message,
@@ -146,127 +127,6 @@ pub(super) fn emit_export_terminal(
         action,
         duration_secs: None,
     });
-}
-
-pub(super) fn sync_all_tracked_tasks(window: &mut crate::state::WindowState) {
-    use pica_workbench::tasks::TaskActor;
-
-    let feishu_only = window.sub.feishu.is_busy() && !window.sub.sync_panel.is_running();
-    let collect_progress = window.sub.workspace_stats.collect_progress().cloned();
-    let is_collect = collect_progress.is_some();
-    let media_active = window.sub.media_import.is_busy() || is_collect;
-    let media_progress = match collect_progress {
-        Some(pica_workspace::CollectProgress::Scanning {
-            done_notes,
-            total_notes,
-        }) => TaskProgress::Count {
-            label: "tasks.discover",
-            done: done_notes,
-            total: total_notes,
-        },
-        Some(pica_workspace::CollectProgress::Importing {
-            done_files,
-            total_files,
-            ..
-        }) => TaskProgress::Count {
-            label: "tasks.import_files",
-            done: done_files,
-            total: total_files,
-        },
-        Some(pica_workspace::CollectProgress::Rewriting {
-            done_notes,
-            total_notes,
-        }) => TaskProgress::Count {
-            label: "tasks.rename_references",
-            done: done_notes,
-            total: total_notes,
-        },
-        Some(_) | None => TaskProgress::Indeterminate,
-    };
-
-    let specs = [
-        (
-            TaskKind::Export,
-            TaskScope::Workspace,
-            TaskActor::Exporter,
-            window.sub.export_panel.is_running(),
-            "menu.export",
-            TaskProgress::Indeterminate,
-        ),
-        (
-            TaskKind::SiteExport,
-            TaskScope::Plugin(plugin_ids::SITE_PUBLISHING),
-            TaskActor::Exporter,
-            window.sub.site_export.is_active(),
-            "site_export.exporting",
-            TaskProgress::Indeterminate,
-        ),
-        (
-            TaskKind::Publish,
-            TaskScope::Plugin(plugin_ids::SITE_PUBLISHING),
-            TaskActor::Publisher,
-            window.sub.publish_wizard.is_busy(),
-            "site_publish.title",
-            TaskProgress::Indeterminate,
-        ),
-        (
-            TaskKind::Sync,
-            TaskScope::Workspace,
-            if feishu_only {
-                TaskActor::Feishu
-            } else {
-                TaskActor::Backup
-            },
-            window.sub.sync_panel.is_running() || window.sub.feishu.is_busy(),
-            if feishu_only {
-                "settings.plugin_feishu"
-            } else {
-                "sync.panel"
-            },
-            TaskProgress::Indeterminate,
-        ),
-        (
-            TaskKind::Check,
-            TaskScope::Workspace,
-            TaskActor::Core,
-            window.sub.problems.is_long_running_scan(),
-            "status.workspace_problems",
-            TaskProgress::Indeterminate,
-        ),
-        (
-            TaskKind::Search,
-            TaskScope::Workspace,
-            TaskActor::Core,
-            window.search_host.is_searching(),
-            "search.in_workspace",
-            TaskProgress::Indeterminate,
-        ),
-        (
-            TaskKind::Import,
-            TaskScope::Workspace,
-            TaskActor::Media,
-            media_active,
-            if is_collect {
-                "tasks.media_collect_title"
-            } else {
-                "menu.insert_image"
-            },
-            media_progress,
-        ),
-    ];
-
-    for (kind, scope, actor, active, title_key, progress) in specs {
-        sync_tracked_task(
-            &mut window.sub.tasks,
-            &mut window.sub.tracked_tasks,
-            kind,
-            scope,
-            actor,
-            active,
-            || crate::i18n::tr(title_key),
-            progress,
-        );
-    }
 }
 
 pub(super) fn poll_panels_exports_and_tasks(
@@ -301,38 +161,14 @@ pub(super) fn poll_panels_exports_and_tasks(
     changed |= export_poll.changed;
     for event in export_poll.events {
         let toast = ctx.window.sub.export_panel.toast_for(&event);
-        let completion = match &event {
-            ExportTerminalEvent::Succeeded { .. } => Completion::Succeeded,
-            ExportTerminalEvent::Cancelled => Completion::Cancelled,
-            ExportTerminalEvent::Failed { .. } => Completion::Failed,
-        };
-        emit_export_terminal(
-            &mut ctx.window.sub,
-            &mut deferred.toasts,
-            TaskKind::Export,
-            TaskScope::Workspace,
-            completion,
-            toast,
-        );
+        emit_export_terminal(&mut deferred.toasts, toast);
     }
 
     let site_poll = ctx.window.sub.site_export.poll();
     changed |= site_poll.changed;
     for event in site_poll.events {
         let toast = crate::site_export::terminal_toast(&event);
-        let completion = match &event {
-            SiteExportTerminalEvent::Succeeded { .. } => Completion::Succeeded,
-            SiteExportTerminalEvent::Cancelled => Completion::Cancelled,
-            SiteExportTerminalEvent::Failed { .. } => Completion::Failed,
-        };
-        emit_export_terminal(
-            &mut ctx.window.sub,
-            &mut deferred.toasts,
-            TaskKind::SiteExport,
-            TaskScope::Plugin(plugin_ids::SITE_PUBLISHING),
-            completion,
-            toast,
-        );
+        emit_export_terminal(&mut deferred.toasts, toast);
     }
 
     changed |= ctx.window.sub.comparison.poll();
@@ -344,8 +180,6 @@ pub(super) fn poll_panels_exports_and_tasks(
         .drain(ctx.workspace, &applied.feishu.cli_path);
     changed |= feishu_changed;
     deferred.feishu_actions.extend(feishu_actions);
-
-    sync_all_tracked_tasks(ctx.window);
 
     for pdf in ctx.window.sub.pdf_tabs.values_mut() {
         changed |= pdf.poll_tx(tx);

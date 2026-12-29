@@ -13,19 +13,17 @@ fn note() -> TestRuntime {
         .boot_strict((1200., 760.), false)
 }
 
-fn palette_command(rt: &mut TestRuntime, id: CommandId) {
-    rt.press(cmd_key('k'));
-    rt.settle();
-    assert!(rt.element(crate::commands::QUERY_KEY).focused);
-    rt.press_key(Key::Text(id.id().to_owned()));
-    rt.press_key(Key::Enter);
+fn run_command(rt: &mut TestRuntime, id: CommandId) {
+    rt.with_tx(|s, tx| {
+        crate::workbench_chrome::actions::run(s, crate::state::MAIN_WINDOW_KEY, id, tx);
+    });
     rt.settle();
 }
 
 #[test]
 fn quick_open_owns_navigation_and_returns_to_its_origin() {
     let mut rt = note();
-    palette_command(&mut rt, CommandId::FocusWriting);
+    run_command(&mut rt, CommandId::FocusWriting);
     rt.press(cmd_key('p'));
     assert!(rt.settle_until(3000, 10, |r| has_live_key(r, "quick-open-row-1")));
     for key in ['n', 'p'] {
@@ -48,14 +46,6 @@ fn quick_open_owns_navigation_and_returns_to_its_origin() {
             2
         );
     }
-    rt.press(cmd_key('k'));
-    rt.settle();
-    assert!(rt.main_win().palette.is_open());
-    assert!(!rt.main_win().sub.quick_open.is_open());
-    rt.press(cmd_key('p'));
-    rt.settle();
-    assert!(!rt.main_win().palette.is_open());
-    assert!(rt.main_win().sub.quick_open.is_open());
     rt.press_key(Key::Escape);
     rt.settle();
     assert!(rt.main_win().focus_writing);
@@ -64,10 +54,6 @@ fn quick_open_owns_navigation_and_returns_to_its_origin() {
     rt.settle();
     assert!(!rt.main_win().focus_writing);
     rt.press(cmd_key(','));
-    rt.settle();
-    rt.press(cmd_key('k'));
-    rt.settle();
-    rt.press_key(Key::Escape);
     rt.settle();
     assert!(rt.element("settings-search").focused);
 }
@@ -78,7 +64,7 @@ fn utility_tabs_and_reading_mode_never_edit_a_background_note() {
     let id = rt.active_doc();
     rt.state.insert_text("draft ");
     let before = rt.doc_text(id);
-    palette_command(&mut rt, CommandId::OpenFolders);
+    run_command(&mut rt, CommandId::OpenFolders);
     for cmd in [
         CommandId::Undo,
         CommandId::ToggleDraft,
@@ -97,10 +83,10 @@ fn utility_tabs_and_reading_mode_never_edit_a_background_note() {
         );
     });
     assert_eq!(rt.doc_text(id), before);
-    palette_command(&mut rt, CommandId::CloseTab);
+    run_command(&mut rt, CommandId::CloseTab);
     assert_eq!(rt.active_doc(), id);
     assert_eq!(rt.doc_text(id), before);
-    palette_command(&mut rt, CommandId::ReadingProjection);
+    run_command(&mut rt, CommandId::ReadingProjection);
     assert!(rt.element(EDITOR_KEY).focused);
     rt.press(cmd_key('f'));
     rt.settle();
@@ -116,16 +102,13 @@ fn utility_tabs_and_reading_mode_never_edit_a_background_note() {
     ] {
         assert_eq!(availability(&rt.state, cmd), Err(READ_ONLY_REASON));
     }
-    palette_command(&mut rt, CommandId::Find);
+    run_command(&mut rt, CommandId::Find);
     assert!(rt.has_key(crate::find::QUERY_KEY));
     assert!(!rt.has_key(crate::find::REPLACEMENT_KEY));
     rt.press_key(Key::Escape);
     rt.settle();
-    palette_command(&mut rt, CommandId::CloseTab);
+    run_command(&mut rt, CommandId::CloseTab);
     assert!(rt.has_key("unsaved-prompt-cancel"));
-    rt.press(cmd_key('k'));
-    rt.settle();
-    assert!(!rt.main_win().palette.is_open());
     rt.click_settle("unsaved-prompt-cancel");
     assert_eq!(rt.doc_text(id), before);
     assert_eq!(
@@ -135,42 +118,11 @@ fn utility_tabs_and_reading_mode_never_edit_a_background_note() {
 }
 
 #[test]
-fn comment_draft_follows_its_document_across_quick_open() {
-    let mut rt = note();
-    let first = rt.active_doc();
-    palette_command(&mut rt, CommandId::AddComment);
-    rt.press_key(Key::Text("Check source".into()));
-    rt.settle();
-    assert_eq!(
-        rt.main_win().sub.comments_panel.composer_body.text,
-        "Check source"
-    );
-    for (path, returning) in [("second.md", false), ("first.md", true)] {
-        rt.press(cmd_key('p'));
-        rt.settle();
-        rt.press_key(Key::Text(path.into()));
-        rt.press_key(Key::Enter);
-        assert!(rt.settle_until(5000, 10, |r| {
-            r.state
-                .active_doc_id(crate::state::MAIN_WINDOW_KEY)
-                .is_some_and(|id| (id == first) == returning)
-        }));
-        rt.settle();
-        let panel = &rt.main_win().sub.comments_panel;
-        assert_eq!(
-            panel.composer_body.text,
-            if returning { "Check source" } else { "" }
-        );
-        assert_eq!(panel.composer_anchor.is_some(), returning);
-    }
-}
-
-#[test]
 fn settings_search_can_be_reached_and_dismissed() {
     let mut rt = note();
     rt.press(cmd_key(','));
     rt.settle();
-    palette_command(&mut rt, CommandId::WorkspaceSearch);
+    run_command(&mut rt, CommandId::WorkspaceSearch);
     assert!(
         rt.element(crate::workspace_search::SEARCH_FIELD_KEY)
             .focused
@@ -184,7 +136,7 @@ fn settings_search_can_be_reached_and_dismissed() {
 #[test]
 fn empty_glossary_has_no_dead_filters_and_escape_returns_to_writing() {
     let mut rt = note();
-    palette_command(&mut rt, CommandId::OpenGlossaryBrowser);
+    run_command(&mut rt, CommandId::OpenGlossaryBrowser);
     assert!(rt.has_key("glossary-browser-empty"));
     assert!(!rt.has_key("glossary-browser-search"));
     rt.press_key(Key::Escape);
@@ -240,11 +192,7 @@ fn narrow_window_history_is_searchable_and_escape_returns_to_writing() {
         .open_markdown("note.md")
         .live()
         .boot((640., 480.), true);
-    rt.press(cmd_key('k'));
-    rt.settle();
-    rt.press_key(Key::Text("document.local_history".to_owned()));
-    rt.press_key(Key::Enter);
-    rt.settle();
+    run_command(&mut rt, CommandId::LocalHistory);
     assert!(rt.has_key("local-history-dialog"));
     rt.press_key(Key::Escape);
     rt.settle();
@@ -284,115 +232,16 @@ fn rebound_history_shortcut_opens_the_read_only_timeline_without_exposing_restor
 }
 
 #[test]
-fn comment_binding_preserves_the_selection_and_follows_rebind_and_disable() {
-    use pica_workbench::{actions::ADD_COMMENT_ID, keybindings::KeyChord};
-    let mut rt = note();
-    rt.select_range(2..7);
-    let mut event = cmd_key('m');
-    event.mods.shift = true;
-    let _label = rt
-        .state
-        .app
-        .keybindings
-        .borrow()
-        .label(ADD_COMMENT_ID)
-        .unwrap();
-    rt.settle();
-    assert!(rt.has_key("selection-comment"));
-    rt.press(event.clone());
-    rt.settle();
-    let panel = &rt.main_win().sub.comments_panel;
-    assert_eq!(
-        panel.composer_anchor.as_ref().unwrap().selector.exact,
-        "First"
-    );
-    assert!(rt.element("comments-composer-input").focused);
-    rt.click_settle("comments-composer-cancel");
-    let alt = if cfg!(target_os = "macos") {
-        "cmd-alt-y"
-    } else {
-        "ctrl-alt-y"
-    };
-    rt.state
-        .app
-        .keybindings
-        .borrow_mut()
-        .rebind(ADD_COMMENT_ID, KeyChord::parse(alt).unwrap(), false)
-        .unwrap();
-    rt.press(event);
-    rt.settle();
-    assert!(!rt.has_key("comments-composer-input"));
-    let mut replacement = cmd_key('y');
-    replacement.mods.alt = true;
-    rt.press(replacement.clone());
-    rt.settle();
-    assert!(rt.has_key("comments-composer-input"));
-    rt.click_settle("comments-composer-cancel");
-    rt.state
-        .app
-        .keybindings
-        .borrow_mut()
-        .unbind(ADD_COMMENT_ID)
-        .unwrap();
-    rt.press(replacement);
-    rt.settle();
-    assert!(!rt.has_key("comments-composer-input"));
-    assert_eq!(rt.active_text(), "# First");
-}
-
-#[test]
-fn switching_notes_never_shares_the_agent_instruction_or_an_old_excerpt() {
-    let mut rt = note();
-    let first = rt.active_doc();
-    rt.select_range(2..7);
-    rt.click_settle("selection-agent-prepare");
-    rt.press_key(Key::Text("For first only".into()));
-    rt.click_settle("agent-back");
-    rt.press_cmd('p');
-    rt.settle();
-    rt.press_key(Key::Text("second.md".into()));
-    rt.press_key(Key::Enter);
-    assert!(rt.settle_until(5000, 10, |r| {
-        r.state
-            .active_doc_id(crate::state::MAIN_WINDOW_KEY)
-            .is_some_and(|id| id != first)
-    }));
-    let second = rt.active_doc();
-    rt.select_range(2..8);
-    rt.click_settle("selection-agent-prepare");
-    assert_eq!(rt.main_win().agent_instructions[&second].text, "");
-    assert_eq!(
-        rt.main_win().agent_instructions[&first].text,
-        "For first only"
-    );
-    rt.press_key(Key::Text("For second".into()));
-    rt.click_settle("agent-copy");
-    let req = rt.take_copy_request().unwrap();
-    assert!(req.content().text().starts_with("For second\n\n"));
-    assert!(req.content().text().ends_with("\nSecond"));
-    assert_eq!(
-        rt.main_win().agent_instructions[&first].text,
-        "For first only"
-    );
-}
-
-#[test]
-fn overlay_routing_handles_quick_open_palette_cross_switches_and_escape() {
+fn overlay_routing_handles_quick_open_and_escape() {
     let mut rt = note();
     rt.press(cmd_key('p'));
     rt.settle();
     assert!(rt.main_win().sub.quick_open.is_open());
     assert!(rt.main_win().has_blocking_overlay());
 
-    // Cross-switch QuickOpen -> CommandPalette -> Esc back to BaseSurface.
-    rt.press(cmd_key('k'));
-    rt.settle();
-    assert!(rt.main_win().palette.is_open());
-    assert!(!rt.main_win().sub.quick_open.is_open());
-
     rt.press_key(Key::Escape);
     rt.settle();
-    assert!(!rt.main_win().palette.is_open());
+    assert!(!rt.main_win().sub.quick_open.is_open());
     assert!(!rt.main_win().has_blocking_overlay());
 }
 
@@ -540,134 +389,4 @@ fn unsaved_defaults_to_cancel_and_activates_only_the_focused_choice() {
         assert!(rt.main_win().sub.unsaved_prompt.is_none());
         assert_eq!(std::fs::read_to_string(&path).unwrap(), edited);
     }
-}
-
-#[test]
-fn unsent_comment_requires_explicit_discard_even_when_note_is_clean() {
-    let mut rt = note();
-    palette_command(&mut rt, CommandId::AddComment);
-    rt.press_key(Key::Text("Check source".into()));
-    rt.settle();
-    rt.press_cmd('w');
-    rt.settle();
-    assert!(rt.has_key("unsaved-prompt-cancel"));
-    assert_eq!(
-        rt.main_win().sub.unsaved_prompt.as_ref().unwrap().content,
-        crate::workbench_host::UnsavedContent::Comments
-    );
-    assert!(!rt.has_key("unsaved-prompt-save"));
-    rt.press_key(Key::Escape);
-    rt.settle();
-    assert_eq!(
-        rt.main_win().sub.comments_panel.composer_body.text,
-        "Check source"
-    );
-    assert!(
-        rt.element(crate::comments_panel::COMMENTS_COMPOSER_INPUT_KEY)
-            .focused
-    );
-    rt.press_cmd('w');
-    rt.settle();
-    rt.click_settle("unsaved-prompt-dont-save");
-    assert!(
-        rt.state
-            .active_doc_id(crate::state::MAIN_WINDOW_KEY)
-            .is_none()
-    );
-    assert_eq!(
-        std::fs::read_to_string(rt.root().join("first.md")).unwrap(),
-        "# First"
-    );
-    assert!(rt.main_win().sub.comments_panel.writing().is_none());
-}
-
-#[test]
-fn comment_survives_cancelling_a_subsequent_document_prompt() {
-    let mut rt = note();
-    rt.focus_editor();
-    rt.press_key(Key::Text("edited".into()));
-    rt.settle();
-    palette_command(&mut rt, CommandId::AddComment);
-    rt.press_key(Key::Text("unsent".into()));
-    rt.settle();
-    rt.press_cmd('w');
-    rt.settle();
-    assert!(!rt.has_key("unsaved-prompt-save"));
-    rt.click_settle("unsaved-prompt-dont-save");
-    assert!(rt.has_key("unsaved-prompt-save"));
-    assert!(rt.element("unsaved-prompt-cancel").focused);
-    rt.click_settle("unsaved-prompt-cancel");
-    assert_eq!(
-        rt.main_win().sub.comments_panel.composer_body.text,
-        "unsent"
-    );
-    assert!(rt.active_text().contains("edited"));
-}
-
-#[test]
-fn closing_only_one_view_keeps_the_comment_without_prompting() {
-    let mut rt = note();
-    rt.press_cmd('\\');
-    rt.settle();
-    assert_eq!(rt.main_win().sub.dock.columns(), 2);
-    palette_command(&mut rt, CommandId::AddComment);
-    rt.press_key(Key::Text("unsent".into()));
-    rt.settle();
-    rt.press_cmd('w');
-    rt.settle();
-    assert!(rt.main_win().sub.unsaved_prompt.is_none());
-    assert_eq!(
-        rt.main_win().sub.comments_panel.composer_body.text,
-        "unsent"
-    );
-    rt.press_cmd('w');
-    rt.settle();
-    assert!(rt.has_key("unsaved-prompt-cancel"));
-    assert_eq!(
-        rt.main_win().sub.unsaved_prompt.as_ref().unwrap().content,
-        crate::workbench_host::UnsavedContent::Comments
-    );
-}
-
-#[test]
-fn only_nonblank_replies_block_native_window_close() {
-    use crate::state::MAIN_WINDOW_KEY;
-    let mut rt = note();
-    palette_command(&mut rt, CommandId::AddComment);
-    rt.with_tx(|s, _| {
-        let panel = &mut s
-            .windows
-            .get_mut(MAIN_WINDOW_KEY)
-            .unwrap()
-            .sub
-            .comments_panel;
-        panel.start_reply("missing-thread".into());
-        panel.reply_body.text = "Keep this reply".to_owned();
-    });
-    rt.with_tx(|s, tx| {
-        assert_eq!(
-            crate::window::lifecycle::close_request(s, tx),
-            rune::CloseResponse::Defer
-        );
-    });
-    rt.settle();
-    assert!(!rt.has_key("unsaved-prompt-save"));
-    rt.click_settle("unsaved-prompt-cancel");
-    assert_eq!(
-        rt.main_win().sub.comments_panel.reply_body.text,
-        "Keep this reply"
-    );
-    rt.with_tx(|s, tx| {
-        s.windows
-            .get_mut(MAIN_WINDOW_KEY)
-            .unwrap()
-            .sub
-            .comments_panel
-            .reply_body
-            .text = "   ".to_owned();
-        assert_eq!(
-            crate::window::lifecycle::close_request(s, tx),
-            rune::CloseResponse::Close
-        );
-    });
 }

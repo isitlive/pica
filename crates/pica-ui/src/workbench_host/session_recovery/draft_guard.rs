@@ -1,8 +1,6 @@
 //! Save prompts for drafts that are not part of a Markdown buffer.
-use super::super::{
-    DocumentId, PaneTab, PendingDirtyAction, UnsavedContent, UnsavedPrompt, WorkbenchState,
-};
-use crate::state::{MAIN_WINDOW_KEY, WindowState};
+use super::super::{PendingDirtyAction, UnsavedContent, UnsavedPrompt, WorkbenchState};
+use crate::state::MAIN_WINDOW_KEY;
 use rune::Tx;
 
 pub(crate) fn mount_unsaved(
@@ -22,24 +20,7 @@ pub(crate) fn mount_unsaved(
     });
 }
 
-fn closes_tab(w: &WindowState, action: &PendingDirtyAction, tab: &PaneTab) -> bool {
-    use PendingDirtyAction as A;
-    let slot = match action {
-        A::CloseDocument(id) if tab == &PaneTab::Document(*id) => w.sub.dock.active_pane,
-        A::ClosePaneTab { slot, tab: closing } if tab == closing => *slot,
-        A::CloseManyTabs { slot, tabs } if tabs.contains(tab) => *slot,
-        A::ClosePane(slot) if w.sub.dock.panes.get(slot).is_some_and(|p| p.contains(tab)) => *slot,
-        _ => return false,
-    };
-    !w.sub
-        .dock
-        .panes
-        .iter()
-        .any(|(&other, pane)| other != slot && pane.contains(tab))
-}
-
-/// Closing one of several views keeps the window's composer. A session
-/// replacement loses every affected window's drafts, including inactive tabs.
+/// Guards unsaved Syntax Studio edits before session-wide navigation or exit.
 pub(crate) fn guard_drafts(
     state: &mut WorkbenchState,
     key: &str,
@@ -51,42 +32,29 @@ pub(crate) fn guard_drafts(
         action,
         A::CloseDocument(_) | A::ClosePaneTab { .. } | A::CloseManyTabs { .. } | A::ClosePane(_)
     );
-    let local_only = local_tabs || matches!(action, A::CloseWindow) && key != MAIN_WINDOW_KEY;
-    let mut documents: Vec<DocumentId> = vec![];
+    if local_tabs {
+        return false;
+    }
+    let local_only = matches!(action, A::CloseWindow) && key != MAIN_WINDOW_KEY;
     let mut studio = None;
     for (owner, w) in &state.windows {
         if local_only && owner != key {
             continue;
         }
-        if w.syntax_studio.is_dirty() && !local_tabs {
+        if w.syntax_studio.is_dirty() {
             studio = Some(owner.clone());
             break;
         }
-        let sub = &w.sub;
-        let active = sub.sidecar.active().map(|a| a.doc_id);
-        for &id in w.pane.tabs().tabs() {
-            if sub.comments_panel.has_draft_for(id, active)
-                && (!local_tabs || closes_tab(w, action, &PaneTab::Document(id)))
-                && !documents.contains(&id)
-            {
-                documents.push(id);
-            }
-        }
     }
-    let content = if let Some(owner) = studio {
-        documents.clear();
-        UnsavedContent::SyntaxStudio { owner }
-    } else if !documents.is_empty() {
-        UnsavedContent::Comments
-    } else {
+    let Some(owner) = studio else {
         return false;
     };
     mount_unsaved(
         state,
         key,
         UnsavedPrompt {
-            content,
-            documents,
+            content: UnsavedContent::SyntaxStudio { owner },
+            documents: Vec::new(),
             action: action.clone(),
         },
         tx,

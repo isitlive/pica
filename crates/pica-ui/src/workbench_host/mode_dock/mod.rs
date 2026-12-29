@@ -8,7 +8,7 @@ mod session_modes;
 
 pub(in crate::workbench_host) use self::dock_tabs::{
     DocumentClose, close_document_in_slot, close_split_pane_unchecked, close_tab_in_slot_unchecked,
-    is_document_last_pane_if_slot_closed, sync_tracked_task, take_tracked_task,
+    is_document_last_pane_if_slot_closed,
 };
 pub(crate) use self::dock_tabs::{
     activate_pane_digit, attach_document_in_slot, close_many_tabs_guarded, close_pane_tab_guarded,

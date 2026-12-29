@@ -342,19 +342,7 @@ impl WindowViewMut<'_> {
             return false;
         }
         self.ime_cancel();
-        let changed = self.edit(pica_editor::format::format_document);
-        if changed {
-            self.window
-                .sub
-                .toasts
-                .push_success(crate::i18n::tr("shell.formatted"), now, tx);
-        } else {
-            self.window
-                .sub
-                .toasts
-                .push_info(crate::i18n::tr("shell.format_unchanged"), now, tx);
-        }
-        changed
+        self.edit(pica_editor::format::format_document)
     }
 
     /// Toggles the frontmatter `draft` flag.

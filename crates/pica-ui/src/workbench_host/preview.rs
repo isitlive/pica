@@ -16,12 +16,6 @@ pub(super) fn has_work(state: &WorkbenchState, w: &WindowState, id: DocumentId) 
         || sub.autosave.is_conflicted(id)
         || sub.has_save_error(id)
         || sub.recovery.has_pending(id)
-        || sub
-            .comments_panel
-            .has_draft_for(id, sub.sidecar.active().map(|a| a.doc_id))
-        || w.agent_instructions
-            .get(&id)
-            .is_some_and(|t| !t.text.is_empty())
         || state.app.inline_review.has_pending_for(id)
 }
 

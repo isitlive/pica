@@ -1,39 +1,17 @@
-//! The Rune-native command palette over the existing workbench window state.
-//!
-//! The registry is closed: every stable ID maps to an existing [`WindowHost`]
-//! transition or to a [`CommandEffect`] the native shell performs (open a
-//! window, show find/search, run quit consent). The palette owns only its
-//! query, ranking and selection; document text, tabs, history and window
-//! opening stay in `pica-workbench` and the host.
+//! Closed command registry shared by menus, keybindings, and toolbar controls.
 
 use crate::feishu_panel::FeishuCommand;
-use crate::i18n::{tr, tr_fmt};
 use crate::state::{WindowHost, WorkbenchRead};
-use crate::theme::{WorkbenchTheme, focus_color};
-use crate::ui_kit::{SpotlightConfig, SpotlightDismiss, empty_state, spotlight_modal};
 use pica_editor::ProjectionPolicy;
 use pica_editor::commands::InlineFormat;
 use pica_workbench::actions as wb_actions;
 use pica_workbench::plugins::ids as plugin_ids;
-use pica_workspace::fuzzy_match;
-use rune::{
-    Color, Cx, El, InputMode, Key, KeyEvent, ScrollSpec, TextEdit, Tx, col, el, row, text,
-    text_input,
-};
-use std::rc::Rc;
+use rune::Tx;
 
 #[cfg(test)]
 #[path = "commands_tests.rs"]
 mod tests;
 
-/// Root overlay key of the palette.
-pub const PALETTE_KEY: &str = "command-palette";
-/// Key of the palette's search field.
-pub const QUERY_KEY: &str = "command-palette-query";
-/// Key of the scrolled command list.
-pub const LIST_KEY: &str = "command-palette-list";
-/// Key of the no-match guidance.
-pub const EMPTY_KEY: &str = "command-palette-empty";
 /// Why document commands are unavailable.
 pub const NO_DOCUMENT_REASON: &str = "Open a Markdown document first.";
 const PANE_WIDTH_REASON: &str = "Widen the window or close a pane to split again.";
@@ -130,10 +108,6 @@ pub enum CommandEffect {
     ZoomOut,
     /// Reset editor or PDF zoom.
     ZoomReset,
-    /// Restore keyboard focus to the originating surface after canceling an overlay (#542).
-    RestoreFocus,
-    /// Toggle the Notification Center popover.
-    ToggleNotifications,
     /// Open the Folder Browser view.
     OpenFolders,
     /// Open the Workspace Problems page.
@@ -188,10 +162,6 @@ pub enum CommandEffect {
     TogglePerfMonitor,
     /// Open the code-block language picker for the fenced code block at the caret.
     OpenCodeLanguagePicker,
-    /// Toggle the right-dock W3C Comments sidebar.
-    ToggleComments,
-    /// Anchor a new W3C sidecar comment to the current text selection.
-    AddComment,
     /// Toggle collapse/expand on the heading section enclosing the caret.
     ToggleSectionFold,
     /// Toggle a per-line reading bookmark on the current caret line.
@@ -213,22 +183,16 @@ const NO_RO: u8 = 1 << 4;
 #[derive(Clone, Copy, Debug)]
 struct CommandMeta {
     id: &'static str,
-    i18n_key: Option<&'static str>,
     flags: u8,
     plugin: Option<&'static str>,
     effect: Option<CommandEffect>,
 }
 
-/// Immutable registry metadata: identity, English title, searchable aliases
-/// (including CJK terms) and per-platform shortcut labels.
+/// Immutable registry metadata: identity and per-platform shortcut labels.
 #[derive(Clone, Copy, Debug)]
 pub struct CommandSpec {
     /// The registered identity.
     pub command: CommandId,
-    /// The visible English title.
-    pub title: &'static str,
-    /// Aliases searched beside the title.
-    pub keywords: &'static str,
     /// macOS shortcut label, empty when unbound.
     pub mac: &'static str,
     /// Linux/Windows shortcut label, empty when unbound.
@@ -290,7 +254,6 @@ macro_rules! registry {
         static COMMAND_META: [CommandMeta; COMMAND_COUNT] = [$(
             CommandMeta {
                 id: $id,
-                i18n_key: $i18n,
                 flags: $flags,
                 plugin: $plugin,
                 effect: $effect,
@@ -301,8 +264,6 @@ macro_rules! registry {
         pub static COMMANDS: [CommandSpec; COMMAND_COUNT] = [$(
             CommandSpec {
                 command: CommandId::$variant,
-                title: $title,
-                keywords: $keywords,
                 mac: $mac,
                 other: $other,
             }
@@ -337,7 +298,7 @@ registry![
     ToggleOutline: wb_actions::TOGGLE_OUTLINE_ID, "Toggle outline", "大纲 目录 标题 outline toc", ("⌥⌘O", "Ctrl+Alt+O"), Some("menu.toggle_outline"), NO_DOC, None, Some(CommandEffect::ToggleOutline);
     FocusWriting: "workbench.focus_writing", "Focus writing", "专注写作 沉浸 无打扰 focus zen writing", ("", ""), Some("menu.focus_writing"), WS_ONLY, None, Some(CommandEffect::FocusWriting);
     ShowLauncher: "workbench.show_launcher", "Open launcher", "启动台 切换工作区 launcher welcome switch workspace", ("", ""), Some("menu.show_launcher"), NO_WS | NO_DOC, None, Some(CommandEffect::ShowLauncher);
-    QuickNote: "workbench.quick_note", "Quick note", "随手记 收件箱 草稿 quick note inbox", ("", ""), Some("welcome.quick_note"), NO_WS | NO_DOC, None, Some(CommandEffect::QuickNote);
+    QuickNote: wb_actions::QUICK_NOTE_ID, "Quick note", "随手记 收件箱 草稿 quick note inbox", ("⇧⌘N", "Ctrl+Shift+N"), Some("welcome.quick_note"), NO_WS | NO_DOC, None, Some(CommandEffect::QuickNote);
     MoveToWorkspace: "file.move_to_workspace", "Move to workspace", "移动到工作区 迁入 move workspace", ("", ""), Some("shell.move_to_workspace"), NO_DOC, None, Some(CommandEffect::MoveToWorkspace);
     PromoteToWorkspace: "file.open_folder_as_workspace", "Open folder as workspace", "作为工作区打开 升级工作区 promote folder workspace", ("", ""), Some("shell.open_folder_as_workspace"), NO_DOC, None, Some(CommandEffect::PromoteToWorkspace);
     ToggleProjection: wb_actions::TOGGLE_PROJECTION_ID, "Toggle Live / Source", "切换视图 实时 源码 只读 projection mode view", ("⌘/", "Ctrl+/"), Some("menu.toggle_projection"), MD_ONLY, None, Some(CommandEffect::ToggleProjection);
@@ -353,14 +314,11 @@ registry![
     ZoomIn: "view.zoom_in", "Zoom in", "放大 zoom in", ("⌘+", "Ctrl++"), Some("menu.zoom_in"), NO_WS | NO_DOC, None, Some(CommandEffect::ZoomIn);
     ZoomOut: "view.zoom_out", "Zoom out", "缩小 zoom out", ("⌘-", "Ctrl+-"), Some("menu.zoom_out"), NO_WS | NO_DOC, None, Some(CommandEffect::ZoomOut);
     ZoomReset: "view.zoom_reset", "Actual size", "重置缩放 实际大小 zoom reset", ("⌘0", "Ctrl+0"), Some("menu.actual_size"), NO_WS | NO_DOC, None, Some(CommandEffect::ZoomReset);
-    ToggleComments: wb_actions::TOGGLE_COMMENTS_ID, "Toggle comments", "批注 评论 侧栏 comments sidebar", ("", ""), Some("menu.toggle_comments"), NO_DOC, None, Some(CommandEffect::ToggleComments);
-    AddComment: wb_actions::ADD_COMMENT_ID, "Add comment", "添加批注 新建批注 评论 add comment annotate", ("⇧⌘M", "Ctrl+Shift+M"), Some("menu.add_comment"), MD_ONLY, None, Some(CommandEffect::AddComment);
     ToggleSectionFold: wb_actions::TOGGLE_SECTION_FOLD_ID, "Toggle section fold", "折叠小节 展开小节 收起 toggle section fold collapse expand", ("⌥⌘/", "Ctrl+Alt+/"), Some("menu.toggle_section_fold"), MD_ONLY, None, Some(CommandEffect::ToggleSectionFold);
     ToggleBookmark: wb_actions::TOGGLE_BOOKMARK_ID, "Toggle line bookmark", "书签 插入书签 移除书签 toggle line bookmark", ("⌘F2", "Ctrl+F2"), Some("menu.toggle_bookmark"), 0, None, Some(CommandEffect::ToggleBookmark);
     NextBookmark: wb_actions::NEXT_BOOKMARK_ID, "Next bookmark", "下一个书签 跳回书签 next bookmark jump back", ("⌥F2", "Alt+F2"), Some("menu.next_bookmark"), 0, None, Some(CommandEffect::NextBookmark);
     PrevBookmark: wb_actions::PREV_BOOKMARK_ID, "Previous bookmark", "上一个书签 previous bookmark", ("⌥⇧F2", "Alt+Shift+F2"), Some("menu.prev_bookmark"), 0, None, Some(CommandEffect::PrevBookmark);
     ListBookmarks: wb_actions::LIST_BOOKMARKS_ID, "Bookmarks", "书签列表 查看书签 list bookmarks", ("⌥⌘B", "Ctrl+Alt+B"), Some("menu.list_bookmarks"), 0, None, Some(CommandEffect::ListBookmarks);
-    ToggleNotifications: "workbench.notifications", "Notifications", "通知中心 notifications", ("⇧⌘N", "Ctrl+Shift+N"), Some("menu.view_notifications"), NO_DOC, None, Some(CommandEffect::ToggleNotifications);
     OpenFolders: "workbench.folders", "Browse folders", "目录画廊 browse gallery", ("", ""), Some("activity.folders"), WS_ONLY | NO_DOC, None, Some(CommandEffect::OpenFolders);
     OpenProblems: "workbench.problems", "Problems", "问题 诊断 lints problems", ("", ""), Some("problems.title"), WS_ONLY | NO_DOC, None, Some(CommandEffect::OpenProblems);
     OpenGlossaryBrowser: "workbench.glossary", "Glossary vault", "词库 术语 名词解释 glossary terms vocabulary", ("", ""), Some("glossary_browser.title"), WS_ONLY | NO_DOC, None, Some(CommandEffect::OpenGlossaryBrowser);
@@ -442,28 +400,6 @@ impl CommandSpec {
         bindings
             .label(id)
             .unwrap_or_else(|| self.shortcut().unwrap_or_default().to_owned())
-    }
-
-    /// Localized visible title for the active UI language.
-    #[must_use]
-    pub fn display_title(&self) -> String {
-        if let Some(action) = wb_actions::action_by_id(self.command.id()) {
-            return action.title();
-        }
-        self.command
-            .meta()
-            .i18n_key
-            .map_or_else(|| self.title.to_owned(), tr)
-    }
-
-    fn haystack(&self) -> String {
-        format!(
-            "{} {} {} {}",
-            self.title,
-            self.display_title(),
-            self.keywords,
-            self.command.id()
-        )
     }
 }
 
@@ -570,6 +506,7 @@ pub fn availability(state: &impl WorkbenchRead, command: CommandId) -> Result<()
 fn ignore<T>(_: T) {}
 
 /// Runs one command in the emitting Rune window.
+#[cfg(test)]
 pub fn execute<S: WindowHost>(
     state: &mut S,
     tx: &mut Tx,
@@ -648,367 +585,4 @@ pub(crate) fn execute_in<S: WindowHost>(
             None
         })
         .flatten()
-}
-
-// ── palette.rs ─────────────────────────────────────────────────────────────────
-
-/// A stable element key for one command row.
-pub fn row_key(command: CommandId) -> String {
-    format!("command-palette-row-{}", command.id())
-}
-
-/// The palette's query, filtered rows and keyboard selection.
-#[derive(Default)]
-pub struct Palette {
-    open: bool,
-    pub(crate) query: TextEdit,
-    visible: Vec<usize>,
-    selected: usize,
-}
-
-impl Palette {
-    /// Opens the palette with an empty query and the full registry.
-    pub fn open(&mut self) {
-        self.open = true;
-        self.query = TextEdit::default();
-        self.refilter();
-    }
-
-    /// Closes the palette without executing anything.
-    pub fn close(&mut self) {
-        self.open = false;
-    }
-
-    /// Whether the host should mount [`view`].
-    pub fn is_open(&self) -> bool {
-        self.open
-    }
-
-    /// The native short-text model for the query; never document text.
-    pub fn query_edit(&mut self) -> &mut TextEdit {
-        &mut self.query
-    }
-
-    /// Rank empty, exact ID and fuzzy searches, preserving registry order for ties.
-    pub fn refilter(&mut self) {
-        self.selected = 0;
-        let query = self.query.text.trim();
-        if query.is_empty() {
-            self.visible = (0..COMMANDS.len()).collect();
-        } else if let Some(command) = CommandId::from_id(query) {
-            self.visible = vec![command.index()];
-        } else {
-            let mut ranked = (0..COMMANDS.len())
-                .filter_map(|index| {
-                    fuzzy_match(query, &COMMANDS[index].haystack())
-                        .map(|matched| (matched.score, index))
-                })
-                .collect::<Vec<_>>();
-            ranked.sort_by(|left, right| right.0.cmp(&left.0).then(left.1.cmp(&right.1)));
-            self.visible = ranked.into_iter().map(|(_, index)| index).collect();
-        }
-    }
-
-    pub(crate) fn prioritize(&mut self, enabled: impl Fn(CommandId) -> bool) {
-        self.visible.sort_by_key(|&i| !enabled(COMMANDS[i].command));
-    }
-
-    /// Matching commands in rank order.
-    pub fn matches(&self) -> impl Iterator<Item = &'static CommandSpec> + '_ {
-        self.visible.iter().map(|&index| &COMMANDS[index])
-    }
-
-    /// The highlighted command, if any row matches.
-    pub fn selected_id(&self) -> Option<CommandId> {
-        self.visible
-            .get(self.selected)
-            .map(|&index| COMMANDS[index].command)
-    }
-
-    /// Moves the highlight, wrapping at either end.
-    pub fn step(&mut self, down: bool) {
-        let len = self.visible.len();
-        self.selected = if len == 0 {
-            0
-        } else if down {
-            (self.selected + 1) % len
-        } else {
-            (self.selected + len - 1) % len
-        };
-    }
-}
-
-type Lens<S> = Rc<dyn for<'a> Fn(&'a mut S) -> &'a mut Palette>;
-type Sink<S> = Rc<dyn Fn(&mut S, CommandEffect, &mut Tx)>;
-
-fn run<S: WindowHost>(
-    state: &mut S,
-    tx: &mut Tx,
-    command: CommandId,
-    lens: &Lens<S>,
-    sink: &Sink<S>,
-) {
-    let key = S::event_key(tx).to_owned();
-    let enabled = state
-        .view(Some(key.as_str()))
-        .is_some_and(|view| availability(&view, command).is_ok());
-    if !enabled {
-        return;
-    }
-    lens(state).close();
-    if let Some(effect) = execute(state, tx, command) {
-        sink(state, effect, tx);
-    } else if state
-        .route(key.as_str(), |v| {
-            crate::window::shortcuts::restore_surface_focus(v.window, tx);
-        })
-        .is_none()
-    {
-        tx.focus(crate::view::EDITOR_KEY, false);
-    }
-}
-
-/// Builds the modal palette over the current window.
-pub fn view<S: WindowHost>(
-    state: &impl WorkbenchRead,
-    palette: &Palette,
-    cx: &mut Cx<S>,
-    lens: impl for<'a> Fn(&'a mut S) -> &'a mut Palette + 'static,
-    on_effect: impl Fn(&mut S, CommandEffect, &mut Tx) + 'static,
-) -> El {
-    let theme = crate::settings_host::applied_theme(state, cx.system_dark());
-    let lens: Lens<S> = Rc::new(lens);
-    let sink: Sink<S> = Rc::new(on_effect);
-    let matches = palette.matches().collect::<Vec<_>>();
-
-    let field = text_input(&palette.query, theme.ui)
-        .key(QUERY_KEY)
-        .role("textbox")
-        .label(tr("command_palette.search_placeholder"))
-        .help(tr("command_palette.no_match_hint"))
-        .placeholder(tr("command_palette.search_placeholder"), theme.muted)
-        .single_line()
-        .input_mode(InputMode::Search)
-        .color(theme.ink)
-        .caret(theme.accent, theme.selection)
-        .autofocus()
-        .w_full()
-        .px(12.0)
-        .py(8.0)
-        .fill(theme.paper)
-        .radius(6.0)
-        .focus_ring(1.5, 1.0, focus_color(theme))
-        .on_edit({
-            let lens = Rc::clone(&lens);
-            move |host| lens(host).query_edit()
-        })
-        .on_input_change({
-            let lens = Rc::clone(&lens);
-            move |host, tx| {
-                let key = S::event_key(tx).to_owned();
-                let mut palette = std::mem::take(lens(host));
-                palette.refilter();
-                if let Some(view) = host.view(Some(&key)) {
-                    palette.prioritize(|cmd| availability(&view, cmd).is_ok());
-                }
-                *lens(host) = palette;
-                tx.scroll_to_instant(LIST_KEY, 0., 0.);
-            }
-        })
-        .on_submit({
-            let lens = Rc::clone(&lens);
-            let sink = Rc::clone(&sink);
-            move |host, tx| {
-                if let Some(command) = lens(host).selected_id() {
-                    run(host, tx, command, &lens, &sink);
-                }
-            }
-        });
-
-    let mut list = col()
-        .key(LIST_KEY)
-        .role("listbox")
-        .label(tr("shell.commands_btn"))
-        .w_full()
-        .max_h(320.0)
-        .pr(12.0)
-        .gap(2.0)
-        .scroll(ScrollSpec::default())
-        .scroll_anchor();
-    if matches.is_empty() {
-        list = list.child(no_matches(palette.query.text.trim(), theme));
-    } else {
-        for (index, spec) in matches.into_iter().enumerate() {
-            list = list.child(command_row::<S>(
-                state,
-                spec,
-                palette.selected == index,
-                theme,
-                Rc::clone(&lens),
-                Rc::clone(&sink),
-            ));
-        }
-    }
-
-    let kit = theme.kit();
-    let scrolled_list = rune_kit::scroll_bar(&kit, "commands-list-area", LIST_KEY, list)
-        .w_full()
-        .max_h(320.0);
-
-    let header = row()
-        .w_full()
-        .items_center()
-        .justify_between()
-        .px(4.0)
-        .child(
-            text(tr("shell.commands_btn"))
-                .font(theme.detail)
-                .color(theme.muted),
-        )
-        .child(
-            text(tr_fmt!(
-                "command_palette.count_of",
-                visible => palette.visible.len(),
-                total => COMMANDS.len()
-            ))
-            .key("command-palette-count")
-            .font(theme.detail)
-            .color(theme.muted),
-        );
-
-    spotlight_modal(
-        SpotlightConfig {
-            overlay_key: PALETTE_KEY,
-            panel_key: "command-palette-panel",
-            a11y_label: tr("command_palette.title"),
-            max_w: 560.0,
-            max_h: Some(460.0),
-            top_inset: None,
-            pad: 10.0,
-            gap: 8.0,
-            radius: 10.0,
-            initial_scale: 0.96,
-        },
-        theme,
-        Some(header),
-        field,
-        true,
-        scrolled_list,
-        SpotlightDismiss::BackdropTx(Box::new({
-            let lens = Rc::clone(&lens);
-            let sink = Rc::clone(&sink);
-            move |host: &mut S, tx: &mut Tx| {
-                lens(host).close();
-                sink(host, CommandEffect::RestoreFocus, tx);
-            }
-        })),
-        move |host: &mut S, event: &KeyEvent, tx: &mut Tx| match &event.key {
-            Key::Up | Key::Down => {
-                let command = {
-                    let palette = lens(host);
-                    palette.step(event.key == Key::Down);
-                    palette.selected_id()
-                };
-                if let Some(command) = command {
-                    tx.scroll_into_view(row_key(command));
-                }
-                true
-            }
-            Key::Escape if !tx.key_repeat() => {
-                lens(host).close();
-                sink(host, CommandEffect::RestoreFocus, tx);
-                true
-            }
-            _ => false,
-        },
-    )
-}
-
-pub(crate) fn localized_reason(reason: &'static str) -> String {
-    match reason {
-        PANE_WIDTH_REASON => tr("shell.split_too_narrow"),
-        PANE_LIMIT_REASON => tr("shell.pane_limit"),
-        SINGLE_PANE_REASON => tr("command_palette.single_pane"),
-        NO_CLOSED_TABS_REASON => tr("command_palette.no_closed_tabs"),
-        NO_DOCUMENT_REASON => tr("command_palette.reason_no_doc"),
-        NOTHING_TO_UNDO_REASON => tr("command_palette.reason_nothing_undo"),
-        NOTHING_TO_REDO_REASON => tr("command_palette.reason_nothing_redo"),
-        PLUGIN_DISABLED_REASON => tr("command_palette.reason_plugin_disabled"),
-        NO_WORKSPACE_REASON => tr("command_palette.reason_no_workspace"),
-        WORKSPACE_ONLY_REASON => tr("command_palette.reason_workspace_only"),
-        MARKDOWN_ONLY_REASON => tr("command_palette.reason_markdown_only"),
-        READ_ONLY_REASON => tr("command_palette.reason_read_only"),
-        other => other.to_owned(),
-    }
-}
-
-fn command_row<S: WindowHost>(
-    state: &impl WorkbenchRead,
-    spec: &'static CommandSpec,
-    selected: bool,
-    theme: WorkbenchTheme,
-    lens: Lens<S>,
-    sink: Sink<S>,
-) -> El {
-    let command = spec.command;
-    let title = spec.display_title();
-    let reason = availability(state, command).err().map(localized_reason);
-    let enabled = reason.is_none();
-    let label = reason
-        .as_ref()
-        .map_or_else(|| title.clone(), |reason| format!("{title} · {reason}"));
-    let trailing =
-        reason.unwrap_or_else(|| spec.shortcut_label(&state.window().settings_panel.keybindings()));
-    row()
-        .key(row_key(command))
-        .role("option")
-        .label(label)
-        .checked(selected)
-        .focusable(enabled)
-        .disabled(!enabled)
-        .cursor(if enabled {
-            rune::Cursor::Pointer
-        } else {
-            rune::Cursor::NotAllowed
-        })
-        .w_full()
-        .min_h(34.0)
-        .px(10.0)
-        .gap(12.0)
-        .items_center()
-        .radius(5.0)
-        .fill(if selected {
-            theme.active_tab
-        } else {
-            Color::TRANSPARENT
-        })
-        .hover(theme.hover)
-        .press(theme.hover)
-        .focus_ring(1.5, 1.0, focus_color(theme))
-        .on_press(move |host: &mut S, tx: &mut Tx| run(host, tx, command, &lens, &sink))
-        .child(
-            text(title)
-                .font(theme.ui)
-                .color(if enabled { theme.ink } else { theme.muted })
-                .truncate()
-                .a11y_hidden(),
-        )
-        .child(el().grow(1.0).min_w(0.0))
-        .child(
-            text(trailing)
-                .font(theme.detail)
-                .color(if enabled {
-                    theme.muted
-                } else {
-                    theme.muted.alpha(0.72)
-                })
-                .truncate()
-                .a11y_hidden(),
-        )
-}
-
-fn no_matches(query: &str, theme: WorkbenchTheme) -> El {
-    let heading = tr_fmt!("command_palette.no_match_for", query => query);
-    let hint = tr("command_palette.no_match_hint");
-    empty_state(EMPTY_KEY, heading, Some(hint), theme)
 }

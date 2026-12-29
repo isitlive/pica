@@ -13,7 +13,7 @@ pica daemon stop --json
 
 ### 2. Status, Open & Event Stream (`pica status`, `pica open`, `pica watch`)
 ```bash
-# Check live Desktop + background daemon status
+# Check live Desktop + background daemon status (includes session `runtime_errors` summary)
 pica status --json
 
 # Open a folder or file in Pica Desktop without stealing terminal focus (auto-launches if offline)
@@ -153,28 +153,27 @@ pica doc rename notes/old.md notes/new.md --dry-run --workspace . --json
 pica doc move notes/old.md notes/new.md --dry-run --workspace . --json
 ```
 
-### 5b. Zero-Intrusion Review Comments (`pica comment`)
-Review and discuss Markdown notes via W3C `TextQuoteSelector` comment threads stored per-device under `.pica-comments/<device-id>/<doc-hash>.json` (strictly **zero `.md` byte mutation**; refused on standalone single files outside a folder workspace). All mutating subcommands support `--dry-run --json` with zero disk writes and auto-populate agent attribution via `--client` or env fingerprints (`CLAUDECODE`, `CODEX_SANDBOX`, `CURSOR_TRACE_ID`, `GEMINI_CLI`, `OPENCODE`, `AIDER_MODEL`):
+### 5b. Global Quick Note Inbox Triage (`pica inbox`)
+List, read, create, move, or merge standalone Quick Notes in the user's global Inbox (`Documents/Pica/Inbox` by default, overrideable with `--inbox-dir` or `--config-dir`). Both `move` and `merge` relocate referenced local media assets cleanly alongside the note, support `--dry-run --json` with zero disk writes, and remove the source Inbox file after commit unless `--keep-source` is passed:
 
 ```bash
-# List threads with live relocated anchors (`exact` / `fuzzy` / `orphaned` + byte & line ranges)
-pica comment list notes/guide.md --status open --workspace . --json
+# List Quick Notes in the global Inbox (optionally skip empty notes or cap results)
+pica inbox list --json
+pica inbox list --non-empty --limit 20 --json
 
-# Add a comment thread (auto-extracts 32-char prefix/suffix context when quote matches)
-pica comment add notes/guide.md \
-  --exact "lossless CST" \
-  --body "Clarify how incremental reparsing preserves whitespace." \
-  --dry-run --workspace . --json
-pica comment add notes/guide.md \
-  --exact "lossless CST" \
-  --body "Clarify how incremental reparsing preserves whitespace." \
-  --workspace . --json
+# Read one Inbox note with its referenced media paths
+pica inbox read 2026-12-30-0915.md --json
 
-# Reply, resolve, reopen, or tombstone-delete a thread (all support --dry-run --json)
-pica comment reply notes/guide.md --thread cmt-... --body "Added a diagram in section 2." --workspace . --json
-pica comment resolve notes/guide.md --thread cmt-... --workspace . --json
-pica comment reopen notes/guide.md --thread cmt-... --workspace . --json
-pica comment delete notes/guide.md --thread cmt-... --workspace . --json
+# Create a new timestamped Quick Note in Inbox
+pica inbox new --title "Meeting Ideas" --body "Draft thoughts..." --json
+
+# Move an Inbox note (plus referenced media) into a target workspace directory
+pica inbox move 2026-12-30-0915.md --workspace . --dir notes --name ideas.md --dry-run --json
+pica inbox move 2026-12-30-0915.md --workspace . --dir notes --name ideas.md --json
+
+# Merge an Inbox note into an existing workspace note (append or insert under a heading)
+pica inbox merge 2026-12-30-0915.md --workspace . --target notes/log.md --heading "Inbox Notes" --separator "---" --dry-run --json
+pica inbox merge 2026-12-30-0915.md --workspace . --target notes/log.md --heading "Inbox Notes" --json
 ```
 
 ### 6. Live Desktop UI, Styles, Inline Review & Proposals (`pica ui`, `pica style`, `pica proposal`, `pica call`)
@@ -246,8 +245,8 @@ pica plugins disable backup_sync --dry-run --json
 pica check --workspace . --format json
 pica format --workspace . --dry-run --json notes/guide.md
 pica format --workspace . --write --json notes/guide.md
-pica clean --workspace . --dry-run --json                # prunes empty folders + orphaned `.pica-meta/` & `.pica-comments/`
-pica clean --sidecars --workspace . --dry-run --json     # clean only orphaned sidecar records for deleted notes
+pica clean --workspace . --dry-run --json                # prunes empty folders + orphaned `.pica-meta/`
+pica clean --sidecars --workspace . --dry-run --json     # clean only orphaned `.pica-meta/` records for deleted notes
 pica export notes/guide.md --to markdown --portable --assets-dir media --glossary-mode footnotes -o out/guide --dry-run --json
 pica export notes/guide.md --to pdf -o out/guide.pdf --dry-run --json
 pica export --workspace . --all --to markdown --portable --shared-assets-dir assets --exclude-drafts --incremental --output-dir ../kb-out --dry-run --json

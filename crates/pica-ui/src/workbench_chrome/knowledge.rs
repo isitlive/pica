@@ -95,7 +95,7 @@ mod navigation_tests;
 #[cfg(test)]
 mod tests {
     use crate::state::WorkbenchRead;
-    use crate::test_support::{TestWorkbench, cmd_key};
+    use crate::test_support::{TestWorkbench, cmd_shift_key};
     use rune::Key;
     #[test]
     fn compare_search_hit_and_return_to_the_original_note() {
@@ -108,9 +108,7 @@ mod tests {
                 .open_markdown("lecture.md")
                 .boot_strict((width, 740.), true);
             let origin = rt.active_doc();
-            rt.press(cmd_key('k'));
-            rt.press_key(Key::Text("workspace".to_owned()));
-            rt.press_key(Key::Enter);
+            rt.press(cmd_shift_key('f'));
             rt.settle();
             rt.key(Key::Text("Explore".to_owned()).into());
             assert!(rt.settle_until(3000, 2, |r| r.find("knowledge-compare").is_some()));
@@ -151,9 +149,7 @@ mod tests {
             .boot_strict((1400., 800.), false);
         rt.place_caret(6);
         let source = rt.active_doc();
-        rt.press(cmd_key('k'));
-        rt.press_key(Key::Text("workspace".to_owned()));
-        rt.press_key(Key::Enter);
+        rt.press(cmd_shift_key('f'));
         rt.settle();
         rt.key(Key::Text("tide".to_owned()).into());
         assert!(rt.settle_until(3000, 2, |r| r.find("knowledge-compare").is_some()));

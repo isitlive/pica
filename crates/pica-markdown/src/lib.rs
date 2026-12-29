@@ -50,12 +50,11 @@ pub use custom_syntax::{
 };
 pub use debug::debug_tree;
 pub use diagnostics::{
-    AestheticsOptions, CodeAction, CodeActionKind, CustomLintRule, CustomLintScope, Diagnostic,
-    DiagnosticCacheStats, DiagnosticCode, DiagnosticSet, DiagnosticSeverity, LINT_CONFIG_VERSION,
-    LintConfig, LintConfigError, LintFixError, LintLevel, LintOptions, LintRules,
-    MAX_CONSECUTIVE_BLANK_LINES, MAX_CUSTOM_LINT_RULES, MIN_CONSECUTIVE_BLANK_LINES, diagnostics,
-    diagnostics_with_lints, diagnostics_with_lints_cancellable, preferred_diagnostic_edits,
-    preferred_lint_edits,
+    CodeAction, CodeActionKind, CustomLintRule, CustomLintScope, Diagnostic, DiagnosticCacheStats,
+    DiagnosticCode, DiagnosticSet, DiagnosticSeverity, LINT_CONFIG_VERSION, LintConfig,
+    LintConfigError, LintFixError, LintLevel, LintOptions, LintRules, MAX_CONSECUTIVE_BLANK_LINES,
+    MAX_CUSTOM_LINT_RULES, MIN_CONSECUTIVE_BLANK_LINES, diagnostics, diagnostics_with_lints,
+    diagnostics_with_lints_cancellable, preferred_diagnostic_edits, preferred_lint_edits,
 };
 pub use dialect::DialectFlags;
 pub use glossary::{

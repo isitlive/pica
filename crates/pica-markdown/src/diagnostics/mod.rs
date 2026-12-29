@@ -10,11 +10,11 @@
 //! Every code has its own analyser working on one block or one document
 //! fact list, so a per-block cache can be added without touching them.
 
-mod aesthetics;
 mod agent_doc_rules;
 mod agent_rules;
 mod cache;
 mod config;
+mod custom_rules;
 mod duplicates;
 mod facts;
 mod html;
@@ -36,9 +36,9 @@ use crate::tree::SyntaxTree;
 pub(crate) use cache::DiagnosticCache;
 pub use cache::DiagnosticCacheStats;
 pub use config::{
-    AestheticsOptions, CustomLintRule, CustomLintScope, LINT_CONFIG_VERSION, LintConfig,
-    LintConfigError, LintLevel, LintOptions, LintRules, MAX_CONSECUTIVE_BLANK_LINES,
-    MAX_CUSTOM_LINT_RULES, MIN_CONSECUTIVE_BLANK_LINES,
+    CustomLintRule, CustomLintScope, LINT_CONFIG_VERSION, LintConfig, LintConfigError, LintLevel,
+    LintOptions, LintRules, MAX_CONSECUTIVE_BLANK_LINES, MAX_CUSTOM_LINT_RULES,
+    MIN_CONSECUTIVE_BLANK_LINES,
 };
 pub use lint::{LintFixError, preferred_diagnostic_edits, preferred_lint_edits};
 
@@ -113,9 +113,6 @@ pub enum DiagnosticCode {
     /// More consecutive blank lines than the configured maximum.
     #[serde(rename = "VML003")]
     Vml003,
-    /// Visual-contrast / over-emphasis density exceeds configured aesthetic limits.
-    #[serde(rename = "VML004")]
-    Vml004,
     /// User-defined workspace regex rule from `.pica-lint.toml` (`[[custom_rules]]`).
     #[serde(rename = "VML005")]
     Vml005,
@@ -151,7 +148,6 @@ impl DiagnosticCode {
             Self::Vml001 => "VML001",
             Self::Vml002 => "VML002",
             Self::Vml003 => "VML003",
-            Self::Vml004 => "VML004",
             Self::Vml005 => "VML005",
             Self::Plugin => "PLUGIN",
         }
@@ -163,7 +159,7 @@ impl DiagnosticCode {
     pub const fn is_lint(self) -> bool {
         matches!(
             self,
-            Self::Vml001 | Self::Vml002 | Self::Vml003 | Self::Vml004 | Self::Vml005
+            Self::Vml001 | Self::Vml002 | Self::Vml003 | Self::Vml005
         )
     }
 

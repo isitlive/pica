@@ -38,10 +38,8 @@ pub(crate) enum ActiveModalLayer {
     FilesDialog,
     SyntaxStudioGuard,
     RichBlockEditor,
-    AgentDraft,
     ExportDrawer,
     QuickOpen,
-    CommandPalette,
 }
 
 /// Priority-ordered anchored floating popover / menu layers.
@@ -59,7 +57,6 @@ pub(crate) enum ActivePopoverLayer {
     Spell,
     QuickFix,
     SlashMenu,
-    ActivityCenter,
     AgentCenter,
     StatsPopover,
     ProjectionMenu,
@@ -140,9 +137,6 @@ impl WindowState {
     pub(crate) fn dismiss_competing_transient_modals(&mut self, keep: Option<ActiveModalLayer>) {
         self.dismiss_all_popovers();
 
-        if keep != Some(ActiveModalLayer::CommandPalette) {
-            self.palette.close();
-        }
         if keep != Some(ActiveModalLayer::QuickOpen) {
             self.sub.quick_open.close();
         }
@@ -172,9 +166,6 @@ impl WindowState {
         }
         if keep != Some(ActiveModalLayer::RichBlockEditor) {
             self.sub.rich_editor.cancel();
-        }
-        if keep != Some(ActiveModalLayer::AgentDraft) {
-            self.agent_draft = None;
         }
     }
 }

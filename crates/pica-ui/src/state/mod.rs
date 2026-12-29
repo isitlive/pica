@@ -38,7 +38,6 @@ pub use self::types::{CaretAffinity, WorkbenchError};
 #[allow(unused_imports)]
 use {
     self::types::Composition,
-    crate::commands::Palette,
     crate::find::{FindPanel, FindStep},
     crate::search_host::SearchHost,
     crate::workspace_search::OpenRequest,

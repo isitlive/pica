@@ -1,5 +1,5 @@
-//! Scanner and cleaner for orphaned `.pica-meta/` and `.pica-comments/`
-//! sidecar entries whose target `.md` documents no longer exist.
+//! Scanner and cleaner for orphaned `.pica-meta/` sidecar entries whose
+//! target `.md` documents no longer exist.
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
@@ -8,29 +8,24 @@ use serde::{Deserialize, Serialize};
 
 use crate::error::WorkspaceError;
 use crate::sandbox;
-use crate::sidecar::comments::DocumentCommentsFile;
+use crate::sidecar::SIDECAR_META_DIR;
 use crate::sidecar::hlc::write_sidecar_atomic;
 use crate::sidecar::presentation::MetaShardFile;
-use crate::sidecar::{SIDECAR_COMMENTS_DIR, SIDECAR_META_DIR};
 
 /// Read-only preview returned by [`scan_orphaned_sidecars`] before mutating disk.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct OrphanedSidecarPlan {
     /// Sorted workspace-relative paths of deleted documents still referenced in `.pica-meta/`.
     pub orphaned_meta_docs: Vec<String>,
-    /// Sorted workspace-relative paths of deleted documents still referenced in `.pica-comments/`.
-    pub orphaned_comment_docs: Vec<String>,
     /// Count of per-device `.pica-meta` document entries that would be removed.
     pub orphaned_meta_entries: usize,
-    /// Count of per-device `.pica-comments` JSON files that would be removed.
-    pub orphaned_comment_files: usize,
 }
 
 impl OrphanedSidecarPlan {
-    /// True when no orphaned sidecar metadata or comment files were found.
+    /// True when no orphaned sidecar metadata entries were found.
     #[must_use]
     pub fn is_empty(&self) -> bool {
-        self.orphaned_meta_entries == 0 && self.orphaned_comment_files == 0
+        self.orphaned_meta_entries == 0
     }
 }
 
@@ -41,20 +36,16 @@ pub struct OrphanedSidecarReport {
     pub dry_run: bool,
     /// Sorted workspace-relative paths of deleted documents cleaned from `.pica-meta/`.
     pub removed_meta_docs: Vec<String>,
-    /// Sorted workspace-relative paths of deleted documents cleaned from `.pica-comments/`.
-    pub removed_comment_docs: Vec<String>,
     /// Count of per-device `.pica-meta` document entries removed (or eligible in dry-run).
     pub removed_meta_entries: usize,
     /// Count of `.pica-meta` shard files deleted after becoming empty.
     pub removed_empty_shard_files: usize,
-    /// Count of per-device `.pica-comments` JSON files removed (or eligible in dry-run).
-    pub removed_comment_files: usize,
     /// Non-fatal warnings encountered while scanning or cleaning individual files.
     pub warnings: Vec<String>,
 }
 
-/// Scans `.pica-meta/` and `.pica-comments/` inside `workspace_root` without
-/// mutating disk and reports entries targeting deleted/missing documents.
+/// Scans `.pica-meta/` inside `workspace_root` without mutating disk and
+/// reports entries targeting deleted/missing documents.
 ///
 /// # Errors
 ///
@@ -66,14 +57,12 @@ pub fn scan_orphaned_sidecars(
     let report = clean_orphaned_sidecars(workspace_root, true)?;
     Ok(OrphanedSidecarPlan {
         orphaned_meta_docs: report.removed_meta_docs,
-        orphaned_comment_docs: report.removed_comment_docs,
         orphaned_meta_entries: report.removed_meta_entries,
-        orphaned_comment_files: report.removed_comment_files,
     })
 }
 
-/// Identifies and removes sidecar records in `.pica-meta/` and
-/// `.pica-comments/` pointing to deleted `.md` documents.
+/// Identifies and removes sidecar records in `.pica-meta/` pointing to deleted
+/// `.md` documents.
 ///
 /// When `dry_run` is `true`, touches ZERO files on disk and returns the exact
 /// entries that would be removed.
@@ -93,10 +82,8 @@ pub fn clean_orphaned_sidecars(
     }
 
     let mut meta_docs: BTreeSet<String> = BTreeSet::new();
-    let mut comment_docs: BTreeSet<String> = BTreeSet::new();
     let mut removed_meta_entries = 0_usize;
     let mut removed_empty_shard_files = 0_usize;
-    let mut removed_comment_files = 0_usize;
     let mut warnings = Vec::new();
 
     clean_meta_dir(
@@ -107,21 +94,12 @@ pub fn clean_orphaned_sidecars(
         &mut removed_empty_shard_files,
         &mut warnings,
     );
-    clean_comments_dir(
-        &root,
-        dry_run,
-        &mut comment_docs,
-        &mut removed_comment_files,
-        &mut warnings,
-    );
 
     Ok(OrphanedSidecarReport {
         dry_run,
         removed_meta_docs: meta_docs.into_iter().collect(),
-        removed_comment_docs: comment_docs.into_iter().collect(),
         removed_meta_entries,
         removed_empty_shard_files,
-        removed_comment_files,
         warnings,
     })
 }
@@ -187,46 +165,6 @@ fn clean_meta_dir(
                     }
                     Err(err) => warnings.push(format!("{}: {err}", shard_path.display())),
                 }
-            }
-        }
-        if !dry_run {
-            let _ = remove_dir_if_empty(&device_dir);
-        }
-    }
-}
-
-fn clean_comments_dir(
-    root: &Path,
-    dry_run: bool,
-    comment_docs: &mut BTreeSet<String>,
-    removed_files: &mut usize,
-    warnings: &mut Vec<String>,
-) {
-    let comments_root = root.join(SIDECAR_COMMENTS_DIR);
-    for device_dir in list_safe_subdirs(root, &comments_root) {
-        for file_path in list_safe_json_files(root, &device_dir) {
-            let bytes = match std::fs::read(&file_path) {
-                Ok(bytes) => bytes,
-                Err(err) => {
-                    warnings.push(format!("{}: {err}", file_path.display()));
-                    continue;
-                }
-            };
-            let parsed: DocumentCommentsFile = match serde_json::from_slice(&bytes) {
-                Ok(file) => file,
-                Err(err) => {
-                    warnings.push(format!("{}: invalid json: {err}", file_path.display()));
-                    continue;
-                }
-            };
-            if document_exists_in_workspace(root, &parsed.doc_rel_path) {
-                continue;
-            }
-            comment_docs.insert(parsed.doc_rel_path);
-            *removed_files += 1;
-
-            if !dry_run && let Err(err) = std::fs::remove_file(&file_path) {
-                warnings.push(format!("{}: {err}", file_path.display()));
             }
         }
         if !dry_run {

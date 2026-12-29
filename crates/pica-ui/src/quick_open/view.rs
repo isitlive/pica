@@ -277,7 +277,7 @@ pub(crate) fn view<S: 'static>(
             top_inset: Some(top),
             pad: 12.0,
             gap: 10.0,
-            radius: 12.0,
+            radius: 10.0,
             initial_scale: 0.97,
         },
         theme,

@@ -215,17 +215,9 @@ pub(super) fn memoized_block_row(
     // offsets depend on `block_range.start`; ordinary paragraphs, headings,
     // inline/block math, quotes, callouts, and lists resolve offsets at
     // click time and remain 100% cache-hit across edits in earlier blocks.
-    let has_comment_overlap = shared
-        .comment_highlights
-        .iter()
-        .any(|c| c.range.start < block_range.end && c.range.end > block_range.start);
-    let offset_dep = (is_table
-        || is_code_block
-        || diag_count > 0
-        || find_sig.is_some()
-        || has_agent_overlap
-        || has_comment_overlap)
-        .then_some(block_range.start.get());
+    let offset_dep =
+        (is_table || is_code_block || diag_count > 0 || find_sig.is_some() || has_agent_overlap)
+            .then_some(block_range.start.get());
     let copied_start = window
         .copied_code_block
         .and_then(|(doc_id, revision, start, _)| {
@@ -333,7 +325,6 @@ pub(super) fn memoized_block_row(
             shared.custom_syntax_sig,
             is_table.then_some(shared.sidecar_tables_sig),
             (is_code_block || is_container_kind).then_some(shared.sidecar_blocks_sig),
-            has_comment_overlap.then_some(shared.sidecar_comments_sig),
         ),
         (diag_count, spell_sig),
         find_sig,

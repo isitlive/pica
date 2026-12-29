@@ -49,7 +49,9 @@ impl CaretDisplay {
                 .caret_affinity
                 .filter(|a| a.affinity == crate::state::CaretAffinity::Upstream)
                 .map(|a| a.upstream_right_dx);
-            let badge_scale = (window.ime_indicator_visible(window.sub.last_clock_secs)
+            let badge_scale = (!window.settings_panel.is_open()
+                && !window.syntax_studio.is_open()
+                && window.ime_indicator_visible(window.sub.last_clock_secs)
                 && !ime_uses_corner(window, theme))
             .then(|| window.ime_badge_scale.clone());
             Self::Visible {
@@ -85,6 +87,8 @@ pub(crate) fn editor_ime_corner_badge(
     pane_width: f32,
 ) -> Option<El> {
     if !is_focused_pane
+        || window.settings_panel.is_open()
+        || window.syntax_studio.is_open()
         || !ime_uses_corner(window, theme)
         || !window.ime_indicator_visible(window.sub.last_clock_secs)
     {

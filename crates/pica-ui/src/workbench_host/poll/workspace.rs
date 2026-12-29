@@ -219,11 +219,8 @@ pub(super) fn poll_backup_and_workspace_stats(
     if about_settings_visible && !rune::is_headless() {
         ctx.window.settings_panel.ensure_export_health_checked();
     }
-    // No startup scan behind a closed sidebar. Statistics and the Files
-    // reminder share a single immutable snapshot once either is visible.
-    if ctx.window.sub.session_mode.is_workspace()
-        && (stats_visible || crate::workbench_chrome::can_show_media_reminder(ctx.window))
-    {
+    // Trigger workspace stats scan on demand only when Settings -> Files & Storage is visible.
+    if ctx.window.sub.session_mode.is_workspace() && stats_visible {
         ctx.window.sub.workspace_stats.ensure_scanned();
     }
     if stats_visible {
@@ -347,9 +344,6 @@ pub(super) fn handle_media_collect_result(
             .workspace_stats
             .start_finalize_originals(conflicted_sources.into_iter().collect(), report);
     } else {
-        if report.disposition == pica_workspace::CollectDisposition::KeepOriginals {
-            ctx.window.sub.scattered_media_banner_dismissed = true;
-        }
         ctx.window.sub.files_panel.refresh(ctx.workspace);
         ctx.window.sub.folder_browser.refresh(ctx.workspace);
         ctx.window.sub.workspace_stats.refresh();
@@ -646,23 +640,13 @@ pub(crate) fn push_media_gc_toast(
             );
             push_simple_toast(toasts, ToastSeverity::Warning, msg);
         }
-        Ok(report) if report.removed_files > 0 => {
-            let key = if manual {
-                "media_vault.gc_toast_cleaned"
-            } else {
-                "media_vault.auto_gc_toast_cleaned"
-            };
-            let severity = if manual {
-                ToastSeverity::Success
-            } else {
-                ToastSeverity::Info
-            };
+        Ok(report) if report.removed_files > 0 && manual => {
             let msg = crate::i18n::tr_fmt!(
-                key,
+                "media_vault.gc_toast_cleaned",
                 count => report.removed_files,
                 size => crate::usage_stats::format_bytes(report.reclaimed_bytes)
             );
-            push_simple_toast(toasts, severity, msg);
+            push_simple_toast(toasts, ToastSeverity::Success, msg);
         }
         Ok(report) if report.skipped_changed > 0 => {
             let msg = crate::i18n::tr_fmt!(

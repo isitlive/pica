@@ -41,6 +41,8 @@ pub mod render_queue;
 /// Headless review intelligence: agent attribution, collision summaries, and
 /// `#425` artifact history/diff.
 pub mod review_engine;
+/// Bounded session log of non-recoverable runtime errors and warnings.
+pub mod runtime_errors;
 /// Session tab restoration budget distribution.
 pub mod session_cap;
 /// Static-site document visibility tree model.
@@ -69,6 +71,9 @@ pub use review_engine::{
     ArtifactRevisionDetail, ArtifactServiceError, ArtifactSummary, CollisionAlertSummary,
     CollisionScope, detect_workspace_collisions, normalize_workspace_path,
     summarize_collision_for_doc, summarize_collision_warnings,
+};
+pub use runtime_errors::{
+    MAX_RUNTIME_ERRORS, RuntimeErrorEntry, RuntimeErrorLog, RuntimeErrorSeverity, format_utc_hms,
 };
 pub use session_cap::{MAX_RESTORED_TABS, tabs_to_restore};
 pub use spell_dict::{EnglishLexicon, MAX_USER_DICT_WORD_BYTES, UserDictionary};

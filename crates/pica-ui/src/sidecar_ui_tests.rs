@@ -12,17 +12,9 @@ use std::path::Path;
 use pica_settings::{Language, ThemeSetting};
 use pica_sync::sha256_hex;
 use pica_workspace::{
-    AnchorMatch, BlockPresentation, CellMerge, CommentStatus, NewCommentInput, NewReplyInput,
-    SidecarStore, TablePresentation, TextQuoteSelector, compute_document_fingerprints,
+    BlockPresentation, CellMerge, SidecarStore, TablePresentation, compute_document_fingerprints,
 };
-use rune::Ime;
 
-use crate::commands::CommandEffect;
-use crate::comments_panel::{
-    COMMENTS_COMPOSER_INPUT_KEY, COMMENTS_COMPOSER_SUBMIT_KEY, COMMENTS_FILTER_ALL_KEY,
-    COMMENTS_FILTER_RESOLVED_KEY, COMMENTS_NEW_BTN_KEY, COMMENTS_PANEL_KEY,
-    COMMENTS_WORKSPACE_ONLY_KEY,
-};
 use crate::layout_audit::{audit_runtime, settle_math_and_layout};
 use crate::state::{MAIN_WINDOW_KEY, RightInspectorTab, WorkbenchState};
 use crate::test_support::{TestRuntime, TestWorkbench};
@@ -53,13 +45,6 @@ fn file_sha256(path: &Path) -> String {
     sha256_hex(&fs::read(path).expect("read file for sha256"))
 }
 
-fn dispatch_effect(rt: &mut TestRuntime, effect: CommandEffect) {
-    rt.update(|s, tx| {
-        crate::workbench_host::dispatch_command_effect(s, MAIN_WINDOW_KEY, effect, tx);
-    });
-    rt.step();
-}
-
 fn poll_workbench(rt: &mut TestRuntime) {
     rt.update(|s, tx| {
         crate::workbench_host::poll_all(s, MAIN_WINDOW_KEY, tx.clock(), tx);
@@ -77,10 +62,6 @@ fn set_language(rt: &mut TestRuntime, lang: Language) {
         s.app.locale.apply(lang);
     });
     rt.step();
-}
-
-fn type_into_focused(rt: &mut TestRuntime, text: &str) {
-    rt.ime_frame(Ime::Commit(text.to_owned()));
 }
 
 fn seed_rich_sidecar(root: &Path, doc_rel: &str, text: &str) -> (String, String) {
@@ -121,56 +102,6 @@ fn seed_rich_sidecar(root: &Path, doc_rel: &str, text: &str) -> (String, String)
             },
         )
         .unwrap();
-
-    let needle = "fingerprint-guarded table widths";
-    let start = text.find(needle).unwrap();
-    let anchored = TextQuoteSelector::from_range(
-        text,
-        start..start + needle.len(),
-        Some("heading:Sidecar Overlay Specification/p[0]".to_owned()),
-    )
-    .unwrap();
-    let t1 = store
-        .add_comment(
-            doc_rel,
-            NewCommentInput {
-                id: None,
-                selector: anchored,
-                author: "Agent".to_owned(),
-                agent: Some("Claude Code".to_owned()),
-                body: "Double-check narrow viewport wrapping for column widths.".to_owned(),
-            },
-        )
-        .unwrap();
-    store
-        .reply_comment(
-            doc_rel,
-            &t1.id,
-            NewReplyInput {
-                id: None,
-                author: "Author".to_owned(),
-                agent: None,
-                body: "Verified on 680px narrow viewport.".to_owned(),
-            },
-        )
-        .unwrap();
-    store
-        .add_comment(
-            doc_rel,
-            NewCommentInput {
-                id: None,
-                selector: TextQuoteSelector {
-                    exact: "deleted legacy phrase that no longer exists".to_owned(),
-                    prefix: String::new(),
-                    suffix: String::new(),
-                    block_path: Some("p[9]".to_owned()),
-                },
-                author: "Reviewer".to_owned(),
-                agent: None,
-                body: "Historical note kept intact even after quote edit.".to_owned(),
-            },
-        )
-        .unwrap();
     (table_key, code_key)
 }
 
@@ -201,7 +132,7 @@ fn damaged_display_settings_do_not_pretend_to_save_or_replace_the_file() {
             .values()
             .all(|e| e.ephemeral_folded_code.is_empty())
     );
-    assert!(rt.has_text(&crate::i18n::tr("comments.presentation_error")));
+    assert!(rt.has_text(&crate::i18n::tr("documents.presentation_error")));
 
     rt.place_caret_at("compute_layout");
     let wrap_btn = rt.find_key_prefix("code-wrap-btn-b").unwrap();
@@ -319,101 +250,15 @@ fn md_sha256_zero_mutation_across_table_block_and_comment_ui_actions() {
     );
     assert!(blocks.iter().any(|b| b.presentation.folded == Some(false)));
 
-    // 3. Select prose text and create/reply/jump/resolve/reopen a W3C comment thread.
-    let needle = "fingerprint-guarded table widths";
-    let start = SAMPLE_DOC.find(needle).unwrap();
-    rt.select_range(start..start + needle.len());
-    dispatch_effect(&mut rt, CommandEffect::AddComment);
-    assert!(rt.has_key(COMMENTS_PANEL_KEY));
-    assert!(rt.has_key(COMMENTS_COMPOSER_INPUT_KEY));
-
-    type_into_focused(&mut rt, "Verify zero markdown mutation here.");
-    dispatch_effect(&mut rt, CommandEffect::AddComment);
-    assert_eq!(
-        rt.main_win().sub.comments_panel.composer_body.text,
-        "Verify zero markdown mutation here."
-    );
-    rt.click_frame(COMMENTS_COMPOSER_SUBMIT_KEY);
-
-    let thread_id = rt
-        .main_win()
-        .sub
-        .sidecar
-        .active()
-        .unwrap()
-        .resolved
-        .comments[0]
-        .thread
-        .id
-        .clone();
-    assert!(rt.has_key(&format!("comment-thread-{thread_id}")));
-    assert!(
-        rt.main_win()
-            .sub
-            .sidecar
-            .active()
-            .unwrap()
-            .comment_highlights(None)
-            .iter()
-            .any(|h| h.thread_id == thread_id)
-    );
-
-    rt.click_settle(&format!("comment-delete-btn-{thread_id}"));
-    assert!(rt.has_key("comment-delete-confirm"));
-    rt.press_key(rune::Key::Escape);
-    rt.settle();
-    assert!(!rt.has_key("comment-delete-confirm"));
-    assert!(rt.has_key(&format!("comment-thread-{thread_id}")));
-    rt.click_frame(&format!("comment-reply-btn-{thread_id}"));
-    type_into_focused(&mut rt, "Confirmed lossless sidecar write.");
-    rt.click_frame("comments-reply-submit");
-    assert_eq!(
-        rt.main_win()
-            .sub
-            .sidecar
-            .active()
-            .unwrap()
-            .resolved
-            .comments[0]
-            .thread
-            .replies
-            .len(),
-        1
-    );
-
-    // Jump back to anchored prose range from sidebar quote click.
-    rt.place_caret(0);
-    rt.click_frame(&format!("comment-quote-{thread_id}"));
+    // 3. Hard invariant C-1..C-4: .md bytes & buffer dirty flag are 100% untouched!
     let doc_id = rt.active_doc();
-    assert_eq!(rt.selection(doc_id), (start, start + needle.len()));
-
-    // Resolve -> check Resolved filter -> Reopen -> check All filter.
-    rt.click_frame(&format!("comment-resolve-btn-{thread_id}"));
-    rt.click_frame(COMMENTS_FILTER_RESOLVED_KEY);
-    assert!(rt.has_key(&format!("comment-thread-{thread_id}")));
-    rt.click_frame(&format!("comment-resolve-btn-{thread_id}"));
-    rt.click_frame(COMMENTS_FILTER_ALL_KEY);
-    assert_eq!(
-        rt.main_win()
-            .sub
-            .sidecar
-            .active()
-            .unwrap()
-            .resolved
-            .comments[0]
-            .thread
-            .status,
-        CommentStatus::Open
-    );
-
-    // 4. Hard invariant C-1..C-4: .md bytes & buffer dirty flag are 100% untouched!
     assert_eq!(file_sha256(&md_path), before_sha);
     assert_eq!(rt.active_text(), SAMPLE_DOC);
     assert!(!rt.state.workspace.document(doc_id).unwrap().is_dirty());
 }
 
 #[test]
-fn external_md_edit_relocates_comments_and_safely_prunes_broken_table() {
+fn external_md_edit_safely_prunes_broken_table_presentation() {
     let wb = TestWorkbench::new()
         .with_file("note.md", SAMPLE_DOC)
         .enable_all_plugins()
@@ -425,7 +270,7 @@ fn external_md_edit_relocates_comments_and_safely_prunes_broken_table() {
     let mut rt = wb.boot_strict((1280.0, 820.0), false);
     poll_workbench(&mut rt);
 
-    // Phase A: Minor external edit shifts byte offsets while preserving table & quote.
+    // Phase A: Minor external edit shifts byte offsets while preserving table.
     let minor_edited = format!("> External header note prepended.\n\n{SAMPLE_DOC}");
     fs::write(&md_path, &minor_edited).unwrap();
     rt.update(|s, tx| {
@@ -443,15 +288,8 @@ fn external_md_edit_relocates_comments_and_safely_prunes_broken_table() {
         Some(190.0)
     );
     assert_eq!(after_minor.resolved.presentation.blocks.len(), 1);
-    assert!(
-        after_minor
-            .resolved
-            .comments
-            .iter()
-            .any(|c| matches!(c.anchor, AnchorMatch::Exact { .. }))
-    );
 
-    // Phase B: External edit rewrites table schema (3 cols -> 2 cols) & removes quoted sentence.
+    // Phase B: External edit rewrites table schema (3 cols -> 2 cols).
     let broken_doc = "\
 # Rewritten Specification
 
@@ -462,7 +300,6 @@ Completely different prose without the old quote sentence.
 | Latency | 4ms |
 ";
     fs::write(&md_path, broken_doc).unwrap();
-    dispatch_effect(&mut rt, CommandEffect::ToggleComments);
     rt.update(|s, tx| {
         crate::workbench_host::reconcile_open_documents(s, MAIN_WINDOW_KEY, tx);
         crate::workbench_host::poll_all(s, MAIN_WINDOW_KEY, tx.clock(), tx);
@@ -473,17 +310,6 @@ Completely different prose without the old quote sentence.
     assert!(
         after_break.resolved.presentation.tables.is_empty(),
         "stale 3-col table overlay must never misapply to rewritten 2-col table"
-    );
-    assert!(
-        after_break
-            .resolved
-            .comments
-            .iter()
-            .all(|c| matches!(c.anchor, AnchorMatch::Orphaned))
-    );
-    assert!(
-        rt.has_text("Original quote changed"),
-        "orphaned badge must render cleanly while preserving discussion"
     );
 
     let disk_store = SidecarStore::open(&root, "verifier").unwrap();
@@ -497,69 +323,7 @@ Completely different prose without the old quote sentence.
 }
 
 #[test]
-fn cli_desktop_bidirectional_comment_sync() {
-    let wb = TestWorkbench::new()
-        .with_file("note.md", SAMPLE_DOC)
-        .enable_all_plugins()
-        .open_markdown("note.md")
-        .live();
-    let root = wb.root().to_path_buf();
-    let md_path = root.join("note.md");
-    let before_sha = file_sha256(&md_path);
-    let mut rt = wb.boot_strict((1280.0, 820.0), false);
-    dispatch_effect(&mut rt, CommandEffect::ToggleComments);
-    poll_workbench(&mut rt);
-
-    // 1. CLI (`pica comment add` path) writes from a distinct device id.
-    let mut cli_store = SidecarStore::open(&root, "pica-cli").unwrap();
-    let needle = "lossless prose comments";
-    let start = SAMPLE_DOC.find(needle).unwrap();
-    let selector =
-        TextQuoteSelector::from_range(SAMPLE_DOC, start..start + needle.len(), None).unwrap();
-    let cli_thread = cli_store
-        .add_comment(
-            "note.md",
-            NewCommentInput {
-                id: None,
-                selector,
-                author: "Reviewer".to_owned(),
-                agent: Some("Claude Code".to_owned()),
-                body: "CLI-authored review note.".to_owned(),
-            },
-        )
-        .unwrap();
-
-    // Simulate watcher noticing `.pica-comments/` update.
-    assert!(pica_workspace::is_sidecar_rel(
-        ".pica-comments/pica-cli/test.json"
-    ));
-    rt.main_win_mut().sub.sidecar.mark_disk_dirty();
-    poll_workbench(&mut rt);
-
-    assert!(rt.has_key(&format!("comment-thread-{}", cli_thread.id)));
-    assert!(rt.has_text("Claude Code"));
-    assert!(rt.has_text("CLI-authored review note."));
-
-    // 2. Desktop user replies & resolves through UI controls.
-    rt.click_frame(&format!("comment-reply-btn-{}", cli_thread.id));
-    type_into_focused(&mut rt, "Addressed in desktop UI.");
-    rt.click_frame("comments-reply-submit");
-    rt.click_frame(&format!("comment-resolve-btn-{}", cli_thread.id));
-
-    // 3. CLI sees desktop reply + Resolved status; .md SHA-256 unchanged.
-    let cli_read = SidecarStore::open(&root, "pica-cli")
-        .unwrap()
-        .list_comments("note.md")
-        .unwrap();
-    assert_eq!(cli_read.len(), 1);
-    assert_eq!(cli_read[0].status, CommentStatus::Resolved);
-    assert_eq!(cli_read[0].replies.len(), 1);
-    assert_eq!(cli_read[0].replies[0].body, "Addressed in desktop UI.");
-    assert_eq!(file_sha256(&md_path), before_sha);
-}
-
-#[test]
-fn single_file_mode_zero_pollution_and_workspace_only_comments_banner() {
+fn single_file_mode_zero_pollution() {
     let dir = tempfile::tempdir().unwrap();
     let solo = dir.path().join("standalone.md");
     fs::write(&solo, SAMPLE_DOC).unwrap();
@@ -570,13 +334,6 @@ fn single_file_mode_zero_pollution_and_workspace_only_comments_banner() {
     rt.with_tx(crate::workbench_host::on_app_ready);
     poll_workbench(&mut rt);
     assert!(!rt.main_win().sub.sidecar.is_enabled());
-
-    // Comments sidebar opens read-only explanation only (no composer, no hidden dirs).
-    dispatch_effect(&mut rt, CommandEffect::AddComment);
-    assert!(rt.has_key(COMMENTS_PANEL_KEY));
-    assert!(rt.has_key(COMMENTS_WORKSPACE_ONLY_KEY));
-    assert!(!rt.has_key(COMMENTS_NEW_BTN_KEY));
-    assert!(!rt.has_key(COMMENTS_COMPOSER_INPUT_KEY));
 
     // Code wrap & fold work ephemerally in memory; table display overlay menu stays hidden.
     if let Some(wrap_btn) = rt.find_key_prefix("code-wrap-btn-b") {
@@ -598,19 +355,17 @@ fn single_file_mode_zero_pollution_and_workspace_only_comments_banner() {
 
     let host_dir = solo.parent().unwrap();
     assert!(!host_dir.join(pica_workspace::SIDECAR_META_DIR).exists());
-    assert!(!host_dir.join(pica_workspace::SIDECAR_COMMENTS_DIR).exists());
     assert_eq!(file_sha256(&solo), before_sha);
 }
 
 #[test]
-fn bilingual_light_dark_and_narrow_layout_audit_with_comments_and_table_overlays() {
+fn bilingual_light_dark_and_narrow_layout_audit_with_bookmarks_and_table_overlays() {
     let scenarios = [
         (
             "en-light-wide",
             Language::English,
             ThemeSetting::Light,
             (1280.0, 820.0),
-            false,
             false,
         ),
         (
@@ -619,14 +374,12 @@ fn bilingual_light_dark_and_narrow_layout_audit_with_comments_and_table_overlays
             ThemeSetting::Dark,
             (1280.0, 820.0),
             true,
-            false,
         ),
         (
             "zh-light-wide",
             Language::SimplifiedChinese,
             ThemeSetting::Light,
             (1280.0, 820.0),
-            false,
             false,
         ),
         (
@@ -635,22 +388,10 @@ fn bilingual_light_dark_and_narrow_layout_audit_with_comments_and_table_overlays
             ThemeSetting::Dark,
             (680.0, 740.0),
             true,
-            true,
-        ),
-        (
-            "en-light-narrow-composer",
-            Language::English,
-            ThemeSetting::Light,
-            (680.0, 740.0),
-            false,
-            true,
         ),
     ];
 
-    let needle = "fingerprint-guarded table widths";
-    let start = SAMPLE_DOC.find(needle).unwrap();
-
-    for (label, lang, theme, (w, h), dark, open_composer) in scenarios {
+    for (label, lang, theme, (w, h), dark) in scenarios {
         let wb = TestWorkbench::new()
             .with_file("note.md", SAMPLE_DOC)
             .enable_all_plugins()
@@ -663,32 +404,20 @@ fn bilingual_light_dark_and_narrow_layout_audit_with_comments_and_table_overlays
         rt.set_theme(theme);
         poll_workbench(&mut rt);
 
-        if w < crate::workbench_chrome::OUTLINE_INSPECTOR_MIN_VIEWPORT {
-            dispatch_effect(&mut rt, CommandEffect::ToggleComments);
-        } else {
+        if w >= crate::workbench_chrome::OUTLINE_INSPECTOR_MIN_VIEWPORT {
             if !rt.main_win().outline_inspector_open {
                 rt.click_frame(INSPECTOR_TOGGLE_KEY);
             }
-            rt.click_frame("inspector-tab-comments");
-        }
-        assert_eq!(
-            rt.main_win().right_inspector_tab,
-            RightInspectorTab::Comments
-        );
-        if open_composer {
-            rt.select_range(start..start + needle.len());
-            dispatch_effect(&mut rt, CommandEffect::AddComment);
+            rt.click_frame("inspector-tab-bookmarks");
+            assert_eq!(
+                rt.main_win().right_inspector_tab,
+                RightInspectorTab::Bookmarks
+            );
         }
         settle_math_and_layout(&mut rt);
-        assert!(
-            rt.has_key(COMMENTS_PANEL_KEY),
-            "Comments sidebar must stay visible in {label}"
-        );
-        audit_runtime(&rt).assert_clean(&format!("sidecar-comments-{label}"));
+        audit_runtime(&rt).assert_clean(&format!("sidecar-bookmarks-{label}"));
     }
 }
-
-mod drafts;
 
 #[test]
 fn nested_code_actions_copy_wrap_and_fold_only_the_chosen_fence() {

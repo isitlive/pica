@@ -46,7 +46,6 @@ pub(crate) fn fixed_binding_title(owner: &str) -> String {
         "Focus Next Pane" => "menu.focus_next_pane",
         "Quick Open" => "menu.go_to_file",
         "Toggle Sidebar" => "menu.toggle_sidebar",
-        "Notifications" => "menu.view_notifications",
         "Reopen Closed Tab" => "menu.reopen_closed_tab",
         "Previous Tab" => "menu.previous_tab",
         "Next Tab" => "menu.next_tab",

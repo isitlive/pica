@@ -1,11 +1,9 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
-use rune::{ElementInfo, Env, Runtime};
 use tempfile::TempDir;
 
 use super::*;
-use crate::find::FindPanel;
-use crate::state::{WindowView, WindowViewMut, WorkbenchState};
+use crate::state::WorkbenchState;
 use crate::test_support::{TestWorkbench, write_workspace_file};
 
 fn workspace() -> (TempDir, WorkbenchState) {
@@ -16,39 +14,14 @@ fn note(temp: &TempDir, contents: &str) {
     write_workspace_file(&temp.path().join("workspace"), "note.md", contents);
 }
 
-fn ids(palette: &Palette) -> Vec<CommandId> {
-    palette.matches().map(|spec| spec.command).collect()
-}
-
 #[test]
-fn exact_ids_and_cjk_queries_select_the_expected_commands() {
-    let mut palette = Palette::default();
-    palette.open();
-    assert_eq!(ids(&palette), CommandId::ALL);
-    for (query, expected) in [
-        ("保存", CommandId::Save),
-        ("关闭", CommandId::CloseTab),
-        ("editor.projection.live", CommandId::LiveProjection),
-        ("Find", CommandId::Find),
-    ] {
-        *palette.query_edit() = TextEdit::new(query);
-        palette.refilter();
-        assert_eq!(palette.selected_id(), Some(expected), "query {query:?}");
-    }
-    *palette.query_edit() = TextEdit::new("  🙂  ");
-    palette.refilter();
-    assert_eq!(palette.selected_id(), None);
-    palette.step(true);
-    *palette.query_edit() = TextEdit::new("window");
-    palette.refilter();
-    assert_eq!(palette.selected_id(), Some(CommandId::NewWindow));
-    palette.open();
-    palette.step(true);
-    assert_eq!(palette.selected_id(), Some(CommandId::NewWindow));
-    palette.step(false);
-    assert_eq!(palette.selected_id(), Some(CommandId::Save));
+fn command_ids_resolve_case_insensitively() {
     assert_eq!(CommandId::from_id("EDIT.UNDO"), Some(CommandId::Undo));
     assert_eq!(CommandId::from_id("edit.un"), None);
+    assert_eq!(
+        CommandId::from_id(wb_actions::QUICK_NOTE_ID),
+        Some(CommandId::QuickNote)
+    );
 }
 
 #[test]
@@ -90,12 +63,17 @@ fn availability_and_dirty_close_use_the_real_session() {
     assert_eq!(state.document_text(id).as_deref(), Some("draft saved"));
 
     // A dirty close is refused by the workbench itself: the tab survives,
-    // its shared session is intact, and the usual status explains why.
+    // its shared session is intact, and the unsaved prompt explains why.
     assert_eq!(
         execute(&mut state, &mut tx, CommandId::CloseTab),
         Some(CommandEffect::CloseTab)
     );
-    state.command_effect(CommandEffect::CloseTab, &mut tx);
+    crate::workbench_host::dispatch_command_effect(
+        &mut state,
+        crate::state::MAIN_WINDOW_KEY,
+        CommandEffect::CloseTab,
+        &mut tx,
+    );
     assert_eq!(state.tabs().tabs(), &[id]);
     assert!(
         state.windows[crate::state::MAIN_WINDOW_KEY]
@@ -139,185 +117,34 @@ fn availability_and_dirty_close_use_the_real_session() {
 
     assert_eq!(execute(&mut state, &mut tx, CommandId::Save), None);
     // CommandId::Save runs through non-blocking SaveFlow; drain its worker
-    // completion via the real poll path before verifying status and close.
+    // completion via the real poll path before verifying close succeeds.
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
     while state.app.save_flow.has_in_flight() && std::time::Instant::now() < deadline {
         crate::workbench_host::poll_all(&mut state, crate::state::MAIN_WINDOW_KEY, 0.0, &mut tx);
         std::thread::sleep(std::time::Duration::from_millis(2));
     }
     crate::workbench_host::poll_all(&mut state, crate::state::MAIN_WINDOW_KEY, 0.0, &mut tx);
-    assert_eq!(
-        state.windows[crate::state::MAIN_WINDOW_KEY]
-            .sub
-            .toasts
-            .latest()
-            .map(|t| t.title.as_str()),
-        Some(crate::i18n::tr("save_state.saved").as_str())
-    );
+    assert!(!state.document_is_dirty(id).unwrap());
     assert_eq!(
         execute(&mut state, &mut tx, CommandId::CloseTab),
         Some(CommandEffect::CloseTab)
     );
-    state.command_effect(CommandEffect::CloseTab, &mut tx);
+    crate::workbench_host::dispatch_command_effect(
+        &mut state,
+        crate::state::MAIN_WINDOW_KEY,
+        CommandEffect::CloseTab,
+        &mut tx,
+    );
     assert!(state.tabs().is_empty());
     assert!(state.workspace().document(id).is_none());
 }
 
-struct Harness {
-    workbench: WorkbenchState,
-    palette: Palette,
-    effects: Vec<CommandEffect>,
-}
-
-impl WindowHost for Harness {
-    fn view(&self, key: Option<&str>) -> Option<WindowView<'_>> {
-        self.workbench.view(key)
-    }
-    fn find_mut(&mut self, key: &str) -> Option<&mut FindPanel> {
-        self.workbench.find_mut(key)
-    }
-    fn palette_mut(&mut self, _key: &str) -> Option<&mut Palette> {
-        Some(&mut self.palette)
-    }
-    fn search_mut(&mut self, key: &str) -> Option<&mut crate::workspace_search::WorkspaceSearch> {
-        self.workbench.search_mut(key)
-    }
-    fn settings_panel_mut(&mut self, key: &str) -> Option<&mut crate::settings::SettingsPanel> {
-        self.workbench.settings_panel_mut(key)
-    }
-    fn command_effect(&mut self, effect: CommandEffect, _tx: &mut Tx) {
-        self.effects.push(effect);
-    }
-    fn route<R>(
-        &mut self,
-        key: &str,
-        operation: impl FnOnce(&mut WindowViewMut<'_>) -> R,
-    ) -> Option<R> {
-        self.workbench.route(key, operation)
-    }
-}
-
-fn harness_view(state: &Harness, cx: &mut Cx<Harness>) -> El {
-    let mut root = col().key("harness-root");
-    if state.palette.is_open() {
-        root = root.child(view(
-            &state.workbench,
-            &state.palette,
-            cx,
-            |state| &mut state.palette,
-            |state, effect, _tx| state.effects.push(effect),
-        ));
-    }
-    root
-}
-
-fn runtime(mut harness: Harness) -> Runtime<Harness> {
-    harness.palette.open();
-    let mut runtime = Runtime::new(harness, harness_view, (900.0, 650.0), Env::new(true, 1.0));
-    runtime.frame(0.0);
-    runtime
-}
-
-fn live(runtime: &Runtime<Harness>, key: &str) -> Option<ElementInfo> {
-    runtime
-        .elements()
-        .into_iter()
-        .find(|element| element.key.as_deref() == Some(key) && !element.exiting)
-}
-
 #[test]
-fn runtime_filters_cjk_submits_and_dirty_close_stays_refused() {
-    let (temp, mut workbench) = workspace();
-    note(&temp, "saved");
-    let id = workbench.open_markdown("note.md").unwrap();
-    workbench.insert_text("draft ");
-    let mut runtime = runtime(Harness {
-        workbench,
-        palette: Palette::default(),
-        effects: Vec::new(),
-    });
-    runtime.click(QUERY_KEY);
-    runtime.key(KeyEvent::from(Key::Text("关闭".to_owned())));
-    runtime.frame(1.0 / 60.0);
-    assert_eq!(
-        ids(&runtime.state.palette),
-        [CommandId::CloseTab, CommandId::ClosePane]
-    );
-    assert_eq!(
-        live(&runtime, &row_key(CommandId::CloseTab)).map(|row| row.role),
-        Some("option")
-    );
-    assert!(live(&runtime, &row_key(CommandId::Save)).is_none());
-
-    runtime.key(KeyEvent::from(Key::Enter));
-    runtime.frame(1.0 / 60.0);
-    assert!(!runtime.state.palette.is_open());
-    assert_eq!(runtime.state.workbench.tabs().tabs(), &[id]);
-    assert_eq!(runtime.state.effects, [CommandEffect::CloseTab]);
-    runtime.state.effects.clear();
-
-    runtime.state.palette.open();
-    runtime.invalidate();
-    runtime.frame(1.0 / 60.0);
-    runtime.click(QUERY_KEY);
-    runtime.key(KeyEvent::from(Key::Escape));
-    runtime.frame(1.0 / 60.0);
-    assert!(!runtime.state.palette.is_open());
-    assert!(live(&runtime, QUERY_KEY).is_none());
-}
-
-#[test]
-fn runtime_rows_emit_host_effects_and_skip_disabled_commands() {
-    let (_temp, workbench) = workspace();
-    let mut runtime = runtime(Harness {
-        workbench,
-        palette: Palette::default(),
-        effects: Vec::new(),
-    });
-    runtime.click(&row_key(CommandId::Undo));
-    runtime.frame(1.0 / 60.0);
-    assert!(runtime.state.palette.is_open());
-    assert!(runtime.state.effects.is_empty());
-
-    runtime.state.palette.open();
-    *runtime.state.palette.query_edit() = TextEdit::new("new window");
-    runtime.state.palette.refilter();
-    runtime.invalidate();
-    runtime.frame(1.0 / 60.0);
-    runtime.click(QUERY_KEY);
-    runtime.key(KeyEvent::from(Key::Enter));
-    runtime.frame(1.0 / 60.0);
-    assert!(!runtime.state.palette.is_open());
-    assert_eq!(runtime.state.effects, [CommandEffect::NewWindow]);
-    assert!(runtime.state.workbench.tabs().is_empty());
-}
-
-#[test]
-fn markdown_formatting_and_insert_commands_search_and_execute_end_to_end() {
+fn markdown_formatting_and_insert_commands_execute_end_to_end() {
     let (temp, mut state) = workspace();
     note(&temp, "hello world");
     let id = state.open_markdown("note.md").unwrap();
     let mut tx = Tx::default();
-
-    // Bilingual EN + CJK palette search discovers new commands.
-    let mut palette = Palette::default();
-    for (query, expected) in [
-        ("插入表格", CommandId::InsertTable),
-        ("insert table", CommandId::InsertTable),
-        ("二级标题", CommandId::SetHeading2),
-        ("任务列表", CommandId::ToggleTaskList),
-        ("引用块", CommandId::ToggleBlockquote),
-        ("切换代码块语言", CommandId::SetCodeBlockLanguage),
-    ] {
-        palette.open();
-        *palette.query_edit() = TextEdit::new(query);
-        palette.refilter();
-        assert_eq!(
-            palette.selected_id(),
-            Some(expected),
-            "query {query:?} should select {expected:?}"
-        );
-    }
 
     // Execute Heading 2, Paragraph, Task List, Task Toggle, and Insert Table end-to-end.
     assert_eq!(execute(&mut state, &mut tx, CommandId::SetHeading2), None);

@@ -192,6 +192,7 @@ impl FeishuHostState {
     }
 
     /// Whether a background `lark-cli` job is currently running.
+    #[cfg(test)]
     #[must_use]
     pub(crate) fn is_busy(&self) -> bool {
         self.active_job.is_some()

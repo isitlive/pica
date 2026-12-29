@@ -308,18 +308,12 @@ pub(super) fn poll_active_doc_and_channels(
         && (!was_unavailable || prev_sidecar_doc != next_sidecar_doc)
     {
         ctx.toast_error(
-            crate::i18n::tr("comments.presentation_error"),
+            crate::i18n::tr("documents.presentation_error"),
             now,
             Some(tx),
         );
     }
     if prev_sidecar_doc != next_sidecar_doc {
-        ctx.window
-            .sub
-            .comments_panel
-            .switch_document(prev_sidecar_doc, next_sidecar_doc, |id| {
-                ctx.workspace.document(id).is_some()
-            });
         ctx.window.sub.table_resize_preview = None;
     }
 

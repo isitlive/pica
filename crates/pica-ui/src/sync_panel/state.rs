@@ -212,6 +212,7 @@ impl SyncPanelState {
     }
 
     /// True while a background backup, sync, restore, test, or GC job is running.
+    #[cfg(test)]
     #[must_use]
     pub(crate) fn is_running(&self) -> bool {
         self.busy.is_some()
@@ -356,12 +357,6 @@ impl SyncPanelState {
                 },
             }
         });
-    }
-
-    /// Cancels tracking of the current operation from the Task Center.
-    pub(crate) fn cancel_running(&mut self) {
-        self.busy = None;
-        self.task.cancel();
     }
 
     /// Re-reads `.pica-sync.toml` (or falls back to the default local Documents

@@ -398,6 +398,7 @@ fn cli_ui_status_value(state: &WorkbenchState, window_key: &str) -> serde_json::
         .as_ref()
         .and_then(SingleInstanceHost::ipc_dir)
         .map(|p| p.display().to_string());
+    let runtime_error_entries = state.app.runtime_errors.snapshot();
     serde_json::json!({
         "live": true,
         "running": true,
@@ -451,6 +452,10 @@ fn cli_ui_status_value(state: &WorkbenchState, window_key: &str) -> serde_json::
         "pending_proposals": state.workspace.mcp().proposals().count(),
         "write_mode": write_mode,
         "agent_read_only": write_mode == "read-only",
+        "runtime_errors": {
+            "count": runtime_error_entries.len(),
+            "entries": runtime_error_entries,
+        },
         "commands": commands,
     })
 }

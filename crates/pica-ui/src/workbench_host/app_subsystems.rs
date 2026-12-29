@@ -90,6 +90,8 @@ pub(crate) struct AppSubsystems {
     pub(crate) theme_epoch: u64,
     /// Last resolved `(dark, settings_rev)` hash pushed into `islands.sync_theme_epoch`.
     pub(crate) last_theme_key: Option<u64>,
+    /// Bounded session log of real `Warning` / `Error` runtime diagnostics (surfaced in Settings & IPC).
+    pub(crate) runtime_errors: pica_workbench::RuntimeErrorLog,
 }
 
 impl AppSubsystems {
@@ -162,7 +164,26 @@ impl AppSubsystems {
             desktop_events: VecDeque::new(),
             theme_epoch: 1,
             last_theme_key: None,
+            runtime_errors: pica_workbench::RuntimeErrorLog::new(),
         }
+    }
+
+    /// Records a real session `Warning` or `Error` into [`Self::runtime_errors`]
+    /// with wall-clock Unix milliseconds (or `0` in deterministic tests).
+    pub(crate) fn record_runtime_error(
+        &mut self,
+        severity: pica_workbench::RuntimeErrorSeverity,
+        source: impl Into<String>,
+        message: impl Into<String>,
+    ) {
+        let ts = if cfg!(test) {
+            0
+        } else {
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map_or(0_u64, |d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX))
+        };
+        self.runtime_errors.record(severity, source, message, ts);
     }
 
     /// Appends a sanitized host event to the ring buffer and publishes it on

@@ -120,6 +120,18 @@ pub(crate) fn sidebar_view(
         },
     );
 
+    let card = col()
+        .key("navigation-column-card")
+        .grow(1.0)
+        .min_w(0.0)
+        .h_full()
+        .min_h(0.0)
+        .radius(super::width::FRAME_RADIUS)
+        .clip_rounded(super::width::FRAME_RADIUS)
+        .fill(theme.paper)
+        .border(1.0, theme.rule.alpha(if theme.dark { 0.65 } else { 0.85 }))
+        .child(body);
+
     let panel = row()
         .key("navigation-column")
         .w(width)
@@ -127,21 +139,15 @@ pub(crate) fn sidebar_view(
         .max_w(max_width)
         .h_full()
         .min_h(0.0)
+        .pl(2.0)
+        .pb(super::width::BOTTOM_INSET)
         .pin(None, Some(0.0), Some(0.0), Some(0.0))
         .fill(theme.canvas)
         .transition(rune::Transition::opacity().springs(rune::SpringPair::new(
             rune::Spring::new(0.18, 0.0),
             rune::Spring::new(0.22, 0.0),
         )))
-        .child(
-            col()
-                .grow(1.0)
-                .min_w(0.0)
-                .h_full()
-                .min_h(0.0)
-                .clip_rounded(0.0)
-                .child(body),
-        )
+        .child(card)
         .child(resize_handle);
     slot.child(panel)
 }
@@ -221,27 +227,33 @@ pub(crate) fn inbox_sidebar_view(
         },
     );
 
+    let card = col()
+        .key("inbox-navigation-card")
+        .grow(1.0)
+        .min_w(0.0)
+        .h_full()
+        .min_h(0.0)
+        .radius(super::width::FRAME_RADIUS)
+        .clip_rounded(super::width::FRAME_RADIUS)
+        .fill(theme.paper)
+        .border(1.0, theme.rule.alpha(if theme.dark { 0.65 } else { 0.85 }))
+        .child(body);
+
     let panel = row()
         .key("inbox-navigation-column")
         .w(width)
         .live_width(&window.inbox_width_live)
         .h_full()
         .min_h(0.0)
+        .pl(super::width::SHELL_INSET)
+        .pb(super::width::BOTTOM_INSET)
         .pin(None, Some(0.0), Some(0.0), Some(0.0))
         .fill(theme.canvas)
         .transition(rune::Transition::opacity().springs(rune::SpringPair::new(
             rune::Spring::new(0.18, 0.0),
             rune::Spring::new(0.22, 0.0),
         )))
-        .child(
-            col()
-                .grow(1.0)
-                .min_w(0.0)
-                .h_full()
-                .min_h(0.0)
-                .clip_rounded(0.0)
-                .child(body),
-        )
+        .child(card)
         .child(resize_handle);
     slot.child(panel)
 }

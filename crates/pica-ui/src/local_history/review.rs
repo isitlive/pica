@@ -3,6 +3,12 @@ use super::*;
 use crate::state::WorkbenchState as S;
 use crate::view::blocks::revision::{self, ChangeLabel, VisualDiffEnv};
 
+static ICON_HOLD_EYE: Icon = Icon {
+    name: "pica-history-hold-eye",
+    view: 16.0,
+    body: r#"<path d="M1.8 8C3.2 5.2 5.4 3.8 8 3.8C10.6 3.8 12.8 5.2 14.2 8C12.8 10.8 10.6 12.2 8 12.2C5.4 12.2 3.2 10.8 1.8 8Z" stroke="currentColor" stroke-width="1.35" stroke-linejoin="round" fill="none"/><circle cx="8" cy="8" r="2.1" stroke="currentColor" stroke-width="1.35" fill="none"/>"#,
+};
+
 pub(super) fn source_diff(before: &str, after: &str) -> Vec<crate::agent_inline_review::DiffOp> {
     if before != after && before.trim_end() == after.trim_end() {
         let visible = |s: &str| {
@@ -104,16 +110,7 @@ pub(super) fn change_row(
         } else {
             read(env, key, before, md)
         });
-    } else if detail == Detail::Revision
-        && md
-        && let Some(body) = revision::inline(env, key, before, after, false)
-    {
-        content = content.child(body);
-    } else if detail == Detail::Revision
-        && md
-        && !change.grouped
-        && (before.is_empty() || after.is_empty())
-    {
+    } else if detail == Detail::Revision && md && (before.is_empty() || after.is_empty()) {
         let (part, label, color) = if before.is_empty() {
             (after, "history.added", style.ins_color)
         } else {
@@ -122,6 +119,11 @@ pub(super) fn change_row(
         content = content
             .child(badge(label, color))
             .child(read(env, key, part, true));
+    } else if detail == Detail::Revision
+        && md
+        && let Some(body) = revision::inline(env, key, before, after, false)
+    {
+        content = content.child(body);
     } else {
         content = content.child(editorial_inline_diff_el(&source_diff(before, after), style));
     }
@@ -254,29 +256,60 @@ pub(super) fn review_dock(
             .help(tr("history.source")),
         );
     let hold_label = tr("history.hold_original");
-    let mut hold = row()
+    let holding = detail == Detail::Original;
+    let hold = row()
         .key("history-hold-original")
         .role("button")
         .label(hold_label.clone())
+        .checked(holding)
+        .focusable(true)
         .cursor(Cursor::Pointer)
         .items_center()
         .h(26.)
-        .px(7.)
-        .radius(5.)
-        .hover(theme.hover)
+        .px(8.)
+        .gap(5.)
+        .radius(6.)
+        .shrink_by(0.)
+        .fill(if holding {
+            theme.accent.alpha(if theme.dark { 0.22 } else { 0.14 })
+        } else {
+            theme.sunken
+        })
+        .border(
+            1.0,
+            if holding {
+                theme.accent.alpha(0.75)
+            } else {
+                theme.rule.alpha(0.85)
+            },
+        )
+        .hover(if holding {
+            theme.accent.alpha(if theme.dark { 0.26 } else { 0.18 })
+        } else {
+            theme.hover
+        })
         .help(hold_label.clone())
+        .child(
+            icon(&ICON_HOLD_EYE, 13.5)
+                .color(if holding { theme.accent } else { theme.muted })
+                .shrink_by(0.)
+                .a11y_hidden(),
+        )
         .child(
             text(if compact {
                 tr("history.original")
             } else {
                 hold_label
             })
-            .font(theme.caption)
-            .color(theme.ink),
+            .font(if holding {
+                theme.caption_strong
+            } else {
+                theme.caption
+            })
+            .color(if holding { theme.accent } else { theme.ink })
+            .single_line()
+            .a11y_hidden(),
         );
-    if detail == Detail::Original {
-        hold = hold.fill(theme.sunken);
-    }
     dock = dock.child(hold.on_drag(move |s: &mut S, drag, tx| {
         let next = match drag.phase {
             rune::Phase::Down => {
@@ -336,8 +369,8 @@ pub(super) fn review_dock(
                         .max_w(126.)
                         .truncate()
                         .help(outcome)
-                        .font(theme.detail)
-                        .color(theme.ink),
+                        .font(theme.caption)
+                        .color(theme.muted),
                 ),
             );
         }

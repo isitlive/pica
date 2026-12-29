@@ -13,8 +13,7 @@ use crate::path::{is_markdown_name, markdown_name_parts};
 use crate::scan::ScanCancel;
 use crate::{
     ARTIFACT_LEDGER_FILE, GLOSSARY_VAULT_DIR, LINT_CONFIG_FILE, MANAGED_MEDIA_DIR,
-    MEDIA_LEDGER_FILE, PUBLISH_STATE_DIR, SIDECAR_COMMENTS_DIR, SIDECAR_META_DIR, SITE_CONFIG_FILE,
-    WORKSPACE_CACHE_DIR,
+    MEDIA_LEDGER_FILE, PUBLISH_STATE_DIR, SIDECAR_META_DIR, SITE_CONFIG_FILE, WORKSPACE_CACHE_DIR,
 };
 
 /// Maximum prefix read per Inbox note when extracting display title and preview
@@ -56,7 +55,7 @@ pub struct InboxNoteEntry {
 
 /// Deterministically flat-lists Markdown notes inside `inbox_dir`.
 ///
-/// - Strictly excludes `.pica-assets`, `.pica-meta`, `.pica-comments`,
+/// - Strictly excludes `.pica-assets`, `.pica-meta`,
 ///   `.pica-cache`, ledger files, temporary save files, and all hidden
 ///   dot-prefixed bookkeeping entries.
 /// - Returns `Ok(Vec::new())` when `inbox_dir` does not exist yet.
@@ -190,7 +189,6 @@ fn is_excluded_inbox_name(name: &str) -> bool {
     }
     name.eq_ignore_ascii_case(MANAGED_MEDIA_DIR)
         || name.eq_ignore_ascii_case(SIDECAR_META_DIR)
-        || name.eq_ignore_ascii_case(SIDECAR_COMMENTS_DIR)
         || name.eq_ignore_ascii_case(WORKSPACE_CACHE_DIR)
         || name.eq_ignore_ascii_case(GLOSSARY_VAULT_DIR)
         || name.eq_ignore_ascii_case(PUBLISH_STATE_DIR)

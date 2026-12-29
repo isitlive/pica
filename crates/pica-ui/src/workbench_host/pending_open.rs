@@ -8,7 +8,6 @@ type AfterOpen = Box<dyn FnOnce(&mut WorkbenchState, &str, &mut Tx)>;
 
 pub(super) struct PendingOpen {
     pub generation: u64,
-    pub token: Option<TaskToken>,
     pub reuse_existing_pane: bool,
     pub restore_scroll: bool,
     pub from_history: bool,
@@ -73,15 +72,7 @@ impl WindowSubsystems {
         self.close_transient_popovers();
         self.restore_nav_gen = self.restore_nav_gen.wrapping_add(1);
         self.staged_open.cancel();
-        if let Some(token) = self.pending_open.take().and_then(|open| open.token) {
-            self.tasks.finish(
-                token,
-                Completion::Cancelled,
-                crate::i18n::tr("tasks.cancelled"),
-                Vec::new(),
-                Vec::new(),
-            );
-        }
+        self.pending_open = None;
     }
 
     pub(super) fn stage_document(
@@ -91,30 +82,11 @@ impl WindowSubsystems {
         reuse_existing_pane: bool,
         restore_scroll: bool,
     ) {
-        let token = (staged.byte_len() >= STAGED_OPEN_THRESHOLD_BYTES).then(|| {
-            let title =
-                crate::i18n::tr_fmt!("documents.opening_tab", name => staged.path().file_name());
-            self.tasks
-                .begin(TaskKind::Open, TaskScope::Workspace, title)
-        });
-        let (generation, cancel) =
-            self.staged_open
-                .start_with_generation(staged, preview, token.map(|t| t.id));
-        let token = token.map(|tok| {
-            self.tasks
-                .enter(
-                    tok,
-                    TaskPhase::Running,
-                    TaskProgress::Indeterminate,
-                    Some(Box::new(move || {
-                        cancel.store(true, std::sync::atomic::Ordering::Relaxed);
-                    })),
-                )
-                .unwrap_or(tok)
-        });
+        let (generation, _cancel) = self
+            .staged_open
+            .start_with_generation(staged, preview, None);
         self.pending_open = Some(PendingOpen {
             generation,
-            token,
             reuse_existing_pane,
             restore_scroll,
             from_history: self.navigating_history,

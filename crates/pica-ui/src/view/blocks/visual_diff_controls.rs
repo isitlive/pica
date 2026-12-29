@@ -328,32 +328,77 @@ pub(super) fn render_visual_image(
     side: DiffSide,
     style: EditorialDiffStyle,
 ) -> El {
-    let inner = norm_src
+    let (alt, raw_dest) = norm_src
+        .trim()
         .strip_prefix("![")
         .and_then(|s| s.split_once("]("))
-        .map(|(alt, rest)| (alt, rest.trim_end_matches(')')))
-        .unwrap_or(("", norm_src));
-    let label = if inner.0.is_empty() {
-        format!("🖼 {}", inner.1)
+        .map(|(a, rest)| {
+            let dest = rest
+                .trim_end_matches(')')
+                .split_whitespace()
+                .next()
+                .unwrap_or("")
+                .trim_matches(['<', '>']);
+            (a.trim(), dest)
+        })
+        .unwrap_or(("", norm_src.trim()));
+    let clean_dest = raw_dest.split(['?', '#']).next().unwrap_or(raw_dest);
+    let file_name = clean_dest
+        .rsplit(['/', '\\'])
+        .next()
+        .filter(|s| !s.is_empty())
+        .unwrap_or(clean_dest);
+    let primary = if !alt.is_empty() {
+        alt.to_owned()
+    } else if !file_name.is_empty() {
+        file_name.to_owned()
     } else {
-        format!("🖼 {} ({})", inner.0, inner.1)
+        crate::i18n::tr("resource.image")
     };
-    let card = col()
+    let show_file_caption = !alt.is_empty() && !file_name.is_empty() && alt != file_name;
+
+    let mut label_col = col().grow(1.0).min_w(0.0).gap(1.0).child(
+        text(primary)
+            .w_full()
+            .min_w(0.0)
+            .font(env.theme.detail)
+            .color(env.theme.ink)
+            .truncate(),
+    );
+    if show_file_caption {
+        label_col = label_col.child(
+            text(file_name.to_owned())
+                .w_full()
+                .min_w(0.0)
+                .font(env.theme.micro)
+                .color(env.theme.muted)
+                .truncate(),
+        );
+    }
+
+    let card = row()
         .key(format!("{scope_key}-img"))
         .w_full()
         .min_w(0.0)
         .px(10.0)
         .py(8.0)
-        .radius(4.0)
-        .fill(env.theme.sunken.alpha(0.65))
+        .gap(8.0)
+        .items_center()
+        .radius(6.0)
+        .fill(
+            env.theme
+                .sunken
+                .alpha(if env.theme.dark { 0.45 } else { 0.65 }),
+        )
+        .border(1.0, env.theme.rule.alpha(0.55))
+        .help(raw_dest.to_owned())
         .child(
-            text(label)
-                .w_full()
-                .min_w(0.0)
-                .font(env.theme.detail)
-                .color(env.theme.ink)
-                .wrap_anywhere(),
-        );
+            rune::icon(&rune_kit::glyphs::FILE_IMAGE, 15.0)
+                .color(env.theme.muted)
+                .shrink_by(0.0)
+                .a11y_hidden(),
+        )
+        .child(label_col);
     wrap_rich_diff_wash(card, side, style)
 }
 

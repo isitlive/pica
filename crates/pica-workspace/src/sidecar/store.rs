@@ -7,14 +7,13 @@ use pica_markdown::{DialectFlags, SyntaxTree};
 
 use crate::error::WorkspaceError;
 use crate::sandbox;
-use crate::sidecar::comments::{ResolvedCommentThread, document_comments_hash, relocate_selector};
 use crate::sidecar::fingerprint::{DocumentFingerprints, compute_document_fingerprints_from_tree};
 use crate::sidecar::hlc::{HlcClock, shard_file_name};
 use crate::sidecar::presentation::{ResolvedDocumentPresentation, resolve_presentation};
-use crate::sidecar::{SIDECAR_COMMENTS_DIR, SIDECAR_META_DIR, SidecarError, SidecarWorkspaceMode};
+use crate::sidecar::{SIDECAR_META_DIR, SidecarError, SidecarWorkspaceMode};
 
-/// Complete fingerprint-guarded presentation and relocated comment view for one
-/// document, resolved without mutating disk or `.md` bytes.
+/// Complete fingerprint-guarded presentation view for one document, resolved
+/// without mutating disk or `.md` bytes.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ResolvedDocumentSidecar {
     /// Normalized workspace-relative document path.
@@ -23,13 +22,10 @@ pub struct ResolvedDocumentSidecar {
     pub fingerprints: DocumentFingerprints,
     /// Matched presentation overlays and any detected stale keys.
     pub presentation: ResolvedDocumentPresentation,
-    /// Live comment threads paired with their relocated document anchors.
-    pub comments: Vec<ResolvedCommentThread>,
 }
 
-/// Per-workspace sidecar storage engine managing:
-/// - 64-shard `.pica-meta/<device-id>/<00..3f>.json` presentation metadata;
-/// - Per-document `.pica-comments/<device-id>/<doc-hash>.json` comment threads.
+/// Per-workspace sidecar storage engine managing 64-shard
+/// `.pica-meta/<device-id>/<00..3f>.json` presentation and bookmark metadata.
 ///
 /// Reads deterministically merge all `<device-id>` subdirectories using HLC LWW
 /// and tombstone rules; writes touch only this store's own `<device-id>`
@@ -44,8 +40,8 @@ pub struct SidecarStore {
 impl SidecarStore {
     /// Opens a sidecar store for folder workspace `workspace_root` using `device_id`.
     ///
-    /// Lazily creates `.pica-meta/` and `.pica-comments/` only when data is
-    /// actually written. Refuses regular file paths with
+    /// Lazily creates `.pica-meta/` only when data is actually written.
+    /// Refuses regular file paths with
     /// [`SidecarError::SingleFileModeDisallowed`].
     ///
     /// # Errors
@@ -138,12 +134,6 @@ impl SidecarStore {
         self.workspace_root.join(SIDECAR_META_DIR)
     }
 
-    /// Root `.pica-comments` directory path inside the workspace.
-    #[must_use]
-    pub fn comments_dir(&self) -> PathBuf {
-        self.workspace_root.join(SIDECAR_COMMENTS_DIR)
-    }
-
     /// Returns this device's `.pica-meta/<device-id>/<00..3f>.json` path for `doc_rel_path`.
     ///
     /// # Errors
@@ -158,22 +148,8 @@ impl SidecarStore {
             .join(shard_file_name(&norm)))
     }
 
-    /// Returns this device's `.pica-comments/<device-id>/<doc-hash>.json` path for `doc_rel_path`.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`SidecarError::PathOutsideWorkspace`] or [`SidecarError::InvalidDocumentPath`]
-    /// if `doc_rel_path` escapes the workspace or targets an internal directory.
-    pub fn comments_file_path(&self, doc_rel_path: &str) -> Result<PathBuf, SidecarError> {
-        let norm = self.normalize_doc_path(doc_rel_path)?;
-        Ok(self
-            .comments_dir()
-            .join(&self.device_id)
-            .join(format!("{}.json", document_comments_hash(&norm))))
-    }
-
-    /// Computes CST fingerprints for `doc_text`, resolves fingerprint-guarded
-    /// presentation overlays, and relocates all live comment threads.
+    /// Computes CST fingerprints for `doc_text` and resolves fingerprint-guarded
+    /// presentation overlays.
     ///
     /// Never modifies `.md` bytes or writes to disk.
     ///
@@ -205,20 +181,11 @@ impl SidecarStore {
         let fingerprints = compute_document_fingerprints_from_tree(tree, doc_text);
         let presentation_record = self.get_document_presentation(&norm)?;
         let presentation = resolve_presentation(&presentation_record, &fingerprints);
-        let comments = self
-            .list_comments(&norm)?
-            .into_iter()
-            .map(|thread| {
-                let anchor = relocate_selector(doc_text, &thread.selector);
-                ResolvedCommentThread { thread, anchor }
-            })
-            .collect();
 
         Ok(ResolvedDocumentSidecar {
             doc_rel_path: norm,
             fingerprints,
             presentation,
-            comments,
         })
     }
 
@@ -237,7 +204,6 @@ impl SidecarStore {
         if resolved.components().any(|part| {
             part.eq_ignore_ascii_case(".git")
                 || part.eq_ignore_ascii_case(SIDECAR_META_DIR)
-                || part.eq_ignore_ascii_case(SIDECAR_COMMENTS_DIR)
                 || part.eq_ignore_ascii_case(crate::WORKSPACE_CACHE_DIR)
         }) {
             return Err(SidecarError::InvalidDocumentPath {

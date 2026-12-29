@@ -250,7 +250,12 @@ pub(in crate::view) fn build_inline_review_dock(
             );
     }
 
-    // Group 3: Hold-to-peek original (`按住看原文`, matching Local History PR #701).
+    // Group 3: Hold-to-peek original (`按住看原文`) with clear button affordance.
+    static HOLD_EYE_ICON: rune::Icon = rune::Icon {
+        name: "review-hold-eye",
+        view: 16.0,
+        body: r#"<path d="M1.8 8C3.2 5.2 5.4 3.8 8 3.8C10.6 3.8 12.8 5.2 14.2 8C12.8 10.8 10.6 12.2 8 12.2C5.4 12.2 3.2 10.8 1.8 8Z" stroke="currentColor" stroke-width="1.35" stroke-linejoin="round" fill="none"/><circle cx="8" cy="8" r="2.1" stroke="currentColor" stroke-width="1.35" fill="none"/>"#,
+    };
     let peeking = host.app.inline_review.is_peeking_original();
     let hold_label = crate::i18n::tr("history.hold_original");
     let hold_btn = row()
@@ -264,16 +269,25 @@ pub(in crate::view) fn build_inline_review_dock(
         .cursor(Cursor::Pointer)
         .items_center()
         .h(26.0)
-        .px(7.0)
-        .radius(5.0)
+        .px(8.0)
+        .gap(5.0)
+        .radius(6.0)
         .shrink_by(0.0)
         .fill(if peeking {
-            theme.active_tab
+            theme.accent.alpha(if theme.dark { 0.22 } else { 0.14 })
         } else {
-            Color::TRANSPARENT
+            theme.canvas
         })
+        .border(
+            1.0,
+            if peeking {
+                theme.accent.alpha(0.75)
+            } else {
+                theme.rule.alpha(0.85)
+            },
+        )
         .hover(if peeking {
-            theme.active_tab
+            theme.accent.alpha(if theme.dark { 0.26 } else { 0.18 })
         } else {
             theme.hover
         })
@@ -295,6 +309,12 @@ pub(in crate::view) fn build_inline_review_dock(
                 }
             }
         })
+        .child(
+            rune::icon(&HOLD_EYE_ICON, 13.5)
+                .color(if peeking { theme.accent } else { theme.muted })
+                .shrink_by(0.0)
+                .a11y_hidden(),
+        )
         .child(
             text(if compact {
                 crate::i18n::tr("history.original")
@@ -439,7 +459,7 @@ pub(in crate::view) fn build_inline_review_dock(
         .children((!ultra_compact).then(divider))
         .child(global_actions);
 
-    let mut card = frosted_surface(bar_content, theme, 11.0);
+    let mut card = frosted_surface(bar_content, theme, 10.0);
     if theme.dark {
         card = card.fill(crate::theme::mix_surface(theme.raised, theme.ink, 0.033));
     }

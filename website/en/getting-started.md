@@ -126,7 +126,7 @@ pica update --download ~/Downloads --json  # Download and verify SHA-256
 | **Keyboard Launcher (`560×500`)** | Starting fresh or switching contexts | `↑/↓`, instant search, `⌘1–9` jump; item 0 creates a Quick Note, item 1 opens a workspace, followed by recent workspaces and single files |
 | **Quick Note** | Scratchpads, meeting jottings, fast capture | Dedicated `900×640` window with a lightweight inbox sidebar; promotes cleanly into any workspace via a three-stage `Plan → Commit → Cleanup` pipeline without overwriting main workbench geometry |
 | **Single-File Mode** | Opening a stray `.md` from Finder or terminal | Dedicated compact window editing in place—never scans the parent folder and never creates `.pica-*` metadata directories |
-| **Full Workspace** | Research vaults, manuscripts, documentation repos | Full file tree, folder gallery, 4-pane splits, workspace search, comments, glossary, media vault, and deduplicated backup |
+| **Full Workspace** | Research vaults, manuscripts, documentation repos | Full file tree, folder gallery, 4-pane splits, workspace search, bookmarks, glossary, media vault, and deduplicated backup |
 
 ---
 
@@ -137,12 +137,10 @@ Every binding can be customized in **Settings → Keybindings** with instant sav
 | Action | macOS | Windows / Linux |
 | --- | --- | --- |
 | **Quick Open (Files / Headings / Full-Text)** | <kbd>⌘</kbd> <kbd>P</kbd> | <kbd>Ctrl</kbd> <kbd>P</kbd> |
-| **Command Palette** | <kbd>⌘</kbd> <kbd>K</kbd> or <kbd>⌘</kbd> <kbd>⇧</kbd> <kbd>P</kbd> | <kbd>Ctrl</kbd> <kbd>K</kbd> or <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>P</kbd> |
+| **Quick Note (Global Inbox)** | <kbd>⇧</kbd> <kbd>⌘</kbd> <kbd>N</kbd> | <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>N</kbd> |
 | **Workspace Full-Text & Regex Search** | <kbd>⌘</kbd> <kbd>⇧</kbd> <kbd>F</kbd> | <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>F</kbd> |
 | **Find / Replace (Zero-Shift Top-Right Bar)** | <kbd>⌘</kbd> <kbd>F</kbd> / <kbd>⌥</kbd> <kbd>⌘</kbd> <kbd>F</kbd> | <kbd>Ctrl</kbd> <kbd>F</kbd> / <kbd>Ctrl</kbd> <kbd>H</kbd> |
-| **Add Comment** | <kbd>⇧</kbd> <kbd>⌘</kbd> <kbd>M</kbd> | <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>M</kbd> |
 | **Lossless Format Document** | <kbd>⇧</kbd> <kbd>⌥</kbd> <kbd>F</kbd> | <kbd>Shift</kbd> <kbd>Alt</kbd> <kbd>F</kbd> |
-| **Open / Close Full-Stage Settings** | <kbd>⌘</kbd> <kbd>,</kbd> (<kbd>⌘</kbd> <kbd>W</kbd> / <kbd>Esc</kbd> closes) | <kbd>Ctrl</kbd> <kbd>,</kbd> (<kbd>Ctrl</kbd> <kbd>W</kbd> / <kbd>Esc</kbd> closes) |
-| **Toggle Activity & Notices Center** | <kbd>⌘</kbd> <kbd>⇧</kbd> <kbd>N</kbd> | <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>N</kbd> |
+| **Open / Close Settings** | <kbd>⌘</kbd> <kbd>,</kbd> (<kbd>⌘</kbd> <kbd>W</kbd> / <kbd>Esc</kbd> closes) | <kbd>Ctrl</kbd> <kbd>,</kbd> (<kbd>Ctrl</kbd> <kbd>W</kbd> / <kbd>Esc</kbd> closes) |
 | **Toggle / Jump Line Bookmarks** | <kbd>⌘</kbd> <kbd>F2</kbd> / <kbd>⌥</kbd> <kbd>F2</kbd> | <kbd>Ctrl</kbd> <kbd>F2</kbd> / <kbd>Alt</kbd> <kbd>F2</kbd> |
 | **Agent Review Navigate / Keep / Revert** | <kbd>⌥</kbd> <kbd>↑</kbd> <kbd>↓</kbd> / <kbd>⌥</kbd> <kbd>↵</kbd> / <kbd>⌥</kbd> <kbd>⌫</kbd> | <kbd>Alt</kbd> <kbd>↑</kbd> <kbd>↓</kbd> / <kbd>Alt</kbd> <kbd>Enter</kbd> / <kbd>Alt</kbd> <kbd>Backspace</kbd> |

@@ -28,39 +28,36 @@ pub(crate) enum OverlayKind {
     DefinitionPopover = 10,
     SpellPopover = 11,
     QuickFixPopover = 12,
-    ActivityCenter = 13,
-    PublishWizard = 14,
-    PublishRemoveConfirm = 15,
-    GitHubDialog = 16,
-    FeishuModal = 17,
-    ComparisonDialog = 18,
-    SiteExport = 19,
-    SiteVisibility = 20,
-    FilesDialog = 21,
-    SyntaxStudioGuard = 22,
-    ExportDrawer = 23,
-    QuickOpen = 24,
-    CommandPalette = 25,
-    FileMenu = 26,
-    FindBar = 27,
-    SettingsOverlay = 28,
-    SyntaxStudioOverlay = 29,
-    RichBlockEditor = 30,
-    SlashMenu = 31,
-    BookmarksPopover = 32,
-    AgentCenter = 33,
-    ProjectionMenu = 34,
-    TableMenu = 35,
-    MenubarMenu = 36,
-    PublishCenter = 37,
-    ImagePropsPopover = 38,
-    AgentDraft = 39,
-    StatsPopover = 40,
+    PublishWizard = 13,
+    PublishRemoveConfirm = 14,
+    GitHubDialog = 15,
+    FeishuModal = 16,
+    ComparisonDialog = 17,
+    SiteExport = 18,
+    SiteVisibility = 19,
+    FilesDialog = 20,
+    SyntaxStudioGuard = 21,
+    ExportDrawer = 22,
+    QuickOpen = 23,
+    FileMenu = 24,
+    FindBar = 25,
+    SettingsOverlay = 26,
+    SyntaxStudioOverlay = 27,
+    RichBlockEditor = 28,
+    SlashMenu = 29,
+    BookmarksPopover = 30,
+    AgentCenter = 31,
+    ProjectionMenu = 32,
+    TableMenu = 33,
+    MenubarMenu = 34,
+    PublishCenter = 35,
+    ImagePropsPopover = 36,
+    StatsPopover = 37,
 }
 
 impl OverlayKind {
     /// All overlay variants in strict highest-to-lowest z-order.
-    pub(crate) const ALL_BY_Z_DESC: [Self; 41] = [
+    pub(crate) const ALL_BY_Z_DESC: [Self; 38] = [
         Self::TabOverflow,
         Self::TabContextMenu,
         Self::PluginApprovalModal,
@@ -78,7 +75,6 @@ impl OverlayKind {
         Self::SpellPopover,
         Self::QuickFixPopover,
         Self::SlashMenu,
-        Self::ActivityCenter,
         Self::AgentCenter,
         Self::StatsPopover,
         Self::ProjectionMenu,
@@ -94,10 +90,8 @@ impl OverlayKind {
         Self::FilesDialog,
         Self::SyntaxStudioGuard,
         Self::RichBlockEditor,
-        Self::AgentDraft,
         Self::ExportDrawer,
         Self::QuickOpen,
-        Self::CommandPalette,
         Self::FileMenu,
         Self::FindBar,
         Self::SettingsOverlay,
@@ -125,10 +119,8 @@ impl OverlayKind {
             Self::FilesDialog => ActiveModalLayer::FilesDialog,
             Self::SyntaxStudioGuard => ActiveModalLayer::SyntaxStudioGuard,
             Self::RichBlockEditor => ActiveModalLayer::RichBlockEditor,
-            Self::AgentDraft => ActiveModalLayer::AgentDraft,
             Self::ExportDrawer => ActiveModalLayer::ExportDrawer,
             Self::QuickOpen => ActiveModalLayer::QuickOpen,
-            Self::CommandPalette => ActiveModalLayer::CommandPalette,
             _ => return None,
         })
     }
@@ -147,7 +139,6 @@ impl OverlayKind {
             Self::SpellPopover => ActivePopoverLayer::Spell,
             Self::QuickFixPopover => ActivePopoverLayer::QuickFix,
             Self::SlashMenu => ActivePopoverLayer::SlashMenu,
-            Self::ActivityCenter => ActivePopoverLayer::ActivityCenter,
             Self::AgentCenter => ActivePopoverLayer::AgentCenter,
             Self::StatsPopover => ActivePopoverLayer::StatsPopover,
             Self::ProjectionMenu => ActivePopoverLayer::ProjectionMenu,
@@ -180,10 +171,8 @@ impl OverlayKind {
                 | Self::SiteVisibility
                 | Self::FilesDialog
                 | Self::RichBlockEditor
-                | Self::AgentDraft
                 | Self::ExportDrawer
                 | Self::QuickOpen
-                | Self::CommandPalette
                 | Self::SettingsOverlay
                 | Self::SyntaxStudioOverlay
         )
@@ -242,14 +231,12 @@ impl ActiveOverlaySet {
     }
 }
 
-/// Normalized palette/quick-open shortcut intent extracted from a host key event.
+/// Normalized quick-open shortcut intent extracted from a host key event.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) enum OverlayPaletteShortcut {
     #[default]
     None,
     Dismiss,
-    SwitchToPalette,
-    SwitchToQuickOpen,
 }
 
 /// Key input snapshot fed to [`resolve_overlay_key`].
@@ -277,8 +264,6 @@ pub(crate) enum OverlayKeyResolution {
     },
     CloseMoveWorkspaceTargetPicker,
     CancelExportOverwrite,
-    SwitchQuickOpenToPalette,
-    SwitchPaletteToQuickOpen,
     ConsumeNoop,
 }
 
@@ -307,7 +292,6 @@ pub(crate) fn resolve_overlay_key(
             OverlayKind::CodeLangPopover
             | OverlayKind::BookmarksPopover
             | OverlayKind::ImagePropsPopover
-            | OverlayKind::ActivityCenter
             | OverlayKind::AgentCenter
             | OverlayKind::StatsPopover => anchored_popover_rule(kind, input, true),
             OverlayKind::PluginApprovalModal
@@ -338,8 +322,7 @@ pub(crate) fn resolve_overlay_key(
             OverlayKind::HistoryModal
             | OverlayKind::GlossaryBrowser
             | OverlayKind::PublishCenter
-            | OverlayKind::RichBlockEditor
-            | OverlayKind::AgentDraft => {
+            | OverlayKind::RichBlockEditor => {
                 if input.is_escape {
                     OverlayKeyResolution::CloseOverlay {
                         kind,
@@ -376,7 +359,7 @@ pub(crate) fn resolve_overlay_key(
                     OverlayKeyResolution::DelegateToMountedOverlay
                 }
             }
-            OverlayKind::QuickOpen | OverlayKind::CommandPalette => match input.palette_shortcut {
+            OverlayKind::QuickOpen => match input.palette_shortcut {
                 OverlayPaletteShortcut::Dismiss => {
                     if input.key_repeat {
                         OverlayKeyResolution::ConsumeNoop
@@ -385,20 +368,6 @@ pub(crate) fn resolve_overlay_key(
                             kind,
                             restore_focus: true,
                         }
-                    }
-                }
-                OverlayPaletteShortcut::SwitchToPalette => {
-                    if input.key_repeat {
-                        OverlayKeyResolution::ConsumeNoop
-                    } else {
-                        OverlayKeyResolution::SwitchQuickOpenToPalette
-                    }
-                }
-                OverlayPaletteShortcut::SwitchToQuickOpen => {
-                    if input.key_repeat {
-                        OverlayKeyResolution::ConsumeNoop
-                    } else {
-                        OverlayKeyResolution::SwitchPaletteToQuickOpen
                     }
                 }
                 OverlayPaletteShortcut::None => OverlayKeyResolution::DelegateToMountedOverlay,
@@ -532,7 +501,6 @@ impl WindowState {
             OverlayKind::SlashMenu,
             doc_surface && sub.slash_menu.is_open(),
         );
-        set.set(OverlayKind::ActivityCenter, sub.activity_center_open());
         set.set(OverlayKind::AgentCenter, sub.agent_center_open());
         set.set(OverlayKind::StatsPopover, sub.stats_popover_open());
         set.set(
@@ -576,10 +544,8 @@ impl WindowState {
             self.syntax_studio.pending_guard.is_some(),
         );
         set.set(OverlayKind::RichBlockEditor, sub.rich_editor.is_open());
-        set.set(OverlayKind::AgentDraft, self.agent_draft.is_some());
         set.set(OverlayKind::ExportDrawer, sub.export_panel.is_open());
         set.set(OverlayKind::QuickOpen, sub.quick_open.is_open());
-        set.set(OverlayKind::CommandPalette, self.palette.is_open());
         set.set(
             OverlayKind::FileMenu,
             self.file_menu_open

@@ -29,16 +29,6 @@ pub(crate) fn main_surface_view(
             .mount_whole()
             .motion_intent(rune::MotionIntent::CUT);
     }
-    if window.settings_panel.is_open() {
-        let backup_card = build_backup_settings_card(window_view, window_key, theme);
-        return crate::settings_host::panel_view_with_backup(
-            window_view,
-            cx,
-            window_key,
-            backup_card,
-            false,
-        );
-    }
 
     if window.sub.dock.pane_count() > 1 {
         let kit = theme.kit();
@@ -674,6 +664,33 @@ pub(crate) fn build_backup_settings_card(
         &window.sub.sync_panel,
         theme,
         wk.lens(|w| &mut w.sub.sync_panel),
+    ))
+}
+
+/// Builds the Settings → About Runtime Errors & Diagnostics card from the
+/// process-wide session ring buffer (`state.app.runtime_errors`).
+pub(crate) fn build_runtime_errors_settings_card(
+    state: &WorkbenchState,
+    window_view: &WindowView<'_>,
+    theme: WorkbenchTheme,
+) -> Option<El> {
+    if window_view.window.settings_panel.effective_section()
+        != Some(crate::settings_sections::SettingsSection::About)
+    {
+        return None;
+    }
+    let entries = state.app.runtime_errors.snapshot();
+    Some(crate::settings_sections::runtime_errors_card_view::<
+        WorkbenchState,
+    >(
+        &entries,
+        theme,
+        |s, id| {
+            s.app.runtime_errors.remove(id);
+        },
+        |s| {
+            s.app.runtime_errors.clear();
+        },
     ))
 }
 

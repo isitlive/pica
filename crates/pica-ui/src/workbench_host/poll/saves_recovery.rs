@@ -12,7 +12,6 @@ pub(super) fn handle_save_outcome(
     completed: crate::persistence::FinishedSave,
     now: f64,
     now_inst: Instant,
-    tx: &mut Tx,
     toasts: &mut Vec<ToastItem>,
 ) {
     let doc_id = completed.document;
@@ -34,72 +33,7 @@ pub(super) fn handle_save_outcome(
     }
     match completed.outcome {
         Ok(pica_workspace::SaveOutcome::Saved) => {
-            if ctx
-                .window
-                .sub
-                .notifications
-                .entries()
-                .iter()
-                .any(|n| n.document().is_none() && n.kind() == pica_workbench::NoticeKind::Save)
-            {
-                let dirty_paths: Vec<String> = ctx
-                    .window
-                    .pane
-                    .tabs()
-                    .tabs()
-                    .iter()
-                    .copied()
-                    .filter(|&id| {
-                        ctx.workspace
-                            .document(id)
-                            .is_some_and(pica_editor::DocumentSession::is_dirty)
-                    })
-                    .map(|id| {
-                        ctx.workspace
-                            .document_path(id)
-                            .map_or_else(|| format!("{id:?}"), |p| p.as_str().to_owned())
-                    })
-                    .collect();
-                if dirty_paths.is_empty() {
-                    ctx.window
-                        .sub
-                        .notifications
-                        .clear_global_kind(pica_workbench::NoticeKind::Save);
-                } else {
-                    let msg = format!(
-                        "Save unsaved changes in {} before closing this window.",
-                        dirty_paths.join(", ")
-                    );
-                    ctx.window.sub.notifications.show_global(
-                        pica_workbench::NoticeKind::Save,
-                        pica_workbench::NoticeSeverity::Warning,
-                        msg.clone(),
-                        msg,
-                    );
-                }
-            }
             ctx.window.sub.doc_ephemeral_mut(doc_id).last_saved_at = Some(now);
-            if newer_edits {
-                ctx.window.sub.toasts.dismiss_top_center(now, Some(tx));
-            } else if completed.trigger == crate::persistence::SaveTrigger::Manual
-                && ctx.window.active_document_id() == Some(doc_id)
-            {
-                ctx.window.sub.toasts.push_success(
-                    crate::i18n::tr("save_state.saved"),
-                    now,
-                    Some(tx),
-                );
-            }
-            let notice_gen = ctx
-                .window
-                .sub
-                .notifications
-                .generation(doc_id, pica_workbench::NoticeKind::Save);
-            ctx.window.sub.notifications.clear_for(
-                doc_id,
-                pica_workbench::NoticeKind::Save,
-                notice_gen,
-            );
             ctx.window
                 .sub
                 .files_panel
@@ -138,21 +72,15 @@ pub(super) fn handle_save_outcome(
             if let Some(eph) = ctx.window.sub.doc_ephemeral.get_mut(&doc_id) {
                 eph.save_error = None;
             }
-            let path_str = ctx
-                .workspace
-                .document_path(doc_id)
-                .map(|p| p.as_str().to_owned());
-            ctx.window
-                .sub
-                .notifications
-                .show_document(pica_workbench::NoticeDraft {
-                    document: Some(doc_id),
-                    kind: pica_workbench::NoticeKind::Conflict,
-                    severity: pica_workbench::NoticeSeverity::Warning,
-                    path: path_str,
-                    summary: crate::i18n::tr("save_state.conflict"),
-                    detail: crate::i18n::tr("save_state.conflict"),
-                });
+            let msg = ctx.workspace.document_path(doc_id).map_or_else(
+                || crate::i18n::tr("save_state.conflict"),
+                |p| format!("{}: {}", p.as_str(), crate::i18n::tr("save_state.conflict")),
+            );
+            ctx.app.record_runtime_error(
+                pica_workbench::RuntimeErrorSeverity::Warning,
+                "save",
+                msg,
+            );
             push_simple_toast(
                 toasts,
                 ToastSeverity::Warning,
@@ -162,21 +90,12 @@ pub(super) fn handle_save_outcome(
         Err(error) => {
             let err_text = error.to_string();
             ctx.window.sub.doc_ephemeral_mut(doc_id).save_error = Some(err_text.clone());
-            let path_str = ctx
-                .workspace
-                .document_path(doc_id)
-                .map(|p| p.as_str().to_owned());
-            ctx.window
-                .sub
-                .notifications
-                .show_document(pica_workbench::NoticeDraft {
-                    document: Some(doc_id),
-                    kind: pica_workbench::NoticeKind::Save,
-                    severity: pica_workbench::NoticeSeverity::Error,
-                    path: path_str,
-                    summary: crate::i18n::tr("save_state.failed"),
-                    detail: err_text.clone(),
-                });
+            let msg = ctx.workspace.document_path(doc_id).map_or_else(
+                || err_text.clone(),
+                |p| format!("{}: {err_text}", p.as_str()),
+            );
+            ctx.app
+                .record_runtime_error(pica_workbench::RuntimeErrorSeverity::Error, "save", msg);
             let kind = match &error {
                 pica_workspace::WorkspaceError::Io { source, .. } => source.kind(),
                 _ => std::io::ErrorKind::Other,
@@ -229,7 +148,7 @@ pub(super) fn poll_saves_recovery_and_media_import(
             show_disk_comparison(ctx, doc_id);
         }
         changed = true;
-        handle_save_outcome(ctx, completed, now, now_inst, tx, &mut deferred.toasts);
+        handle_save_outcome(ctx, completed, now, now_inst, &mut deferred.toasts);
     }
 
     let composing_doc = ctx
@@ -257,10 +176,9 @@ pub(super) fn poll_saves_recovery_and_media_import(
     }
     changed |= ctx.window.sub.recovery.poll_scan();
     if let Some(issue) = ctx.window.sub.recovery.take_startup_issue() {
-        ctx.window.sub.notifications.show_global(
-            pica_workbench::NoticeKind::Recovery,
-            pica_workbench::NoticeSeverity::Warning,
-            crate::i18n::tr("status.notice_kind_recovery"),
+        ctx.app.record_runtime_error(
+            pica_workbench::RuntimeErrorSeverity::Warning,
+            "recovery",
             issue.clone(),
         );
         push_simple_toast(&mut deferred.toasts, ToastSeverity::Warning, issue);
@@ -304,10 +222,9 @@ pub(super) fn poll_saves_recovery_and_media_import(
             .take_startup_notice_pending(ctx.workspace.root())
     {
         changed = true;
-        ctx.window.sub.notifications.show_global(
-            pica_workbench::NoticeKind::Recovery,
-            pica_workbench::NoticeSeverity::Warning,
-            crate::i18n::tr("status.notice_kind_recovery"),
+        ctx.app.record_runtime_error(
+            pica_workbench::RuntimeErrorSeverity::Warning,
+            "recovery",
             crate::i18n::tr("shell.recovery_notice"),
         );
     }
@@ -381,6 +298,10 @@ pub(super) fn poll_saves_recovery_and_media_import(
         ctx.window.sub.toasts.push(None, toast, now, Some(tx));
         changed = true;
     }
+    for (sev, text) in ctx.window.sub.toasts.drain_runtime_errors() {
+        ctx.app.record_runtime_error(sev, "workbench", text);
+        changed = true;
+    }
     changed
 }
 
@@ -436,18 +357,18 @@ pub(super) fn poll_tray_actions(state: &mut WorkbenchState, window_key: &str, tx
 pub(super) fn finish_staged_open_error(
     state: &mut WorkbenchState,
     window_key: &str,
-    token: Option<TaskToken>,
     msg: String,
     now: f64,
     tx: &mut Tx,
 ) {
+    state.app.record_runtime_error(
+        pica_workbench::RuntimeErrorSeverity::Error,
+        "document",
+        msg.clone(),
+    );
     state.with_window_mut(window_key, |w| {
-        if let Some(tok) = token {
-            w.sub
-                .tasks
-                .finish(tok, Completion::Failed, msg.clone(), Vec::new(), Vec::new());
-        }
         w.sub.toasts.push_error(msg, now, Some(tx));
+        let _ = w.sub.toasts.drain_runtime_errors();
     });
 }
 
@@ -464,21 +385,14 @@ pub(super) fn poll_staged_opens(
         return false;
     }
     for outcome in staged_outcomes {
-        let Some((pending_restore, mut interactive, token)) =
-            state.with_window_mut(window_key, |w| {
-                let pending = w.sub.pending_tab_restores.remove(&outcome.generation);
-                let interactive = w
-                    .sub
-                    .pending_open
-                    .take_if(|open| open.generation == outcome.generation);
-                let token = w
-                    .sub
-                    .staged_open_tokens
-                    .remove(&outcome.generation)
-                    .or_else(|| interactive.as_ref().and_then(|open| open.token));
-                (pending, interactive, token)
-            })
-        else {
+        let Some((pending_restore, mut interactive)) = state.with_window_mut(window_key, |w| {
+            let pending = w.sub.pending_tab_restores.remove(&outcome.generation);
+            let interactive = w
+                .sub
+                .pending_open
+                .take_if(|open| open.generation == outcome.generation);
+            (pending, interactive)
+        }) else {
             continue;
         };
         if pending_restore.is_none() && interactive.is_none() {
@@ -526,50 +440,27 @@ pub(super) fn poll_staged_opens(
                             if let Some(after) = interactive.take().and_then(|open| open.after) {
                                 after(state, window_key, tx);
                             }
-                            if let Some(tok) = token {
-                                state.with_window_mut(window_key, |w| {
-                                    w.sub.tasks.finish(
-                                        tok,
-                                        Completion::Succeeded,
-                                        outcome.path.file_name(),
-                                        Vec::new(),
-                                        Vec::new(),
-                                    );
-                                });
-                            }
                         }
                         Err(err) => {
-                            finish_staged_open_error(
-                                state,
-                                window_key,
-                                token,
-                                err.to_string(),
-                                now,
-                                tx,
-                            );
+                            finish_staged_open_error(state, window_key, err.to_string(), now, tx);
                         }
                     }
                 }
                 Err(err) => {
-                    finish_staged_open_error(state, window_key, token, err.to_string(), now, tx);
+                    finish_staged_open_error(state, window_key, err.to_string(), now, tx);
                 }
             },
-            Ok(None) => {
-                if let Some(tok) = token {
-                    state.with_window_mut(window_key, |w| {
-                        w.sub.tasks.finish(
-                            tok,
-                            Completion::Cancelled,
-                            crate::i18n::tr("tasks.cancelled"),
-                            Vec::new(),
-                            Vec::new(),
-                        );
-                    });
-                }
-            }
+            Ok(None) => {}
             Err(err) => {
+                let rel = outcome.path.as_str().to_owned();
+                state.with_window_mut(window_key, |w| {
+                    w.sub
+                        .empty_stage_recent_notes
+                        .retain(|note| note.rel_path != rel);
+                });
                 let msg = crate::i18n::tr_fmt!("documents.cannot_open", path => outcome.path.as_str(), error => err);
-                finish_staged_open_error(state, window_key, token, msg, now, tx);
+                finish_staged_open_error(state, window_key, msg, now, tx);
+                schedule_empty_stage_recent_notes(state, window_key);
             }
         }
     }

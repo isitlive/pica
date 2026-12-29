@@ -204,12 +204,12 @@ fn verify_unifies_markdown_latex_mermaid_links_custom_syntax_and_format() {
 }
 
 #[test]
-fn verify_enforces_custom_lint_rules_aesthetics_and_stdin_render_guarantee() {
-    // 1. Strict aesthetic contrast & custom regex error in `.pica-lint.toml` block `pica verify`.
+fn verify_enforces_custom_lint_rules_and_stdin_render_guarantee() {
+    // 1. Custom regex error in `.pica-lint.toml` blocks `pica verify`, while legacy `[aesthetics]` / `emphasis_contrast` are silently ignored.
     let dir = workspace(&[
         (
             ".pica-lint.toml",
-            b"version = 1\n\n[rules]\nemphasis_contrast = \"error\"\n\n[[custom_rules]]\nid = \"forbid-tbd\"\nseverity = \"error\"\nscope = \"prose\"\npattern = \"\\\\bTBD\\\\b\"\nmessage = \"Replace TBD before publish\"\nreplacement = \"Confirmed\"\n",
+            b"version = 1\n\n[rules]\nemphasis_contrast = \"error\"\n\n[aesthetics]\nmax_paragraph_emphasis_ratio = 0.2\n\n[[custom_rules]]\nid = \"forbid-tbd\"\nseverity = \"error\"\nscope = \"prose\"\npattern = \"\\\\bTBD\\\\b\"\nmessage = \"Replace TBD before publish\"\nreplacement = \"Confirmed\"\n",
         ),
         (
             "draft.md",
@@ -221,7 +221,7 @@ fn verify_enforces_custom_lint_rules_aesthetics_and_stdin_render_guarantee() {
     let json: Value = serde_json::from_str(&res.stdout).unwrap();
     assert_eq!(json["ok"], false);
     assert!(
-        json["summary"]["aesthetics_warnings"].as_u64().unwrap() >= 1,
+        json["summary"].get("aesthetics_warnings").is_none(),
         "{json}"
     );
     assert!(

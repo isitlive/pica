@@ -1,7 +1,7 @@
 //! `pica clean`: safely prune empty directories (including nested empty chains
 //! and folders containing only `.DS_Store` / `Thumbs.db` / `._*` junk) and
-//! remove stale orphaned `.pica-meta/` / `.pica-comments/` sidecar records
-//! whose target `.md` documents no longer exist inside a Pica workspace.
+//! remove stale orphaned `.pica-meta/` sidecar records whose target `.md`
+//! documents no longer exist inside a Pica workspace.
 
 use std::collections::BTreeSet;
 use std::io::Write;
@@ -20,7 +20,7 @@ use crate::output::write_json_pretty;
 ///
 /// Retains all existing top-level empty-directory keys (`dry_run`,
 /// `removed_dirs`, `removed_junk_files`, `warnings`) and adds `sidecars` for
-/// orphaned `.pica-meta/` and `.pica-comments/` cleanup results.
+/// orphaned `.pica-meta/` cleanup results.
 #[derive(Serialize)]
 struct CleanReport {
     dry_run: bool,
@@ -72,8 +72,7 @@ fn write_text_report(
     sidecars_only: bool,
 ) -> Result<(), CliError> {
     let has_empty_dirs = !report.removed_dirs.is_empty();
-    let has_sidecars =
-        report.sidecars.removed_meta_entries > 0 || report.sidecars.removed_comment_files > 0;
+    let has_sidecars = report.sidecars.removed_meta_entries > 0;
 
     if !has_empty_dirs && !has_sidecars {
         let msg = if sidecars_only {
@@ -111,17 +110,15 @@ fn write_text_report(
             if report.dry_run {
                 writeln!(
                     output,
-                    "Would remove {} stale sidecar metadata entry(s) and {} comment file(s):",
-                    report.sidecars.removed_meta_entries, report.sidecars.removed_comment_files
+                    "Would remove {} stale sidecar metadata entry(s):",
+                    report.sidecars.removed_meta_entries
                 )
                 .map_err(|err| CliError::io("write clean output", err))?;
             } else {
                 writeln!(
                     output,
-                    "Removed {} stale sidecar metadata entry(s) ({} empty shard(s)) and {} comment file(s).",
-                    report.sidecars.removed_meta_entries,
-                    report.sidecars.removed_empty_shard_files,
-                    report.sidecars.removed_comment_files
+                    "Removed {} stale sidecar metadata entry(s) ({} empty shard(s)).",
+                    report.sidecars.removed_meta_entries, report.sidecars.removed_empty_shard_files
                 )
                 .map_err(|err| CliError::io("write clean output", err))?;
             }
@@ -129,7 +126,6 @@ fn write_text_report(
                 .sidecars
                 .removed_meta_docs
                 .iter()
-                .chain(report.sidecars.removed_comment_docs.iter())
                 .map(String::as_str)
                 .collect();
             for doc in docs {

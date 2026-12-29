@@ -1,25 +1,7 @@
-//! Titlebar tab pills, palette/find chrome, smooth caret scrolling, and search/outline panels.
+//! Titlebar tab pills, find chrome, smooth caret scrolling, and search/outline panels.
 
 #[allow(unused_imports)]
 use super::{blocks::*, document::*, launcher::*, leaves::*, *};
-
-pub(crate) fn palette_view(state: &WindowView<'_>, cx: &mut Cx<WorkbenchState>) -> El {
-    let key = cx
-        .window_key()
-        .unwrap_or(crate::state::MAIN_WINDOW_KEY)
-        .to_owned();
-    crate::commands::view(
-        state,
-        &state.window.palette,
-        cx,
-        move |state| {
-            state
-                .palette_mut(&key)
-                .unwrap_or_else(|| unreachable!("view's Rune window exists"))
-        },
-        |state, effect, tx| state.command_effect(effect, tx),
-    )
-}
 
 pub(crate) fn find_view(state: &WindowView<'_>, cx: &mut Cx<WorkbenchState>) -> El {
     if !state.window.find.is_open() {
@@ -617,6 +599,8 @@ pub(in crate::view) fn tab_view(
                 .grow(1.0)
                 .min_w(0.0)
                 .truncate()
+                .frame_motion(rune::Anim::INSTANT)
+                .transition(rune::Transition::none())
                 .a11y_hidden(),
         )
         .child(

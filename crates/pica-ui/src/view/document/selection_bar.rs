@@ -11,7 +11,6 @@ use crate::state::{WinKey, WindowView, WorkbenchRead, WorkbenchState};
 use crate::theme::{WorkbenchTheme, frosted_surface};
 use crate::ui_kit::button_base;
 use crate::workbench_chrome::actions;
-use crate::workbench_chrome::agent::{self, Excerpt};
 
 static ICON_COPY: Icon = Icon {
     name: "selbar-copy",
@@ -47,11 +46,6 @@ static ICON_LINK: Icon = Icon {
     name: "selbar-link",
     view: 16.0,
     body: r#"<path d="M6.5 9.5l3-3M5.5 11.5a2.5 2.5 0 0 1-3.5-3.5l2-2a2.5 2.5 0 0 1 3.5 0M10.5 4.5a2.5 2.5 0 0 1 3.5 3.5l-2 2a2.5 2.5 0 0 1-3.5 0" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round"/>"#,
-};
-static ICON_COMMENT: Icon = Icon {
-    name: "selbar-comment",
-    view: 16.0,
-    body: r#"<path d="M2.5 3.5h11v8H6l-3.5 2.2V3.5Z" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linejoin="round"/>"#,
 };
 
 /// Only the card appearing, expanding or changing position can trigger a reveal.
@@ -119,7 +113,6 @@ pub(super) fn selection_bar(
     if (is_read_only && !is_workspace) || (!is_read_only && !window.editor_focused) {
         return None;
     }
-    let revision = doc.revision();
     let sel_range = selection.range();
     let full_width = if is_workspace { 360. } else { 296. };
     let compact = !is_read_only && pane_width < full_width;
@@ -175,35 +168,6 @@ pub(super) fn selection_bar(
             .font(theme.label_sm)
             .color(theme.ink)
             .a11y_hidden(),
-        );
-
-    let wk_agent = wk.clone();
-    let agent_range = sel_range.clone();
-    let agent_btn = button_base("selection-agent-prepare", tr("desk.prepare"), theme)
-        .help(tr("desk.handoff"))
-        .preserve_focus_on_press(true)
-        .size(button, button)
-        .center()
-        .radius(5.0)
-        .hover(theme.hover)
-        .on_press(
-            wk_agent.on_tx(move |s: &mut WorkbenchState, k: &str, tx: &mut Tx| {
-                agent::open_draft_for_excerpt(
-                    s,
-                    k,
-                    doc_id,
-                    revision,
-                    selection,
-                    Excerpt::Range(agent_range.clone()),
-                    tx,
-                );
-            }),
-        )
-        .child(
-            text("AI")
-                .font(theme.label_sm)
-                .color(theme.accent)
-                .a11y_hidden(),
         );
 
     let wk_search = wk.clone();
@@ -305,7 +269,7 @@ pub(super) fn selection_bar(
                 Cmd::InsertLink,
             ))
             .child(heading_btn)
-            .children((!compact || is_workspace).then(divider));
+            .children(is_workspace.then(divider));
         if compact && headings_open {
             content = content.child(
                 row()
@@ -314,23 +278,12 @@ pub(super) fn selection_bar(
                     .gap(4.)
                     .pt(3.)
                     .child(code())
-                    .child(strike())
-                    .child(divider())
-                    .child(agent_btn),
+                    .child(strike()),
             );
-        } else if !compact {
-            main_row = main_row.child(agent_btn);
         }
     }
     if is_workspace {
-        main_row = main_row
-            .child(cmd_btn(
-                "selection-comment",
-                &ICON_COMMENT,
-                tr("menu.add_comment"),
-                Cmd::AddComment,
-            ))
-            .child(search_btn);
+        main_row = main_row.child(search_btn);
     }
     if headings_open {
         let mut h_row = row()
@@ -388,7 +341,7 @@ pub(super) fn selection_bar(
         .preserve_focus_on_press(true)
         .on_layout_tx(reveal_above_bar(wk, target))
         .on_press(|_s: &mut WorkbenchState, tx: &mut Tx| tx.live_only());
-    let mut card = frosted_surface(card_content, theme, 11.);
+    let mut card = frosted_surface(card_content, theme, 10.0);
     if theme.dark {
         card = card.fill(crate::theme::mix_surface(theme.raised, theme.ink, 0.033));
     }

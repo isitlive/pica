@@ -48,8 +48,8 @@ pub(in crate::view) fn write_presentation(
     };
     if let Err(e) = write(&mut ctx.window.sub.sidecar, target) {
         let message = match e {
-            SidecarError::InvalidData { .. } => tr("comments.presentation_error"),
-            _ => tr("comments.presentation_save_error"),
+            SidecarError::InvalidData { .. } => tr("documents.presentation_error"),
+            _ => tr("documents.presentation_save_error"),
         };
         ctx.toast_error(message, tx.clock(), Some(tx));
         return PresentationWriteOutcome::Error;

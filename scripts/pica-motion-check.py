@@ -8,12 +8,12 @@ across five real interaction scenarios covering Pica's 5-tier motion model:
 
   1. `01-rails-disclosure`: Left sidebar & right outline inspector smooth slide
      disclosure (catches hard-jumping rails or broken viewport phase lockstep).
-  2. `02-overlays-and-bars`: Find bar, Local History, Activity Center, Agent
-     Center, Usage Stats, and Projection menu (catches missing overlay
+  2. `02-overlays-and-bars`: Find bar, Local History, Bottom Dock (Problems ->
+     Agent Review), Usage Stats, and Projection menu (catches missing overlay
      transitions, status-bar remounts, and history-paper overshoot).
-  3. `03-settings-stage`: Full-stage Settings open, section switch, nav hover,
-     and close (catches full-screen crossfade flash, section overlap, 2pt nav
-     font jumps, and accidentally disabled control springs).
+  3. `03-settings-stage`: Full-stage Settings smooth open, section switch,
+     nav hover, and smooth close (catches full-screen crossfade flash, section
+     overlap, 2pt nav font jumps, and accidentally disabled control springs).
   4. `04-problems-drawer`: Bottom Problems drawer smooth slide open & close.
   5. `05-dialog-and-hover`: Real `rune_kit::Dialog` unsaved-changes modal plus
      toolbar hover springs (catches global `default_transition(Transition::none)`
@@ -390,16 +390,15 @@ def default_scenarios() -> list[Scenario]:
                 {"t": 1.35, "type": "tap", "key": "history-open-btn"},
                 {"t": 2.00, "type": "key", "name": "Escape"},
                 {"t": 2.65, "type": "tap", "key": "status-bottom-dock"},
-                {"t": 3.25, "type": "tap", "key": "bottom-dock-tab-activity"},
-                {"t": 3.85, "type": "tap", "key": "bottom-dock-tab-review"},
-                {"t": 4.45, "type": "key", "name": "Escape"},
-                {"t": 5.05, "type": "tap", "key": "status-word-count"},
-                {"t": 5.65, "type": "key", "name": "Escape"},
-                {"t": 6.25, "type": "tap", "key": "projection-control"},
-                {"t": 6.85, "type": "key", "name": "Escape"},
+                {"t": 3.25, "type": "tap", "key": "bottom-dock-tab-review"},
+                {"t": 3.85, "type": "key", "name": "Escape"},
+                {"t": 4.45, "type": "tap", "key": "status-word-count"},
+                {"t": 5.05, "type": "key", "name": "Escape"},
+                {"t": 5.65, "type": "tap", "key": "projection-control"},
+                {"t": 6.25, "type": "key", "name": "Escape"},
             ],
-            duration_secs=8.25,
-            min_anim_secs=2.6,
+            duration_secs=7.65,
+            min_anim_secs=2.2,
             forbid_kinds=common_forbid + ("pop-in", "pop-out"),
             forbid_pairs=(
                 ("*", "workbench-status-bar-region-"),
@@ -416,13 +415,13 @@ def default_scenarios() -> list[Scenario]:
             theme="light",
             events=[
                 {"t": 0.15, "type": "tap", "key": "activity-settings"},
-                {"t": 0.60, "type": "tap", "key": "settings-nav-editor"},
-                {"t": 1.05, "type": "move", "key": "settings-nav-plugins"},
-                {"t": 1.35, "type": "tap", "key": "settings-nav-plugins"},
-                {"t": 1.80, "type": "key", "name": "Escape"},
+                {"t": 0.70, "type": "tap", "key": "settings-nav-editor"},
+                {"t": 1.15, "type": "move", "key": "settings-nav-plugins"},
+                {"t": 1.45, "type": "tap", "key": "settings-nav-plugins"},
+                {"t": 1.90, "type": "key", "name": "Escape"},
             ],
-            duration_secs=3.0,
-            min_anim_secs=0.20,
+            duration_secs=3.2,
+            min_anim_secs=0.45,
             forbid_kinds=common_forbid + ("ink-overlap",),
             forbid_pairs=(
                 ("jump", "settings-nav-rail"),
@@ -430,6 +429,7 @@ def default_scenarios() -> list[Scenario]:
                 ("pop-out", "settings-card-"),
                 ("pop-in", "settings-section"),
                 ("pop-out", "settings-section"),
+                ("cut-exit", "settings-section"),
             ),
             strip_start=0.12,
             strip_duration=0.60,
@@ -470,7 +470,6 @@ def default_scenarios() -> list[Scenario]:
                 ("pop-in", "unsaved-prompt-"),
                 ("pop-out", "unsaved-prompt-"),
                 ("jump", "status-word-count"),
-                ("jump", "status-position"),
             ),
             require_tracks=("unsaved-prompt-cancel",),
             auto_save_off=True,

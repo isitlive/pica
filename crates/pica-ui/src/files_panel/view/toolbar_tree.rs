@@ -13,17 +13,6 @@ pub(in crate::files_panel) fn build_toolbar<S: 'static, E: EditHook<S>, A: Actio
     hooks: &PanelHooks<S, E, A>,
 ) -> El {
     let theme = config.theme;
-    let show_gitignored = panel.show_gitignored();
-    let ignore_icon = if show_gitignored {
-        &glyphs::EYE_OFF
-    } else {
-        &glyphs::EYE
-    };
-    let ignore_tip = tr(if show_gitignored {
-        "files.hide_gitignored"
-    } else {
-        "files.show_gitignored"
-    });
 
     let root_entry = if let Some((target, valid)) = &panel.drag_destination {
         let target_str = target
@@ -94,21 +83,6 @@ pub(in crate::files_panel) fn build_toolbar<S: 'static, E: EditHook<S>, A: Actio
         .build(kit)
         .key(FILES_NEW_NOTE_KEY);
 
-    let git_hooks = hooks.clone();
-    let gitignore_btn = IconButton::new(ignore_icon)
-        .variant(IconButtonVariant::GhostMuted)
-        .control_size(ControlSize::Regular)
-        .label(ignore_tip.clone())
-        .help(ignore_tip)
-        .pressed(show_gitignored)
-        .on_press(move |s: &mut S, tx: &mut rune::Tx| {
-            git_hooks.run_actions(s, tx, |p, ws| {
-                p.toggle_gitignore_visibility(ws).into_iter().collect()
-            });
-        })
-        .build(kit)
-        .key(FILES_GITIGNORE_TOGGLE_KEY);
-
     let target_dir = panel.target_gallery_dir();
     let target_rel = target_dir.as_ref().map(|p| p.as_str().to_owned());
     let target_name = target_dir.as_ref().map_or_else(
@@ -136,11 +110,12 @@ pub(in crate::files_panel) fn build_toolbar<S: 'static, E: EditHook<S>, A: Actio
     row()
         .key("files-toolbar")
         .w_full()
-        .h(36.0)
+        .h(38.0)
         .px(10.0)
         .gap(6.0)
         .items_center()
         .justify_between()
+        .border_sides([0.0, 0.0, 1.0, 0.0], theme.rule.alpha(0.48))
         .child(root_entry)
         .child(
             row()
@@ -148,7 +123,6 @@ pub(in crate::files_panel) fn build_toolbar<S: 'static, E: EditHook<S>, A: Actio
                 .gap(2.0)
                 .child(new_note_btn)
                 .child(gallery_btn)
-                .child(gitignore_btn)
                 .child(workspace_menu),
         )
 }
@@ -191,8 +165,23 @@ pub(in crate::files_panel) fn build_workspace_menu<S: 'static, E: EditHook<S>, A
 
     let ed_collapse = hooks.edit.clone();
     let ed_refresh = hooks.edit.clone();
+    let git_hooks = hooks.clone();
+    let show_gitignored = panel.show_gitignored();
+    let gitignore_label = tr(if show_gitignored {
+        "files.hide_gitignored"
+    } else {
+        "files.show_gitignored"
+    });
     menu = menu
         .separator()
+        .item(
+            MenuItem::new(gitignore_label).on_select_tx(move |s: &mut S, tx| {
+                git_hooks.run_actions(s, tx, |p, ws| {
+                    p.workspace_menu_open = false;
+                    p.toggle_gitignore_visibility(ws).into_iter().collect()
+                });
+            }),
+        )
         .item(
             MenuItem::new(tr("files.collapse_all")).on_select(move |s: &mut S| {
                 let (p, ws) = ed_collapse(s);

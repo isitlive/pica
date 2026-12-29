@@ -46,7 +46,7 @@ pub(crate) fn dispatch_menu_command(
     }
     if let MenuCommand::Command(cmd) = command {
         if let Some(effect) = cmd.effect() {
-            if matches!(cmd, Cmd::Find | Cmd::AddComment | Cmd::PrintDocument)
+            if matches!(cmd, Cmd::Find | Cmd::PrintDocument)
                 && !crate::window::shortcuts::action_available(state, window_key, cmd.id())
             {
                 return;
@@ -305,8 +305,8 @@ pub(crate) fn dispatch_action_id(
     }
 
     match action_id {
-        actions::SHOW_COMMAND_PALETTE_ID => {
-            crate::workbench_chrome::actions::invoke(state, window_key, tx);
+        actions::QUICK_NOTE_ID => {
+            dispatch_command_effect(state, window_key, CommandEffect::QuickNote, tx);
         }
         actions::FORMAT_DOCUMENT_ID => {
             format_active_document_with_feedback(state, window_key, tx);

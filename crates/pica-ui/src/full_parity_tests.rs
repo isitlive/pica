@@ -12,7 +12,7 @@ use rune::{Key, KeyEvent, Mods};
 use tempfile::TempDir;
 
 use crate::state::{MAIN_WINDOW_KEY, WorkbenchRead as _, WorkbenchState};
-use crate::status_chrome::{STATUS_BOTTOM_DOCK_KEY, STATUS_PROBLEMS_KEY};
+use crate::status_chrome::STATUS_BOTTOM_DOCK_KEY;
 use crate::test_support::{
     FRAME_DT, MINIMAL_PDF_BYTES, MINIMAL_PNG_BYTES, TestRuntime, TestWorkbench,
     platform_primary_mods, shift_key, wait_until,
@@ -54,7 +54,7 @@ fn activity_bar_switches_all_sidebars_and_surfaces_end_to_end() {
     ] {
         assert!(rt.has_key(key), "missing chrome button {key}");
     }
-    assert!(!rt.has_key(STATUS_PROBLEMS_KEY));
+    assert!(!rt.has_key("status-problems"));
     assert!(rt.has_key(STATUS_BOTTOM_DOCK_KEY));
 
     let initial_inspector = rt.main_win().outline_inspector_open;
@@ -1244,12 +1244,12 @@ fn m4_full_zh_cn_localization_has_no_mcp_ui_and_translates_chrome() {
         crate::workbench_host::dispatch_action_id(
             s,
             MAIN_WINDOW_KEY,
-            pica_workbench::actions::SHOW_COMMAND_PALETTE_ID,
+            pica_workbench::actions::QUICK_NOTE_ID,
             tx,
         );
     });
     rt.frame(4.0 * FRAME_DT);
-    assert!(rt.has_key("command-palette"));
+    assert!(rt.main_win().sub.session_mode.is_quick_note());
 }
 
 #[cfg(unix)]
@@ -1480,31 +1480,27 @@ fn save_uses_compact_corner_badge_without_bottom_bar_and_non_save_pill_is_dismis
     });
     rt.wait_for_saves();
 
-    assert!(rt.has_key(crate::status_chrome::TOP_CENTER_TOAST_KEY));
+    // Manual Cmd+S relies on the calm left save badge (zero noisy "Saved" toast).
+    assert!(!rt.has_key(crate::status_chrome::TOP_CENTER_TOAST_KEY));
     assert!(
         rt.element("document-status").target[3] <= crate::status_chrome::STATUS_BAR_HEIGHT + 2.0
     );
 
-    rt.click_frame(crate::status_chrome::TOP_CENTER_TOAST_KEY);
-    assert!(!rt.has_key(crate::status_chrome::TOP_CENTER_TOAST_KEY));
-
+    // Formatting also stays quiet when succeeding (no noisy "Formatted" toast).
     assert!(rt.has_key("format-doc-btn"));
     rt.click_frame("format-doc-btn");
-    assert!(rt.has_key(crate::status_chrome::TOP_CENTER_TOAST_KEY));
-    rt.settle_all();
-    rt.frame(crate::status_chrome::DEFAULT_TOAST_SECS + 0.3);
-    rt.step();
     assert!(!rt.has_key(crate::status_chrome::TOP_CENTER_TOAST_KEY));
 
-    // Unified error feedback flows through ToastHost bottom-right alerts.
+    // Unified error feedback flows through Top-Center ToastHost AND records into runtime_errors.
     rt.with_tx(|s, tx| {
-        s.windows
-            .get_mut(MAIN_WINDOW_KEY)
-            .unwrap()
-            .sub
-            .toasts
-            .push_error("not a Markdown document: demo.bin", tx.clock(), Some(tx));
+        s.toast_error(
+            MAIN_WINDOW_KEY,
+            "not a Markdown document: demo.bin".to_owned(),
+            tx,
+        );
     });
+    rt.frame(2.0 * FRAME_DT);
+    assert!(rt.has_key(crate::status_chrome::TOP_CENTER_TOAST_KEY));
     assert!(
         !rt.main_win().sub.toasts.is_empty()
             && rt
@@ -1514,19 +1510,32 @@ fn save_uses_compact_corner_badge_without_bottom_bar_and_non_save_pill_is_dismis
                 .latest()
                 .is_some_and(|t| t.severity == crate::status_chrome::ToastSeverity::Error)
     );
-    // Empty Activity & Notices Center opens calmly instead of silently failing.
-    assert!(rt.main_win().sub.notifications.is_empty());
+    assert_eq!(rt.state.app.runtime_errors.len(), 1);
+    let dismiss_key = rt
+        .elements()
+        .into_iter()
+        .filter_map(|e| e.key)
+        .find(|k| {
+            k.starts_with(crate::status_chrome::TOP_CENTER_TOAST_KEY) && k.ends_with("-close")
+        })
+        .expect("toast dismiss button");
+    rt.click_frame(&dismiss_key);
+    assert!(!rt.has_key(crate::status_chrome::TOP_CENTER_TOAST_KEY));
+
+    // Bottom Dock toggles cleanly with 2 tabs (Problems | Agent Review) and no Activity tab.
     rt.with_tx(|s, tx| {
         crate::workbench_host::dispatch_status_action(
             s,
             MAIN_WINDOW_KEY,
-            crate::status_chrome::StatusAction::ToggleActivityCenter,
+            crate::status_chrome::StatusAction::ToggleBottomDock,
             tx,
         );
     });
     rt.settle_all();
     assert!(rt.has_key("problems-drawer"));
-    assert!(rt.has_key("activity-empty-state"));
+    assert!(rt.has_key("bottom-dock-tab-problems"));
+    assert!(rt.has_key("bottom-dock-tab-review"));
+    assert!(!rt.has_key("bottom-dock-tab-activity"));
     // Status bar stays mounted with Problems drawer open even when sidebar is collapsed.
     rt.with_tx(|s, tx| {
         s.with_window_mut(MAIN_WINDOW_KEY, |w| {

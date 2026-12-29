@@ -104,7 +104,6 @@ fn lint_levels_can_be_disabled_or_promoted_independently() {
             trailing_whitespace: LintLevel::Error,
             mixed_list_markers: LintLevel::Off,
             consecutive_blank_lines: LintLevel::Off,
-            emphasis_contrast: LintLevel::Off,
         },
         ..LintConfig::default()
     };
@@ -257,7 +256,6 @@ fn lint_cache_hits_reuses_structural_when_all_off_and_invalidates_on_config_or_r
             trailing_whitespace: LintLevel::Off,
             mixed_list_markers: LintLevel::Off,
             consecutive_blank_lines: LintLevel::Off,
-            emphasis_contrast: LintLevel::Off,
         },
         ..LintConfig::default()
     };
@@ -279,36 +277,29 @@ fn lint_cache_hits_reuses_structural_when_all_off_and_invalidates_on_config_or_r
 }
 
 #[test]
-fn vml004_flags_over_emphasized_prose_and_allows_balanced_notes() {
-    let balanced = "这是一个结构清晰的段落，只在**核心概念**上使用一次加粗，其余文字保持正常字重以便快速扫读。\n";
-    let balanced_set = configured(balanced, &LintConfig::default());
+fn legacy_aesthetics_fields_in_lint_toml_are_silently_ignored() {
+    let cfg: LintConfig = toml::from_str(
+        r#"
+version = 1
+
+[rules]
+trailing_whitespace = "warn"
+emphasis_contrast = "error"
+
+[aesthetics]
+min_paragraph_chars = 20
+max_paragraph_emphasis_ratio = 0.25
+strong_weight = 2.0
+"#,
+    )
+    .expect("legacy aesthetics config must still deserialize cleanly");
+    cfg.validate().expect("legacy config validates cleanly");
+
+    let heavily_bold = "**这一整段几乎全部都是加粗重点**，而且还叠加了==大段高亮标记强调每一个词==，导致读者根本看不出重点在哪里。\n";
+    let set = configured(heavily_bold, &cfg);
     assert!(
-        balanced_set
-            .iter()
-            .all(|d| d.code != DiagnosticCode::Vml004),
-        "balanced prose should not warn: {balanced_set:?}"
-    );
-
-    let overdone = "**这一整段几乎全部都是加粗重点**，而且还叠加了==大段高亮标记强调每一个词==，导致读者根本看不出重点在哪里。\n";
-    let set = configured(overdone, &LintConfig::default());
-    let vml004: Vec<_> = set
-        .iter()
-        .filter(|d| d.code == DiagnosticCode::Vml004)
-        .collect();
-    assert_eq!(vml004.len(), 1, "{set:?}");
-    assert_eq!(vml004[0].severity, DiagnosticSeverity::Warning);
-
-    // Promoting `emphasis_contrast` to `error` enforces LaTeX-style strict aesthetics.
-    let mut strict = LintConfig::default();
-    strict.rules.emphasis_contrast = LintLevel::Error;
-    let strict_set = configured(overdone, &strict);
-    assert_eq!(
-        strict_set
-            .iter()
-            .find(|d| d.code == DiagnosticCode::Vml004)
-            .expect("VML004")
-            .severity,
-        DiagnosticSeverity::Error
+        set.is_empty(),
+        "removed VML004 rule must not emit any diagnostic: {set:?}"
     );
 }
 
@@ -322,7 +313,6 @@ version = 1
 trailing_whitespace = "off"
 mixed_list_markers = "off"
 consecutive_blank_lines = "off"
-emphasis_contrast = "off"
 
 [[custom_rules]]
 id = "no-todo"

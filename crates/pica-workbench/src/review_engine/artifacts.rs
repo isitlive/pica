@@ -20,13 +20,7 @@ use super::artifact_diff::diff_text;
 pub use super::artifact_diff::{ArtifactDiffLine, ArtifactDiffLineKind, ArtifactDiffReport};
 
 /// Reserved workspace-internal top-level directories that artifact restore refuses to target.
-const RESERVED_INTERNAL_DIRS: &[&str] = &[
-    ".pica-cache",
-    ".pica-assets",
-    ".pica-meta",
-    ".pica-comments",
-    ".git",
-];
+const RESERVED_INTERNAL_DIRS: &[&str] = &[".pica-cache", ".pica-assets", ".pica-meta", ".git"];
 
 /// Errors produced by [`ArtifactHistoryService`].
 #[derive(Debug, thiserror::Error)]

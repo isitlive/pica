@@ -1,10 +1,10 @@
 //! The command-line grammar, split by command domain.
 
-mod comment;
 mod config;
 mod control;
 mod doc;
 mod export;
+mod inbox;
 mod op;
 mod workspace;
 
@@ -12,10 +12,6 @@ use std::path::PathBuf;
 
 use clap::{Args, Parser, Subcommand, ValueEnum};
 
-pub use comment::{
-    CommentAction, CommentAddArgs, CommentArgs, CommentListArgs, CommentReplyArgs,
-    CommentStatusFilter, CommentThreadArgs,
-};
 pub use config::{
     ArtifactAction, ArtifactArgs, GlossaryAction, GlossaryAddArgs, GlossaryArgs, GlossaryCheckArgs,
     GlossaryListArgs, GlossaryLookupArgs, GlossarySearchArgs, PluginsAction, PluginsArgs,
@@ -31,6 +27,10 @@ pub use doc::{
 pub use export::{
     DryRunJsonArgs, ExportArgs, ExportSiteArgs, GlossaryModeArg, LinkPolicyArg, PublishSiteArgs,
     SiteBuildArgs, SiteTheme, TargetFormat,
+};
+pub use inbox::{
+    InboxAction, InboxArgs, InboxListArgs, InboxMergeArgs, InboxMoveArgs, InboxNewArgs,
+    InboxReadArgs,
 };
 pub use op::{OpAction, OpArgs, OpCowAction, OpTestSuite, SkillArgs};
 pub use workspace::{
@@ -106,8 +106,8 @@ pub enum Command {
     Plugins(PluginsArgs),
     /// Read and edit Markdown documents via Pica's lossless CST (live-first, headless fallback).
     Doc(DocArgs),
-    /// Manage zero-intrusion W3C `TextQuoteSelector` comment threads in `.pica-comments/` without mutating `.md` files.
-    Comment(CommentArgs),
+    /// List, read, capture, move, and merge notes in Pica's global Quick Note Inbox (`Documents/Pica/Inbox`).
+    Inbox(InboxArgs),
     /// Inspect and decide pending Agent Review Center proposals in the running desktop.
     Proposal(ProposalArgs),
     /// Invoke any control-plane command directly with JSON arguments.
@@ -134,7 +134,7 @@ pub enum Command {
     Backup(BackupArgs),
     /// Inspect, garbage-collect, and assign publish URLs for the unified media vault (`.pica-assets`).
     Media(MediaArgs),
-    /// Remove empty folders and stale orphaned `.pica-meta/` / `.pica-comments/` sidecar records inside a workspace.
+    /// Remove empty folders and stale orphaned `.pica-meta/` sidecar records inside a workspace.
     Clean(CleanArgs),
 }
 

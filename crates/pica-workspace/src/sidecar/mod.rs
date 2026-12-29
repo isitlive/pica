@@ -1,9 +1,8 @@
 //! Zero-intrusion, fingerprint-guarded workspace sidecar storage engine.
 //!
-//! Stores display-only table/block presentation overlays in 64-shard
-//! `.pica-meta/<device-id>/<00..3f>.json` files and W3C `TextQuoteSelector`
-//! comment threads in `.pica-comments/<device-id>/<doc-hash>.json` files,
-//! without ever modifying a single byte of any `.md` document.
+//! Stores display-only table/block presentation overlays and bookmarks in
+//! 64-shard `.pica-meta/<device-id>/<00..3f>.json` files without ever
+//! modifying a single byte of any `.md` document.
 //!
 //! Core guarantees:
 //! - **Zero `.md` intrusion**: Markdown files remain 100% standard plain text.
@@ -12,18 +11,17 @@
 //!   host directory with hidden sidecar folders.
 //! - **Multi-device convergence**: Each device writes only inside its own
 //!   `<device-id>` directory; reads deterministically merge every device's
-//!   shards and comment files using HLC LWW stamps and tombstones.
+//!   shards using HLC LWW stamps and tombstones.
 //! - **Fingerprint guard**: Table and fold overlays are matched against live
 //!   `pica-markdown` CST fingerprints and safely fall back on structural drift.
 
 mod cleanup;
-mod comments;
 mod fingerprint;
 mod hlc;
 mod presentation;
 mod relocate;
+mod selector;
 mod store;
-mod store_comments;
 mod store_meta;
 
 use std::path::PathBuf;
@@ -32,11 +30,6 @@ use crate::error::WorkspaceError;
 
 pub use cleanup::{
     OrphanedSidecarPlan, OrphanedSidecarReport, clean_orphaned_sidecars, scan_orphaned_sidecars,
-};
-pub use comments::{
-    AnchorMatch, COMMENTS_FILE_VERSION, CommentReply, CommentStatus, CommentThread,
-    DocumentCommentsFile, ResolvedCommentThread, SELECTOR_CONTEXT_CHARS, TextQuoteSelector,
-    document_comments_hash, relocate_selector,
 };
 pub use fingerprint::{
     DocumentFingerprints, FoldBlockKind, FoldFingerprint, PresentationIndex, TableFingerprint,
@@ -53,16 +46,12 @@ pub use presentation::{
     ResolvedDocumentPresentation, ResolvedTablePresentation, TablePresentation,
     build_line_bookmark_record, resolve_bookmarks, resolve_presentation,
 };
+pub use selector::{AnchorMatch, SELECTOR_CONTEXT_CHARS, TextQuoteSelector, relocate_selector};
 pub use store::{ResolvedDocumentSidecar, SidecarStore};
-pub use store_comments::{NewCommentInput, NewReplyInput};
 
 /// Hidden workspace directory holding 64-shard HLC presentation metadata
 /// (`.pica-meta/<device-id>/<00..3f>.json`).
 pub const SIDECAR_META_DIR: &str = ".pica-meta";
-
-/// Hidden workspace directory holding per-device W3C comment threads
-/// (`.pica-comments/<device-id>/<doc-hash>.json`).
-pub const SIDECAR_COMMENTS_DIR: &str = ".pica-comments";
 
 /// Whether a session is operating in folder-workspace mode or single-file mode.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -115,12 +104,6 @@ pub enum SidecarError {
         /// Error details.
         reason: String,
     },
-    /// Referenced comment thread does not exist (or was deleted).
-    #[error("sidecar comment thread not found: {id}")]
-    NotFound {
-        /// Thread identifier.
-        id: String,
-    },
     /// Filesystem I/O failure.
     #[error("sidecar i/o error on {}: {source}", path.display())]
     Io {
@@ -135,11 +118,10 @@ pub enum SidecarError {
 }
 
 /// Returns `true` when normalized workspace-relative string `rel` resides inside
-/// `.pica-meta/` or `.pica-comments/`.
+/// `.pica-meta/`.
 #[must_use]
 pub fn is_sidecar_rel(rel: &str) -> bool {
-    rel.trim_start_matches("./").split('/').any(|part| {
-        part.eq_ignore_ascii_case(SIDECAR_META_DIR)
-            || part.eq_ignore_ascii_case(SIDECAR_COMMENTS_DIR)
-    })
+    rel.trim_start_matches("./")
+        .split('/')
+        .any(|part| part.eq_ignore_ascii_case(SIDECAR_META_DIR))
 }

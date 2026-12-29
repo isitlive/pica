@@ -10,7 +10,7 @@ Apps change and operating systems evolve, but your research notes, technical spe
 
 - **No proprietary database**: Your workspace is an ordinary local directory. Uninstall Pica tomorrow and every byte of your knowledge stays intact.
 - **Byte-for-byte lossless saving**: A single incremental lossless Green/Red CST (passing 652/652 CommonMark tests) powers editing, search, formatting, and export. Editing one paragraph never disturbs untouched CRLF/LF line endings, UTF-8 BOMs, indentation, or spacing—keeping Git diffs clean.
-- **Sidecars instead of syntax pollution**: Comments live in `.pica-comments/`, glossaries in `.pica-glossary/`, media in `.pica-assets/`, and local snapshots in your OS user-data directory. Your `.md` files remain pure Markdown.
+- **Sidecars instead of syntax pollution**: Glossaries live in `.pica-glossary/`, line bookmarks and section folds in `.pica-meta/`, media in `.pica-assets/`, and local snapshots in your OS user-data directory. Your `.md` files remain pure Markdown.
 
 ---
 
@@ -22,7 +22,7 @@ Most knowledge tools feel exhausting not because they are powerful, but because 
 2. **No glassmorphism (`backdrop_blur`)**: `scripts/check-repo-guards.py` statically rejects any `.backdrop_blur` call. Crisp hairlines age better and cost less GPU bandwidth.
 3. **No nested card stacks**: Use whitespace, 1px hairlines, and one unified typographic scale rather than wrapping boxes inside shadowed boxes.
 4. **Strict two-typeface discipline**: System sans for prose/UI and monospace for code/coordinates—no decorative font proliferation.
-5. **One intent, one primary entry**: Competing rails and orphan tabs were systematically retired. The right inspector holds only `Outline` and `Comments`; notifications and tasks converge into one far-right status-bar bell; Agent permissions and pending changes live in one status-bar `Agent` trigger; read-only stats live in a compact status-bar popover while maintenance lives cleanly in **Settings → Files & Storage**.
+5. **One intent, one primary entry**: Competing rails and low-frequency chrome were systematically retired. The Activity Bar streamlines to 4 icons (`Files`, `Search`, `Quick Note`, `Focus`); the right inspector holds only `Outline` and `Bookmarks`; the bottom dock holds only `Problems` and `Agent Review`; all transient feedback routes through a single Top-Center Toast stack (recording real warnings/errors in **Settings → About**); read-only stats live in a compact status-bar popover while maintenance lives cleanly in **Settings → Files & Storage**.
 
 ---
 
@@ -34,7 +34,7 @@ Good motion clarifies spatial cause and effect. Bad motion either flashes full s
 | --- | --- | --- |
 | **L1 Micro-interactions** | Buttons, tabs, switches, list/nav hover & active states | Preserve Rune OKLab color and control springs; freezing a single container's layout never kills descendant hover springs |
 | **L2 Overlays & Floating Bars** | Dialogs, status-bar popovers, find bar, selection bar, review dock, toasts | Restrained enter/exit transitions; transparent backdrops cut cleanly without full-screen dim flicker |
-| **L3 Rail & Drawer Disclosure** | Left file tree, right outline/comments rail, bottom Problems drawer | Critically-damped spring slide in strict phase lockstep with the reading column; OS window drags settle immediately with zero lag tail |
+| **L3 Rail & Drawer Disclosure** | Left Files/Search/Quick Note card, right Outline/Bookmarks card, bottom 2-tab dock | Critically-damped spring slide in strict phase lockstep with the reading column; OS window drags settle immediately with zero lag tail |
 | **L4 Full-Stage & Tab Cuts** | Full-stage Settings, Syntax Studio, Settings sections, main tab switches | Instant flash-free cuts with zero semi-transparent overlap or crossfade ghosting |
 | **L5 Zero-Latency Editor Body** | Prose blocks, virtualized rows, caret, above-caret IME badge | Zero-latency typing, selection, and scrolling under strict `T0–T4` invariants; only the above-caret `中`/`A` badge pulses briefly on IME switch |
 

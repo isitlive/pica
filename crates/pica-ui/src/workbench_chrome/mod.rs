@@ -5,7 +5,6 @@
 
 use std::rc::Rc;
 
-use pica_buffer::TextSource as _;
 use pica_workbench::actions::ActionTarget;
 use pica_workbench::plugins::ids as plugin_ids;
 use pica_workspace::DocumentId;
@@ -34,7 +33,6 @@ use crate::workbench_host::{
 };
 
 pub(crate) mod actions;
-pub(crate) mod agent;
 mod bottom_dock;
 mod bottom_dock_review;
 mod dock_view;
@@ -50,12 +48,13 @@ pub(crate) use self::{
     menubar::menubar_section,
     modals::*,
     overlays::*,
-    tab_deck::{tab_deck_trigger_button, tab_deck_view},
+    tab_deck::{mount_tab_overflow_popover, tab_deck_trigger_button},
 };
 
 pub(crate) const ACTIVITY_BAR_WIDTH: f32 = 48.0;
 pub(crate) const ACTIVITY_FILES_KEY: &str = "activity-files";
 pub(crate) const ACTIVITY_SEARCH_KEY: &str = "activity-search";
+pub(crate) const ACTIVITY_QUICK_NOTE_KEY: &str = "activity-quick-note";
 pub(crate) const ACTIVITY_FOCUS_KEY: &str = "activity-focus";
 pub(crate) const ACTIVITY_SETTINGS_KEY: &str = "activity-settings";
 
@@ -69,10 +68,13 @@ pub(crate) static ICON_SEARCH: Icon = Icon {
     view: 20.0,
     body: r#"<circle cx="8.9" cy="8.9" r="5.4" stroke="currentColor" stroke-width="1.6" fill="none"/><path d="M12.9 12.9L17.2 17.2" stroke="currentColor" stroke-width="1.65" stroke-linecap="round"/>"#,
 };
-static ICON_COMMANDS: Icon = Icon {
-    name: "pica-act-commands",
+static ICON_QUICK_NOTE: Icon = Icon {
+    name: "pica-act-quick-note",
     view: 20.0,
-    body: r#"<path d="M3.6 5.6L8.4 10.0L3.6 14.4M10.2 14.4H16.4" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" fill="none"/>"#,
+    body: concat!(
+        r#"<path d="M11.2 3.5H5.2C4.26 3.5 3.5 4.26 3.5 5.2V14.8C3.5 15.74 4.26 16.5 5.2 16.5H14.8C15.74 16.5 16.5 15.74 16.5 14.8V8.8" stroke="currentColor" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round" fill="none"/>"#,
+        r#"<path d="M15.6 3.4L16.6 4.4C17.1 4.9 17.1 5.7 16.6 6.2L10.3 12.5L7.6 13.2L8.3 10.5L14.6 4.2C15.1 3.7 15.1 2.9 15.6 3.4Z" stroke="currentColor" stroke-width="1.45" stroke-linejoin="round" fill="none"/>"#,
+    ),
 };
 static ICON_FOCUS: Icon = Icon {
     name: "pica-act-focus",
@@ -139,14 +141,13 @@ pub(crate) fn activity_bar_view(
     let collapsed = !sidebar_visible(window);
     let active_tab = window.sub.sidebar_tab;
     let settings_open = window.settings_panel.is_open();
-    let palette_open = window.palette.is_open();
     let focus_active = actions::focused(window);
     let can_focus = window.active_document_id().is_some();
-    let cmd_shortcut = state
+    let quick_note_shortcut = state
         .app
         .keybindings
         .borrow()
-        .label(pica_workbench::actions::SHOW_COMMAND_PALETTE_ID);
+        .label(pica_workbench::actions::QUICK_NOTE_ID);
 
     let wk = WinKey::new(window_key);
     let top_sig = (
@@ -155,8 +156,7 @@ pub(crate) fn activity_bar_view(
         collapsed,
         active_tab,
         window.is_search_open(),
-        palette_open,
-        cmd_shortcut.clone(),
+        quick_note_shortcut.clone(),
         focus_active,
         can_focus,
         window_key,
@@ -184,19 +184,26 @@ pub(crate) fn activity_bar_view(
             &wk,
             |s, key, tx| toggle_or_select_sidebar(s, key, SidebarTab::Search, tx),
         ));
-        let cmd_tip = match cmd_shortcut.as_deref() {
-            Some(sc) => format!("{}  {sc}", tr("menu.command_palette")),
-            None => tr("menu.command_palette"),
+        let quick_note_tip = match quick_note_shortcut.as_deref() {
+            Some(sc) => format!("{}  {sc}", tr("welcome.quick_note")),
+            None => tr("welcome.quick_note"),
         };
         top = top.child(activity_btn(
-            crate::window::COMMANDS_KEY,
-            &ICON_COMMANDS,
-            cmd_tip,
-            palette_open,
+            ACTIVITY_QUICK_NOTE_KEY,
+            &ICON_QUICK_NOTE,
+            quick_note_tip,
+            false,
             true,
             theme,
             &wk,
-            crate::window::open_command_palette,
+            |s, key, tx| {
+                crate::workbench_host::dispatch_command_effect(
+                    s,
+                    key,
+                    crate::commands::CommandEffect::QuickNote,
+                    tx,
+                );
+            },
         ));
         top = top.child(
             el().w(20.0)
@@ -371,8 +378,6 @@ pub(crate) use sidebar::{inbox_sidebar_view, sidebar_view};
 
 /// Minimum window width at which the right-side Outline inspector rail stays visible.
 pub(crate) const OUTLINE_INSPECTOR_MIN_VIEWPORT: f32 = 840.0;
-/// Minimum window width at which the right-side Comments inspector rail stays visible.
-const COMMENTS_INSPECTOR_MIN_VIEWPORT: f32 = 640.0;
 const OUTLINE_INSPECTOR_MIN_W: f32 = 176.0;
 const OUTLINE_INSPECTOR_MAX_W: f32 = 380.0;
 const BOTH_PANELS_MIN_WIDTH: f32 = 1150.;
@@ -409,23 +414,16 @@ pub(crate) fn right_inspector_width(window: &crate::state::WindowState) -> f32 {
         .clamp(OUTLINE_INSPECTOR_MIN_W, max_w)
 }
 
-/// Whether the right-side resizable inspector rail (`Outline | Comments`) is currently visible.
+/// Whether the right-side resizable inspector rail (`Outline | Bookmarks`) is currently visible.
 ///
 /// Yields when the editor or split layout would have insufficient space.
 #[must_use]
 pub(crate) fn outline_inspector_visible(window: &crate::state::WindowState) -> bool {
-    let fits = match window.right_inspector_tab {
-        crate::state::RightInspectorTab::Comments => {
-            window.sub.viewport_width >= COMMENTS_INSPECTOR_MIN_VIEWPORT
-        }
-        _ => document_tools_fit(window),
-    };
     window.outline_inspector_open
         && !window.is_search_open()
         && !actions::focused(window)
         && (window.sub.sidebar_collapsed || both_panels_fit(window))
-        && fits
-        && !window.settings_panel.is_open()
+        && document_tools_fit(window)
         && !window.syntax_studio.is_open()
         && matches!(effective_surface(window), ActiveSurface::Document)
         && window.pane.tabs().active().is_some()
@@ -434,7 +432,7 @@ pub(crate) fn outline_inspector_visible(window: &crate::state::WindowState) -> b
 mod width;
 pub(crate) use width::{
     BOTTOM_DOCK_DEFAULT_H, compact_search, document_stage_frame, effective_bottom_dock_height,
-    estimated_pane_width, sidebar_visible,
+    estimated_pane_width, sidebar_limit, sidebar_visible,
 };
 mod inspector;
 pub(crate) use inspector::outline_inspector_view;
@@ -451,18 +449,7 @@ pub(crate) fn effective_surface(window: &crate::state::WindowState) -> ActiveSur
     window.sub.active_surface.clone()
 }
 
-/// Only the visible file browser should request the media reminder.
-pub(crate) fn can_show_media_reminder(window: &crate::state::WindowState) -> bool {
-    sidebar_visible(window)
-        && window.sub.sidebar_tab == SidebarTab::Files
-        && !window.is_search_open()
-        && !window.sub.scattered_media_banner_dismissed
-        && !actions::focused(window)
-        && !is_primary_overlay_open(window)
-        && effective_surface(window) == ActiveSurface::Document
-}
-
-/// Renders the bottom status bar combining `status_chrome::status_bar_view` and notice popovers.
+/// Renders the bottom status bar combining `status_chrome::status_bar_view` and popovers.
 pub(crate) fn status_bar_section(
     state: &WorkbenchState,
     window_view: &WindowView<'_>,
@@ -475,7 +462,7 @@ pub(crate) fn status_bar_section(
     let applied = window.settings_panel.applied_settings();
     let plugins = applied.plugins.clone();
     let agent_read_only = applied.mcp.write_mode == pica_settings::McpWriteMode::ReadOnly;
-    let surface = effective_surface(window);
+    let surface = window.sub.active_surface.clone();
     let dirty = active.is_some_and(|id| window_view.document_is_dirty(id).unwrap_or(false));
     let target = match &surface {
         ActiveSurface::Document => active.and_then(|id| {
@@ -541,8 +528,6 @@ pub(crate) fn status_bar_section(
         })?
     });
     let active_popover = crate::ui_layers::resolve_active_popover(state, window, window_key);
-    let allow_activity_popover =
-        active_popover == Some(crate::ui_layers::ActivePopoverLayer::ActivityCenter);
     let allow_agent_popover =
         active_popover == Some(crate::ui_layers::ActivePopoverLayer::AgentCenter);
     let allow_stats_popover =
@@ -551,9 +536,6 @@ pub(crate) fn status_bar_section(
         active_popover == Some(crate::ui_layers::ActivePopoverLayer::ProjectionMenu);
     let dock_open = width::bottom_dock_visible(window);
     let workspace_bottom_dock = window.sub.session_mode.is_workspace();
-    let activity_expanded = allow_activity_popover
-        || (dock_open
-            && window.sub.bottom_dock_tab == crate::workbench_host::BottomDockTab::Activity);
     let agent_expanded = allow_agent_popover
         || (dock_open
             && window.sub.bottom_dock_tab == crate::workbench_host::BottomDockTab::AgentReview);
@@ -568,7 +550,6 @@ pub(crate) fn status_bar_section(
         agent_read_only,
         workspace_bottom_dock,
         bottom_dock_open: dock_open,
-        activity_open: activity_expanded,
         agent_open: agent_expanded,
         feishu_status,
         target,
@@ -620,7 +601,6 @@ pub(crate) fn status_bar_section(
         props.workspace_bottom_dock.hash(&mut h);
         props.bottom_dock_open.hash(&mut h);
         props.agent_read_only.hash(&mut h);
-        props.activity_open.hash(&mut h);
         props.agent_open.hash(&mut h);
         props.input_modality.hash(&mut h);
         props.ime_display.hash(&mut h);
@@ -666,32 +646,12 @@ pub(crate) fn status_bar_section(
                 std::mem::discriminant(&kind).hash(&mut h);
             }
         }
-        let active_tasks = window.sub.tasks.active();
-        active_tasks.len().hash(&mut h);
-        if let Some(first) = active_tasks.first() {
-            first.title.hash(&mut h);
-        }
-        if let Some(last) = active_tasks.last() {
-            last.title.hash(&mut h);
-            crate::status_chrome::task_activity_summary(last).hash(&mut h);
-            std::mem::discriminant(&last.phase).hash(&mut h);
-        }
-        window.sub.tasks.unread_count().hash(&mut h);
-        window.sub.tasks.attention_task_count().hash(&mut h);
-        window.sub.tasks.has_failed_task().hash(&mut h);
-        window.sub.tasks.attention().hash(&mut h);
-        window.sub.notifications.len().hash(&mut h);
-        if let Some(n) = window.sub.notifications.prominent() {
-            std::mem::discriminant(&n.severity()).hash(&mut h);
-            n.summary().hash(&mut h);
-        }
         h.finish()
     };
     let bar_region = rune::region_with(
         format!("workbench-status-bar-region-{window_key}"),
         status_sig,
         || {
-            let mut empty_ov = Vec::new();
             let doc_tools = single_pane_md.map(|md_id| {
                 let (_, mode_trigger) = crate::view::projection_trigger_for_status_bar(
                     window_key,
@@ -712,26 +672,14 @@ pub(crate) fn status_bar_section(
             el().w_full()
                 .child(status_bar_view_with_doc_tools::<WorkbenchState>(
                     &props,
-                    &window.sub.tasks,
-                    &window.sub.notifications,
                     doc_tools,
                     theme,
-                    &mut empty_ov,
                     wk.on_action_tx(dispatch_status_action),
                 ))
         },
     );
     if projection_menu_here && let Some(md_id) = single_pane_md {
         crate::view::mount_projection_menu_overlay(window_key, window_view, md_id, theme, overlays);
-    }
-    if allow_activity_popover {
-        crate::status_chrome::mount_activity_center_popover::<WorkbenchState>(
-            &window.sub.tasks,
-            &window.sub.notifications,
-            theme,
-            overlays,
-            wk.on_action_tx(dispatch_status_action),
-        );
     }
     if allow_stats_popover {
         let active_doc_name = active
@@ -802,13 +750,8 @@ pub(crate) fn status_bar_section(
 
     // Keep the semantic `document-status` / `status-message` ARIA surface at
     // zero height (no giant full-width bottom bar). Feedback renders via the
-    // unified ToastHost and Notification Center.
-    let status_text = window
-        .sub
-        .notifications
-        .prominent()
-        .map(pica_workbench::NoticeEntry::summary)
-        .or_else(|| window.sub.toasts.latest().map(|t| t.title.as_str()));
+    // unified ToastHost.
+    let status_text = window.sub.toasts.latest().map(|t| t.title.as_str());
     let save_a11y = match save_kind {
         Some(crate::status_chrome::SaveIndicatorKind::Conflict) => tr("save_state.conflict"),
         Some(crate::status_chrome::SaveIndicatorKind::Failed) => tr("save_state.failed"),

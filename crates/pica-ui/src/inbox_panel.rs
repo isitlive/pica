@@ -487,7 +487,7 @@ pub(crate) fn view<S: 'static>(
         .px(10.0)
         .gap(6.0)
         .items_center()
-        .border_sides([0.0, 0.0, 1.0, 0.0], theme.rule.alpha(0.45))
+        .border_sides([0.0, 0.0, 1.0, 0.0], theme.rule.alpha(0.48))
         .child(header_left)
         .child(action_chip_tx(
             INBOX_NEW_BTN_KEY,
@@ -598,7 +598,6 @@ pub(crate) fn view<S: 'static>(
         .h_full()
         .min_w(0.0)
         .min_h(0.0)
-        .fill(theme.canvas)
         .child(header)
         .child(viewport)
 }

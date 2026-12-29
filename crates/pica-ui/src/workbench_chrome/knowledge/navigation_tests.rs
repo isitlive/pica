@@ -1,5 +1,5 @@
 use crate::state::WorkbenchRead;
-use crate::test_support::{TestRuntime, TestWorkbench, cmd_key};
+use crate::test_support::{TestRuntime, TestWorkbench, cmd_shift_key};
 use crate::workspace_search::SEARCH_RESULTS_KEY;
 use rune::Key;
 
@@ -17,9 +17,7 @@ fn search(count: usize, many_files: bool) -> TestRuntime {
         wb = wb.with_file("journal.md", "tide\n".repeat(count));
     }
     let mut rt = wb.boot_strict((1350., 760.), true);
-    rt.press(cmd_key('k'));
-    rt.press_key(Key::Text("workspace".to_owned()));
-    rt.press_key(Key::Enter);
+    rt.press(cmd_shift_key('f'));
     rt.settle();
     rt.key(Key::Text("tide".to_owned()).into());
     assert!(rt.settle_until(7000, 2, |r| r.find("knowledge-compare").is_some()));
@@ -60,7 +58,7 @@ fn search_navigation_keeps_the_hit_without_implying_a_manual_selection() {
         rt.select_range(0..4);
         rt.settle();
         assert_eq!(rt.state.selected_text().as_deref(), Some("tide"));
-        assert!(rt.has_key("selection-comment"));
+        assert!(!rt.has_key("selection-comment"));
         assert!(rt.has_key("selection-search"));
         assert_eq!(rt.has_key("selection-bold"), !alongside);
         assert_eq!(rt.active_text(), "tide 000");

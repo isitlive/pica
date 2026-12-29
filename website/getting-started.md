@@ -126,7 +126,7 @@ pica update --download ~/Downloads --json # 下载并完成 SHA-256 校验
 | **键盘优先启动台**（`560×500`） | 无参数启动或切回启动台 | `↑/↓`、实时过滤、`⌘1–9` 直达；第 0 项新建随手记，第 1 项打开工作区，下方直列最近工作区与单文件 |
 | **随手记（Quick Note）** | 临时想法、剪贴草稿、会议记录 | 独立 `900×640` 窗口 + 轻量左侧收件箱；支持通过三阶段安全迁移一键移入正式工作区，不覆盖工作台尺寸 |
 | **单文件独立编辑** | 从 Finder / 终端直接打开一篇散落 `.md` | 独立窄框原路径读写，不扫描父目录、不在原地生成任何 `.pica-*` 元目录 |
-| **完整工作区模式** | 长期知识库、论文/书稿、团队文档 | 完整文件树、画廊、多栏分屏、全文检索、批注、词库、媒体库与备份同步 |
+| **完整工作区模式** | 长期知识库、论文/书稿、团队文档 | 完整文件树、画廊、多栏分屏、全文检索、书签、词库、媒体库与备份同步 |
 
 ---
 
@@ -137,12 +137,10 @@ pica update --download ~/Downloads --json # 下载并完成 SHA-256 校验
 | 功能 | macOS | Windows / Linux |
 | --- | --- | --- |
 | **快速打开（文件 / 标题 / 全文）** | <kbd>⌘</kbd> <kbd>P</kbd> | <kbd>Ctrl</kbd> <kbd>P</kbd> |
-| **命令面板** | <kbd>⌘</kbd> <kbd>K</kbd> 或 <kbd>⌘</kbd> <kbd>⇧</kbd> <kbd>P</kbd> | <kbd>Ctrl</kbd> <kbd>K</kbd> 或 <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>P</kbd> |
+| **新建/切换全局随手记** | <kbd>⇧</kbd> <kbd>⌘</kbd> <kbd>N</kbd> | <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>N</kbd> |
 | **工作区全文与正则搜索** | <kbd>⌘</kbd> <kbd>⇧</kbd> <kbd>F</kbd> | <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>F</kbd> |
 | **文内查找 / 替换（右上零位移悬浮）** | <kbd>⌘</kbd> <kbd>F</kbd> / <kbd>⌥</kbd> <kbd>⌘</kbd> <kbd>F</kbd> | <kbd>Ctrl</kbd> <kbd>F</kbd> / <kbd>Ctrl</kbd> <kbd>H</kbd> |
-| **添加批注** | <kbd>⇧</kbd> <kbd>⌘</kbd> <kbd>M</kbd> | <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>M</kbd> |
 | **无损格式化当前文档** | <kbd>⇧</kbd> <kbd>⌥</kbd> <kbd>F</kbd> | <kbd>Shift</kbd> <kbd>Alt</kbd> <kbd>F</kbd> |
-| **打开/关闭全舞台设置** | <kbd>⌘</kbd> <kbd>,</kbd>（<kbd>⌘</kbd> <kbd>W</kbd> / <kbd>Esc</kbd> 关闭） | <kbd>Ctrl</kbd> <kbd>,</kbd>（<kbd>Ctrl</kbd> <kbd>W</kbd> / <kbd>Esc</kbd> 关闭） |
-| **切换活动与通知中心** | <kbd>⌘</kbd> <kbd>⇧</kbd> <kbd>N</kbd> | <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>N</kbd> |
+| **打开/关闭设置页** | <kbd>⌘</kbd> <kbd>,</kbd>（<kbd>⌘</kbd> <kbd>W</kbd> / <kbd>Esc</kbd> 关闭） | <kbd>Ctrl</kbd> <kbd>,</kbd>（<kbd>Ctrl</kbd> <kbd>W</kbd> / <kbd>Esc</kbd> 关闭） |
 | **添加 / 跳转行书签** | <kbd>⌘</kbd> <kbd>F2</kbd> / <kbd>⌥</kbd> <kbd>F2</kbd> | <kbd>Ctrl</kbd> <kbd>F2</kbd> / <kbd>Alt</kbd> <kbd>F2</kbd> |
 | **Agent 审阅导航 / 保留 / 撤销** | <kbd>⌥</kbd> <kbd>↑</kbd> <kbd>↓</kbd> / <kbd>⌥</kbd> <kbd>↵</kbd> / <kbd>⌥</kbd> <kbd>⌫</kbd> | <kbd>Alt</kbd> <kbd>↑</kbd> <kbd>↓</kbd> / <kbd>Alt</kbd> <kbd>Enter</kbd> / <kbd>Alt</kbd> <kbd>Backspace</kbd> |

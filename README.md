@@ -39,11 +39,11 @@ Pica 直接打开任意本地目录或单文件，不把笔记导入私有数据
 
 ## 核心体验
 
-- **安静、克制、分层动效的原生工作台**：键盘优先启动器、随手记收件箱、单文件模式、左侧文件树/目录画廊、`⌘P` 统一快速打开与全文检索、交互式上手活文档（`Pica-Starter-Guide.md`）、多标签与最多 4 窗格分屏。遵循五条 UI 禁令与五层动效体系：侧栏、大纲/批注检查器与底部问题抽屉平滑滑开且与正文锁相，设置页与语法工作台全舞台瞬切零重影，微交互与弹窗自然过渡，编辑画布零延迟。
-- **三视图零跳变与低干扰写作细节**：在 `实时预览`、`源码`、`只读` 之间无缝切换（Live 与 Reading 垂直排版 1:1 零跳变且只读保留折叠）；底部居中选区悬浮条按需浮现；零抖动左侧源行号轨（点击复制 `file:line`）与标题徽标；光标上方实时显示 `中`/`A`/`⇧`/`⇪` 输入法徽章，底部状态栏输入法指示器锚定在右侧信息区最左端（按住 Shift 或中文组词仅向左伸入空白，0px 推挤相邻指标）。
-- **完整而开放的 Markdown 与富内容**：CommonMark **652/652**、GFM、YAML/TOML Frontmatter、2D 连续编辑表格、RaTeX 数学公式、原生 GPU 矢量 Mermaid（含智能右/下停靠预览与防挤压阅读列）、纯 Rust `rune-highlights`（80+ 语言）、脚注、词库（`.pica-glossary/`）、纯 Rust PDF 分屏阅读（`hayro`）与原生音视频标签；内置多核并行缓存诊断（22 条规则）与 Level 1 / Level 2 无损格式化。
-- **零侵入批注与统一版本历史**：批注以 W3C `TextQuoteSelector` 保存在 `.pica-comments/`，绝不污染 `.md` 原文；本地历史（`全部 / 本地快照 / 已发布`）与 Agent 审阅共用渲染态 Markdown 差异视图，支持按住看原文、查源码、按段或整篇还原并单步撤销。
-- **收口后的状态栏中心与可扩展架构**：状态栏最右侧单一「底部工作台」入口统一承接工作区问题、Agent 审阅与活动通知（左导航栏 + 图标顶栏），右侧检查器整合「大纲 / 批注 / 书签」三标签；点击字数即开紧凑统计弹层，使用/编写时长、手动 vs Agent 创作来源与受 Pica 管理存储构成（仅统计 Markdown / `.pica-assets` / 参考 PDF）归位至「设置 → 文件与存储」；设置页 8 分区分组卡片即时落盘；12 项核心能力内建常开，保留 **4 个官方内置插件**（带绿色官方认证勾标，仅 `backup_sync` 默认开启，`github` / `site_publishing` / `feishu` 默认关闭，配套 `pica plugins doctor`）以及本地第三方 `plugin.toml` 插件安装与纯 Rust `rune-psychoscript` 休眠态沙箱。
+- **安静、克制、统一卡片与分层动效的原生工作台**：键盘优先启动器、全局随手记收件箱（左侧活动栏专属入口 + `⇧⌘N` + 顶栏一键返回原工作区）、单文件模式、左中右三卡齐平（文件/搜索浮卡、正文浮卡、右栏大纲/书签浮卡均为统一 `10pt` 圆角纸面卡片与 `38pt` 水平顶栏基线）、`⌘P` 统一快速打开与全文检索、零推挤悬浮标签列表与最多 4 窗格分屏；设置页平滑过渡且零重影，专注模式化为四周留白的一张纸。
+- **三视图零跳变与低干扰写作细节**：在 `实时预览`、`源码`、`只读` 之间无缝切换（Live 与 Reading 垂直排版 1:1 零跳变且只读保留折叠）；底部居中选区悬浮条按需浮现（无冗余批注/摘录表单）；零抖动左侧源行号轨（点击复制 `file:line`）与标题徽标；光标上方实时显示 `中`/`A`/`⇧`/`⇪` 输入法徽章，底部状态栏上下严格对称（左：保存徽章与视图切换；右：输入法、紧凑字数统计浮层与无红字压迫的底部面板图标）。
+- **完整而开放的 Markdown 与富内容**：CommonMark **652/652**、GFM、YAML/TOML Frontmatter、2D 连续编辑表格、RaTeX 数学公式、原生 GPU 矢量 Mermaid（含智能右/下停靠预览与防挤压阅读列）、纯 Rust `rune-highlights`（80+ 语言）、脚注、词库（`.pica-glossary/`）、纯 Rust PDF 分屏阅读（`hayro`）与原生音视频标签；内置多核并行缓存诊断（含 `VML005` 自定义正则规则）与 Level 1 / Level 2 无损格式化。
+- **统一版本历史与上方居中克制 Toast**：本地历史（`全部 / 本地快照 / 已发布`，`快照 | 修订 | 当前稿`）与 Agent 审阅共用渲染态 Markdown 差异视图，支持明确按钮样式的「按住看原文」、完整 Callout/表格/列表差异渲染、按段或整篇还原并单步撤销；所有级别 Toast 统一固定在上方居中（最新置顶、同类去重、上限 3 条保护警告/错误、悬停全栈暂停、强制有限消退），真实运行错误自动沉淀至「设置 → 关于 → 运行错误与诊断记录」。
+- **薄 UI 层与可扩展架构**：状态栏最右侧单一「底部面板」图标承接 2 标签可拖拽底部工作台（`问题`、`Agent 审阅`），右侧检查器保持清爽 2 标签（`大纲 | 书签`）；点击字数即开紧凑统计浮层，存储维护归位至「设置 → 文件与存储」；12 项核心能力内建常开，保留 **4 个官方内置插件**（带绿色官方认证勾标，仅 `backup_sync` 默认开启，`github` / `site_publishing` / `feishu` 默认关闭，配套 `pica plugins doctor`）以及本地第三方 `plugin.toml` 插件安装与纯 Rust `rune-psychoscript` 休眠态沙箱。
 - **从整理到离线交付**：分类媒体库 `.pica-assets/`（SHA-256 去重与散落媒体收纳）、嵌入式 `pica-sync` 去重备份（本地 / S3 / R2 / OSS / MinIO / WebDAV）、免 Pandoc 便携 Markdown 与随包离线 Pandoc/Typst 多格式导出、静态站点发布与可选飞书双向同步。
 
 完整功能边界与尚待真机/后续补齐项见 [能力状态清单](docs/feature-status.zh-CN.md)，不把规划中能力写成既成事实。
@@ -55,7 +55,7 @@ Pica 不要求 Agent 模拟鼠标键盘，而是把整套无损 CST 引擎直接
 - **版本绑定与结构化读取**：`pica skill --expect-version 1.4.4 --json` 强校验版本一致；大纲、自校验 `block_ref`（`#3~k7f2`）、多模态按原序读取、结构化检索与反向链接均输出机器可读 JSON。
 - **乐观锁与写时校验门禁**：写入携带真实 `revision` 或 `block_ref`，支持 `--dry-run` 预演、`pica verify` 全链路门禁与 `pica doc apply --format-touched --verify` 写时拦截错误。
 - **统一 Agent 中心与底部悬浮审阅胶囊**：状态栏单一 `Agent` 入口管理「可写 · 审阅 / 🔒 只读锁定」与待审清单；默认 `inline-review` 模式下改动留在实时内存、接受前绝不写盘，文档底部居中浮现审阅胶囊（零顶部位移、与选区栏自动避让），支持「按住看原文」、`修订 | 对照 | 终稿` 切换与 `Alt+↑/↓/↵/⌫` 键盘流；多 Agent 并发支持 Copy-on-Write 自动三方合并。
-- **可视化 Co-Pilot 与零侵入协作**：`pica ui targets / spotlight / act` 在安全锁与 `Esc` 保护下引导界面；支持 `pica comment` 零侵入批注与纯 Markdown Artifact 版本发布。
+- **可视化 Co-Pilot、全局随手记整理与运行诊断**：`pica ui targets / spotlight / act` 在安全锁与 `Esc` 保护下引导界面；`pica inbox list/read/new/move/merge` 支持外部 Agent 连图带文归类整理随手记；`pica status --json` 返回会话运行错误摘要，配合纯 Markdown Artifact 版本发布。
 
 ```bash
 WS=/path/to/notes
@@ -86,7 +86,7 @@ pica ui changes --live --workspace "$WS" --json
 
 > 示例中的 `#3~k7f2` 只是占位符，请使用刚从 `pica doc outline` / `read` 得到的真实 `block_ref` 或 `revision`。仅分析磁盘文件时使用 `--headless`；需要实时上下文时不要静默回退。
 
-更多批注、词库、导出、备份与插件命令见 [Agent CLI Skill](skills/pica/SKILL.md) 与 [CLI 控制面文档](docs/mcp-server.zh-CN.md)。
+更多随手记归类、词库、导出、备份与插件命令见 [Agent CLI Skill](skills/pica/SKILL.md) 与 [CLI 控制面文档](docs/mcp-server.zh-CN.md)。
 
 ## 快速开始
 

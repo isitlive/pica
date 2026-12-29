@@ -1,12 +1,9 @@
 //! Independent split `PaneId` allocation, guarded tab/pane close flows, tab cycling/reordering,
-//! rename path rebasing, and tracked background task synchronization.
+//! and rename path rebasing.
 
 use std::path::PathBuf;
 use std::time::Instant;
 
-use pica_workbench::tasks::{
-    Completion, Phase as TaskPhase, Scope as TaskScope, TaskKind, TaskToken,
-};
 use pica_workspace::{DocumentId, WorkspacePath};
 use rune::Tx;
 
@@ -14,7 +11,6 @@ use super::session_modes::open_recent_path;
 use crate::dock::{DockPane, PaneSlotId, PaneTab};
 use crate::export_panel::ExportTarget;
 use crate::state::{WindowHost as _, WorkbenchError, WorkbenchState};
-use crate::status_chrome::TaskCenterHost;
 use crate::workbench_host::comparison;
 use crate::workbench_host::session_recovery::{
     capture_closed_tab, close_pane_tab, projection_from_view_mode, release_document,
@@ -607,47 +603,5 @@ pub(crate) fn rebase_renamed_path(state: &mut WorkbenchState, from: &str, to: &s
         window.sub.files_panel.sync_open_documents(&state.workspace);
         window.sub.feishu.reload_links(&state.workspace);
         window.sub.session_persistence.mark_dirty(Instant::now());
-    }
-}
-
-pub(in crate::workbench_host) fn take_tracked_task(
-    tracked: &mut Vec<(TaskKind, TaskToken)>,
-    kind: TaskKind,
-) -> Option<TaskToken> {
-    let idx = tracked.iter().position(|(k, _)| *k == kind)?;
-    Some(tracked.swap_remove(idx).1)
-}
-
-/// Keeps one subsystem's active background job synchronized with [`TaskCenterHost`],
-/// starting a cancellable running entry when `active` flips true and finishing it when idle.
-#[allow(clippy::too_many_arguments)]
-pub(in crate::workbench_host) fn sync_tracked_task(
-    tasks: &mut TaskCenterHost,
-    tracked: &mut Vec<(TaskKind, TaskToken)>,
-    kind: TaskKind,
-    scope: TaskScope,
-    actor: pica_workbench::tasks::TaskActor,
-    active: bool,
-    title: impl FnOnce() -> String,
-    progress: crate::status_chrome::TaskProgress,
-) {
-    if active {
-        if let Some((_, existing)) = tracked.iter().find(|(k, _)| *k == kind).copied() {
-            let _ = tasks.report(existing, progress);
-        } else {
-            let tok = tasks.begin_with_actor(kind, scope, actor, title());
-            let live = tasks
-                .enter(tok, TaskPhase::Running, progress, Some(Box::new(|| {})))
-                .unwrap_or(tok);
-            tracked.push((kind, live));
-        }
-    } else if let Some(tok) = take_tracked_task(tracked, kind) {
-        tasks.finish(
-            tok,
-            Completion::Succeeded,
-            String::new(),
-            Vec::new(),
-            Vec::new(),
-        );
     }
 }

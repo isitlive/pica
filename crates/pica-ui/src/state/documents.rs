@@ -139,10 +139,6 @@ impl WindowViewMut<'_> {
                 doc.detach_pane(pid);
             }
         }
-        self.window.agent_instructions.remove(&id);
-        if self.window.agent_draft.as_ref().is_some_and(|d| d.id == id) {
-            self.window.agent_draft = None;
-        }
         self.window.virtual_height_table.borrow_mut().remove_doc(id);
         self.window
             .snapshot_cache
@@ -288,34 +284,13 @@ impl WindowViewMut<'_> {
             || self.window.sub.has_save_error(id);
         if !is_dirty_or_err {
             self.window.sub.doc_ephemeral_mut(id).last_saved_at = Some(tx.clock());
-            self.window.sub.toasts.push_success(
-                crate::i18n::tr("save_state.saved"),
-                tx.clock(),
-                Some(tx),
-            );
-            self.refresh_close_notice();
             return true;
         }
         match self.save_flow.start(self.workspace, id) {
             Ok(_) => true,
             Err(error) => {
                 let err_text = error.to_string();
-                let path_str = self
-                    .workspace
-                    .document_path(id)
-                    .map(|p| p.as_str().to_owned());
                 self.window.sub.doc_ephemeral_mut(id).save_error = Some(err_text.clone());
-                self.window
-                    .sub
-                    .notifications
-                    .show_document(pica_workbench::NoticeDraft {
-                        document: Some(id),
-                        kind: pica_workbench::NoticeKind::Save,
-                        severity: pica_workbench::NoticeSeverity::Error,
-                        path: path_str,
-                        summary: crate::i18n::tr("save_state.failed"),
-                        detail: err_text.clone(),
-                    });
                 self.window
                     .sub
                     .toasts
@@ -344,10 +319,6 @@ impl WindowViewMut<'_> {
         }
         let now = self.window.sub.toasts.last_clock();
         self.window.sub.doc_ephemeral_mut(id).last_saved_at = Some(now);
-        self.window
-            .sub
-            .toasts
-            .push_success(crate::i18n::tr("save_state.saved"), now, None);
         if let (Some(rel), Some(doc)) = (
             self.workspace.document_path(id),
             self.workspace.document(id),
@@ -369,46 +340,6 @@ impl WindowViewMut<'_> {
             .sub
             .files_panel
             .sync_open_documents(self.workspace);
-        self.refresh_close_notice();
         Ok(())
-    }
-
-    /// Refreshes a refused close's warning in sync with this window's remaining dirty tabs.
-    pub(crate) fn refresh_close_notice(&mut self) {
-        let has_close_notice = self
-            .window
-            .sub
-            .notifications
-            .entries()
-            .iter()
-            .any(|n| n.document().is_none() && n.kind() == pica_workbench::NoticeKind::Save);
-        if !has_close_notice {
-            return;
-        }
-        let paths = self
-            .tabs()
-            .tabs()
-            .iter()
-            .copied()
-            .filter(|&id| self.document_is_dirty(id).unwrap_or(false))
-            .map(|id| self.path_text(id))
-            .collect::<Vec<_>>();
-        if paths.is_empty() {
-            self.window
-                .sub
-                .notifications
-                .clear_global_kind(pica_workbench::NoticeKind::Save);
-        } else {
-            let msg = format!(
-                "Save unsaved changes in {} before closing this window.",
-                paths.join(", ")
-            );
-            self.window.sub.notifications.show_global(
-                pica_workbench::NoticeKind::Save,
-                pica_workbench::NoticeSeverity::Warning,
-                msg.clone(),
-                msg,
-            );
-        }
     }
 }

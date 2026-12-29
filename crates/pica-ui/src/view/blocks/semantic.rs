@@ -207,7 +207,6 @@ pub(super) fn render_semantic_leaf(
                     .partition_point(|h| h.range.end <= leaf.range.start),
             )
             .is_some_and(|h| h.range.start < leaf.range.end),
-        ctx.comment_highlights,
         &extras.leaf_diags,
         &leaf_spell_diags,
         extras.code_highlights.as_deref(),

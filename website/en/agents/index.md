@@ -73,7 +73,7 @@ Pica equips agents with semantic tools far cleaner than brittle line numbers and
   ```
 - **In-order multimodal reading**: `pica doc read note.md --multimodal --json` returns `[text, image, math, table]` in exact UTF-8 document order, enriched with image dimensions and MIME types from `pica-media`;
 - **Live UI context**: `pica ui context --json` exposes active path, `revision`, caret/selection, heading breadcrumb, nearby media, and pending inline edits;
-- **Render-guarantee verification & `.pica-lint.toml` aesthetic/custom rules**:
+- **Render-guarantee verification & `.pica-lint.toml` custom rules**:
   ```bash
   # Single atomic call: patch block + format touched blocks + render-guarantee verification
   pica doc apply notes/tide.md \
@@ -84,24 +84,19 @@ Pica equips agents with semantic tools far cleaner than brittle line numbers and
   # Standalone render-guarantee check (also supports --stdin; emits render_guarantee.guaranteed_clean_render)
   pica verify notes/tide.md --json
   ```
-  - `.pica-lint.toml` supports `VML004` (weighted emphasis-contrast diagnostics across `**bold**`, `==highlight==`, `*italic*`, and `` `code` ``—like LaTeX typesetting badness—configurable as `warn` or blocking `error`) and `[[custom_rules]]` (`VML005` scoped workspace regex rules with optional capture-aware QuickFix).
+  - `.pica-lint.toml` supports `[[custom_rules]]` (`VML005` scoped workspace regex rules with optional capture-aware QuickFix) and silently ignores legacy `[aesthetics]` sections.
+- **Global Quick Note Inbox (`pica inbox`) & Runtime Diagnostics**: List, read, create, move, or merge global Quick Notes with referenced media via `pica inbox {list, read, new, move, merge}` (`--dry-run --json`), and inspect session-scoped errors/warnings via `runtime_errors` in `pica status --json`.
 - **Visual Co-Pilot**: Discover UI landmarks with `pica ui targets`, highlight elements for the user with `pica ui spotlight`, and trigger scoped UI actions via `pica ui act`.
 
 ---
 
-## 5. Hand a Selection to Any Chat App
-
-Prefer pasting into a browser or standalone chat window? Select prose and click **AI** on the bottom floating selection bar (inside `•••` on narrow panes) to preview the excerpt, attach custom instructions, validate the current revision, and copy a clean prompt block to your clipboard.
-
----
-
-## 6. Overview of All 33 Top-Level CLI Commands
+## 5. Overview of All 34 Top-Level CLI Commands
 
 | Group | Commands | Role |
 | --- | --- | --- |
-| **Session, Status & Skill** | `skill`, `status`, `open`, `ui`, `daemon`, `watch`, `update` | Version-locked Skill, live status, non-focus deep open, live context & Visual Co-Pilot, daemon (HTTP v1 / SSE), watch, updates |
-| **Semantic Docs & Comments** | `doc`, `comment`, `proposal`, `call`, `glossary`, `artifact` | Multimodal & `block_ref` read/apply, W3C comments, proposals, glossary, and Artifact publishing (unified in Local History) |
-| **Quality Gates & Search** | `check`, `format`, `verify`, `search` | 24-rule structural/aesthetic/custom diagnostics & safe fixes, Level 1/2 lossless formatting, render-guarantee verification (RaTeX/Mermaid), and workspace search |
+| **Session, Status & Skill** | `skill`, `status`, `open`, `ui`, `daemon`, `watch`, `update` | Version-locked Skill, live status & runtime error log, non-focus deep open, live context & Visual Co-Pilot, daemon (HTTP v1 / SSE), watch, updates |
+| **Semantic Docs & Inbox** | `doc`, `inbox`, `proposal`, `call`, `glossary`, `artifact` | Multimodal & `block_ref` read/apply, global Quick Note inbox triage/move/merge, proposals, glossary, and Artifact publishing (unified in Local History) |
+| **Quality Gates & Search** | `check`, `format`, `verify`, `search` | Structural & `VML005` custom-rule diagnostics & safe fixes, Level 1/2 lossless formatting, render-guarantee verification (RaTeX/Mermaid), and workspace search |
 | **Live Style Reload** | `style` | Inspect/export `.pica-syntax.toml`, switch presets, and hot-reload desktop typography |
 | **Media, Backup & Cleanup** | `media`, `backup`, `clean` | `.pica-assets` collect/GC, `pica-sync` deduplicated backup/restore, safe empty-folder cleanup |
 | **Export & Publishing** | `export`, `export-site`, `publish-site` | Pandoc-free portable Markdown, offline multi-format single/batch export, static sites & publishing |

@@ -1,13 +1,13 @@
-# Workspaces, Comments & Status Bar
+# Workspaces, Quick Note & Status Bar
 
-Pica turns any ordinary folder into a high-density research and writing environment with 4-pane split comparisons, clean sidecar annotations and glossaries, unified version history, and a single zero-jitter status bar.
+Pica turns any ordinary folder into a high-density research and writing environment with unified floating rounded cards, 4-pane split comparisons, instant Quick Note round-trips, clean sidecar glossaries, rendered local history, and a calm symmetric status bar.
 
 ---
 
-## 1. Floating Card Shell, Multi-Row Tab Deck & 4-Pane Splits
+## 1. Unified Floating Cards, Floating Tab List & 4-Pane Splits
 
-- **Floating recessed-card aesthetic**: Symmetrical `8pt` recessed canvas gutters frame crisp `10pt` rounded paper cards (editor stage, right outline/comments inspector, draggable bottom workbench dock, and Tab Deck), while the left Activity Bar holds Files, Search, Command Palette (`>_`), and Focus Writing with zero harsh dividing borders.
-- **Inline expanding multi-row Tab Deck**: With many open tabs, click the titlebar grid button to smoothly unfold a full-width multi-row deck of rounded tab chips directly beneath the titlebar—spotting the active tab, parent folder disambiguation, and unsaved dots at a glance, with per-chip close and `Close others`.
+- **Unified floating rounded-card shell**: Symmetrical `8pt` recessed canvas gutters frame matching `10pt` rounded paper cards (Files/Search/Quick Note sidebar, editor stage, right Outline/Bookmarks inspector, draggable bottom workbench dock, and Settings card), aligning all top headers on a `38pt` baseline while the left Activity Bar streamlines to 4 high-value icons (`Files`, `Search`, `Quick Note`, `Focus Mode`). Focus Mode hides chrome to turn the document card into a centered "paper on a desk" with uniform `8pt` margins.
+- **Zero-shift floating Tab List**: With multiple open tabs, click the titlebar tab-overflow button to open a compact vertical tab list floating right beneath it—showing active highlight, parent folder disambiguation, unsaved dots, per-tab close, and `Close others` **without pushing any card below**.
 - **Left sidebar (`Files` & `Search`)**: Respects `.gitignore` and `.picaignore`, supports drag-and-drop moves, starring, and CST-powered renames that safely update relative links across your vault (unsaved drafts follow the new path, and any un-rewritten references are clearly reported). Selecting a folder opens a **Folder Gallery / List view** with excerpt previews.
 - **Up to 4 split panes**: Opening the same note across panes or windows shares one `DocumentSession` and undo history through `DocumentRegistry`, while each pane keeps its own caret, scroll offset, and projection mode (e.g., Live on the left, Source or a reference paper on the right).
 
@@ -29,21 +29,12 @@ Pica turns any ordinary folder into a high-density research and writing environm
 
 ---
 
-## 3. W3C Sidecar Comments (`.pica-comments/`)
+## 3. Global Quick Note Inbox & One-Click Round-Trip
 
-Select any passage and press <kbd>⇧⌘M</kbd> (Windows/Linux <kbd>Ctrl+Shift+M</kbd>) to open a comment thread in the right `Comments` inspector:
+Click **Quick Note** in the left Activity Bar or press <kbd>⇧⌘N</kbd> (Windows/Linux <kbd>Ctrl+Shift+N</kbd>) from any workspace to jump straight into your cross-workspace global inbox (`Documents/Pica/Inbox`):
 
-- **Zero Markdown pollution**: Threads are stored as standard W3C `TextQuoteSelector` anchors (exact quote + prefix/suffix context) under `.pica-comments/<device-id>/<doc-hash>.json`. Your `.md` files stay untouched.
-- **Resilient re-anchoring**: When surrounding prose evolves, Pica re-locates quotes automatically and highlights them inline; even if a quoted sentence is deleted, the discussion stays preserved.
-- **Git-friendly & CLI-accessible**: Per-device directories prevent merge conflicts across machines, and scripts or AI agents can participate via `pica comment list / add / reply / resolve`.
-
-<PicaShot
-  light="/images/comments-thread-light.png"
-  dark="/images/comments-thread-dark.png"
-  alt="Pica right comments inspector with inline quote highlights (light)"
-  alt-dark="Pica right comments inspector with inline quote highlights (dark)"
-  caption="Right Comments inspector filtering Unresolved / Resolved / All threads with amber inline quote highlights and jump-to-quote links—stored purely in .pica-comments/."
-/>
+- **Matching floating card & instant return**: The inbox sidebar shares the same `10pt` rounded floating card design, and the titlebar shows a one-click **`← Return to <Workspace>`** button so you can capture thoughts and jump straight back;
+- **Single-note promote + Agent batch triage**: Move any single note (with images/media) into a workspace from the UI, or let external AI Agents list, read, move, and merge inbox notes cleanly via `pica inbox {list, read, new, move, merge}` (`--dry-run --json`).
 
 ---
 
@@ -62,8 +53,8 @@ Built for academic manuscripts, specs, and translations:
 Pica deduplicates local snapshots in your user-data directory on open and save, and merges versions published via `pica artifact publish` into one unified history view:
 
 - Filter instantly across **`All | Local | Published`**;
-- Switch between **`Snapshot | Changes | Current | Split`** plus **Hold for Original**;
-- Rendered Markdown diffs cover prose, formatting, links, and tables; restoring any single section, group, or full document runs through `Transaction` so **`Mod+Z` always undoes it**;
+- Switch between **`Snapshot | Changes | Current`** plus an explicit eye-icon **Hold for Original** button;
+- Rendered Markdown diffs cover prose, formatting, links, lists, Callouts (including embedded tables), and tables; restoring any single section, group, or full document runs through `Transaction` so **`Mod+Z` always undoes it**;
 - External disk changes never overwrite your edits silently—a non-blocking conflict bar lets you compare, save a copy, reload, or keep local changes.
 
 ---
@@ -76,18 +67,15 @@ Pica deduplicates local snapshots in your user-data directory on open and save, 
 
 ---
 
-## 7. Quiet Status Bar & Unified 3-Tab Bottom Workbench Dock
+## 7. Calm Symmetric Status Bar, Top-Center Toasts & 2-Tab Bottom Dock
 
-Pica brings view modes, bookmarks, configurable compact IME readouts, diagnostics, Agent review, and activity logs into one calm, zero-jitter status bar paired with a draggable bottom workbench dock:
+Pica removes stressful `99+` counters, line/column readouts, and noisy activity logs—leaving a vertically symmetric, distraction-free bottom status bar paired with a unified **Top-Center Toast Stack** (recording real warnings/errors into **Settings → About** for easy copying):
 
 | Position | Control | Purpose |
 | --- | --- | --- |
-| **Far left** | Save dot + View mode (`Live preview ▾`) + Bookmarks + optional Feishu badge | Displays save status and pops view modes (`Live / Source / Reading`) and line bookmarks cleanly upward in single-pane view; adjacent status-bar popovers switch in a single click |
-| **Leftmost of right cluster** | Compact configurable IME readout (`EN` / `中` / `EN ⇧`) | Sits flush against flexible whitespace, expanding leftward on `Shift`/switch with **0px neighbor shift**; hover shows the full engine/language name, and **Settings → Editor** lets you customize language tokens, modifier symbols, and per-engine short badges |
-| **Right center** | Word count · reading time | Shows selection + total words when highlighting; click to open the compact **Statistics popover** (with `Manage Storage…`) |
-| **Right center** | `Line, Col` | Live cursor coordinates |
-| **Conditional** | Problems badge (only when > 0) | Slides open the bottom dock's **Workspace Problems** tab |
-| **Right** | Quiet `Agent` icon | Calm icon-only when idle and writable; highlights only when pending reviews (`Agent · N Pending`) or Read-Only Lock are active; opens the bottom dock's **Agent Review** tab |
-| **Far right** | Quiet **Activity & Notices** bell (<kbd>⌘⇧N</kbd>) | Never clutters the bar with permanent "Done N" text when idle; lights up for active tasks (`150ms` spinner debounce) or alerts, inspectable in either the popover or the bottom dock's **Activity** tab |
+| **Far left** | Save badge + View mode (`Live preview ▾`) + optional Feishu badge | Displays save status and pops view modes (`Live / Source / Reading`) cleanly upward in single-pane view |
+| **Left of right cluster** | Compact configurable IME readout (`EN` / `中` / `EN ⇧`) | Sits flush against flexible whitespace, expanding leftward on `Shift`/switch with **0px neighbor shift**; customizable in **Settings → Editor** |
+| **Right center** | Word count · reading time chip | Shows selection + total words when highlighting; click to open the compact **Statistics popover** (with `Manage Storage…`) |
+| **Far right** | Calm Bottom Panel toggle icon | No red `99+` clutter; slides open the draggable 2-tab Bottom Workbench Dock |
 
-**Unified draggable Bottom Workbench Dock (`Workspace Problems | Agent Review | Activity`)**: Drag the top handle at 120fps to resize vertically, double-click to reset height, or click Expand/Restore—keeping diagnostics, Agent write-lock & hunk diffs, and background activity in one roomy workspace surface.
+**Unified draggable 2-tab Bottom Workbench Dock (`Problems | Agent Review`)**: Drag the top handle at 120fps to resize vertically, double-click to reset height, or click Expand/Restore—keeping workspace diagnostics and Agent write-lock & block-level review in one focused surface.
