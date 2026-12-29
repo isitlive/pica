@@ -174,15 +174,45 @@ pub(in crate::view) fn wrap_block_with_staged_proposals(
 
         let show_controls =
             is_active || mode == crate::agent_inline_review::InlineDiffViewMode::Split;
+        let frame_border = if is_active {
+            theme.accent.alpha(if theme.dark { 0.85 } else { 0.78 })
+        } else {
+            theme.accent.alpha(if theme.dark { 0.45 } else { 0.42 })
+        };
+        let frame_fill = if is_active {
+            theme.accent.alpha(if theme.dark { 0.08 } else { 0.05 })
+        } else {
+            theme.accent.alpha(if theme.dark { 0.035 } else { 0.025 })
+        };
         let mut card = col()
             .key(format!("{key_prefix}agent-proposal-card-{pid}-{edit_idx}"))
             .motion(rune::Spring::NONE)
             .instant_changes()
             .w_full()
             .min_w(0.0)
-            .gap(4.0);
+            .px(12.0)
+            .py(8.0)
+            .gap(6.0)
+            .radius(8.0)
+            .fill(frame_fill)
+            .border(if is_active { 1.5 } else { 1.0 }, frame_border);
+        if show_controls {
+            card = card.child(header);
+        } else {
+            card = card
+                .role("region")
+                .label(format!(
+                    "{} · {}",
+                    prop.client,
+                    crate::i18n::tr("review.inline_mode_inline")
+                ))
+                .on_press(move |s: &mut WorkbenchState, tx: &mut rune::Tx| {
+                    tx.instant();
+                    crate::workbench_host::inline_review_focus_target(s, nav_target);
+                });
+        }
         if mode == crate::agent_inline_review::InlineDiffViewMode::Clean {
-            // Clean preview renders the proposed final text with zero diff marks/chrome.
+            // Clean final-draft mode frames the proposed prose cleanly without diff clutter.
             card = card.child(super::visual_diff::render_visual_side_blocks(
                 &env,
                 &format!("{key_prefix}review-prop-clean-{pid}-{edit_idx}"),
@@ -194,21 +224,6 @@ pub(in crate::view) fn wrap_block_with_staged_proposals(
                 Some(nav_target),
             ));
         } else {
-            if show_controls {
-                card = card.child(header);
-            } else {
-                card = card
-                    .role("region")
-                    .label(format!(
-                        "{} · {}",
-                        prop.client,
-                        crate::i18n::tr("review.inline_mode_inline")
-                    ))
-                    .on_press(move |s: &mut WorkbenchState, tx: &mut rune::Tx| {
-                        tx.instant();
-                        crate::workbench_host::inline_review_focus_target(s, nav_target);
-                    });
-            }
             card = card.child(render_visual_proposal_body(
                 &env,
                 wk,

@@ -76,11 +76,11 @@ pub(crate) struct InlineReviewSummary {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub(crate) enum InlineDiffViewMode {
     /// Editorial word/CJK-level inline track-changes comparison above the live editable block.
-    #[default]
     Inline,
     /// Two-column side-by-side (`Before` vs `After`) comparison with word/CJK highlights.
     Split,
-    /// Clean final prose preview (keeps only subtle left accent bar and Keep/Undo pills).
+    /// Clean final prose preview framed inside an unmistakable highlight border (default).
+    #[default]
     Clean,
 }
 

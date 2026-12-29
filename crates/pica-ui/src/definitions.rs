@@ -6,7 +6,7 @@ use std::path::Path;
 use pica_buffer::BufferOffset;
 use pica_markdown::{GlossaryBlock, GlossaryEntry, GlossaryIndex, GlossarySource};
 use pica_workspace::{GlossaryRecord, GlossaryVault};
-use rune::{El, Spring, SpringPair, Transition, Tx, col, row, text};
+use rune::{El, Tx, col, row, text};
 
 use crate::definitions_preview::render_rich_definition_body;
 use crate::i18n::{tr, tr_fmt};
@@ -423,7 +423,7 @@ pub(crate) fn definition_popover_view<S: 'static>(
     let body_el = render_rich_definition_body(body_md, math, theme);
 
     let mut header_left = row().items_center().gap(6.0).min_w(0.0).shrink().child(
-        text(badge)
+        text(&badge)
             .font(theme.mono_xs)
             .color(theme.accent)
             .truncate()
@@ -437,14 +437,21 @@ pub(crate) fn definition_popover_view<S: 'static>(
             theme,
         ));
     }
+    let close_rc = std::rc::Rc::new(on_close);
+    let close_btn_cb = std::rc::Rc::clone(&close_rc);
+    let close_esc_cb = close_rc;
     let mut card = col()
         .key("definition-popover-card")
+        .role("dialog")
+        .label(heading_title.unwrap_or(&badge).to_owned())
         .w(376.0)
         .max_w(412.0)
         .min_w(0.0)
         .px(14.0)
         .py(11.0)
         .gap(7.0)
+        .on_press(|_: &mut S, tx: &mut Tx| tx.live_only())
+        .on_escape(move |s: &mut S, tx| close_esc_cb(s, tx))
         .child(
             row()
                 .key("definition-popover-header")
@@ -460,7 +467,7 @@ pub(crate) fn definition_popover_view<S: 'static>(
                     tr("definitions.close"),
                     20.0,
                     theme,
-                    on_close,
+                    move |s: &mut S, tx| close_btn_cb(s, tx),
                 )),
         );
     if let Some(term_title) = heading_title {
@@ -612,19 +619,19 @@ pub(crate) fn definition_popover_view<S: 'static>(
         card = card.child(footer);
     }
 
-    let transition = Transition::scale(0.96)
-        .combined(Transition::opacity())
-        .springs(SpringPair::new(Spring::SNAPPY, Spring::SMOOTH));
-
-    frosted_surface(card, theme, 8.0)
+    frosted_surface(card, theme, 10.0)
         .key("definition-popover")
-        .transition(transition)
+        .transition(crate::ui_kit::anchored_popover_transition(
+            rune::Side::Top,
+            rune::Align::Start,
+        ))
         .anchored_fit(
             &popover.anchor_key,
             rune::Side::Top,
             rune::Align::Start,
             6.0,
         )
+        .anchored_margin(8.0)
 }
 
 fn truncate_preview(raw: &str, max_chars: usize) -> String {

@@ -66,6 +66,8 @@ pub(in crate::view) fn leaf_display(
     let mut fallback_caret_before: Option<usize> = None;
     let mut highlights: Vec<(Range<usize>, Color)> = Vec::new();
     let mut selection_mark = None;
+    let mut merged_sel: Option<Range<usize>> = None;
+    let mut has_selection_start = false;
     let mut inline_widgets: Vec<(usize, f32, f32, f32, El)> = Vec::new();
     let mut pending_inline: Vec<_> = inline_replacements
         .into_iter()
@@ -461,9 +463,12 @@ pub(in crate::view) fn leaf_display(
                 });
             } else {
                 if run.range.contains(&selection.start) {
-                    selection_mark = Some(highlights.len());
+                    has_selection_start = true;
                 }
-                highlights.push((sel, theme.selection));
+                merged_sel = Some(match merged_sel {
+                    Some(prev) => prev.start.min(sel.start)..prev.end.max(sel.end),
+                    None => sel,
+                });
             }
         }
         for (match_range, is_active) in find_matches.paint_ranges(&run.range) {
@@ -529,6 +534,12 @@ pub(in crate::view) fn leaf_display(
                 }
             });
         }
+    }
+    if let Some(sel_range) = merged_sel {
+        if has_selection_start {
+            selection_mark = Some(highlights.len());
+        }
+        highlights.push((sel_range, theme.selection));
     }
     if policy.is_read_only() {
         caret_at = None;

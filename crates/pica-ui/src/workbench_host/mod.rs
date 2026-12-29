@@ -103,7 +103,7 @@ pub(crate) use self::types::{
     SavedDocScroll, SidebarTab, TabContextMenuState, UnsavedContent, UnsavedPrompt,
     UnsavedPromptChoice, WindowSessionMode,
 };
-pub(crate) use self::window_subsystems::{ActivePopover, WindowSubsystems};
+pub(crate) use self::window_subsystems::{ActivePopover, BottomDockTab, WindowSubsystems};
 pub(crate) use workspace_panels::open_files_storage_section;
 
 pub(crate) use self::{

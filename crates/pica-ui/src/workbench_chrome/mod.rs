@@ -20,10 +20,11 @@ use crate::site_export::SiteExportActions;
 use crate::site_visibility::SiteVisibilityActions;
 use crate::state::{WinKey, WindowHost as _, WindowView, WorkbenchRead, WorkbenchState};
 use crate::status_chrome::{
-    ActiveTargetStatus, PdfStatusInfo, PdfZoomDisplay, StatusBarProps, status_bar_view,
+    ActiveTargetStatus, PdfStatusInfo, PdfZoomDisplay, StatusBarProps,
+    status_bar_view_with_doc_tools,
 };
 use crate::theme::WorkbenchTheme;
-use crate::ui_kit::{button_base, icon_button, icon_button_tx, labeled_input};
+use crate::ui_kit::{button_base, icon_button_tx, labeled_input};
 use crate::workbench_host::{
     ActiveSurface, SidebarTab, dispatch_comparison_resolution, dispatch_feishu_action,
     dispatch_files_action, dispatch_folder_action, dispatch_inbox_action, dispatch_location_action,
@@ -34,13 +35,23 @@ use crate::workbench_host::{
 
 pub(crate) mod actions;
 pub(crate) mod agent;
+mod bottom_dock;
+mod bottom_dock_review;
 mod dock_view;
 mod knowledge;
 mod menubar;
 mod modals;
 mod overlays;
+mod tab_deck;
 
-pub(crate) use self::{dock_view::*, menubar::menubar_section, modals::*, overlays::*};
+pub(crate) use self::{
+    bottom_dock::bottom_dock_view,
+    dock_view::*,
+    menubar::menubar_section,
+    modals::*,
+    overlays::*,
+    tab_deck::{tab_deck_trigger_button, tab_deck_view},
+};
 
 pub(crate) const ACTIVITY_BAR_WIDTH: f32 = 48.0;
 pub(crate) const ACTIVITY_FILES_KEY: &str = "activity-files";
@@ -57,6 +68,11 @@ pub(crate) static ICON_SEARCH: Icon = Icon {
     name: "pica-act-search",
     view: 20.0,
     body: r#"<circle cx="8.9" cy="8.9" r="5.4" stroke="currentColor" stroke-width="1.6" fill="none"/><path d="M12.9 12.9L17.2 17.2" stroke="currentColor" stroke-width="1.65" stroke-linecap="round"/>"#,
+};
+static ICON_COMMANDS: Icon = Icon {
+    name: "pica-act-commands",
+    view: 20.0,
+    body: r#"<path d="M3.6 5.6L8.4 10.0L3.6 14.4M10.2 14.4H16.4" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" fill="none"/>"#,
 };
 static ICON_FOCUS: Icon = Icon {
     name: "pica-act-focus",
@@ -123,8 +139,14 @@ pub(crate) fn activity_bar_view(
     let collapsed = !sidebar_visible(window);
     let active_tab = window.sub.sidebar_tab;
     let settings_open = window.settings_panel.is_open();
+    let palette_open = window.palette.is_open();
     let focus_active = actions::focused(window);
     let can_focus = window.active_document_id().is_some();
+    let cmd_shortcut = state
+        .app
+        .keybindings
+        .borrow()
+        .label(pica_workbench::actions::SHOW_COMMAND_PALETTE_ID);
 
     let wk = WinKey::new(window_key);
     let top_sig = (
@@ -133,6 +155,8 @@ pub(crate) fn activity_bar_view(
         collapsed,
         active_tab,
         window.is_search_open(),
+        palette_open,
+        cmd_shortcut.clone(),
         focus_active,
         can_focus,
         window_key,
@@ -159,6 +183,20 @@ pub(crate) fn activity_bar_view(
             theme,
             &wk,
             |s, key, tx| toggle_or_select_sidebar(s, key, SidebarTab::Search, tx),
+        ));
+        let cmd_tip = match cmd_shortcut.as_deref() {
+            Some(sc) => format!("{}  {sc}", tr("menu.command_palette")),
+            None => tr("menu.command_palette"),
+        };
+        top = top.child(activity_btn(
+            crate::window::COMMANDS_KEY,
+            &ICON_COMMANDS,
+            cmd_tip,
+            palette_open,
+            true,
+            theme,
+            &wk,
+            crate::window::open_command_palette,
         ));
         top = top.child(
             el().w(20.0)
@@ -250,10 +288,6 @@ pub(crate) fn activity_bar_view(
         .w(ACTIVITY_BAR_WIDTH)
         .h_full()
         .fill(theme.canvas)
-        .border_sides(
-            [0.0, if collapsed { 0.0 } else { 1.0 }, 0.0, 0.0],
-            theme.rule.alpha(0.55),
-        )
         .child(top)
         .child(spacer())
         .child(bottom)
@@ -399,7 +433,8 @@ pub(crate) fn outline_inspector_visible(window: &crate::state::WindowState) -> b
 
 mod width;
 pub(crate) use width::{
-    compact_search, document_stage_frame, estimated_pane_width, sidebar_visible,
+    BOTTOM_DOCK_DEFAULT_H, compact_search, document_stage_frame, effective_bottom_dock_height,
+    estimated_pane_width, sidebar_visible,
 };
 mod inspector;
 pub(crate) use inspector::outline_inspector_view;
@@ -512,6 +547,15 @@ pub(crate) fn status_bar_section(
         active_popover == Some(crate::ui_layers::ActivePopoverLayer::AgentCenter);
     let allow_stats_popover =
         active_popover == Some(crate::ui_layers::ActivePopoverLayer::StatsPopover);
+    let allow_projection_popover =
+        active_popover == Some(crate::ui_layers::ActivePopoverLayer::ProjectionMenu);
+    let dock_open = width::bottom_dock_visible(window);
+    let activity_expanded = allow_activity_popover
+        || (dock_open
+            && window.sub.bottom_dock_tab == crate::workbench_host::BottomDockTab::Activity);
+    let agent_expanded = allow_agent_popover
+        || (dock_open
+            && window.sub.bottom_dock_tab == crate::workbench_host::BottomDockTab::AgentReview);
     let props = StatusBarProps {
         viewport_width: window.sub.viewport_width,
         document_save: save_kind,
@@ -521,11 +565,49 @@ pub(crate) fn status_bar_section(
         problem_count: window.sub.problems.badge_count(),
         review_pending_count: state.unified_review_pending_count(window),
         agent_read_only,
-        activity_open: allow_activity_popover,
-        agent_open: allow_agent_popover,
+        activity_open: activity_expanded,
+        agent_open: agent_expanded,
         feishu_status,
         target,
         input_modality: (surface == ActiveSurface::Document).then(|| window.caret_modality()),
+        ime_display: applied.editor.ime_display.clone(),
+    };
+
+    let single_pane_doc = !is_primary_overlay_open(window)
+        && surface == ActiveSurface::Document
+        && window.sub.dock.pane_count() <= 1
+        && active.is_some();
+    let single_pane_md = single_pane_doc
+        .then(|| {
+            active.filter(|id| {
+                window_view
+                    .document_path(*id)
+                    .is_some_and(pica_workspace::WorkspacePath::is_markdown)
+            })
+        })
+        .flatten();
+    let active_projection = single_pane_md.map(|id| {
+        window_view
+            .document_and_pane_in_slot(None, id)
+            .map(|(_, p, _)| p.projection())
+            .or_else(|| window_view.projection())
+            .unwrap_or(pica_editor::ProjectionPolicy::RawSource)
+    });
+    let projection_menu_here = allow_projection_popover
+        && single_pane_md.is_some_and(|id| window.sub.projection_menu() == Some((id, None)));
+    let bookmark_info = if single_pane_doc
+        && let Some(doc_id) = active
+        && let Some((doc, pane)) = window_view.document_and_pane(doc_id)
+    {
+        let bms = crate::workbench_host::resolved_bookmarks_for_doc(window, doc_id, doc);
+        let caret_line = doc
+            .text()
+            .offset_to_point(pane.selections().primary().head)
+            .row as usize
+            + 1;
+        Some((bms.len(), bms.iter().any(|b| b.line == caret_line)))
+    } else {
+        None
     };
 
     let wk = WinKey::new(window_key);
@@ -550,6 +632,11 @@ pub(crate) fn status_bar_section(
         props.activity_open.hash(&mut h);
         props.agent_open.hash(&mut h);
         props.input_modality.hash(&mut h);
+        props.ime_display.hash(&mut h);
+        single_pane_md.hash(&mut h);
+        active_projection.hash(&mut h);
+        projection_menu_here.hash(&mut h);
+        bookmark_info.hash(&mut h);
         std::mem::discriminant(&props.feishu_status).hash(&mut h);
         if let Some(fs) = props.feishu_status {
             std::mem::discriminant(&fs).hash(&mut h);
@@ -615,16 +702,63 @@ pub(crate) fn status_bar_section(
         status_sig,
         || {
             let mut empty_ov = Vec::new();
-            el().w_full().child(status_bar_view::<WorkbenchState>(
-                &props,
-                &window.sub.tasks,
-                &window.sub.notifications,
-                theme,
-                &mut empty_ov,
-                wk.on_action_tx(dispatch_status_action),
-            ))
+            let doc_tools = if single_pane_md.is_some() || bookmark_info.is_some() {
+                let mut tools = row()
+                    .key("status-bar-doc-tools")
+                    .items_center()
+                    .gap(4.0)
+                    .shrink_by(0.0)
+                    .frame_motion(rune::Anim::INSTANT)
+                    .transition(rune::Transition::none())
+                    .motion_intent(rune::MotionIntent::CUT);
+                if let Some(md_id) = single_pane_md {
+                    let (_, mode_trigger) = crate::view::projection_trigger_for_status_bar(
+                        window_key,
+                        window_view,
+                        md_id,
+                        theme,
+                    );
+                    tools = tools.child(mode_trigger);
+                }
+                if let Some((bm_count, bm_on_line)) = bookmark_info {
+                    let wk_bm = wk.clone();
+                    tools = tools.child(
+                        crate::bookmarks::view::bookmarks_trigger_button(
+                            "location-bookmarks-btn".to_owned(),
+                            bm_count,
+                            bm_on_line,
+                            theme,
+                            move |s: &mut WorkbenchState, _tx: &mut Tx| {
+                                crate::workbench_host::toggle_bookmarks_popover(
+                                    s,
+                                    wk_bm.as_str(),
+                                    Some("location-bookmarks-btn"),
+                                );
+                            },
+                        )
+                        .h(20.0)
+                        .frame_motion(rune::Anim::INSTANT),
+                    );
+                }
+                Some(tools)
+            } else {
+                None
+            };
+            el().w_full()
+                .child(status_bar_view_with_doc_tools::<WorkbenchState>(
+                    &props,
+                    &window.sub.tasks,
+                    &window.sub.notifications,
+                    doc_tools,
+                    theme,
+                    &mut empty_ov,
+                    wk.on_action_tx(dispatch_status_action),
+                ))
         },
     );
+    if projection_menu_here && let Some(md_id) = single_pane_md {
+        crate::view::mount_projection_menu_overlay(window_key, window_view, md_id, theme, overlays);
+    }
     if allow_activity_popover {
         crate::status_chrome::mount_activity_center_popover::<WorkbenchState>(
             &window.sub.tasks,
@@ -654,17 +788,16 @@ pub(crate) fn status_bar_section(
             active_doc_stats,
         );
         let k_close = wk.clone();
-        overlays.push(
-            rune_kit::scrim_tx("stats-popover-scrim", move |s: &mut WorkbenchState, tx| {
+        let k_esc = wk.clone();
+        overlays.push(crate::ui_kit::status_bar_popover_scrim(
+            "stats-popover-scrim",
+            move |s: &mut WorkbenchState, tx| {
                 s.with_window_mut(&k_close, |w| {
                     w.sub.clear_popover();
                     crate::window::shortcuts::restore_surface_focus(w, tx);
                 });
-            })
-            .anchored_backdrop(crate::status_chrome::STATUS_WORD_COUNT_KEY)
-            .transition(rune::Transition::none())
-            .motion_intent(rune::MotionIntent::CUT),
-        );
+            },
+        ));
         let k_manage = wk.clone();
         overlays.push(crate::usage_stats::stats_popover_view(
             &snap,
@@ -674,6 +807,12 @@ pub(crate) fn status_bar_section(
             move |s: &mut WorkbenchState, tx: &mut Tx| {
                 s.with_window_mut(&k_manage, |w| w.sub.clear_popover());
                 crate::workbench_host::open_files_storage_section(s, k_manage.as_str(), tx);
+            },
+            move |s: &mut WorkbenchState, tx: &mut Tx| {
+                s.with_window_mut(&k_esc, |w| {
+                    w.sub.clear_popover();
+                    crate::window::shortcuts::restore_surface_focus(w, tx);
+                });
             },
         ));
     }

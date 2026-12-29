@@ -14,7 +14,7 @@ Pica's editor canvas is not a wrapped web rich-text control. Every paragraph, fo
 
 ## 1. Three Projection Modes: Live, Source & Reading
 
-Switch modes instantly per split pane from the top-right projection selector:
+Switch modes instantly from the **bottom-left status bar** in single-pane view (or per split pane header in multi-pane splits), stored independently per pane:
 
 - **Live Preview**: Editorial typography by default; Markdown delimiters reveal cleanly when your caret enters a line or inline span and collapse seamlessly when you move on.
 - **Source**: Exact raw Markdown with a monospace line-number rail for inspecting complex syntax or fine-grained edits.
@@ -24,25 +24,26 @@ Switch modes instantly per split pane from the top-right projection selector:
 
 ## 2. Contextual Assistance That Stays Out of Your Way
 
-### Bottom-Centered Floating Selection Toolbar
+### Uniform-Height Selection, Raw Markdown Copy & Floating Selection Bar
 
-Select prose to summon a compact floating toolbar centered at the bottom of the active document pane:
+Selecting across mixed CJK, Latin, bold, inline code, and math renders as a **single uniform-height continuous highlight** (zero stepped heights or overlapping seams) and summons a compact floating toolbar centered at the bottom of the active document pane:
 
+- **Default copy emits pure Markdown source**: Pressing <kbd>⌘C</kbd> / <kbd>Ctrl+C</kbd> or clicking the leftmost **Copy** button on the selection bar writes exact raw Markdown source directly to the clipboard with no unwanted rich HTML wrapper;
 - **Automatically hidden** during mouse dragging and IME composition so it never covers words you are actively selecting;
 - **Adaptive narrow layout**: Inline code, strikethrough, heading controls, and "Send to Agent" fold neatly into an overflow `•••` menu in narrow splits;
-- Workspace Reading mode trims the toolbar to Comments and Search; single-file Reading hides it completely.
+- Workspace Reading mode trims the toolbar to Copy, Comments, and Search; single-file Reading hides it completely.
 
 ### Smart Pairing & IME Safety
 
 - Typing `*`, `~`, `=`, `$`, `` ` ``, or paired Latin/CJK brackets and quotes wraps the active selection cleanly;
 - Auto-pairing and fence/math completion automatically freeze during CJK IME preedit so candidate selection is never interrupted.
 
-### Above-Caret & Zero-Shift Status-Bar IME Indicators
+### Borderless Caret Pill & Configurable Compact Status-Bar IME Mapping
 
 Powered by Rune's native input-source and conversion-mode hooks:
 
-- **Above-caret micro badge**: Briefly pulses `中` or `A` above your caret on language switches and tucks away as soon as you type (honors OS Reduce Motion). Configure visibility (`Off` / `On Switch` / `Always`) and placement (`Follow Caret` / `Editor Corner`) in **Settings → Editor**.
-- **Zero-shift status-bar readout**: Anchored at the leftmost position of the right-side status cluster (next to the flexible spacer), holding `Shift` or switching input modes expands exclusively leftward—guaranteeing **0px horizontal shift** for word count, cursor coordinates, Agent status, and the notification bell.
+- **Borderless above-caret micro badge**: Briefly pulses a clean, borderless `中` or `A` above your caret on language switches and tucks away as soon as you type (honors OS Reduce Motion). Configure visibility (`Off` / `On Switch` / `Always`) and placement (`Follow Caret` / `Editor Corner`) in **Settings → Editor**.
+- **Configurable compact status-bar readout with 0px shift**: Displays compact tokens (`EN`, `中`, `日`, `한`, `EN ⇧`, `EN ⇪`) by default with the full localized name in the hover tooltip, customizable with presets, language/modifier tokens, and per-engine short badges (e.g., `wetype`, `rime`) under **Settings → Editor → Status bar IME display mapping**. Anchored flush against the flexible spacer, holding `Shift` or switching input modes expands exclusively leftward—guaranteeing **0px horizontal shift** for word count, cursor coordinates, Agent status, and the notification bell.
 
 ### Zero-Jitter Margin Line Rail & Heading Badges
 

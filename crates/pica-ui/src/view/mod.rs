@@ -46,7 +46,7 @@ use crate::state::{
     CachedSnapshot, WinKey, WindowHost, WindowView, WorkbenchError, WorkbenchRead, WorkbenchState,
 };
 use crate::theme::{CalloutFamily, WorkbenchTheme, focus_color};
-use crate::ui_kit::{button_base, icon_button};
+use crate::ui_kit::button_base;
 use crate::workbench_chrome::{
     activity_bar_view, effective_surface, inbox_sidebar_view, main_surface_view, menubar_section,
     mount_overlays, outline_inspector_view, outline_inspector_visible, pane_tab_title,
@@ -118,6 +118,7 @@ pub(crate) fn view(state: &WorkbenchState, cx: &mut Cx<WorkbenchState>) -> El {
         theme.cache_signature().hash(&mut h);
         is_split.hash(&mut h);
         active_slot.hash(&mut h);
+        window.sub.tab_overflow_open().hash(&mut h);
         active.hash(&mut h);
         std::mem::discriminant(&active_surface).hash(&mut h);
         match &active_surface {
@@ -279,27 +280,14 @@ pub(crate) fn view(state: &WorkbenchState, cx: &mut Cx<WorkbenchState>) -> El {
                         .items_center()
                         .gap(4.0)
                         .child(strip)
-                        .child(
-                            icon_button(
-                                "tab-overflow-btn",
-                                "▾",
-                                crate::i18n::tr("shell.tab_overflow"),
-                                24.0,
-                                theme,
-                                window_key.on_win(move |w| {
-                                    if w.sub.tab_overflow_open() == Some(active_slot) {
-                                        w.sub.clear_popover();
-                                    } else {
-                                        w.sub.set_popover(
-                                            crate::workbench_host::ActivePopover::TabOverflow(
-                                                active_slot,
-                                            ),
-                                        );
-                                    }
-                                }),
-                            )
-                            .shrink_by(0.0),
-                        )
+                        .child(crate::workbench_chrome::tab_deck_trigger_button(
+                            "tab-overflow-btn",
+                            active_slot,
+                            tab_order_idx,
+                            window.sub.tab_overflow_open() == Some(active_slot),
+                            theme,
+                            &window_key,
+                        ))
                 } else {
                     strip
                 }
@@ -371,6 +359,7 @@ pub(crate) fn view(state: &WorkbenchState, cx: &mut Cx<WorkbenchState>) -> El {
         .set(cx.system_reduced_motion());
     mount_overlays(state, &window_view, cx, &window_key, theme, &mut overlays);
 
+    let tab_deck = crate::workbench_chrome::tab_deck_view(state, &window_view, &window_key, theme);
     let titlebar = titlebar::titlebar(
         state,
         &window_view,
@@ -397,6 +386,8 @@ pub(crate) fn view(state: &WorkbenchState, cx: &mut Cx<WorkbenchState>) -> El {
                 if !w.update_viewport(rect[2], rect[3]) {
                     tx.live_only();
                 } else {
+                    let clamped_dock = crate::workbench_chrome::effective_bottom_dock_height(w);
+                    w.bottom_dock_height_live.set(clamped_dock);
                     tx.instant();
                     if w.sub.history_ui.open {
                         w.sub.history_ui.reveal_focus(tx);
@@ -404,13 +395,9 @@ pub(crate) fn view(state: &WorkbenchState, cx: &mut Cx<WorkbenchState>) -> El {
                 }
             }
         }))
-        .child(
-            col()
-                .key("workspace-chrome")
-                .w_full()
-                .child(titlebar),
-        )
+        .child(col().key("workspace-chrome").w_full().child(titlebar))
         .children(menubar)
+        .child(tab_deck)
         .child(
             row()
                 .key("workspace-body")
@@ -433,93 +420,12 @@ pub(crate) fn view(state: &WorkbenchState, cx: &mut Cx<WorkbenchState>) -> El {
                             scattered_media_banner,
                             surface,
                         ))
-                        .child({
-                            let problems_open = window.sub.problems_drawer_open
-                                && !crate::workbench_chrome::is_primary_overlay_open(window)
-                                && !crate::workbench_chrome::actions::focused(window);
-                            let mut slot = col()
-                                .key("problems-drawer-slot")
-                                .w_full()
-                                .h(if problems_open { 210.0 } else { 0.0 })
-                                .shrink_by(0.0)
-                                .min_w(0.0)
-                                .clip_soft(0.0)
-                                .frame_motion(theme.kit().motion.disclosure);
-                            if problems_open {
-                                let k_close = window_key.clone();
-                                let k_esc = window_key.clone();
-                                let k_get = window_key.clone();
-                                slot = slot.child(
-                                    col()
-                                        .key("problems-drawer")
-                                        .w_full()
-                                        .h(210.0)
-                                        .min_w(0.0)
-                                        .pin(Some(0.0), Some(0.0), Some(0.0), None)
-                                        .border_sides([1.0, 0.0, 0.0, 0.0], theme.rule)
-                                        .fill(theme.canvas)
-                                        .transition(rune::Transition::opacity().springs(
-                                            rune::SpringPair::new(
-                                                rune::Spring::new(0.18, 0.0),
-                                                rune::Spring::new(0.22, 0.0),
-                                            ),
-                                        ))
-                                        .on_key(
-                                            move |s: &mut WorkbenchState,
-                                                  ev: &rune::KeyEvent,
-                                                  tx| {
-                                                if matches!(ev.key, rune::Key::Escape) {
-                                                    s.with_window_ctx(&k_esc, |ctx| {
-                                                        ctx.window.sub.problems_drawer_open = false;
-                                                        ctx.window
-                                                            .sub
-                                                            .sync_visibility(ctx.workspace);
-                                                        crate::window::shortcuts::restore_surface_focus(
-                                                            ctx.window,
-                                                            tx,
-                                                        );
-                                                    });
-                                                    true
-                                                } else {
-                                                    false
-                                                }
-                                            },
-                                        )
-                                        .child(el().w_full().grow(1.0).min_h(0.0).child(
-                                            crate::problems::view::<WorkbenchState>(
-                                                state,
-                                                theme,
-                                                window.sub.viewport_width,
-                                                move |s| &s.windows[k_get.as_str()].sub.problems,
-                                                window_key.on_action_tx(
-                                                    crate::workbench_host::dispatch_problems_command,
-                                                ),
-                                                Some(crate::ui_kit::icon_button_tx(
-                                                    "problems-drawer-close",
-                                                    "×",
-                                                    crate::i18n::tr("definitions.close"),
-                                                    20.0,
-                                                    theme,
-                                                    move |s: &mut WorkbenchState, tx| {
-                                                        s.with_window_ctx(&k_close, |ctx| {
-                                                            ctx.window.sub.problems_drawer_open =
-                                                                false;
-                                                            ctx.window
-                                                                .sub
-                                                                .sync_visibility(ctx.workspace);
-                                                            crate::window::shortcuts::restore_surface_focus(
-                                                                ctx.window,
-                                                                tx,
-                                                            );
-                                                        });
-                                                    },
-                                                )),
-                                            ),
-                                        )),
-                                );
-                            }
-                            slot
-                        }),
+                        .child(crate::workbench_chrome::bottom_dock_view(
+                            state,
+                            &window_view,
+                            &window_key,
+                            theme,
+                        )),
                 )
                 .child(inspector),
         )

@@ -9,9 +9,7 @@ use pica_buffer::{BufferOffset, Selection, SelectionSet};
 use pica_editor::{DocumentSession, TrackId};
 use pica_markdown::{Diagnostic, DiagnosticSeverity};
 use pica_mcp::AgentChange;
-use rune::{
-    Color, El, LineCap, Path, Shape, Spring, SpringPair, Transition, Tx, canvas, col, el, row, text,
-};
+use rune::{Color, El, LineCap, Path, Shape, Tx, canvas, col, el, row, text};
 
 use crate::i18n::{diagnostic_message, fix_title, tr};
 use crate::theme::{WorkbenchTheme, frosted_surface};
@@ -265,12 +263,17 @@ pub(crate) fn quickfix_popover_view<S: 'static>(
         DiagnosticSeverity::Info => tr("problems.severity_info"),
     };
     let message = diagnostic_message(diagnostic);
+    let on_esc = on_close.clone();
     let mut card = col()
         .key("quickfix-popover-card")
+        .role("dialog")
+        .label(format!("{} · {}", diagnostic.code.as_str(), sev_label))
         .w(360.0)
         .px(12.0)
         .py(10.0)
-        .gap(6.0);
+        .gap(6.0)
+        .on_press(|_: &mut S, tx: &mut Tx| tx.live_only())
+        .on_escape(move |s: &mut S, tx| on_esc(s, tx));
     card = card.child(
         row()
             .w_full()
@@ -336,13 +339,13 @@ pub(crate) fn quickfix_popover_view<S: 'static>(
         }
     }
 
-    let transition = Transition::scale(0.96)
-        .combined(Transition::opacity())
-        .springs(SpringPair::new(Spring::SNAPPY, Spring::SMOOTH));
-
-    frosted_surface(card, theme, 8.0)
-        .transition(transition)
+    frosted_surface(card, theme, 10.0)
+        .transition(crate::ui_kit::anchored_popover_transition(
+            rune::Side::Bottom,
+            rune::Align::Start,
+        ))
         .anchored_fit(anchor_key, rune::Side::Bottom, rune::Align::Start, 4.0)
+        .anchored_margin(8.0)
 }
 
 /// Maps diagnostic severity to its accessible theme color.

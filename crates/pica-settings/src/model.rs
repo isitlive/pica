@@ -487,8 +487,95 @@ pub enum ImeIndicatorPosition {
     Corner,
 }
 
+/// Maximum character count allowed for a single custom IME display token.
+pub const IME_LABEL_MAX_CHARS: usize = 16;
+
+/// Compact status-bar display mapping for input languages, optional IME engine
+/// tags, and case modifiers (`Shift` / `Caps Lock`).
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct ImeDisplayConfig {
+    /// Whether to append a short engine tag (e.g. `中·微`, `中·R`) alongside the language token.
+    pub show_engine: bool,
+    /// Short token for English / Latin input (default `"EN"`).
+    pub english: String,
+    /// Short token for Chinese input (default `"中"`).
+    pub chinese: String,
+    /// Short token for Japanese input (default `"日"`).
+    pub japanese: String,
+    /// Short token for Korean input (default `"한"`).
+    pub korean: String,
+    /// Short token appended when Shift is held (default `"⇧"`).
+    pub shift: String,
+    /// Short token appended when Caps Lock is active (default `"⇪"`).
+    pub caps_lock: String,
+    /// Optional per-engine overrides keyed by normalized engine slug
+    /// (e.g. `"wetype"`, `"rime"`, `"pinyin"`, `"sogou"`, `"baidu"`, `"wubi"`, `"shuangpin"`).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub engines: BTreeMap<String, String>,
+}
+
+impl Default for ImeDisplayConfig {
+    fn default() -> Self {
+        Self {
+            show_engine: false,
+            english: "EN".to_owned(),
+            chinese: "中".to_owned(),
+            japanese: "日".to_owned(),
+            korean: "한".to_owned(),
+            shift: "⇧".to_owned(),
+            caps_lock: "⇪".to_owned(),
+            engines: BTreeMap::new(),
+        }
+    }
+}
+
+impl ImeDisplayConfig {
+    /// Returns `true` when every field equals the built-in compact default.
+    #[must_use]
+    pub fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
+
+    fn validate_token(field: &'static str, value: &str) -> Result<(), SettingsError> {
+        if value.chars().count() > IME_LABEL_MAX_CHARS || value.chars().any(char::is_control) {
+            return Err(SettingsError::InvalidValue {
+                field,
+                reason: "IME display label must be at most 16 printable characters",
+            });
+        }
+        Ok(())
+    }
+
+    /// Rejects control characters or overly long tokens.
+    pub fn validate(&self) -> Result<(), SettingsError> {
+        Self::validate_token("editor.ime_display.english", &self.english)?;
+        Self::validate_token("editor.ime_display.chinese", &self.chinese)?;
+        Self::validate_token("editor.ime_display.japanese", &self.japanese)?;
+        Self::validate_token("editor.ime_display.korean", &self.korean)?;
+        Self::validate_token("editor.ime_display.shift", &self.shift)?;
+        Self::validate_token("editor.ime_display.caps_lock", &self.caps_lock)?;
+        if self.engines.len() > 32 {
+            return Err(SettingsError::InvalidValue {
+                field: "editor.ime_display.engines",
+                reason: "at most 32 custom IME engine mappings are supported",
+            });
+        }
+        for (slug, label) in &self.engines {
+            if slug.is_empty() || slug.len() > 32 || slug.chars().any(char::is_control) {
+                return Err(SettingsError::InvalidValue {
+                    field: "editor.ime_display.engines",
+                    reason: "IME engine mapping key must be a non-empty printable identifier",
+                });
+            }
+            Self::validate_token("editor.ime_display.engines", label)?;
+        }
+        Ok(())
+    }
+}
+
 /// Editor preferences.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct EditorSettings {
     /// The view selected when opening a new Markdown tab.
@@ -499,10 +586,17 @@ pub struct EditorSettings {
     pub ime_indicator_mode: ImeIndicatorMode,
     /// Placement for the in-app IME & Caps Lock indicator (`caret` or `corner`, #582).
     pub ime_indicator_position: ImeIndicatorPosition,
+    /// Compact status-bar labels and optional per-engine overrides for input method display.
+    #[serde(default, skip_serializing_if = "ImeDisplayConfig::is_default")]
+    pub ime_display: ImeDisplayConfig,
 }
 
 impl SettingsSectionModel for EditorSettings {
     const KEY: &'static str = "editor";
+
+    fn validate(&self) -> Result<(), SettingsError> {
+        self.ime_display.validate()
+    }
 }
 pub use crate::files::{
     AUTO_SAVE_DELAY_DEFAULT, AUTO_SAVE_DELAY_MAX, AUTO_SAVE_DELAY_MIN, AutoSaveMode,

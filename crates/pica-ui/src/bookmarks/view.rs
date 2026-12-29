@@ -291,6 +291,8 @@ pub(crate) fn mount_bookmarks_popover<S: 'static>(
         }
     }
 
+    let on_esc = on_dismiss.clone();
+    let on_sec = on_dismiss.clone();
     let inner = col()
         .key(BOOKMARKS_POPOVER_KEY)
         .role("dialog")
@@ -298,7 +300,11 @@ pub(crate) fn mount_bookmarks_popover<S: 'static>(
         .w(320.0)
         .max_w(360.0)
         .clip_rounded(10.0)
+        .focus_return(anchor_key)
         .on_press(|_s: &mut S, tx: &mut Tx| tx.live_only())
+        .on_escape(move |s: &mut S, tx: &mut Tx| {
+            on_esc(s, BookmarkUiAction::Dismiss, tx);
+        })
         .child(header)
         .child(
             rune_kit::scroll_bar(
@@ -311,24 +317,39 @@ pub(crate) fn mount_bookmarks_popover<S: 'static>(
             .max_h(280.0),
         );
 
+    let on_bottom_bar = anchor_key == "location-bookmarks-btn";
+    let (side, align, gap) = if on_bottom_bar {
+        (rune::Side::Top, rune::Align::Start, 6.0)
+    } else {
+        (rune::Side::Bottom, rune::Align::End, 4.0)
+    };
     let card = crate::theme::frosted_surface(inner, theme, 10.0)
-        .transition(crate::ui_kit::anchored_popover_transition(
-            rune::Side::Bottom,
-            rune::Align::End,
-        ))
-        .anchored_fit(anchor_key, rune::Side::Bottom, rune::Align::End, 4.0)
+        .transition(crate::ui_kit::anchored_popover_transition(side, align))
+        .anchored_fit(anchor_key, side, align, gap)
         .anchored_margin(8.0);
-    overlays.push(
-        col()
-            .key("bookmarks-popover-backdrop")
-            .label(tr("components.close"))
-            .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-            .transition(rune::Transition::none())
-            .motion_intent(rune::MotionIntent::CUT)
-            .on_press(move |s: &mut S, tx: &mut Tx| {
+    if on_bottom_bar {
+        overlays.push(crate::ui_kit::status_bar_popover_scrim(
+            "bookmarks-popover-backdrop",
+            move |s: &mut S, tx: &mut Tx| {
                 on_dismiss(s, BookmarkUiAction::Dismiss, tx);
-            }),
-    );
+            },
+        ));
+    } else {
+        overlays.push(
+            col()
+                .key("bookmarks-popover-backdrop")
+                .label(tr("components.close"))
+                .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+                .transition(rune::Transition::none())
+                .motion_intent(rune::MotionIntent::CUT)
+                .on_press(move |s: &mut S, tx: &mut Tx| {
+                    on_dismiss(s, BookmarkUiAction::Dismiss, tx);
+                })
+                .on_secondary_press(move |s: &mut S, _pos, tx: &mut Tx| {
+                    on_sec(s, BookmarkUiAction::Dismiss, tx);
+                }),
+        );
+    }
     overlays.push(card);
 }
 

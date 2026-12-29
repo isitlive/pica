@@ -381,14 +381,9 @@ pub(super) fn render_surface(
                     .gap(4.0)
                     .children(format_btn)
                     .child(hist_btn);
-                if !actions::writing(window) {
-                    let target = (doc_id, pane_slot);
-                    let (_, proj_ctrl) =
-                        crate::view::projection_control(wk, window_view, target, theme, overlays);
-                    Some(right_tools.child(proj_ctrl))
-                } else {
-                    Some(right_tools)
-                }
+                // Single-pane view mode switcher lives cleanly on the bottom status bar;
+                // split panes keep per-pane projection switches in their own headers.
+                Some(right_tools)
             } else {
                 None
             };
@@ -497,8 +492,9 @@ pub(super) fn location_bar_for_path(
         Some(crate::dock::PaneTab::Document(id)) => Some(*id),
         _ => None,
     });
-    let (show_bookmarks_trigger, bookmark_count, current_line_bookmarked) = if let Some(doc_id) =
-        active_doc_id
+    // Single-pane bookmarks trigger lives on the bottom status bar alongside the view mode switcher.
+    let (show_bookmarks_trigger, bookmark_count, current_line_bookmarked) = if pane_slot.is_some()
+        && let Some(doc_id) = active_doc_id
         && let Some(pane_id) = window.pane_id_for_slot(pane_slot, doc_id)
         && let Some(doc) = state.workspace.document(doc_id)
         && let Some(pane) = doc.pane(pane_id)
@@ -960,21 +956,16 @@ fn render_dock_pane(
         .child(header_tabs)
         .children(mode)
         .children(several.then(|| {
-            icon_button(
+            let tab_count = pane.map_or(0, crate::dock::DockPane::tab_count);
+            super::tab_deck_trigger_button(
                 format!("{}-tab-overflow", slot.key()),
-                "▾",
-                tr("shell.tab_overflow"),
-                22.0,
+                slot,
+                tab_count,
+                window.sub.tab_overflow_open() == Some(slot),
                 theme,
-                wk.on_win(move |w| {
-                    if w.sub.tab_overflow_open() == Some(slot) {
-                        w.sub.clear_popover();
-                    } else {
-                        w.sub
-                            .set_popover(crate::workbench_host::ActivePopover::TabOverflow(slot));
-                    }
-                }),
+                wk,
             )
+            .h(22.0)
         }))
         .child(icon_button_tx(
             format!("{}-close-pane", slot.key()),

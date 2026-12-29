@@ -4,8 +4,10 @@ Pica turns any ordinary folder into a high-density research and writing environm
 
 ---
 
-## 1. File Tree, Folder Gallery & 4-Pane Splits
+## 1. Floating Card Shell, Multi-Row Tab Deck & 4-Pane Splits
 
+- **Floating recessed-card aesthetic**: Symmetrical `8pt` recessed canvas gutters frame crisp `10pt` rounded paper cards (editor stage, right outline/comments inspector, draggable bottom workbench dock, and Tab Deck), while the left Activity Bar holds Files, Search, Command Palette (`>_`), and Focus Writing with zero harsh dividing borders.
+- **Inline expanding multi-row Tab Deck**: With many open tabs, click the titlebar grid button to smoothly unfold a full-width multi-row deck of rounded tab chips directly beneath the titlebar—spotting the active tab, parent folder disambiguation, and unsaved dots at a glance, with per-chip close and `Close others`.
 - **Left sidebar (`Files` & `Search`)**: Respects `.gitignore` and `.picaignore`, supports drag-and-drop moves, starring, and CST-powered renames that safely update relative links across your vault (unsaved drafts follow the new path, and any un-rewritten references are clearly reported). Selecting a folder opens a **Folder Gallery / List view** with excerpt previews.
 - **Up to 4 split panes**: Opening the same note across panes or windows shares one `DocumentSession` and undo history through `DocumentRegistry`, while each pane keeps its own caret, scroll offset, and projection mode (e.g., Live on the left, Source or a reference paper on the right).
 
@@ -74,16 +76,18 @@ Pica deduplicates local snapshots in your user-data directory on open and save, 
 
 ---
 
-## 7. Unified Status Bar & Activity Center
+## 7. Quiet Status Bar & Unified 3-Tab Bottom Workbench Dock
 
-`v1.4.2` consolidates every workspace signal into one quiet, non-shifting bottom bar:
+Pica brings view modes, bookmarks, configurable compact IME readouts, diagnostics, Agent review, and activity logs into one calm, zero-jitter status bar paired with a draggable bottom workbench dock:
 
 | Position | Control | Purpose |
 | --- | --- | --- |
-| **Far left** | Save dot + optional Feishu sync badge | Shows Saved, Unsaved changes, or Disk conflict at a glance |
-| **Leftmost of right cluster** | IME / Caps Lock readout | Sits flush against flexible whitespace, expanding leftward on `Shift`/switch with **0px neighbor shift** |
+| **Far left** | Save dot + View mode (`Live preview ▾`) + Bookmarks + optional Feishu badge | Displays save status and pops view modes (`Live / Source / Reading`) and line bookmarks cleanly upward in single-pane view; adjacent status-bar popovers switch in a single click |
+| **Leftmost of right cluster** | Compact configurable IME readout (`EN` / `中` / `EN ⇧`) | Sits flush against flexible whitespace, expanding leftward on `Shift`/switch with **0px neighbor shift**; hover shows the full engine/language name, and **Settings → Editor** lets you customize language tokens, modifier symbols, and per-engine short badges |
 | **Right center** | Word count · reading time | Shows selection + total words when highlighting; click to open the compact **Statistics popover** (with `Manage Storage…`) |
 | **Right center** | `Line, Col` | Live cursor coordinates |
-| **Conditional** | Problems badge (only when > 0) | Smoothly slides open the bottom Problems drawer |
-| **Right** | Unified `Agent` trigger | Combines write lock and pending review count; opens the unified `AgentCenter` popover |
-| **Far right** | Unified **Activity & Notices** bell (<kbd>⌘⇧N</kbd>) | Combines persistent alerts (`Action Needed`), active tasks (`Running`), and `Recent` history; fast background checks use a `150ms` spinner debounce to prevent 1-frame blips |
+| **Conditional** | Problems badge (only when > 0) | Slides open the bottom dock's **Workspace Problems** tab |
+| **Right** | Quiet `Agent` icon | Calm icon-only when idle and writable; highlights only when pending reviews (`Agent · N Pending`) or Read-Only Lock are active; opens the bottom dock's **Agent Review** tab |
+| **Far right** | Quiet **Activity & Notices** bell (<kbd>⌘⇧N</kbd>) | Never clutters the bar with permanent "Done N" text when idle; lights up for active tasks (`150ms` spinner debounce) or alerts, inspectable in either the popover or the bottom dock's **Activity** tab |
+
+**Unified draggable Bottom Workbench Dock (`Workspace Problems | Agent Review | Activity`)**: Drag the top handle at 120fps to resize vertically, double-click to reset height, or click Expand/Restore—keeping diagnostics, Agent write-lock & hunk diffs, and background activity in one roomy workspace surface.

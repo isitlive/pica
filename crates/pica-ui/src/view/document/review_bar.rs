@@ -138,27 +138,25 @@ pub(in crate::view) fn build_inline_review_dock(
                 .a11y_hidden(),
         );
 
-    // Group 2: Cross-file progress counter + Prev / Next navigation.
-    static CHEVRON_UP_ICON: rune::Icon = rune::Icon {
-        name: "review-chevron-up",
+    // Group 2: Prominent Prev ↑ / Next ↓ navigation + current hunk Discard/Keep.
+    static ARROW_UP_ICON: rune::Icon = rune::Icon {
+        name: "review-arrow-up",
         view: 16.0,
-        body: r#"<path d="M4.5 9.5L8 6L11.5 9.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" fill="none"/>"#,
+        body: r#"<path d="M8 12.6V3.6M4.2 7.4L8 3.6L11.8 7.4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" fill="none"/>"#,
+    };
+    static ARROW_DOWN_ICON: rune::Icon = rune::Icon {
+        name: "review-arrow-down",
+        view: 16.0,
+        body: r#"<path d="M8 3.4V12.4M4.2 8.6L8 12.4L11.8 8.6" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" fill="none"/>"#,
     };
     let nav_pos = host
         .app
         .inline_review
         .nav_position(&host.workspace, Some(active_doc));
-    let mut nav_group = row().shrink_by(0.0).items_center().gap(1.0);
+    let mut nav_group = row().shrink_by(0.0).items_center().gap(4.0);
     if let Some((cur, total)) = nav_pos {
         let counter_label = format!("{cur}/{total}");
         nav_group = nav_group
-            .child(
-                text(counter_label)
-                    .key("agent-inline-nav-counter")
-                    .font(theme.caption.features(crate::theme::TNUM))
-                    .color(theme.muted)
-                    .px(3.0),
-            )
             .child(
                 button_base(
                     "agent-inline-prev",
@@ -167,19 +165,28 @@ pub(in crate::view) fn build_inline_review_dock(
                 )
                 .help(format!("{} (Alt+↑)", crate::i18n::tr("review.inline_prev")))
                 .preserve_focus_on_press(true)
-                .size(24.0, 24.0)
+                .size(26.0, 26.0)
                 .center()
-                .radius(5.0)
-                .fill(Color::TRANSPARENT)
+                .radius(6.0)
+                .fill(theme.canvas)
+                .border(1.0, theme.rule.alpha(0.85))
+                .hover(theme.active_tab)
                 .on_press(wk.on_tx(|s, k, tx| {
                     tx.instant();
                     crate::workbench_host::inline_review_navigate(s, k, false, tx);
                 }))
                 .child(
-                    rune::icon(&CHEVRON_UP_ICON, 13.0)
-                        .color(theme.muted)
+                    rune::icon(&ARROW_UP_ICON, 14.5)
+                        .color(theme.ink)
                         .a11y_hidden(),
                 ),
+            )
+            .child(
+                text(counter_label)
+                    .key("agent-inline-nav-counter")
+                    .font(theme.caption_strong.features(crate::theme::TNUM))
+                    .color(theme.ink)
+                    .px(3.0),
             )
             .child(
                 button_base(
@@ -189,19 +196,57 @@ pub(in crate::view) fn build_inline_review_dock(
                 )
                 .help(format!("{} (Alt+↓)", crate::i18n::tr("review.inline_next")))
                 .preserve_focus_on_press(true)
-                .size(24.0, 24.0)
+                .size(26.0, 26.0)
                 .center()
-                .radius(5.0)
-                .fill(Color::TRANSPARENT)
+                .radius(6.0)
+                .fill(theme.canvas)
+                .border(1.0, theme.rule.alpha(0.85))
+                .hover(theme.active_tab)
                 .on_press(wk.on_tx(|s, k, tx| {
                     tx.instant();
                     crate::workbench_host::inline_review_navigate(s, k, true, tx);
                 }))
                 .child(
-                    rune::icon(&rune_kit::glyphs::CHEVRON_DOWN, 13.0)
-                        .color(theme.muted)
+                    rune::icon(&ARROW_DOWN_ICON, 14.5)
+                        .color(theme.ink)
                         .a11y_hidden(),
                 ),
+            )
+            .child(
+                action_chip_tx(
+                    "agent-inline-revert-current",
+                    crate::i18n::tr("review.inline_undo_current"),
+                    Tone::Danger,
+                    false,
+                    false,
+                    theme,
+                    wk.on_tx(|s, k, tx| {
+                        let _ = crate::workbench_host::inline_review_decide_active_and_advance(
+                            s, k, false, tx,
+                        );
+                    }),
+                )
+                .h(24.0)
+                .radius(5.0)
+                .preserve_focus_on_press(true),
+            )
+            .child(
+                action_chip_tx(
+                    "agent-inline-keep-current",
+                    crate::i18n::tr("review.inline_keep_current"),
+                    Tone::Subtle,
+                    true,
+                    false,
+                    theme,
+                    wk.on_tx(|s, k, tx| {
+                        let _ = crate::workbench_host::inline_review_decide_active_and_advance(
+                            s, k, true, tx,
+                        );
+                    }),
+                )
+                .h(24.0)
+                .radius(5.0)
+                .preserve_focus_on_press(true),
             );
     }
 
@@ -266,7 +311,7 @@ pub(in crate::view) fn build_inline_review_dock(
             .a11y_hidden(),
         );
 
-    // Group 4: Compact diff mode switcher (`修订 | 对照 | 终稿`).
+    // Group 4: Compact 2-way diff mode switcher (`终稿 | 修订`; Split removed).
     let active_mode = host.app.inline_review.view_mode();
     let mut mode_switcher = row()
         .key("agent-inline-mode-group")
@@ -280,22 +325,16 @@ pub(in crate::view) fn build_inline_review_dock(
         .fill(theme.canvas);
     for (mode, slug, short_key, full_key) in [
         (
-            crate::agent_inline_review::InlineDiffViewMode::Inline,
-            "inline",
-            "review.mode_inline_short",
-            "review.inline_mode_inline",
-        ),
-        (
-            crate::agent_inline_review::InlineDiffViewMode::Split,
-            "split",
-            "review.mode_split_short",
-            "review.inline_mode_split",
-        ),
-        (
             crate::agent_inline_review::InlineDiffViewMode::Clean,
             "clean",
             "review.mode_clean_short",
             "review.inline_mode_clean",
+        ),
+        (
+            crate::agent_inline_review::InlineDiffViewMode::Inline,
+            "inline",
+            "review.mode_inline_short",
+            "review.inline_mode_inline",
         ),
     ] {
         let selected = active_mode == mode;
@@ -670,6 +709,33 @@ pub(crate) fn build_agent_center_popover(
         .child(header)
         .child(perm_row);
 
+    let open_dock_btn = |key: &'static str| {
+        button_base(key, crate::i18n::tr("bottom_dock.open_review"), theme)
+            .preserve_focus_on_press(true)
+            .h(22.0)
+            .px(7.0)
+            .radius(5.0)
+            .items_center()
+            .shrink_by(0.0)
+            .fill(Color::TRANSPARENT)
+            .hover(theme.hover)
+            .on_press(wk.on_tx(|s, k, tx| {
+                crate::workbench_host::dispatch_status_action(
+                    s,
+                    k,
+                    StatusAction::OpenReviewDock,
+                    tx,
+                );
+            }))
+            .child(
+                text(crate::i18n::tr("bottom_dock.open_review"))
+                    .font(theme.caption_strong)
+                    .color(theme.accent)
+                    .single_line()
+                    .a11y_hidden(),
+            )
+    };
+
     if file_changes.is_empty() && file_proposals.is_empty() && cow_branches.is_empty() {
         panel = panel.child(
             col()
@@ -677,7 +743,8 @@ pub(crate) fn build_agent_center_popover(
                 .w_full()
                 .min_w(0.0)
                 .px(14.0)
-                .py(14.0)
+                .py(12.0)
+                .gap(8.0)
                 .child(
                     text(crate::i18n::tr(if locked {
                         "agent_center.empty_locked"
@@ -687,6 +754,12 @@ pub(crate) fn build_agent_center_popover(
                     .font(theme.caption)
                     .color(theme.muted)
                     .wrap_anywhere(),
+                )
+                .child(
+                    row()
+                        .w_full()
+                        .justify_end()
+                        .child(open_dock_btn("agent-center-open-dock")),
                 ),
         );
     } else {
@@ -946,20 +1019,13 @@ pub(crate) fn build_agent_center_popover(
             .key("agent-center-footer")
             .w_full()
             .min_w(0.0)
-            .px(14.0)
+            .px(12.0)
             .py(8.0)
             .items_center()
             .justify_between()
             .gap(8.0)
             .border_sides([1.0, 0.0, 0.0, 0.0], theme.rule.alpha(0.45))
-            .child(
-                text(crate::i18n::tr("review.keyboard_hint"))
-                    .font(theme.micro)
-                    .color(theme.muted)
-                    .truncate()
-                    .min_w(0.0)
-                    .grow(1.0),
-            )
+            .child(open_dock_btn("agent-center-open-dock"))
             .child(
                 row()
                     .shrink_by(0.0)

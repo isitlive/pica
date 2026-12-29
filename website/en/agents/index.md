@@ -26,23 +26,23 @@ If the Skill and binary diverge, `pica` returns a structured mismatch error with
 
 ---
 
-## 2. Unified Status-Bar Agent Center & Bottom Review Dock
+## 2. Framed Per-Block Review, Floating Capsule & Bottom Workbench Dock
 
-In the desktop app, AI write permissions, pending files, and hunk-by-hunk review live in two quiet, predictable landmarks:
+In the desktop app, AI write permissions, pending files, and block-by-block acceptance live in clean, unmistakable landmarks:
 
-- **Single status-bar `Agent` trigger**: Displays `Agent Writable`, `🔒 Agent Read-Only`, or `Agent · N Pending`. Click it to open the unified **`AgentCenter` popover**, toggling `Writable · Review / 🔒 Read-Only Lock` and inspecting every pending file and proposal in one place.
-- **Bottom-centered floating Review Dock**: Appears centered at the bottom of the document pane only when reviewable edits exist (**zero top layout shift**, automatically yielding to the selection toolbar), featuring:
-  - **Hold for Original**: Press and hold to glimpse the untouched pre-agent draft instantaneously, releasing to return to the review view;
-  - **Three review views**: Switch between `Revisions`, `Diff`, and `Final`;
-  - **Keyboard-first review flow**: <kbd>Alt</kbd>+<kbd>↑</kbd>/<kbd>↓</kbd> to jump hunks, <kbd>Alt</kbd>+<kbd>Enter</kbd> to keep, <kbd>Alt</kbd>+<kbd>Backspace</kbd> to revert, plus cross-file navigation and Keep All / Discard All;
-  - Routine inline agent edits no longer spam the Activity & Notices Center.
+- **Framed per-block inline highlights**: Whether an agent inserts multiple blocks or replaces a section, Pica automatically splits changes along top-level Markdown blocks (paragraphs, headings, tables, code fences, display math) and wraps every modified block in a crisp rounded accent frame (bolder on the active hunk) so you can see exact change boundaries and accept or discard each block independently.
+- **Bottom-centered floating Review Capsule**: Appears centered at the bottom of the document pane only when reviewable edits exist (**zero top layout shift**, automatically yielding to the selection toolbar), featuring:
+  - **Clean `Final` by default + `Hold for Original`**: Shows clean final typography by default; press and hold `Hold for Original` to glimpse the untouched pre-agent prose instantaneously, or flip to **`Revisions`** for inline markings;
+  - **Prominent `↑ / ↓` navigation & granular + global controls**: High-contrast bordered **`↑ / ↓`** arrows paired with per-item **`Discard item / Keep item`** (<kbd>Alt</kbd>+<kbd>↑</kbd>/<kbd>↓</kbd>, <kbd>Alt</kbd>+<kbd>Enter</kbd>, <kbd>Alt</kbd>+<kbd>Backspace</kbd>) alongside **`Discard All / Keep All`**;
+  - Routine inline agent edits never spam the Activity & Notices log.
+- **Quiet status-bar trigger & draggable Bottom Workbench Dock (`Agent Review` tab)**: Stays a calm icon when idle and writable (highlighting only for `Agent · N Pending` or `🔒 Read-Only`). Clicking opens the resizable bottom dock's **`Agent Review`** tab with an always-accessible `Writable · Review / 🔒 Read-Only Lock` switch and full-width per-hunk diff previews with jump-to-block navigation.
 
 <PicaShot
   light="/images/agent-center-light.png"
   dark="/images/agent-center-dark.png"
-  alt="Pica unified status-bar AgentCenter popover (light)"
-  alt-dark="Pica unified status-bar AgentCenter popover (dark)"
-  caption="Clicking the status-bar Agent entry opens the unified AgentCenter popover to toggle Writable · Review / Read-Only Lock and manage pending agent edits."
+  alt="Pica Agent Review dock and write-permission controls (light)"
+  alt-dark="Pica Agent Review dock and write-permission controls (dark)"
+  caption="Toggle Writable · Review / Read-Only Lock and inspect, jump to, or accept/discard every agent change hunk from one unified surface."
 />
 
 ---

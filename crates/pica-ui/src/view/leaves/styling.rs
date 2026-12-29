@@ -104,9 +104,7 @@ pub(crate) fn editor_ime_corner_badge(
             .px(7.0)
             .py(3.0)
             .radius(7.0)
-            .shadow(1.0, 3.0, Color::BLACK.alpha(0.12))
             .fill(bg)
-            .outline(1.0, 0.0, theme.rule.alpha(0.5))
             .pin(None, None, Some(18.0), Some(14.0))
             .child(
                 text(label)
@@ -242,8 +240,6 @@ fn floating_badge(
             .pt(1.0)
             .radius(5.0)
             .fill(badge_fill)
-            .shadow(1.0, 3.0, Color::BLACK.alpha(0.18))
-            .outline(1.0, 0.0, theme.paper.alpha(0.86))
             .child(
                 el().size(5.0, 5.0)
                     .pin(Some(badge_w * 0.5 - 2.5), None, None, Some(-1.25))

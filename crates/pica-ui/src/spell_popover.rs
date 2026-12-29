@@ -2,7 +2,7 @@
 //! `frosted_surface` (opaque elevated surface, zero glassmorphism).
 
 use pica_workbench::SpellDiagKind;
-use rune::{El, Spring, SpringPair, Transition, Tx, col, el, row, text};
+use rune::{El, Tx, col, el, row, text};
 
 use crate::i18n::tr;
 use crate::spell_host::SpellQuickFixPopover;
@@ -26,12 +26,17 @@ pub(crate) fn spell_quickfix_popover_view<S: 'static>(
         SpellDiagKind::Grammar => (tr("spell.kind_grammar"), theme.info),
     };
 
+    let on_esc = on_close.clone();
     let mut card = col()
         .key("spell-quickfix-popover-card")
+        .role("dialog")
+        .label(format!("{badge_label} · {}", diag.matched_text))
         .w(320.0)
         .px(12.0)
         .py(10.0)
-        .gap(6.0);
+        .gap(6.0)
+        .on_press(|_: &mut S, tx: &mut Tx| tx.live_only())
+        .on_escape(move |s: &mut S, tx| on_esc(s, tx));
 
     card = card.child(
         row()
@@ -154,16 +159,16 @@ pub(crate) fn spell_quickfix_popover_view<S: 'static>(
     }
     card = card.child(footer);
 
-    let transition = Transition::scale(0.96)
-        .combined(Transition::opacity())
-        .springs(SpringPair::new(Spring::SNAPPY, Spring::SMOOTH));
-
-    frosted_surface(card, theme, 8.0)
-        .transition(transition)
+    frosted_surface(card, theme, 10.0)
+        .transition(crate::ui_kit::anchored_popover_transition(
+            rune::Side::Bottom,
+            rune::Align::Start,
+        ))
         .anchored_fit(
             &popover.anchor_key,
             rune::Side::Bottom,
             rune::Align::Start,
             4.0,
         )
+        .anchored_margin(8.0)
 }

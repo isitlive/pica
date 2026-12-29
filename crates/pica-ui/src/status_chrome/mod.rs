@@ -27,18 +27,21 @@ use crate::ui_kit::button_base;
 
 #[allow(unused_imports)]
 pub(crate) use notifications::NotificationCenterHost;
+#[cfg(test)]
+#[allow(unused_imports)]
+pub(crate) use status_bar::status_bar_view;
 #[allow(unused_imports)]
 pub(crate) use status_bar::{
     ActiveTargetStatus, FeishuSyncBadge, PdfStatusInfo, PdfZoomDisplay, StatusAction,
     StatusBarProps, format_badge_count, is_compact_status_bar, mount_activity_center_popover,
-    status_bar_view,
+    status_bar_view_with_doc_tools,
 };
 #[allow(unused_imports)]
 pub(crate) use task_center::{
     TaskCenterHost, TaskEntry, TaskProgress, TaskRegistry, task_activity_summary, task_actor_label,
 };
 #[allow(unused_imports)]
-pub(crate) use task_center_view::activity_center_popover_view;
+pub(crate) use task_center_view::{activity_center_body_view, activity_center_popover_view};
 #[allow(unused_imports)]
 pub(crate) use toasts::{ToastHost, ToastItem, ToastPlacement, ToastSeverity};
 

@@ -22,7 +22,7 @@ use pica_workbench::{LineColumn, NoticeSeverity, line_column};
 use pica_workspace::DocumentId;
 use rune::{El, Tx, el, icon, row, spacer, text};
 use rune_kit::{
-    Badge, BadgeVariant, ControlSize, IconButton, IconButtonVariant, Kit, Spinner, glyphs, scrim_tx,
+    Badge, BadgeVariant, ControlSize, IconButton, IconButtonVariant, Kit, Spinner, glyphs,
 };
 
 /// Feishu sync status badge displayed for linked notes (`feishu` plugin).
@@ -146,6 +146,8 @@ pub(crate) struct StatusBarProps {
     pub target: Option<ActiveTargetStatus>,
     /// Active input language, engine and modifiers.
     pub input_modality: Option<crate::input_modality::CaretModality>,
+    /// User-configurable compact status-bar labels for input methods & modifiers.
+    pub ime_display: pica_settings::ImeDisplayConfig,
 }
 
 impl Default for StatusBarProps {
@@ -164,6 +166,7 @@ impl Default for StatusBarProps {
             feishu_status: None,
             target: None,
             input_modality: None,
+            ime_display: pica_settings::ImeDisplayConfig::default(),
         }
     }
 }
@@ -177,8 +180,10 @@ pub(crate) enum StatusAction {
     CompareConflict,
     /// Toggle left sidebar visibility (`Mod+Shift+B`).
     ToggleSidebar,
-    /// Open or focus the Workspace Problems drawer.
+    /// Open or focus the Workspace Problems tab in the bottom workbench dock.
     ShowProblems,
+    /// Open or focus the Agent Review tab in the bottom workbench dock.
+    OpenReviewDock,
     /// Toggle the unified Agent popover anchored to the status bar.
     ToggleAgentCenter,
     /// Close the unified Agent popover.
@@ -231,10 +236,25 @@ pub(crate) fn is_compact_status_bar(viewport_width: f32) -> bool {
 
 /// Renders the bottom status bar and appends any open frosted popovers
 /// (anchored above the bar via [`El::anchored_fit`]) to `overlays`.
+#[cfg(test)]
 pub(crate) fn status_bar_view<S: 'static>(
     props: &StatusBarProps,
     tasks: &TaskCenterHost,
     notices: &NotificationCenterHost,
+    theme: WorkbenchTheme,
+    overlays: &mut Vec<El>,
+    on_action: impl Fn(&mut S, StatusAction, &mut Tx) + Clone + 'static,
+) -> El {
+    status_bar_view_with_doc_tools(props, tasks, notices, None, theme, overlays, on_action)
+}
+
+/// Renders the bottom status bar with optional left-aligned document controls
+/// (view-mode switcher `实时预览` and bookmarks trigger).
+pub(crate) fn status_bar_view_with_doc_tools<S: 'static>(
+    props: &StatusBarProps,
+    tasks: &TaskCenterHost,
+    notices: &NotificationCenterHost,
+    doc_tools: Option<El>,
     theme: WorkbenchTheme,
     overlays: &mut Vec<El>,
     on_action: impl Fn(&mut S, StatusAction, &mut Tx) + Clone + 'static,
@@ -274,6 +294,19 @@ pub(crate) fn status_bar_view<S: 'static>(
         );
     }
 
+    if let Some(tools) = doc_tools {
+        if props.document_save.is_some() {
+            bar = bar.child(
+                el().w(1.0)
+                    .h(12.0)
+                    .fill(theme.rule.alpha(0.55))
+                    .shrink_by(0.0)
+                    .a11y_hidden(),
+            );
+        }
+        bar = bar.child(tools);
+    }
+
     if props.plugins.enabled(FEISHU)
         && let Some(feishu_state) = props.feishu_status
     {
@@ -287,26 +320,23 @@ pub(crate) fn status_bar_view<S: 'static>(
 
     bar = bar.child(spacer());
 
-    // Place the variable-width IME/Shift readout at the leftmost edge of the
+    // Place the compact configurable IME/Shift readout at the leftmost edge of the
     // right-aligned cluster (adjacent to the flexible spacer) so toggling Shift
-    // or composing expands leftward into open space with 0px neighbor shift.
+    // expands leftward into open space with 0px neighbor shift.
     if let Some(modality) = props.input_modality {
         let color = if modality.is_cjk() || modality.composing {
             theme.accent
         } else {
             theme.strong
         };
-        let label = modality.status_label();
+        let short_label = modality.compact_status_label(&props.ime_display);
+        let full_tip = modality.status_label();
         bar = bar.child(
-            text(label.clone())
+            text(short_label)
                 .key(STATUS_INPUT_MODALITY_KEY)
-                .label(label.clone())
-                .help(label)
-                .font(if compact {
-                    theme.caption_strong
-                } else {
-                    theme.ui_strong
-                })
+                .label(full_tip.clone())
+                .help(full_tip)
+                .font(theme.caption_strong)
                 .color(color)
                 .min_w(0.0)
                 .truncate()
@@ -390,14 +420,12 @@ pub(crate) fn mount_activity_center_popover<S: 'static>(
 ) {
     let on_action = std::rc::Rc::new(on_action);
     let close_cb = std::rc::Rc::clone(&on_action);
-    overlays.push(
-        scrim_tx("activity-center-scrim", move |s: &mut S, tx| {
+    overlays.push(crate::ui_kit::status_bar_popover_scrim(
+        "activity-center-scrim",
+        move |s: &mut S, tx| {
             close_cb(s, StatusAction::CloseActivityCenter, tx);
-        })
-        .anchored_backdrop(STATUS_ACTIVITY_KEY)
-        .transition(rune::Transition::none())
-        .motion_intent(rune::MotionIntent::CUT),
-    );
+        },
+    ));
     overlays.push(super::activity_center_popover_view(
         tasks,
         notices,
@@ -523,45 +551,20 @@ fn activity_center_trigger<S: 'static>(
             .key(STATUS_ACTIVITY_KEY);
     }
 
-    if unread > 0 || tasks.attention() {
-        let display_count = unread.max(1);
-        let capped = format_badge_count(display_count);
-        let full_label = tr_fmt!("activity.done_short", count => capped.clone());
-        let text_label = if compact { capped } else { full_label.clone() };
-        return small_ghost_button(full_label)
-            .expanded(open)
-            .leading(
-                icon(&glyphs::CHECK, 12.5)
-                    .color(theme.saved)
-                    .key("status-activity-done-icon")
-                    .transition(rune::Transition::none())
-                    .motion_intent(rune::MotionIntent::CUT),
-            )
-            .label_with(move |font, ink| {
-                text(text_label)
-                    .key("status-activity-label")
-                    .font(font)
-                    .color(ink)
-                    .transition(rune::Transition::none())
-                    .motion_intent(rune::MotionIntent::CUT)
-            })
-            .help(tr_fmt!("tasks.unread_label", count => display_count))
-            .on_press(move |s: &mut S, tx: &mut Tx| {
-                on_action(s, StatusAction::ToggleActivityCenter, tx)
-            })
-            .build(kit)
-            .cursor(rune::Cursor::Pointer)
-            .key(STATUS_ACTIVITY_KEY);
-    }
-
-    let tip = tr("activity.title");
+    // Calm idle state: never shout permanent "已完成 N" text on the status bar;
+    // completed background tasks remain inspectable inside the Activity dock tab.
+    let tip = if unread > 0 {
+        tr_fmt!("tasks.unread_label", count => unread)
+    } else {
+        tr("activity.title")
+    };
     let glyph_el = el()
         .key("status-activity-idle-icon")
         .size(16.0, 16.0)
         .center()
         .transition(rune::Transition::none())
         .motion_intent(rune::MotionIntent::CUT)
-        .child(icon(&ICON_BELL, 13.5).color(theme.muted));
+        .child(icon(&ICON_BELL, 13.5).color(if open { theme.accent } else { theme.muted }));
     IconButton::from_el(glyph_el)
         .variant(IconButtonVariant::GhostMuted)
         .control_size(ControlSize::Small)

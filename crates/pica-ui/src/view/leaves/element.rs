@@ -271,6 +271,9 @@ pub(in crate::view) fn leaf_element(
     }
     for (index, (range, color)) in highlights.into_iter().enumerate() {
         let mut highlight = TextHighlight::new(range, color);
+        if color == theme.selection {
+            highlight = highlight.pad(0.0).radius(2.0).vpad(1.5);
+        }
         if selection_mark == Some(index) {
             highlight = highlight.key(format!("{key_prefix}{SELECTION_MARK}"));
         }

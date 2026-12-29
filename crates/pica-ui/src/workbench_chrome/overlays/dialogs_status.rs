@@ -424,7 +424,10 @@ pub(super) fn mount_location_siblings_popover(
         Some(header),
         list,
         theme,
-        wk.on_win(|w| w.sub.clear_popover()),
+        wk.on_win_tx(|w, tx| {
+            w.sub.clear_popover();
+            crate::window::shortcuts::restore_surface_focus(w, tx);
+        }),
         overlays,
     );
 }

@@ -108,10 +108,13 @@ pub(super) fn mount_tab_context_menu_overlay(
         .w(210.0)
         .padding(4.0)
         .gap(2.0)
-        .radius(8.0)
-        .fill(theme.raised)
-        .border(1.0, theme.rule)
-        .shadow(6.0, 20.0, Color::BLACK.alpha(0.24));
+        .on_press(|_s: &mut WorkbenchState, tx: &mut rune::Tx| tx.live_only())
+        .on_escape(wk.on_tx(|s, k, tx| {
+            crate::workbench_host::close_tab_context_menu(s, k);
+            s.with_window_mut(k, |w| {
+                crate::window::shortcuts::restore_surface_focus(w, tx);
+            });
+        }));
 
     if is_preview {
         let t = tab.clone();
@@ -233,6 +236,11 @@ pub(super) fn mount_tab_context_menu_overlay(
     let viewport_h = window.last_window_size.map_or(760.0, |sz| sz[1]);
     let x = ctx.pos[0].clamp(8.0, (window.sub.viewport_width - 220.0).max(8.0));
     let y = ctx.pos[1].clamp(40.0, (viewport_h - 290.0).max(40.0));
+    let k_close = wk.clone();
+    let k_close_sec = wk.clone();
+    let card = crate::theme::frosted_surface(panel, theme, 10.0).transition(
+        crate::ui_kit::anchored_popover_transition(rune::Side::Bottom, rune::Align::Start),
+    );
     overlays.push(
         col()
             .key("tab-context-menu-backdrop")
@@ -245,115 +253,19 @@ pub(super) fn mount_tab_context_menu_overlay(
             .pt(y)
             .transition(rune::Transition::none())
             .motion_intent(rune::MotionIntent::CUT)
-            .on_press(wk.on_state(crate::workbench_host::close_tab_context_menu))
-            .child(panel.transition(crate::ui_kit::anchored_popover_transition(
-                rune::Side::Bottom,
-                rune::Align::Start,
-            ))),
-    );
-}
-
-pub(super) fn mount_tab_overflow_overlay(
-    window_view: &WindowView<'_>,
-    wk: &WinKey,
-    slot: crate::dock::PaneSlotId,
-    theme: WorkbenchTheme,
-    overlays: &mut Vec<El>,
-) {
-    let window = window_view.window;
-    let Some(pane) = window.sub.dock.panes.get(&slot) else {
-        return;
-    };
-    let active_tab = pane.active_tab();
-    let anchor_key = if window.sub.dock.pane_count() > 1 {
-        format!("{}-tab-overflow", slot.key())
-    } else {
-        "tab-overflow-btn".to_owned()
-    };
-    let mut rows = col()
-        .w_full()
-        .min_w(0.0)
-        .max_h(320.0)
-        .padding(4.0)
-        .pr(10.0)
-        .gap(2.0)
-        .scroll(rune::ScrollSpec::default());
-
-    let parents = crate::view::tab_parents(window_view);
-    for (idx, (_h, tab)) in pane.iter_tabs().enumerate() {
-        let is_active = active_tab == Some(tab);
-        let mut title = pane_tab_title(window_view, tab);
-        if let crate::dock::PaneTab::Document(id) = tab
-            && let Some(parent) = parents.get(id)
-        {
-            title = format!("{parent} / {title}");
-        }
-        let dirty = matches!(tab, crate::dock::PaneTab::Document(id) if window_view.document_is_dirty(*id).unwrap_or(false));
-        let tab_pick = tab.clone();
-        let mut item = row()
-            .key(format!("tab-overflow-item-{idx}"))
-            .role("menuitem")
-            .label(title.clone())
-            .focusable(true)
-            .w_full()
-            .h(28.0)
-            .px(10.0)
-            .gap(6.0)
-            .items_center()
-            .justify_between()
-            .radius(5.0)
-            .fill(if is_active {
-                theme.active_tab
-            } else {
-                Color::TRANSPARENT
+            .on_press(move |s: &mut WorkbenchState, tx: &mut Tx| {
+                crate::workbench_host::close_tab_context_menu(s, k_close.as_str());
+                s.with_window_mut(&k_close, |w| {
+                    crate::window::shortcuts::restore_surface_focus(w, tx);
+                });
             })
-            .hover(theme.hover)
-            .on_press(wk.on_tx(move |s, k, tx| {
-                s.with_window_mut(k, |w| w.sub.clear_popover());
-                crate::workbench_host::activate_pane_tab(s, k, slot, &tab_pick, tx);
-            }))
-            .child(
-                text(title)
-                    .font(if pane.is_preview(tab) {
-                        theme.detail.italic()
-                    } else {
-                        theme.detail
-                    })
-                    .color(if is_active { theme.ink } else { theme.muted })
-                    .truncate(),
-            );
-        if dirty {
-            item = item.child(
-                el().size(5.0, 5.0)
-                    .shrink_by(0.0)
-                    .radius(3.0)
-                    .fill(theme.accent),
-            );
-        }
-        rows = rows.child(item);
-    }
-
-    anchored_menu_overlay(
-        AnchoredMenuConfig {
-            backdrop_key: "tab-overflow-backdrop",
-            card_key: "tab-overflow-menu",
-            role: "menu",
-            label: tr("shell.tab_overflow"),
-            anchor_key: &anchor_key,
-            align: rune::Align::End,
-            width: 240.0,
-            max_width: None,
-            radius: 8.0,
-            scroll_key: "tab-overflow-scroll",
-            scrollbar_key: "tab-overflow-scrollbar",
-            max_height: 320.0,
-            absorb_card_press: false,
-        },
-        None,
-        rows,
-        theme,
-        wk.on_win(|w| w.sub.clear_popover()),
-        overlays,
+            .on_secondary_press(move |s: &mut WorkbenchState, _pos, tx: &mut Tx| {
+                crate::workbench_host::close_tab_context_menu(s, k_close_sec.as_str());
+                s.with_window_mut(&k_close_sec, |w| {
+                    crate::window::shortcuts::restore_surface_focus(w, tx);
+                });
+            })
+            .child(card),
     );
 }
 
@@ -415,7 +327,10 @@ pub(super) fn mount_single_file_menu_overlay(
         None,
         list,
         theme,
-        wk.on_win(|w| w.file_menu_open = false),
+        wk.on_win_tx(|w, tx| {
+            w.file_menu_open = false;
+            crate::window::shortcuts::restore_surface_focus(w, tx);
+        }),
         overlays,
     );
 }

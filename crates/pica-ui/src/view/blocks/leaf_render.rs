@@ -304,6 +304,47 @@ pub(super) fn finalize_block_wrapper(
             inline_diff_mode,
             theme,
         );
+    } else if !is_blank_block
+        && !ctx.host.app.inline_review.is_peeking_original()
+        && let Some(spanning) = ctx.inline_hunks.iter().find(|h| {
+            let start_b = hunk_anchor_block(ctx.document, h);
+            let end_b = range_end_block(ctx.document, &h.range);
+            start_b < block.index && block.index <= end_b
+        })
+    {
+        // Safety net: if a genuine multi-block hunk spans past its anchor block,
+        // frame every continuation content block too so no modified block goes unframed.
+        let is_active = active_hunk_id == Some(spanning.id);
+        let nav_target = crate::agent_inline_review::ReviewNavTarget::Hunk(spanning.id);
+        let frame_border = if is_active {
+            theme.accent.alpha(if theme.dark { 0.85 } else { 0.78 })
+        } else {
+            theme.accent.alpha(if theme.dark { 0.45 } else { 0.42 })
+        };
+        let frame_fill = if is_active {
+            theme.accent.alpha(if theme.dark { 0.08 } else { 0.05 })
+        } else {
+            theme.accent.alpha(if theme.dark { 0.035 } else { 0.025 })
+        };
+        block_element = col()
+            .key(format!(
+                "{}agent-hunk-cont-{}-b{}",
+                ctx.key_prefix, spanning.id, block.index
+            ))
+            .motion(rune::Spring::NONE)
+            .instant_changes()
+            .w_full()
+            .min_w(0.0)
+            .px(12.0)
+            .py(8.0)
+            .radius(8.0)
+            .fill(frame_fill)
+            .border(if is_active { 1.5 } else { 1.0 }, frame_border)
+            .on_press(move |s: &mut WorkbenchState, tx: &mut rune::Tx| {
+                tx.instant();
+                crate::workbench_host::inline_review_focus_target(s, nav_target);
+            })
+            .child(block_element);
     }
     let block_conflicts: Vec<&crate::agent_inline_review::InlineConflictSnapshot> = ctx
         .inline_conflicts

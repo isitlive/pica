@@ -6,7 +6,7 @@ pub(super) fn titlebar(
     cx: &Cx<WorkbenchState>,
     window_key: &WinKey,
     tabs: El,
-    overlays: &mut Vec<El>,
+    _overlays: &mut Vec<El>,
     theme: WorkbenchTheme,
 ) -> El {
     let window = window_view.window;
@@ -84,6 +84,10 @@ pub(super) fn titlebar(
                             ),
                         );
                     }
+                    if !crate::workbench_chrome::actions::activity_visible(window) {
+                        lead =
+                            lead.child(crate::window::command_palette_button(state, true, theme));
+                    }
                     lead.child(el().w(1.0).h(15.0).fill(theme.rule.alpha(0.75)))
                 } else {
                     row()
@@ -109,27 +113,21 @@ pub(super) fn titlebar(
                     .min_w(0.),
             )
         } else {
-            let show_writing_tools = writing
-                && window.sub.dock.pane_count() == 1
-                && active.is_some_and(|id| {
-                    window_view
-                        .document_path(id)
-                        .is_some_and(|p| p.is_markdown())
-                });
             let mut host = row()
                 .key("titlebar-tabs-host")
                 .frame_motion(rune::Anim::INSTANT)
                 .min_w(0.0)
                 .shrink();
-            host = if show_writing_tools
+            host = if writing
                 && single
+                && window.sub.dock.pane_count() == 1
                 && let Some(id) = active
             {
                 host.w(single_width(window_view, id) + 6.0)
             } else {
                 host.grow(1.0)
             };
-            let mut strip = row()
+            row()
                 .key("titlebar-tabs-strip")
                 .frame_motion(rune::Anim::INSTANT)
                 .grow(1.0)
@@ -137,45 +135,7 @@ pub(super) fn titlebar(
                 .min_w(0.0)
                 .gap(4.0)
                 .items_center()
-                .child(host.child(tabs));
-            if show_writing_tools && let Some(id) = active {
-                let (_, mode) =
-                    projection_control(window_key, window_view, (id, None), theme, overlays);
-                if tab_is_title(window_view, id) {
-                    let (bookmark_count, current_line_bookmarked) = window_view
-                        .document_and_pane(id)
-                        .map(|(doc, pane)| {
-                            let bms =
-                                crate::workbench_host::resolved_bookmarks_for_doc(window, id, doc);
-                            let caret_line = doc
-                                .text()
-                                .offset_to_point(pane.selections().primary().head)
-                                .row as usize
-                                + 1;
-                            let marked = bms.iter().any(|b| b.line == caret_line);
-                            (bms.len(), marked)
-                        })
-                        .unwrap_or((0, false));
-                    let bm_key = "location-bookmarks-btn".to_owned();
-                    let bm_anchor = bm_key.clone();
-                    let wk = window_key.clone();
-                    strip = strip.child(crate::bookmarks::view::bookmarks_trigger_button(
-                        bm_key,
-                        bookmark_count,
-                        current_line_bookmarked,
-                        theme,
-                        move |s: &mut WorkbenchState, _tx: &mut rune::Tx| {
-                            crate::workbench_host::toggle_bookmarks_popover(
-                                s,
-                                wk.as_str(),
-                                Some(bm_anchor.as_str()),
-                            );
-                        },
-                    ));
-                }
-                strip = strip.child(mode);
-            }
-            strip
+                .child(host.child(tabs))
         })
         .trailing(if studio {
             row().key("titlebar-studio-spacer")
@@ -202,12 +162,7 @@ pub(super) fn titlebar(
                 .key("titlebar-window-tools")
                 .shrink_by(0.0)
                 .gap(4.0)
-                .items_center()
-                .child(crate::window::command_palette_button(
-                    state,
-                    compact_titlebar,
-                    theme,
-                ));
+                .items_center();
             if show_inspectors {
                 let comments_open = inspector_open
                     && window_view.window.right_inspector_tab

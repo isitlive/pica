@@ -231,6 +231,51 @@ impl SettingsPanel {
         self.preview_draft()
     }
 
+    /// Toggles whether the compact status-bar IME badge appends a short engine tag.
+    pub(crate) fn set_ime_show_engine(&mut self, show: bool) -> bool {
+        Rc::make_mut(&mut self.draft).editor.ime_display.show_engine = show;
+        self.preview_draft()
+    }
+
+    /// Applies a complete [`pica_settings::ImeDisplayConfig`] preset and refreshes inputs.
+    pub(crate) fn apply_ime_display(&mut self, cfg: pica_settings::ImeDisplayConfig) -> bool {
+        Rc::make_mut(&mut self.draft).editor.ime_display = cfg;
+        self.core_form.sync(&self.draft);
+        self.preview_draft()
+    }
+
+    /// Adds or updates a custom per-engine short display token (e.g. `wetype` → `微`).
+    pub(crate) fn submit_ime_engine_mapping(&mut self) -> bool {
+        let slug = self
+            .core_form
+            .ime_engine_key
+            .text
+            .trim()
+            .to_ascii_lowercase();
+        let val = self.core_form.ime_engine_val.text.trim().to_owned();
+        if slug.is_empty() || val.is_empty() {
+            return false;
+        }
+        Rc::make_mut(&mut self.draft)
+            .editor
+            .ime_display
+            .engines
+            .insert(slug, val);
+        self.core_form.ime_engine_key = TextEdit::default();
+        self.core_form.ime_engine_val = TextEdit::default();
+        self.preview_draft()
+    }
+
+    /// Removes one custom per-engine short display mapping by normalized slug.
+    pub(crate) fn remove_ime_engine_mapping(&mut self, slug: &str) -> bool {
+        Rc::make_mut(&mut self.draft)
+            .editor
+            .ime_display
+            .engines
+            .remove(slug);
+        self.preview_draft()
+    }
+
     /// Read-only snapshot of persisted custom dictionary words displayed in Settings → Editor.
     #[must_use]
     pub(crate) fn spell_dict_words(&self) -> &[String] {
@@ -545,6 +590,20 @@ impl SettingsPanel {
         })?;
         next.files.asset_directory = pica_workspace::MANAGED_MEDIA_DIR.to_owned();
         next.feishu.cli_path = self.core_form.feishu_cli_path.text.trim().to_owned();
+        let trim_tok = |raw: &str, fallback: &str| {
+            let t = raw.trim();
+            if t.is_empty() {
+                fallback.to_owned()
+            } else {
+                t.to_owned()
+            }
+        };
+        next.editor.ime_display.english = trim_tok(&self.core_form.ime_english.text, "EN");
+        next.editor.ime_display.chinese = trim_tok(&self.core_form.ime_chinese.text, "中");
+        next.editor.ime_display.japanese = trim_tok(&self.core_form.ime_japanese.text, "日");
+        next.editor.ime_display.korean = trim_tok(&self.core_form.ime_korean.text, "한");
+        next.editor.ime_display.shift = trim_tok(&self.core_form.ime_shift.text, "⇧");
+        next.editor.ime_display.caps_lock = trim_tok(&self.core_form.ime_caps_lock.text, "⇪");
         for field in TypographyField::ALL {
             let value = field.parse(self.typography_form.numbers[field.index()].text())?;
             field.set(&mut next.typography, value);

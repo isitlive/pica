@@ -191,26 +191,72 @@ pub(super) fn record_change_coalesced(
 
         let reused_id = overlapping.first().map(|h| h.id);
         let was_unsaved = overlapping.iter().any(|h| h.unsaved_in_memory);
-        let merged_id = reused_id.unwrap_or_else(|| {
-            *next_id = next_id.saturating_add(1);
-            *next_id
-        });
-        // If any absorbed non-primary hunk held `active_hunk_id`, transfer focus to `merged_id`.
-        if overlapping
-            .iter()
-            .skip(1)
-            .any(|h| *active_hunk_id == Some(h.id))
+        // Split multi-block insertions AND multi-block replacements (such as
+        // `edit-section --op replace`) along top-level Markdown block boundaries
+        // (outside fenced code and `$$` display math), matching unchanged blocks
+        // via exact LCS so each modified or added paragraph/table/heading can be
+        // accepted or discarded independently while preserving byte-exact revert.
+        let after_text = r_step.slice(union_after.clone());
+        let split_hunks = split_block_aligned_hunks(&combined_before, after_text.as_ref());
+        if split_hunks.is_empty() {
+            // Every top-level block was byte-identical after coalescing (no-op).
+            if overlapping.iter().any(|h| *active_hunk_id == Some(h.id)) {
+                *active_hunk_id = None;
+            }
+        } else if split_hunks.len() > 1
+            || split_hunks[0].0 != combined_before
+            || split_hunks[0].1 != (0..after_text.len())
         {
-            *active_hunk_id = Some(merged_id);
+            let mut primary_id = reused_id;
+            let mut first_new_id = None;
+            for (sub_before, rel) in split_hunks {
+                let id = primary_id.take().unwrap_or_else(|| {
+                    *next_id = next_id.saturating_add(1);
+                    *next_id
+                });
+                if first_new_id.is_none() {
+                    first_new_id = Some(id);
+                }
+                let sub_start = BufferOffset::new(union_after.start.get() + rel.start);
+                let sub_end = BufferOffset::new(union_after.start.get() + rel.end);
+                disjoint.push(WorkingHunk {
+                    id,
+                    path: change.path.clone(),
+                    client: client.to_owned(),
+                    range: sub_start..sub_end,
+                    before_text: sub_before,
+                    unsaved_in_memory: was_unsaved || change.in_memory_only,
+                });
+            }
+            if overlapping
+                .iter()
+                .skip(1)
+                .any(|h| *active_hunk_id == Some(h.id))
+            {
+                *active_hunk_id = first_new_id;
+            }
+        } else {
+            let merged_id = reused_id.unwrap_or_else(|| {
+                *next_id = next_id.saturating_add(1);
+                *next_id
+            });
+            // If any absorbed non-primary hunk held `active_hunk_id`, transfer focus to `merged_id`.
+            if overlapping
+                .iter()
+                .skip(1)
+                .any(|h| *active_hunk_id == Some(h.id))
+            {
+                *active_hunk_id = Some(merged_id);
+            }
+            disjoint.push(WorkingHunk {
+                id: merged_id,
+                path: change.path.clone(),
+                client: client.to_owned(),
+                range: union_after,
+                before_text: combined_before,
+                unsaved_in_memory: was_unsaved || change.in_memory_only,
+            });
         }
-        disjoint.push(WorkingHunk {
-            id: merged_id,
-            path: change.path.clone(),
-            client: client.to_owned(),
-            range: union_after,
-            before_text: combined_before,
-            unsaved_in_memory: was_unsaved || change.in_memory_only,
-        });
         disjoint.sort_by_key(|h| (h.range.start, h.range.end, h.id));
         // Coalesce any zero-width pure deletion touching an adjacent hunk's boundary so
         // hunks remain strictly disjoint with unambiguous document ordering (#599 G3).
@@ -268,4 +314,243 @@ pub(super) fn record_change_coalesced(
         });
     }
     true
+}
+
+/// Splits a Markdown text along top-level blank-line boundaries (never splitting
+/// inside fenced code blocks or `$$` display math), returning strictly contiguous
+/// byte ranges covering `0..text.len()`.
+///
+/// Blank-line separators are attached to the **start** of the following block so
+/// that independently reverting an added block removes its blank separator too
+/// without leaving orphaned double blank lines.
+fn split_top_level_blocks(text: &str, split_before_eol: bool) -> Vec<Range<usize>> {
+    if text.is_empty() {
+        return Vec::new();
+    }
+    let mut ranges = Vec::new();
+    let mut block_start = 0usize;
+    let mut seen_content = false;
+    let mut pending_split: Option<usize> = None;
+    let mut last_content_eol: usize = 0;
+    let mut fence: Option<(char, usize)> = None;
+    let mut in_math = false;
+
+    let mut pos = 0usize;
+    while pos < text.len() {
+        let line_end = text[pos..]
+            .find('\n')
+            .map_or(text.len(), |rel| pos + rel + 1);
+        let line = &text[pos..line_end];
+        let trimmed = line.trim();
+        let is_blank = trimmed.is_empty();
+
+        if is_blank {
+            if seen_content && fence.is_none() && !in_math && pending_split.is_none() {
+                let split_at = if split_before_eol {
+                    last_content_eol
+                } else {
+                    pos
+                };
+                if split_at > block_start {
+                    pending_split = Some(split_at);
+                }
+            }
+        } else {
+            if let Some(split_at) = pending_split.take()
+                && split_at > block_start
+            {
+                ranges.push(block_start..split_at);
+                block_start = split_at;
+            }
+            seen_content = true;
+            let trimmed_eol = line.trim_end_matches(['\r', '\n']).len();
+            last_content_eol = pos + trimmed_eol;
+
+            if let Some((fch, flen)) = fence {
+                let count = trimmed.chars().take_while(|&c| c == fch).count();
+                if count >= flen && trimmed[count * fch.len_utf8()..].trim().is_empty() {
+                    fence = None;
+                }
+            } else if !in_math && (trimmed.starts_with("```") || trimmed.starts_with("~~~")) {
+                let fch = trimmed.chars().next().unwrap_or('`');
+                let flen = trimmed.chars().take_while(|&c| c == fch).count();
+                if flen >= 3 {
+                    fence = Some((fch, flen));
+                }
+            } else if fence.is_none() && trimmed == "$$" {
+                in_math = !in_math;
+            }
+        }
+        pos = line_end;
+    }
+
+    if block_start < text.len() {
+        ranges.push(block_start..text.len());
+    }
+    ranges
+}
+
+/// Aligns top-level Markdown blocks between `before` and `after`, returning
+/// strictly non-overlapping, sorted `(before_slice, after_range)` hunks whose
+/// reverse replacement reconstructs `before` byte-for-byte.
+fn split_block_aligned_hunks(before: &str, after: &str) -> Vec<(String, Range<usize>)> {
+    if before == after {
+        return Vec::new();
+    }
+    let split_before_eol = !before.ends_with('\n') && !after.ends_with('\n');
+    let b_blocks = split_top_level_blocks(before, split_before_eol);
+    let a_blocks = split_top_level_blocks(after, split_before_eol);
+
+    if b_blocks.len() <= 1 && a_blocks.len() <= 1 {
+        return vec![(before.to_owned(), 0..after.len())];
+    }
+    if a_blocks.is_empty() {
+        return vec![(before.to_owned(), 0..0)];
+    }
+    if b_blocks.is_empty() {
+        return a_blocks.into_iter().map(|r| (String::new(), r)).collect();
+    }
+
+    // Match byte-identical top-level blocks so unchanged paragraphs inside a
+    // section rewrite emit zero review noise.
+    let m = b_blocks.len();
+    let n = a_blocks.len();
+    let mut matches: Vec<(usize, usize)> = Vec::new();
+    if m.saturating_mul(n) <= 4096 {
+        let mut dp = vec![0u32; (m + 1) * (n + 1)];
+        let stride = n + 1;
+        for i in (0..m).rev() {
+            let bs = &before[b_blocks[i].clone()];
+            for j in (0..n).rev() {
+                dp[i * stride + j] = if bs == &after[a_blocks[j].clone()] {
+                    dp[(i + 1) * stride + (j + 1)] + 1
+                } else {
+                    dp[(i + 1) * stride + j].max(dp[i * stride + (j + 1)])
+                };
+            }
+        }
+        let (mut i, mut j) = (0usize, 0usize);
+        while i < m && j < n {
+            if before[b_blocks[i].clone()] == after[a_blocks[j].clone()] {
+                matches.push((i, j));
+                i += 1;
+                j += 1;
+            } else if dp[(i + 1) * stride + j] >= dp[i * stride + (j + 1)] {
+                i += 1;
+            } else {
+                j += 1;
+            }
+        }
+    } else {
+        // Bounded fallback for huge multi-block rewrites: match common prefix & suffix.
+        let mut p = 0usize;
+        while p < m && p < n && before[b_blocks[p].clone()] == after[a_blocks[p].clone()] {
+            matches.push((p, p));
+            p += 1;
+        }
+        let mut s = 0usize;
+        while p + s < m
+            && p + s < n
+            && before[b_blocks[m - 1 - s].clone()] == after[a_blocks[n - 1 - s].clone()]
+        {
+            s += 1;
+        }
+        for k in (0..s).rev() {
+            matches.push((m - 1 - k, n - 1 - k));
+        }
+    }
+
+    // Sentinel closing the final gap after the last matched block.
+    matches.push((m, n));
+
+    let mut out: Vec<(String, Range<usize>)> = Vec::new();
+    let (mut bi, mut ai) = (0usize, 0usize);
+    for (mb, ma) in matches {
+        let b_len = mb.saturating_sub(bi);
+        let a_len = ma.saturating_sub(ai);
+        if b_len == 0 && a_len == 0 {
+            bi = mb + 1;
+            ai = ma + 1;
+            continue;
+        }
+        if a_len == 0 {
+            // Pure block deletion at the start of the next matched after-block (or EOF).
+            let anchor = if ma < n {
+                a_blocks[ma].start
+            } else {
+                after.len()
+            };
+            let b_span = b_blocks[bi].start..b_blocks[mb - 1].end;
+            out.push((before[b_span].to_owned(), anchor..anchor));
+        } else if b_len == 0 {
+            // Pure block insertion(s): one independent hunk per top-level block.
+            for r in &a_blocks[ai..ma] {
+                out.push((String::new(), r.clone()));
+            }
+        } else if b_len <= a_len {
+            // Pair each before-block 1-to-1 with its corresponding after-block, and
+            // emit any additional after-blocks as independent pure-insertion hunks.
+            for k in 0..b_len {
+                let mut b_range = b_blocks[bi + k].clone();
+                let mut a_range = a_blocks[ai + k].clone();
+                // Trim shared leading newline separators when both sides carry them.
+                while b_range.start < b_range.end && a_range.start < a_range.end {
+                    let bc = before.as_bytes()[b_range.start];
+                    let ac = after.as_bytes()[a_range.start];
+                    if bc == ac && matches!(bc, b'\n' | b'\r') {
+                        b_range.start += 1;
+                        a_range.start += 1;
+                    } else {
+                        break;
+                    }
+                }
+                if before[b_range.clone()] != after[a_range.clone()] {
+                    out.push((before[b_range].to_owned(), a_range));
+                }
+            }
+            for r in &a_blocks[ai + b_len..ma] {
+                out.push((String::new(), r.clone()));
+            }
+        } else {
+            // More before-blocks than after-blocks: pair `0..a_len-1` 1-to-1 and
+            // fold the remaining deleted before-blocks into the final paired hunk.
+            for k in 0..a_len.saturating_sub(1) {
+                let mut b_range = b_blocks[bi + k].clone();
+                let mut a_range = a_blocks[ai + k].clone();
+                while b_range.start < b_range.end && a_range.start < a_range.end {
+                    let bc = before.as_bytes()[b_range.start];
+                    let ac = after.as_bytes()[a_range.start];
+                    if bc == ac && matches!(bc, b'\n' | b'\r') {
+                        b_range.start += 1;
+                        a_range.start += 1;
+                    } else {
+                        break;
+                    }
+                }
+                if before[b_range.clone()] != after[a_range.clone()] {
+                    out.push((before[b_range].to_owned(), a_range));
+                }
+            }
+            let last_k = a_len - 1;
+            let mut b_range = b_blocks[bi + last_k].start..b_blocks[mb - 1].end;
+            let mut a_range = a_blocks[ai + last_k].clone();
+            while b_range.start < b_range.end && a_range.start < a_range.end {
+                let bc = before.as_bytes()[b_range.start];
+                let ac = after.as_bytes()[a_range.start];
+                if bc == ac && matches!(bc, b'\n' | b'\r') {
+                    b_range.start += 1;
+                    a_range.start += 1;
+                } else {
+                    break;
+                }
+            }
+            if before[b_range.clone()] != after[a_range.clone()] {
+                out.push((before[b_range].to_owned(), a_range));
+            }
+        }
+        bi = mb + 1;
+        ai = ma + 1;
+    }
+
+    out
 }

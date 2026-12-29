@@ -484,6 +484,7 @@ fn status_bar_renders_unified_activity_agent_and_clipboard_details_in_headless_r
                 feishu_status: Some(FeishuSyncBadge::LocalChanges),
                 target: Some(target),
                 input_modality: None,
+                ime_display: pica_settings::ImeDisplayConfig::default(),
             },
             tasks,
             notices,

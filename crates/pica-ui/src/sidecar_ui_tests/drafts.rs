@@ -126,8 +126,9 @@ fn every_comment_control_stays_inside_the_resized_rail() {
             rt.main_win_mut().outline_width_live.set(width);
             rt.settle();
             let [left, _, w, _] = rt.element_rect(COMMENTS_PANEL_KEY);
+            // Rail width = 6pt resize handle + inner floating card + 8pt right recessed gutter.
             assert!(
-                (w + 6. - width).abs() < 1.0,
+                (w + 14. - width).abs() < 1.5,
                 "expected {width}, actual body {w}"
             );
             assert!(!rt.has_key("desk-tasks"));

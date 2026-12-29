@@ -31,8 +31,11 @@ pub(crate) use self::types::{
     ProblemCounts, ProblemFilter, ProblemRow, ProblemsAction, ProblemsCommand, QuickFixError,
     WorkspaceFixNotice,
 };
+#[cfg(test)]
 #[allow(unused_imports)]
 pub(crate) use self::view::view;
+#[allow(unused_imports)]
+pub(crate) use self::view::view_body;
 
 #[cfg(test)]
 #[allow(unused_imports)]

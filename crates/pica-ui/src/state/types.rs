@@ -321,6 +321,10 @@ pub(crate) struct WindowState {
     pub(crate) inbox_width_live: rune::Live<f32>,
     /// Live Taffy width driving right Outline inspector resize at 120fps without `view()` rebuilds.
     pub(crate) outline_width_live: rune::Live<f32>,
+    /// User-resizable height in points of the unified bottom workbench dock.
+    pub(crate) bottom_dock_height: f32,
+    /// Live Taffy height driving bottom workbench dock resize at 120fps without `view()` rebuilds.
+    pub(crate) bottom_dock_height_live: rune::Live<f32>,
     /// Last OS window title sent via `tx.set_title(...)` to avoid redundant platform calls.
     pub(crate) last_window_title: String,
     /// Last recorded window dimensions `[width, height]` for debounced `AppState` window frame saves.
@@ -502,6 +506,10 @@ impl WindowState {
             inbox_width_live: rune::Live::new(crate::inbox_panel::INBOX_SIDEBAR_DEFAULT_W),
             outline_width_live: rune::Live::new(
                 crate::workbench_chrome::OUTLINE_INSPECTOR_DEFAULT_W,
+            ),
+            bottom_dock_height: crate::workbench_chrome::BOTTOM_DOCK_DEFAULT_H,
+            bottom_dock_height_live: rune::Live::new(
+                crate::workbench_chrome::BOTTOM_DOCK_DEFAULT_H,
             ),
             last_window_title: String::new(),
             last_window_size: None,

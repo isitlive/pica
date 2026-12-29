@@ -541,6 +541,106 @@ pub(crate) fn resize_handle<S: 'static>(
         })
 }
 
+/// Interactive vertical drag handle (`Cursor::ResizeNs`) sitting between the
+/// elevated document stage card and the rounded bottom workbench dock.
+///
+/// Dragging upward grows the dock (`drag.data - drag.dy`), dragging downward
+/// shrinks it, and double-clicking resets to `default_h`.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn vertical_resize_handle<S: 'static>(
+    key: &'static str,
+    a11y_label: String,
+    min_h: f32,
+    max_h: f32,
+    default_h: f32,
+    theme: WorkbenchTheme,
+    read_height: impl Fn(&S) -> Option<f32> + 'static,
+    set_live: impl Fn(&mut S, f32) + 'static,
+    commit: impl Fn(&mut S, f32) + 'static,
+) -> El {
+    row()
+        .key(key)
+        .role("separator")
+        .label(a11y_label.clone())
+        .help(a11y_label)
+        .w_full()
+        .h(8.0)
+        .shrink_by(0.0)
+        .center()
+        .radius(4.0)
+        .cursor(Cursor::ResizeNs)
+        .hover(theme.accent.alpha(if theme.dark { 0.16 } else { 0.12 }))
+        .on_drag(move |state: &mut S, drag, tx| {
+            let Some(current) = read_height(state) else {
+                return;
+            };
+            match drag.phase {
+                Phase::Down if drag.clicks >= 2 => {
+                    drag.data = f32::NAN;
+                    commit(state, default_h.clamp(min_h, max_h));
+                    tx.instant();
+                }
+                Phase::Down => {
+                    drag.data = current.clamp(min_h, max_h);
+                    tx.live_only();
+                }
+                Phase::Move => {
+                    if drag.clicks >= 2 || !drag.data.is_finite() {
+                        tx.live_only();
+                        return;
+                    }
+                    let next = (drag.data - drag.dy).round().clamp(min_h, max_h);
+                    set_live(state, next);
+                    tx.live_only();
+                }
+                Phase::Up => {
+                    if drag.clicks >= 2 || !drag.data.is_finite() {
+                        tx.live_only();
+                        return;
+                    }
+                    let final_h = if drag.cancelled() {
+                        drag.data.clamp(min_h, max_h)
+                    } else {
+                        (drag.data - drag.dy).round().clamp(min_h, max_h)
+                    };
+                    commit(state, final_h);
+                    tx.instant();
+                }
+            }
+        })
+        .child(
+            rune::el()
+                .w(36.0)
+                .h(3.0)
+                .radius(1.5)
+                .fill(theme.rule.alpha(if theme.dark { 0.85 } else { 0.95 }))
+                .a11y_hidden(),
+        )
+}
+
+/// Non-flashing click-outside backdrop for status-bar popovers that stops above
+/// the bottom status bar (`STATUS_BAR_HEIGHT`), so clicking any sibling trigger
+/// on the status bar switches popovers or toggles the bottom dock in one click.
+pub(crate) fn status_bar_popover_scrim<S: 'static>(
+    key: &'static str,
+    on_dismiss: impl Fn(&mut S, &mut Tx) + Clone + 'static,
+) -> El {
+    let on_secondary = on_dismiss.clone();
+    rune::el()
+        .key(key)
+        .role("none")
+        .pin(
+            Some(0.0),
+            Some(0.0),
+            Some(0.0),
+            Some(crate::status_chrome::STATUS_BAR_HEIGHT),
+        )
+        .transition(rune::Transition::none())
+        .motion_intent(rune::MotionIntent::CUT)
+        .on_press(on_dismiss)
+        .on_secondary_press(move |s: &mut S, _pos, tx: &mut Tx| on_secondary(s, tx))
+}
+
 // ---------------------------------------------------------------------------
 // Cross-panel utilities
 // ---------------------------------------------------------------------------

@@ -81,6 +81,40 @@ impl InputMethodKind {
             _ => return None,
         })
     }
+
+    /// Stable lowercase identifier used in `editor.ime_display.engines`.
+    #[must_use]
+    pub(crate) const fn slug(self) -> Option<&'static str> {
+        Some(match self {
+            Self::Pinyin => "pinyin",
+            Self::Shuangpin => "shuangpin",
+            Self::Wubi => "wubi",
+            Self::Rime => "rime",
+            Self::Zhuyin => "zhuyin",
+            Self::Cangjie => "cangjie",
+            Self::Sogou => "sogou",
+            Self::Baidu => "baidu",
+            Self::WeType => "wetype",
+            _ => return None,
+        })
+    }
+
+    /// Built-in 1-character compact badge when `editor.ime_display.show_engine` is enabled.
+    #[must_use]
+    pub(crate) const fn default_short_tag(self) -> Option<&'static str> {
+        Some(match self {
+            Self::Pinyin => "拼",
+            Self::Shuangpin => "双",
+            Self::Wubi => "五",
+            Self::Rime => "R",
+            Self::Zhuyin => "注",
+            Self::Cangjie => "仓",
+            Self::Sogou => "搜",
+            Self::Baidu => "百",
+            Self::WeType => "微",
+            _ => return None,
+        })
+    }
 }
 
 /// Classifies a platform keyboard layout, IME engine identifier, 16-bit Windows
@@ -295,7 +329,67 @@ impl CaretModality {
         Some(tag)
     }
 
-    /// The editor corner, status bar and accessible label all use the same wording.
+    /// Compact, user-configurable status-bar readout (e.g. `中`, `EN`, `EN ⇧`, `中·微`),
+    /// leaving the full localized description for hover tooltips and accessibility labels.
+    #[must_use]
+    pub(crate) fn compact_status_label(self, cfg: &pica_settings::ImeDisplayConfig) -> String {
+        let non_empty = |custom: &str, fallback: &str| -> String {
+            let trimmed = custom.trim();
+            if trimmed.is_empty() {
+                fallback.to_owned()
+            } else {
+                trimmed.to_owned()
+            }
+        };
+        let mut out = match self.language {
+            InputLanguage::Unknown if self.composing => String::new(),
+            InputLanguage::Unknown => "?".to_owned(),
+            InputLanguage::English => non_empty(&cfg.english, "EN"),
+            InputLanguage::Chinese => non_empty(&cfg.chinese, "中"),
+            InputLanguage::Japanese => non_empty(&cfg.japanese, "日"),
+            InputLanguage::Korean => non_empty(&cfg.korean, "한"),
+        };
+        if self.inferred && !out.is_empty() {
+            out.push('?');
+        }
+        if let Some(slug) = self.method.slug() {
+            let custom_engine = cfg
+                .engines
+                .get(slug)
+                .map(|s| s.trim())
+                .filter(|s| !s.is_empty());
+            let engine_tag = custom_engine.or_else(|| {
+                cfg.show_engine
+                    .then(|| self.method.default_short_tag())
+                    .flatten()
+            });
+            if let Some(tag) = engine_tag {
+                if !out.is_empty() {
+                    out.push('·');
+                }
+                out.push_str(tag);
+            }
+        }
+        if self.composing && out.is_empty() {
+            out.push('…');
+        }
+        let modifier = if self.is_caps_lock() {
+            Some(non_empty(&cfg.caps_lock, "⇪"))
+        } else if self.case == CaseState::ShiftUpper {
+            Some(non_empty(&cfg.shift, "⇧"))
+        } else {
+            None
+        };
+        if let Some(m) = modifier {
+            if !out.is_empty() {
+                out.push(' ');
+            }
+            out.push_str(&m);
+        }
+        out
+    }
+
+    /// The editor corner, status bar tooltip and accessible label use the full wording.
     #[must_use]
     pub(crate) fn status_label(self) -> String {
         let mut label = match self.language {

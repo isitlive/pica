@@ -190,7 +190,7 @@ pub(crate) fn mount_slash_menu_popover(
             .child(header)
             .child(list),
         theme,
-        8.0,
+        10.0,
     );
 
     overlays.push(
@@ -199,6 +199,7 @@ pub(crate) fn mount_slash_menu_popover(
             Align::Start,
         ))
         .anchored_fit(crate::view::EDITOR_CARET, Side::Bottom, Align::Start, 6.0)
+        .anchored_margin(8.0)
         .anchored_unscaled(),
     );
 }

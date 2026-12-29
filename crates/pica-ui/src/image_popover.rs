@@ -326,6 +326,7 @@ pub(crate) fn mount_image_props_popover(
                 }),
         );
 
+    let wk_dismiss_sec = wk_dismiss.clone();
     overlays.push(
         col()
             .key("image-props-backdrop")
@@ -334,6 +335,12 @@ pub(crate) fn mount_image_props_popover(
             .motion_intent(rune::MotionIntent::CUT)
             .on_press(move |s: &mut WorkbenchState, tx: &mut Tx| {
                 s.with_window_mut(&wk_dismiss, |w| {
+                    w.sub.clear_popover();
+                    crate::window::shortcuts::restore_surface_focus(w, tx);
+                });
+            })
+            .on_secondary_press(move |s: &mut WorkbenchState, _pos, tx: &mut Tx| {
+                s.with_window_mut(&wk_dismiss_sec, |w| {
                     w.sub.clear_popover();
                     crate::window::shortcuts::restore_surface_focus(w, tx);
                 });

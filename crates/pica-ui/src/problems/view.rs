@@ -2,18 +2,27 @@ use std::borrow::Cow;
 use std::rc::Rc;
 
 use rune::{El, Key, ScrollSpec, Tx, col, el, row, text};
-use rune_kit::{Button, ButtonVariant, ControlSize, Kit, Loader, ScrollBar as _, SegmentedControl};
+#[cfg(test)]
+use rune_kit::SegmentedControl;
+use rune_kit::{Button, ButtonVariant, ControlSize, Kit, Loader, ScrollBar as _};
 
-use crate::i18n::{tr, tr_fmt};
-use crate::theme::{TNUM, WorkbenchTheme};
+use crate::i18n::tr;
+#[cfg(test)]
+use crate::i18n::tr_fmt;
+#[cfg(test)]
+use crate::theme::TNUM;
+use crate::theme::WorkbenchTheme;
 use crate::workbench_editorial::editorial_empty_state;
 
 use super::state::ProblemsState;
-use super::types::{DisplayRowKind, ProblemFilter, ProblemsCommand, WorkspaceFixNotice};
+#[cfg(test)]
+use super::types::ProblemFilter;
+use super::types::{DisplayRowKind, ProblemsCommand, WorkspaceFixNotice};
 use super::view_rows::render_display_row;
 use super::{PROBLEMS_LIST_KEY, PROBLEMS_PAGE_KEY, PROBLEMS_SCROLL_KEY};
 
 /// Builds the Rune-native Workspace Problems main-pane page.
+#[cfg(test)]
 pub(crate) fn view<S: 'static>(
     state: &S,
     theme: WorkbenchTheme,
@@ -245,7 +254,7 @@ pub(crate) fn view<S: 'static>(
     }
 
     let keyboard = get.clone();
-    let mut page = col()
+    let page = col()
         .key(PROBLEMS_PAGE_KEY)
         .role("document")
         .label(tr("problems.workspace_title"))
@@ -260,12 +269,60 @@ pub(crate) fn view<S: 'static>(
         .h_full()
         .min_w(0.0)
         .min_h(0.0)
-        .fill(theme.canvas)
+        .fill(theme.paper)
         .child(header)
         .child(sub_bar);
 
+    append_body_and_notice(page, state, theme, width, &kit, get, on_command)
+}
+
+/// Builds the header-free Workspace Problems list body for the unified bottom
+/// workbench dock (whose single header already hosts tabs, filters, and scan/fix actions).
+pub(crate) fn view_body<S: 'static>(
+    state: &S,
+    theme: WorkbenchTheme,
+    width: f32,
+    get: impl Fn(&S) -> &ProblemsState + Clone + 'static,
+    on_command: impl Fn(&mut S, ProblemsCommand, &mut Tx) + Clone + 'static,
+) -> El {
+    let kit = Rc::new(theme.kit());
+    let keyboard = get.clone();
+    let page = col()
+        .key(PROBLEMS_PAGE_KEY)
+        .role("document")
+        .label(tr("problems.workspace_title"))
+        .focusable(true)
+        .on_key(move |s: &mut S, event, tx| {
+            if event.mods.ctrl || event.mods.cmd || event.mods.alt || event.mods.logo {
+                return false;
+            }
+            move_to_diagnostic(keyboard(s), &event.key, tx)
+        })
+        .w_full()
+        .h_full()
+        .min_w(0.0)
+        .min_h(0.0)
+        .fill(theme.paper);
+
+    append_body_and_notice(page, state, theme, width, &kit, get, on_command)
+}
+
+fn append_body_and_notice<S: 'static>(
+    mut page: El,
+    state: &S,
+    theme: WorkbenchTheme,
+    width: f32,
+    kit: &Rc<Kit>,
+    get: impl Fn(&S) -> &ProblemsState + Clone + 'static,
+    on_command: impl Fn(&mut S, ProblemsCommand, &mut Tx) + Clone + 'static,
+) -> El {
+    let panel = get(state);
+    let compact = width < 640.;
+    let counts = panel.counts();
+    let scanning = panel.is_scanning();
+
     if let Some(notice) = panel.last_fix_notice() {
-        page = page.child(render_fix_notice(notice, theme, &kit, on_command.clone()));
+        page = page.child(render_fix_notice(notice, theme, kit, on_command.clone()));
     }
 
     let body = if panel.workspace_report().is_none() {
@@ -275,7 +332,7 @@ pub(crate) fn view<S: 'static>(
             tr("problems.scanning_description"),
             scanning,
             theme,
-            &kit,
+            kit,
         )
     } else if panel.display_rows.is_empty() {
         let none = counts.total == 0;
@@ -293,7 +350,7 @@ pub(crate) fn view<S: 'static>(
             }),
             false,
             theme,
-            &kit,
+            kit,
         )
     } else {
         let row_count = panel.display_rows.len();
@@ -305,14 +362,14 @@ pub(crate) fn view<S: 'static>(
             .filter_map(|(i, r)| matches!(r.kind, DisplayRowKind::FileHeader { .. }).then_some(i))
             .collect();
         let (key_get, build_get, build_kit, build_cmd) =
-            (get.clone(), get, Rc::clone(&kit), on_command);
+            (get.clone(), get, Rc::clone(kit), on_command);
         let list = col()
             .key(PROBLEMS_LIST_KEY)
             .role("list")
             .w_full()
             .virtual_rows(
                 row_count,
-                44.0,
+                40.0,
                 move |s: &S, idx| {
                     key_get(s)
                         .display_rows
@@ -345,7 +402,7 @@ pub(crate) fn view<S: 'static>(
                 stick_bottom: false,
             })
             .child(list)
-            .scroll_bar(&kit)
+            .scroll_bar(kit)
     };
 
     page.child(body)
@@ -368,13 +425,13 @@ fn render_fix_notice<S: 'static>(
         .key("problems-fix-notice")
         .w_full()
         .min_w(0.)
-        .max_h(80.)
+        .max_h(64.)
         .scroll(ScrollSpec::default())
-        .px(20.0)
-        .py(10.0)
+        .px(14.0)
+        .py(6.0)
         .gap(4.0)
         .fill(bg)
-        .border_sides([0.0, 0.0, 1.0, 0.0], theme.rule)
+        .border_sides([0.0, 0.0, 1.0, 0.0], theme.rule.alpha(0.55))
         .child(
             row()
                 .w_full()

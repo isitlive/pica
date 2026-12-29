@@ -35,12 +35,56 @@ pub(crate) fn dispatch_status_action(
         }
         StatusAction::ShowProblems => {
             state.with_window_ctx(window_key, |ctx| {
-                ctx.window.sub.problems_drawer_open = !ctx.window.sub.problems_drawer_open;
+                ctx.window.sub.clear_popover();
+                let closing = ctx.window.sub.problems_drawer_open
+                    && ctx.window.sub.bottom_dock_tab
+                        == crate::workbench_host::BottomDockTab::Problems;
+                if closing {
+                    ctx.window.sub.problems_drawer_open = false;
+                    ctx.window.sub.bottom_dock_expanded = false;
+                    ctx.window.sub.sync_visibility(ctx.workspace);
+                    crate::window::shortcuts::restore_surface_focus(ctx.window, tx);
+                } else {
+                    ctx.window.sub.problems_drawer_open = true;
+                    ctx.window.sub.bottom_dock_tab = crate::workbench_host::BottomDockTab::Problems;
+                    let h = crate::workbench_chrome::effective_bottom_dock_height(ctx.window);
+                    ctx.window.bottom_dock_height_live.set(h);
+                    ctx.window.sub.sync_visibility(ctx.workspace);
+                }
+            });
+        }
+        StatusAction::OpenReviewDock => {
+            state.with_window_ctx(window_key, |ctx| {
+                ctx.window.sub.clear_popover();
+                ctx.window.sub.problems_drawer_open = true;
+                ctx.window.sub.bottom_dock_tab = crate::workbench_host::BottomDockTab::AgentReview;
+                let h = crate::workbench_chrome::effective_bottom_dock_height(ctx.window);
+                ctx.window.bottom_dock_height_live.set(h);
                 ctx.window.sub.sync_visibility(ctx.workspace);
             });
         }
         StatusAction::ToggleAgentCenter => {
             state.with_window_ctx(window_key, |ctx| {
+                if ctx.window.sub.session_mode.is_workspace() {
+                    ctx.window.sub.clear_popover();
+                    let closing = ctx.window.sub.problems_drawer_open
+                        && ctx.window.sub.bottom_dock_tab
+                            == crate::workbench_host::BottomDockTab::AgentReview;
+                    if closing {
+                        ctx.window.sub.problems_drawer_open = false;
+                        ctx.window.sub.bottom_dock_expanded = false;
+                        ctx.window.sub.sync_visibility(ctx.workspace);
+                        crate::window::shortcuts::restore_surface_focus(ctx.window, tx);
+                    } else {
+                        ctx.window.sub.problems_drawer_open = true;
+                        ctx.window.sub.bottom_dock_tab =
+                            crate::workbench_host::BottomDockTab::AgentReview;
+                        let h = crate::workbench_chrome::effective_bottom_dock_height(ctx.window);
+                        ctx.window.bottom_dock_height_live.set(h);
+                        ctx.window.sub.sync_visibility(ctx.workspace);
+                    }
+                    return;
+                }
                 let was_open = ctx.window.sub.agent_center_open()
                     && !ctx.window.sub.agent_center_anchor_review_bar();
                 if was_open {
@@ -111,8 +155,28 @@ pub(crate) fn dispatch_status_action(
         }
         StatusAction::ToggleActivityCenter => {
             state.with_window_ctx(window_key, |ctx| {
-                let was_open = ctx.window.sub.activity_center_open();
                 ctx.window.sub.tasks.mark_all_read();
+                if ctx.window.sub.session_mode.is_workspace() {
+                    ctx.window.sub.clear_popover();
+                    let closing = ctx.window.sub.problems_drawer_open
+                        && ctx.window.sub.bottom_dock_tab
+                            == crate::workbench_host::BottomDockTab::Activity;
+                    if closing {
+                        ctx.window.sub.problems_drawer_open = false;
+                        ctx.window.sub.bottom_dock_expanded = false;
+                        ctx.window.sub.sync_visibility(ctx.workspace);
+                        crate::window::shortcuts::restore_surface_focus(ctx.window, tx);
+                    } else {
+                        ctx.window.sub.problems_drawer_open = true;
+                        ctx.window.sub.bottom_dock_tab =
+                            crate::workbench_host::BottomDockTab::Activity;
+                        let h = crate::workbench_chrome::effective_bottom_dock_height(ctx.window);
+                        ctx.window.bottom_dock_height_live.set(h);
+                        ctx.window.sub.sync_visibility(ctx.workspace);
+                    }
+                    return;
+                }
+                let was_open = ctx.window.sub.activity_center_open();
                 if was_open {
                     ctx.window.sub.clear_popover();
                     crate::window::shortcuts::restore_surface_focus(ctx.window, tx);

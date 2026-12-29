@@ -4,8 +4,44 @@ use super::*;
 /// Unified corner radius for the elevated document stage frame (matches `kit.radius.xl`).
 pub(crate) const FRAME_RADIUS: f32 = 10.0;
 
-/// Calm breathing inset around the elevated document stage inside the recessed shell.
-pub(crate) const SHELL_INSET: f32 = 6.0;
+/// Calm breathing inset around elevated floating cards inside the recessed shell.
+pub(crate) const SHELL_INSET: f32 = 8.0;
+/// Snug resting bottom gutter directly above the 24pt status bar.
+pub(crate) const BOTTOM_INSET: f32 = 6.0;
+
+/// Default, minimum, and expanded heights (points) for the unified bottom workbench dock.
+pub(crate) const BOTTOM_DOCK_DEFAULT_H: f32 = 280.0;
+pub(crate) const BOTTOM_DOCK_MIN_H: f32 = 176.0;
+
+/// Whether the unified resizable bottom workbench dock (`Problems | Agent Review`)
+/// is currently visible inside `workspace-stage-col`.
+#[must_use]
+pub(crate) fn bottom_dock_visible(window: &crate::state::WindowState) -> bool {
+    window.sub.problems_drawer_open
+        && !is_primary_overlay_open(window)
+        && !actions::focused(window)
+        && window.sub.session_mode.is_workspace()
+}
+
+/// Maximum interactive height (points) allowed for the bottom dock given the
+/// window's current viewport height, always keeping readable document space above.
+#[must_use]
+pub(crate) fn bottom_dock_max_height(window: &crate::state::WindowState) -> f32 {
+    let vh = window.sub.viewport_height.max(360.0);
+    // Keep at least titlebar + status bar + ~120pt of document card visible above.
+    (vh - 178.0).clamp(BOTTOM_DOCK_MIN_H, (vh * 0.68).max(BOTTOM_DOCK_MIN_H))
+}
+
+/// Effective height (points) occupied by `problems-drawer-slot` when open.
+#[must_use]
+pub(crate) fn effective_bottom_dock_height(window: &crate::state::WindowState) -> f32 {
+    let max_h = bottom_dock_max_height(window);
+    if window.sub.bottom_dock_expanded {
+        max_h
+    } else {
+        window.bottom_dock_height.clamp(BOTTOM_DOCK_MIN_H, max_h)
+    }
+}
 
 /// Whether the left navigation sidebar fits alongside the open split columns
 /// without crushing panes below `Dock::min_pane_size(240.0)`.
@@ -55,21 +91,29 @@ pub(crate) fn document_stage_insets(window: &crate::state::WindowState) -> (f32,
         return (0.0, 0.0, 0.0, 0.0);
     }
     let is_quick_note = window.sub.session_mode.is_quick_note();
-    let left_chrome_visible = actions::activity_visible(window)
-        || (is_quick_note && !window.sub.inbox_sidebar_collapsed)
-        || sidebar_visible(window);
+    let sidebar_open =
+        (is_quick_note && !window.sub.inbox_sidebar_collapsed) || sidebar_visible(window);
+    let activity_only = !sidebar_open && actions::activity_visible(window);
     let right_chrome_visible = outline_inspector_visible(window);
-    let inset_l = if left_chrome_visible {
-        0.0
+    // Keep a consistent ~8pt recessed visual gutter around the elevated stage card:
+    // sidebar/inspector resize handles already provide 6pt of gutter on their side,
+    // and the activity bar's centered 36px buttons provide 6pt of internal margin.
+    let inset_l = if sidebar_open || activity_only {
+        2.0
     } else {
         SHELL_INSET
     };
     let inset_r = if right_chrome_visible {
-        0.0
+        2.0
     } else {
         SHELL_INSET
     };
-    (inset_l, inset_r, SHELL_INSET, 1.0)
+    let inset_b = if bottom_dock_visible(window) {
+        0.0
+    } else {
+        BOTTOM_INSET
+    };
+    (inset_l, inset_r, inset_b, 1.0)
 }
 
 /// Wraps the main document column inside a Darkline-style recessed shell tray

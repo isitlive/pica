@@ -70,6 +70,15 @@ pub(crate) type GlossaryLoadOutcome = (
     CustomSyntaxRuleSet,
 );
 
+/// Active tab inside the unified resizable bottom workbench dock (`Problems | Agent Review | Activity`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub(crate) enum BottomDockTab {
+    #[default]
+    Problems,
+    AgentReview,
+    Activity,
+}
+
 /// Per-window full-parity workbench subsystems owned inside [`crate::state::WindowState`].
 pub(crate) struct WindowSubsystems {
     /// Active Activity Bar sidebar tab.
@@ -105,6 +114,10 @@ pub(crate) struct WindowSubsystems {
     /// `#425` Artifact revision history, diff & restore panel.
     pub(crate) artifacts: ArtifactHistoryHost,
     pub(crate) problems_drawer_open: bool,
+    /// Active tab inside the unified bottom workbench dock.
+    pub(crate) bottom_dock_tab: BottomDockTab,
+    /// Whether the bottom workbench dock is temporarily expanded to tall reading height.
+    pub(crate) bottom_dock_expanded: bool,
     /// Content-addressed Backup & Sync sidebar panel (`pica-sync`).
     pub(crate) sync_panel: SyncPanelState,
     /// Static Site Publish sidebar panel.
@@ -418,6 +431,8 @@ impl WindowSubsystems {
             problems,
             artifacts,
             problems_drawer_open: false,
+            bottom_dock_tab: BottomDockTab::Problems,
+            bottom_dock_expanded: false,
             sync_panel,
             publish_sidebar,
             publish_wizard: PublishWizardState::new(),

@@ -29,13 +29,13 @@ pub(crate) use self::lifecycle::{
 pub(crate) use self::shortcuts::open_command_palette;
 #[cfg(test)]
 pub(crate) use self::titlebar::COMMENTS_TOGGLE_KEY;
-#[cfg(test)]
-pub(crate) use self::titlebar::{COMMANDS_KEY, NEW_WINDOW_KEY, TITLEBAR_SIDEBAR_KEY};
 pub(crate) use self::titlebar::{
-    INSPECTOR_TOGGLE_KEY, TITLEBAR_OPEN_LAUNCHER_KEY, command_palette_button,
+    COMMANDS_KEY, INSPECTOR_TOGGLE_KEY, TITLEBAR_OPEN_LAUNCHER_KEY, command_palette_button,
     comments_inspector_button, new_window_button, open_launcher_button, outline_inspector_button,
     sidebar_toggle_button,
 };
+#[cfg(test)]
+pub(crate) use self::titlebar::{NEW_WINDOW_KEY, TITLEBAR_SIDEBAR_KEY};
 
 #[cfg(test)]
 #[path = "../window_tests.rs"]

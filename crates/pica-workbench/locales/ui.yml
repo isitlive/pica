@@ -805,9 +805,6 @@ activity:
   alerts_short:
     en: "Alerts %{count}"
     zh-CN: "告警 %{count}"
-  done_short:
-    en: "Done %{count}"
-    zh-CN: "已完成 %{count}"
 
 files:
   nav_up:
@@ -1212,18 +1209,12 @@ problems:
   scan:
     en: "Scan workspace"
     zh-CN: "扫描工作区"
-  cancel_scan:
-    en: "Cancel scan"
-    zh-CN: "取消扫描"
   scanning:
     en: "Scanning workspace…"
     zh-CN: "正在扫描工作区…"
   scanning_description:
     en: "Reading, parsing and resource checks run in the background."
     zh-CN: "读取、解析和资源检查正在后台运行。"
-  scan_summary:
-    en: "%{files} files scanned · %{problems} problems · %{skipped} skipped"
-    zh-CN: "已扫描 %{files} 个文件 · %{problems} 个问题 · 跳过 %{skipped} 个"
   skipped_title:
     en: "These files could not be read as UTF-8 Markdown, so the scan is incomplete:"
     zh-CN: "以下文件无法作为 UTF-8 Markdown 读取，因此本次扫描不完整："
@@ -1292,6 +1283,12 @@ review:
   inline_undo:
     en: "Discard"
     zh-CN: "放弃"
+  inline_keep_current:
+    en: "Accept this"
+    zh-CN: "采纳此项"
+  inline_undo_current:
+    en: "Discard this"
+    zh-CN: "放弃此项"
   inline_keep_all:
     en: "Accept all"
     zh-CN: "全部采纳"
@@ -1301,18 +1298,12 @@ review:
   inline_mode_inline:
     en: "Editorial"
     zh-CN: "文中修订"
-  inline_mode_split:
-    en: "Compare"
-    zh-CN: "对照"
   inline_mode_clean:
     en: "Clean preview"
     zh-CN: "终稿预览"
   mode_inline_short:
     en: "Inline"
     zh-CN: "修订"
-  mode_split_short:
-    en: "Split"
-    zh-CN: "对照"
   mode_clean_short:
     en: "Clean"
     zh-CN: "终稿"
@@ -2371,6 +2362,36 @@ settings:
   ime_indicator_corner:
     en: "Editor corner"
     zh-CN: "编辑器角落"
+  ime_display_title:
+    en: "Status bar input method labels"
+    zh-CN: "状态栏输入法显示映射"
+  ime_display_description:
+    en: "Keep the status bar compact by mapping each language, engine, and modifier to a short token or symbol. Hover the indicator to inspect the full name."
+    zh-CN: "将语言、输入法引擎与大小写修饰键映射为极简短标或符号，避免占宽；悬停时可查看完整名称。"
+  ime_display_show_engine:
+    en: "Include short engine badge"
+    zh-CN: "附加输入法引擎简称"
+  ime_display_show_engine_desc:
+    en: "Append a compact engine token alongside the language label (for example 中·微 or 中·R)."
+    zh-CN: "在语言短标后附加 1 字引擎简称（如 中·微、中·R）。"
+  ime_preset_minimal:
+    en: "Minimal (中 / EN)"
+    zh-CN: "极简（中 / EN）"
+  ime_preset_code:
+    en: "Codes (ZH / EN)"
+    zh-CN: "代码（ZH / EN）"
+  ime_preset_engine:
+    en: "With engine (中·微)"
+    zh-CN: "含引擎（中·微）"
+  ime_preset_reset:
+    en: "Reset defaults"
+    zh-CN: "恢复默认"
+  ime_engine_slug_placeholder:
+    en: "Engine (wetype, rime…)"
+    zh-CN: "引擎（如 wetype、rime）"
+  ime_engine_badge_placeholder:
+    en: "Short label"
+    zh-CN: "显示短标"
   spell_dictionary:
     en: "Custom dictionary"
     zh-CN: "用户自定义词典"
@@ -6882,5 +6903,53 @@ dialog:
   glossary_badge:
     en: "Term"
     zh-CN: "词条"
+
+bottom_dock:
+  resize:
+    en: "Drag to resize bottom panel"
+    zh-CN: "拖动调整底部面板高度"
+  expand:
+    en: "Expand panel"
+    zh-CN: "展开面板"
+  restore:
+    en: "Restore panel height"
+    zh-CN: "还原面板高度"
+  open_review:
+    en: "Review in bottom panel"
+    zh-CN: "在底部面板审阅"
+  review_empty_title:
+    en: "No pending Agent edits"
+    zh-CN: "当前没有待审的 Agent 变更"
+  review_empty_hint:
+    en: "Edits from external AI agents via pica CLI appear here and inline in your document for review before saving."
+    zh-CN: "外部 AI Agent 通过 pica CLI 提交的修改会实时显示在这里与正文中，经你确认后才会落盘。"
+  hunk_before:
+    en: "Before"
+    zh-CN: "原稿"
+  hunk_after:
+    en: "After"
+    zh-CN: "改后"
+  file_revert:
+    en: "Discard file"
+    zh-CN: "撤销文件"
+  file_keep:
+    en: "Keep file"
+    zh-CN: "保留文件"
+  open_in_editor:
+    en: "Jump to editor"
+    zh-CN: "定位到正文"
+  conflict_badge:
+    en: "Conflict"
+    zh-CN: "冲突"
+  cow_section:
+    en: "Concurrent Agent branches"
+    zh-CN: "并发 Agent 分支"
+  files_scanned_compact:
+    en: "%{files} files"
+    zh-CN: "%{files} 文件"
+  tab_activity:
+    en: "Activity"
+    zh-CN: "活动通知"
+
 
 

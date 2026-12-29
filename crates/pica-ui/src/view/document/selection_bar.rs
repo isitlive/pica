@@ -13,6 +13,11 @@ use crate::ui_kit::button_base;
 use crate::workbench_chrome::actions;
 use crate::workbench_chrome::agent::{self, Excerpt};
 
+static ICON_COPY: Icon = Icon {
+    name: "selbar-copy",
+    view: 16.0,
+    body: r#"<rect x="5.2" y="5.2" width="8.0" height="8.6" rx="1.4" fill="none" stroke="currentColor" stroke-width="1.35"/><path d="M10.8 5.2V3.6C10.8 2.83 10.17 2.2 9.4 2.2H3.6C2.83 2.2 2.2 2.83 2.2 3.6V9.4C2.2 10.17 2.83 10.8 3.6 10.8H5.2" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round"/>"#,
+};
 static ICON_BOLD: Icon = Icon {
     name: "selbar-bold",
     view: 16.0,
@@ -233,12 +238,27 @@ pub(super) fn selection_bar(
         );
 
     let divider = || el().w(1.).h(16.).mx(2.).fill(theme.rule);
+    let wk_copy = wk.clone();
+    let copy_label = tr("menu.copy");
+    let copy_btn = button_base("selection-copy", copy_label.clone(), theme)
+        .help(copy_label)
+        .preserve_focus_on_press(true)
+        .size(button, button)
+        .center()
+        .radius(5.0)
+        .hover(theme.hover)
+        .on_press(wk_copy.on_tx(|s, k, tx| {
+            crate::workbench_host::dispatch_menu_command(s, k, crate::menus::MenuCommand::Copy, tx);
+        }))
+        .child(icon(&ICON_COPY, 16.).color(theme.ink).a11y_hidden());
     let mut main_row = row()
         .key("selection-main-row")
         .items_center()
         .gap(2.)
         .px(5.)
-        .py(4.);
+        .py(4.)
+        .child(copy_btn)
+        .child(divider());
     let mut content = col().items_center();
     if !is_read_only {
         let code = || {

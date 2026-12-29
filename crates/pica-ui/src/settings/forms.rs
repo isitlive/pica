@@ -216,16 +216,25 @@ impl TypographyForm {
     }
 }
 
-/// Typed form fields for General, Files, and Feishu plugin configuration.
+/// Typed form fields for General, Files, Editor IME mapping, and Feishu configuration.
 pub(crate) struct CoreSettingsForm {
     pub inbox_directory: TextEdit,
     pub auto_save_delay: NumberFieldState,
     pub feishu_cli_path: TextEdit,
     pub spell_dict_input: TextEdit,
+    pub ime_english: TextEdit,
+    pub ime_chinese: TextEdit,
+    pub ime_japanese: TextEdit,
+    pub ime_korean: TextEdit,
+    pub ime_shift: TextEdit,
+    pub ime_caps_lock: TextEdit,
+    pub ime_engine_key: TextEdit,
+    pub ime_engine_val: TextEdit,
 }
 
 impl CoreSettingsForm {
     pub(super) fn from_settings(settings: &Settings) -> Self {
+        let ime = &settings.editor.ime_display;
         Self {
             inbox_directory: TextEdit::new(settings.general.inbox_directory.clone()),
             auto_save_delay: number_state_for(
@@ -234,6 +243,14 @@ impl CoreSettingsForm {
             ),
             feishu_cli_path: TextEdit::new(settings.feishu.cli_path.clone()),
             spell_dict_input: TextEdit::default(),
+            ime_english: TextEdit::new(ime.english.clone()),
+            ime_chinese: TextEdit::new(ime.chinese.clone()),
+            ime_japanese: TextEdit::new(ime.japanese.clone()),
+            ime_korean: TextEdit::new(ime.korean.clone()),
+            ime_shift: TextEdit::new(ime.shift.clone()),
+            ime_caps_lock: TextEdit::new(ime.caps_lock.clone()),
+            ime_engine_key: TextEdit::default(),
+            ime_engine_val: TextEdit::default(),
         }
     }
 
@@ -245,6 +262,13 @@ impl CoreSettingsForm {
             f64::from(settings.files.auto_save_delay_ms),
         );
         self.feishu_cli_path = TextEdit::new(settings.feishu.cli_path.clone());
+        let ime = &settings.editor.ime_display;
+        self.ime_english = TextEdit::new(ime.english.clone());
+        self.ime_chinese = TextEdit::new(ime.chinese.clone());
+        self.ime_japanese = TextEdit::new(ime.japanese.clone());
+        self.ime_korean = TextEdit::new(ime.korean.clone());
+        self.ime_shift = TextEdit::new(ime.shift.clone());
+        self.ime_caps_lock = TextEdit::new(ime.caps_lock.clone());
     }
 }
 

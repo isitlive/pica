@@ -388,7 +388,10 @@ pub(super) fn mount_code_lang_popover(
         Some(search_header),
         list,
         theme,
-        wk.on_win(|w| w.sub.clear_popover()),
+        wk.on_win_tx(|w, tx| {
+            w.sub.clear_popover();
+            crate::window::shortcuts::restore_surface_focus(w, tx);
+        }),
         overlays,
     );
 }
@@ -479,17 +482,29 @@ pub(super) fn mount_agent_center_popover(
         (crate::status_chrome::STATUS_AGENT_KEY, rune::Align::End)
     };
     let k_close = wk.clone();
-    overlays.push(
-        rune_kit::scrim_tx("agent-center-scrim", move |s: &mut WorkbenchState, tx| {
-            s.with_window_mut(&k_close, |w| {
-                w.sub.clear_popover();
-                crate::window::shortcuts::restore_surface_focus(w, tx);
-            });
-        })
-        .anchored_backdrop(anchor_key)
-        .transition(rune::Transition::none())
-        .motion_intent(rune::MotionIntent::CUT),
-    );
+    if anchor_review {
+        overlays.push(
+            rune_kit::scrim_tx("agent-center-scrim", move |s: &mut WorkbenchState, tx| {
+                s.with_window_mut(&k_close, |w| {
+                    w.sub.clear_popover();
+                    crate::window::shortcuts::restore_surface_focus(w, tx);
+                });
+            })
+            .anchored_backdrop(anchor_key)
+            .transition(rune::Transition::none())
+            .motion_intent(rune::MotionIntent::CUT),
+        );
+    } else {
+        overlays.push(crate::ui_kit::status_bar_popover_scrim(
+            "agent-center-scrim",
+            move |s: &mut WorkbenchState, tx| {
+                s.with_window_mut(&k_close, |w| {
+                    w.sub.clear_popover();
+                    crate::window::shortcuts::restore_surface_focus(w, tx);
+                });
+            },
+        ));
+    }
     overlays.push(crate::view::build_agent_center_popover(
         state, window_key, anchor_key, align, theme,
     ));

@@ -20,6 +20,7 @@ pub(crate) fn stats_popover_view<S: 'static>(
     anchor_key: &'static str,
     theme: WorkbenchTheme,
     on_manage_storage: impl Fn(&mut S, &mut Tx) + 'static,
+    on_close: impl Fn(&mut S, &mut Tx) + 'static,
 ) -> El {
     let kit = theme.kit();
     let mut card = col()
@@ -30,7 +31,9 @@ pub(crate) fn stats_popover_view<S: 'static>(
         .px(14.0)
         .py(12.0)
         .gap(10.0)
-        .on_press(|_: &mut S| {});
+        .focus_return(anchor_key)
+        .on_press(|_: &mut S, tx: &mut Tx| tx.live_only())
+        .on_escape(on_close);
 
     if let (Some(name), Some(doc)) = (&snap.active_doc_name, snap.active_doc_stats) {
         let reading = format_duration_human(doc.reading_seconds);
@@ -209,12 +212,13 @@ pub(crate) fn stats_popover_view<S: 'static>(
         );
     }
 
-    frosted_surface(card, theme, 9.0)
+    frosted_surface(card, theme, 10.0)
         .transition(crate::ui_kit::anchored_popover_transition(
             Side::Top,
             Align::End,
         ))
         .anchored_fit(anchor_key, Side::Top, Align::End, 6.0)
+        .anchored_margin(8.0)
 }
 
 fn metric(label: String, value: String, theme: WorkbenchTheme) -> El {

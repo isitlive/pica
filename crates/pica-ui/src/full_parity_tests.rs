@@ -1525,7 +1525,7 @@ fn save_uses_compact_corner_badge_without_bottom_bar_and_non_save_pill_is_dismis
         );
     });
     rt.settle_all();
-    assert!(rt.has_key(crate::status_chrome::ACTIVITY_POPOVER_KEY));
+    assert!(rt.has_key("problems-drawer"));
     assert!(rt.has_key("activity-empty-state"));
     // Status bar stays mounted with Problems drawer open even when sidebar is collapsed.
     rt.with_tx(|s, tx| {

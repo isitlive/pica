@@ -38,15 +38,18 @@ pub(super) fn anchored_menu_overlay(
     header: Option<El>,
     list: El,
     theme: WorkbenchTheme,
-    on_dismiss: impl Fn(&mut WorkbenchState) + 'static,
+    on_dismiss: impl Fn(&mut WorkbenchState, &mut Tx) + Clone + 'static,
     overlays: &mut Vec<El>,
 ) {
+    let on_esc = on_dismiss.clone();
+    let on_secondary = on_dismiss.clone();
     let mut inner = col()
         .key(cfg.card_key)
         .role(cfg.role)
         .label(cfg.label)
         .w(cfg.width)
-        .clip_rounded(cfg.radius);
+        .clip_rounded(cfg.radius)
+        .on_escape(on_esc);
     if let Some(mw) = cfg.max_width {
         inner = inner.max_w(mw);
     }
@@ -75,7 +78,10 @@ pub(super) fn anchored_menu_overlay(
             .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
             .transition(rune::Transition::none())
             .motion_intent(rune::MotionIntent::CUT)
-            .on_press(on_dismiss),
+            .on_press(on_dismiss)
+            .on_secondary_press(move |s: &mut WorkbenchState, _pos, tx: &mut Tx| {
+                on_secondary(s, tx);
+            }),
     );
     overlays.push(card);
 }
@@ -385,9 +391,15 @@ pub(crate) fn mount_overlays(
                     if let Some(Err(err)) = res {
                         s.toast_error(k, err.to_string(), tx);
                     }
-                    s.with_window_mut(k, |w| w.sub.clear_popover());
+                    s.with_window_mut(k, |w| {
+                        w.sub.clear_popover();
+                        crate::window::shortcuts::restore_surface_focus(w, tx);
+                    });
                 }),
-                wk.on_win_tx(|w, _| w.sub.clear_popover()),
+                wk.on_win_tx(|w, tx| {
+                    w.sub.clear_popover();
+                    crate::window::shortcuts::restore_surface_focus(w, tx);
+                }),
             )
             .on_any_press(move |s: &mut WorkbenchState, _btn, ev, _tx| {
                 let inside = (0.0..=ev.w).contains(&ev.x) && (0.0..=ev.h).contains(&ev.y);
@@ -454,8 +466,9 @@ pub(crate) fn mount_overlays(
                         s.toast_error(k, e.to_string(), tx);
                     }
                 }),
-                wk.on_win_tx(|w, _| {
+                wk.on_win_tx(|w, tx| {
                     w.sub.spell.close_popover();
+                    crate::window::shortcuts::restore_surface_focus(w, tx);
                 }),
             )
             .on_any_press(move |s: &mut WorkbenchState, _btn, ev, _tx| {
@@ -517,7 +530,10 @@ pub(crate) fn mount_overlays(
                             save_glossary_term_to_vault(s, &k, &term, &summary, tx);
                         })
                     },
-                    on_close: Box::new(wk.on_win_tx(|w, _| w.sub.clear_popover())),
+                    on_close: Box::new(wk.on_win_tx(|w, tx| {
+                        w.sub.clear_popover();
+                        crate::window::shortcuts::restore_surface_focus(w, tx);
+                    })),
                 },
             )
             .on_any_press(move |s: &mut WorkbenchState, _btn, ev, _tx| {
@@ -653,14 +669,7 @@ pub(crate) fn mount_overlays(
         mount_tab_context_menu_overlay(state, window_view, &wk, &ctx_menu, theme, overlays);
     }
 
-    // 10e. Open Tabs Overflow Dropdown (`shell.tab_overflow`)
-    if active_popover == Some(ActivePopoverLayer::TabOverflow)
-        && let Some(ov_slot) = window.sub.tab_overflow_open()
-    {
-        mount_tab_overflow_overlay(window_view, &wk, ov_slot, theme, overlays);
-    }
-
-    // 10f. Unified Agent Center Popover (permissions + pending changes)
+    // 10e. Unified Agent Center Popover (in-editor review pill change-list & quick permissions)
     if active_popover == Some(ActivePopoverLayer::AgentCenter) {
         mount_agent_center_popover(state, window_view, window_key, &wk, theme, overlays);
     }

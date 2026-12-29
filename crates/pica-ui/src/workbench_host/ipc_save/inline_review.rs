@@ -566,19 +566,6 @@ pub(crate) fn inline_review_set_mode_and_center(
         .inline_review
         .active_hunk_in_doc(&state.workspace, doc_id)
     {
-        state.route(window_key, |w| {
-            let caret_in_hunk = w
-                .workspace
-                .document(doc_id)
-                .and_then(|d| w.window.active_pane_id(doc_id).and_then(|pid| d.pane(pid)))
-                .is_some_and(|p| {
-                    let head = p.selections().primary().head;
-                    head >= range.start && head <= range.end
-                });
-            if !caret_in_hunk {
-                w.select_buffer_range(range.start..range.start, false);
-            }
-        });
         let target = crate::agent_inline_review::ReviewNavTarget::Hunk(hunk_id);
         let first_hunk_id = block_anchor_first_hunk_id(state, doc_id, target, &range);
         crate::view::scroll_to_review_target(

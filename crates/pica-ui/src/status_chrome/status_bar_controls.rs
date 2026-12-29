@@ -54,6 +54,8 @@ pub(super) fn feishu_badge_button<S: 'static>(
             .cursor(rune::Cursor::Pointer)
             .key(STATUS_FEISHU_KEY)
             .frame_motion(rune::Anim::INSTANT)
+            .transition(rune::Transition::none())
+            .motion_intent(rune::MotionIntent::CUT)
     } else {
         let badge = Badge::new(label.clone())
             .variant(variant)
@@ -67,6 +69,8 @@ pub(super) fn feishu_badge_button<S: 'static>(
             .cursor(rune::Cursor::Pointer)
             .key(STATUS_FEISHU_KEY)
             .frame_motion(rune::Anim::INSTANT)
+            .transition(rune::Transition::none())
+            .motion_intent(rune::MotionIntent::CUT)
     }
 }
 
@@ -184,6 +188,8 @@ pub(super) fn status_badge_button<S: 'static>(
                 .cursor(rune::Cursor::Pointer)
                 .key(key)
                 .frame_motion(rune::Anim::INSTANT)
+                .transition(rune::Transition::none())
+                .motion_intent(rune::MotionIntent::CUT)
         } else {
             small_ghost_button(short)
                 .icon(glyph)
@@ -193,6 +199,8 @@ pub(super) fn status_badge_button<S: 'static>(
                 .cursor(rune::Cursor::Pointer)
                 .key(key)
                 .frame_motion(rune::Anim::INSTANT)
+                .transition(rune::Transition::none())
+                .motion_intent(rune::MotionIntent::CUT)
         };
     }
     let capped = format_badge_count(count);
@@ -217,6 +225,8 @@ pub(super) fn status_badge_button<S: 'static>(
         .cursor(rune::Cursor::Pointer)
         .key(key)
         .frame_motion(rune::Anim::INSTANT)
+        .transition(rune::Transition::none())
+        .motion_intent(rune::MotionIntent::CUT)
 }
 
 /// Single unified status-bar entry for Agent write permission and pending reviews.
@@ -274,7 +284,9 @@ pub(super) fn agent_status_button<S: 'static>(
             .build(kit)
             .cursor(rune::Cursor::Pointer)
             .key(STATUS_AGENT_KEY)
-            .frame_motion(rune::Anim::INSTANT);
+            .frame_motion(rune::Anim::INSTANT)
+            .transition(rune::Transition::none())
+            .motion_intent(rune::MotionIntent::CUT);
     }
 
     if locked {
@@ -294,7 +306,9 @@ pub(super) fn agent_status_button<S: 'static>(
                 .build(kit)
                 .cursor(rune::Cursor::Pointer)
                 .key(STATUS_AGENT_KEY)
-                .frame_motion(rune::Anim::INSTANT);
+                .frame_motion(rune::Anim::INSTANT)
+                .transition(rune::Transition::none())
+                .motion_intent(rune::MotionIntent::CUT);
         }
         let badge = Badge::new(badge_text)
             .variant(BadgeVariant::Warning)
@@ -310,32 +324,21 @@ pub(super) fn agent_status_button<S: 'static>(
             .build(kit)
             .cursor(rune::Cursor::Pointer)
             .key(STATUS_AGENT_KEY)
-            .frame_motion(rune::Anim::INSTANT);
+            .frame_motion(rune::Anim::INSTANT)
+            .transition(rune::Transition::none())
+            .motion_intent(rune::MotionIntent::CUT);
     }
 
+    // Idle & writable: quiet muted icon only (no permanent text clutter).
     let label = tr("status.agent_ro_unlocked_short");
-    if compact {
-        small_icon_button(&ICON_BOT, label)
-            .expanded(open)
-            .help(tip)
-            .on_press(move |s: &mut S, tx: &mut Tx| {
-                on_action(s, StatusAction::ToggleAgentCenter, tx)
-            })
-            .build(kit)
-            .cursor(rune::Cursor::Pointer)
-            .key(STATUS_AGENT_KEY)
-            .frame_motion(rune::Anim::INSTANT)
-    } else {
-        small_ghost_button(label)
-            .expanded(open)
-            .icon(&ICON_BOT)
-            .help(tip)
-            .on_press(move |s: &mut S, tx: &mut Tx| {
-                on_action(s, StatusAction::ToggleAgentCenter, tx)
-            })
-            .build(kit)
-            .cursor(rune::Cursor::Pointer)
-            .key(STATUS_AGENT_KEY)
-            .frame_motion(rune::Anim::INSTANT)
-    }
+    small_icon_button(&ICON_BOT, label)
+        .expanded(open)
+        .help(tip)
+        .on_press(move |s: &mut S, tx: &mut Tx| on_action(s, StatusAction::ToggleAgentCenter, tx))
+        .build(kit)
+        .cursor(rune::Cursor::Pointer)
+        .key(STATUS_AGENT_KEY)
+        .frame_motion(rune::Anim::INSTANT)
+        .transition(rune::Transition::none())
+        .motion_intent(rune::MotionIntent::CUT)
 }

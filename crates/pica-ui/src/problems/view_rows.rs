@@ -1,6 +1,6 @@
 use pica_markdown::{CodeAction, Diagnostic, DiagnosticSeverity};
-use rune::{El, Tx, col, row, spacer, text};
-use rune_kit::{Badge, BadgeVariant, Button, ButtonVariant, ControlSize, Kit};
+use rune::{El, Tx, col, icon, row, spacer, text};
+use rune_kit::{Badge, BadgeVariant, Button, ButtonVariant, ControlSize, Kit, glyphs};
 
 use crate::i18n::{diagnostic_message, fix_title, tr, tr_fmt};
 use crate::theme::WorkbenchTheme;
@@ -31,22 +31,45 @@ pub(super) fn render_display_row<S: 'static>(
             } else {
                 format!("{visible_count}/{total_count}")
             };
+            let full_path = path.as_str();
+            let (dir_part, file_name) = match full_path.rsplit_once('/') {
+                Some((dir, name)) if !dir.is_empty() => (Some(dir), name),
+                _ => (None, full_path),
+            };
             let mut header = row()
                 .w_full()
-                .px(if compact { 8. } else { 20. })
-                .py(8.0)
+                .px(if compact { 10. } else { 14. })
+                .py(6.0)
                 .items_center()
                 .gap(8.0)
-                .fill(theme.raised)
-                .border_sides([0.0, 0.0, 1.0, 0.0], theme.rule)
+                .fill(theme.sunken)
+                .border_sides([0.0, 0.0, 1.0, 0.0], theme.rule.alpha(0.55))
                 .child(
-                    text(path.as_str().to_owned())
+                    icon(&glyphs::FILE_TEXT, 13.5)
+                        .color(theme.muted)
+                        .shrink_by(0.0)
+                        .a11y_hidden(),
+                )
+                .child(
+                    text(file_name.to_owned())
                         .font(theme.ui_strong)
                         .color(theme.ink)
+                        .single_line()
+                        .shrink_by(0.0),
+                );
+            if let Some(dir) = dir_part
+                && !compact
+            {
+                header = header.child(
+                    text(dir.to_owned())
+                        .font(theme.caption)
+                        .color(theme.muted)
                         .min_w(0.)
                         .truncate()
                         .shrink(),
-                )
+                );
+            }
+            header = header
                 .child(
                     Badge::new(count_label)
                         .variant(BadgeVariant::Neutral)
@@ -166,9 +189,15 @@ fn render_diagnostic_row<S: 'static>(
         )
     })
     .child(
-        text(if expanded { "▾" } else { "▸" })
-            .font(theme.detail)
-            .color(theme.muted),
+        icon(&glyphs::CHEVRON_DOWN, 12.0)
+            .color(theme.muted)
+            .icon_rotation(if expanded {
+                0.0
+            } else {
+                -std::f32::consts::FRAC_PI_2
+            })
+            .motion(rune::Spring::SNAPPY)
+            .a11y_hidden(),
     );
 
     let keyboard_cmd = reveal_cmd.clone();
@@ -244,8 +273,8 @@ fn render_diagnostic_row<S: 'static>(
 
     let mut summary_row = row()
         .w_full()
-        .px(if compact { 6. } else { 16. })
-        .py(5.0)
+        .px(if compact { 8. } else { 14. })
+        .py(4.0)
         .items_center()
         .gap(6.0)
         .child(disclosure)
@@ -281,7 +310,7 @@ fn render_diagnostic_row<S: 'static>(
     let mut container = col()
         .w_full()
         .fill(theme.paper)
-        .border_sides([0.0, 0.0, 1.0, 0.0], theme.rule)
+        .border_sides([0.0, 0.0, 1.0, 0.0], theme.rule.alpha(0.45))
         .child(summary_row);
     if expanded {
         let rule_line = tr_fmt!("problems.rule", code => diagnostic.code.as_str(), severity => sev_label, start => diagnostic.span.start.get(), end => diagnostic.span.end.get());

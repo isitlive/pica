@@ -8,7 +8,7 @@ use super::{
 };
 
 /// Resolves the single canonical top-level block index that owns an inline
-/// Agent review hunk or merge conflict, skipping leading `BlankLines`.
+/// Agent review hunk or merge conflict, skipping leading blank lines/newlines.
 pub(crate) fn range_anchor_block(
     doc: &pica_editor::DocumentSession,
     range: &Range<BufferOffset>,
@@ -18,8 +18,19 @@ pub(crate) fn range_anchor_block(
     if count == 0 {
         return 0;
     }
+    let mut start = range.start;
+    if start < range.end {
+        let slice = doc.text().slice(start..range.end);
+        let skip = slice
+            .bytes()
+            .take_while(|&b| matches!(b, b'\n' | b'\r'))
+            .count();
+        if start.get() + skip < range.end.get() {
+            start = BufferOffset::new(start.get() + skip);
+        }
+    }
     let mut idx = syntax
-        .top_level_index_at(range.start)
+        .top_level_index_at(start)
         .unwrap_or_else(|| count.saturating_sub(1));
     while idx + 1 < count
         && syntax.top_level_kind(idx) == Some(pica_markdown::SyntaxKind::BlankLines)
@@ -39,13 +50,26 @@ pub(in crate::view) fn hunk_anchor_block(
     range_anchor_block(doc, &hunk.range)
 }
 
-fn range_end_block(doc: &pica_editor::DocumentSession, range: &Range<BufferOffset>) -> usize {
+pub(in crate::view) fn range_end_block(
+    doc: &pica_editor::DocumentSession,
+    range: &Range<BufferOffset>,
+) -> usize {
     let syntax = doc.syntax();
     let count = syntax.top_level_count();
     if count == 0 || range.is_empty() {
         return range_anchor_block(doc, range);
     }
-    let last_byte = BufferOffset::new(range.end.get().saturating_sub(1));
+    let mut end = range.end.get();
+    let slice = doc.text().slice(range.start..range.end);
+    let trail = slice
+        .bytes()
+        .rev()
+        .take_while(|&b| matches!(b, b'\n' | b'\r'))
+        .count();
+    if end.saturating_sub(trail) > range.start.get() {
+        end -= trail;
+    }
+    let last_byte = BufferOffset::new(end.saturating_sub(1));
     syntax
         .top_level_index_at(last_byte)
         .unwrap_or_else(|| count.saturating_sub(1))
@@ -385,18 +409,6 @@ pub(in crate::view) fn wrap_block_with_inline_review(
             .child(original_body);
     }
 
-    // Clean Preview (`终稿预览`): hide ALL diff marks, chrome, and bars so the
-    // author reads the clean final document untouched (#585 research comment).
-    if mode == InlineDiffViewMode::Clean {
-        return col()
-            .key(format!("{key_prefix}agent-hunk-card-{first_id}"))
-            .motion(rune::Spring::NONE)
-            .instant_changes()
-            .w_full()
-            .min_w(0.0)
-            .child(block_el);
-    }
-
     let source_mode = ctx.host.app.inline_review.is_source_mode(nav_target);
     let compare_expanded = ctx.host.app.inline_review.is_compare_expanded(nav_target);
     let ids_keep: Vec<u64> = hunks.iter().map(|h| h.id).collect();
@@ -575,16 +587,29 @@ pub(in crate::view) fn wrap_block_with_inline_review(
             .child(btns)
     };
 
+    let frame_border = if is_active {
+        theme.accent.alpha(if theme.dark { 0.85 } else { 0.78 })
+    } else {
+        theme.accent.alpha(if theme.dark { 0.45 } else { 0.42 })
+    };
+    let frame_fill = if is_active {
+        theme.accent.alpha(if theme.dark { 0.08 } else { 0.05 })
+    } else {
+        theme.accent.alpha(if theme.dark { 0.035 } else { 0.025 })
+    };
     let mut wrap = col()
         .key(format!("{key_prefix}agent-hunk-card-{first_id}"))
         .motion(rune::Spring::NONE)
         .instant_changes()
         .w_full()
         .min_w(0.0)
-        .gap(4.0);
+        .px(12.0)
+        .py(8.0)
+        .gap(6.0)
+        .radius(8.0)
+        .fill(frame_fill)
+        .border(if is_active { 1.5 } else { 1.0 }, frame_border);
 
-    // Non-active hunks in Editorial mode stay completely open & borderless (#583 + #585 §4):
-    // no 2px left rail, no divider rule, no stacked card chrome. Clicking focuses the hunk.
     if show_controls {
         wrap = wrap.child(build_quiet_action_row());
     } else {

@@ -269,6 +269,10 @@ fn pinyin_preedit_advances_caret_with_zero_cursor_and_renders_visible_modality_b
     );
     assert_eq!(
         rt.element("status-input-modality").text.as_deref(),
+        Some("EN")
+    );
+    assert_eq!(
+        rt.element("status-input-modality").label.as_deref(),
         Some("英文")
     );
     assert!(
@@ -363,6 +367,10 @@ fn pinyin_preedit_advances_caret_with_zero_cursor_and_renders_visible_modality_b
     );
     assert_eq!(
         rt.element("status-input-modality").text.as_deref(),
+        Some("中")
+    );
+    assert_eq!(
+        rt.element("status-input-modality").label.as_deref(),
         Some("中文 · 拼音")
     );
     let py_badge = rt.element_rect(EDITOR_CARET_MODALITY);
@@ -438,6 +446,10 @@ fn pinyin_preedit_advances_caret_with_zero_cursor_and_renders_visible_modality_b
     );
     assert_eq!(
         rt.element("status-input-modality").text.as_deref(),
+        Some("EN ⇪")
+    );
+    assert_eq!(
+        rt.element("status-input-modality").label.as_deref(),
         Some("英文 · 大写锁定")
     );
     let caps_badge_rect = rt.element_rect(EDITOR_CARET_MODALITY);
@@ -715,6 +727,10 @@ fn rune_input_source_hook_handles_rapid_switches_blur_and_post_idle_updates() {
     );
     assert_eq!(
         rt.element("status-input-modality").text.as_deref(),
+        Some("中")
+    );
+    assert_eq!(
+        rt.element("status-input-modality").label.as_deref(),
         Some("中文 · 拼音")
     );
 
@@ -726,6 +742,10 @@ fn rune_input_source_hook_handles_rapid_switches_blur_and_post_idle_updates() {
     rt.settle();
     assert_eq!(
         rt.element("status-input-modality").text.as_deref(),
+        Some("EN")
+    );
+    assert_eq!(
+        rt.element("status-input-modality").label.as_deref(),
         Some("英文 · 拼音")
     );
     rt.set_input_source(
@@ -736,6 +756,10 @@ fn rune_input_source_hook_handles_rapid_switches_blur_and_post_idle_updates() {
     rt.settle();
     assert_eq!(
         rt.element("status-input-modality").text.as_deref(),
+        Some("?")
+    );
+    assert_eq!(
+        rt.element("status-input-modality").label.as_deref(),
         Some("模式未知 · 拼音")
     );
     rt.set_input_source(
@@ -746,6 +770,10 @@ fn rune_input_source_hook_handles_rapid_switches_blur_and_post_idle_updates() {
     rt.settle();
     assert_eq!(
         rt.element("status-input-modality").text.as_deref(),
+        Some("EN")
+    );
+    assert_eq!(
+        rt.element("status-input-modality").label.as_deref(),
         Some("英文")
     );
 }
@@ -773,6 +801,10 @@ fn native_mode_survives_ascii_punctuation_until_a_real_switch() {
         rt.settle();
         assert_eq!(
             rt.element("status-input-modality").text.as_deref(),
+            Some("中")
+        );
+        assert_eq!(
+            rt.element("status-input-modality").label.as_deref(),
             Some("中文 · 拼音")
         );
     }
@@ -876,18 +908,27 @@ fn ibus_candidates_are_not_a_committed_language_on_cancel() {
             .with_language("zh-CN"),
     );
     rt.ime(Ime::Enabled);
-    for expected in ["模式未知 · 拼音", "上次输入英文 · 拼音"] {
+    for (short_exp, full_exp) in [("?", "模式未知 · 拼音"), ("EN?", "上次输入英文 · 拼音")]
+    {
         rt.ime(Ime::Preedit("你好".to_owned(), Some((6, 6)), Vec::new()));
         rt.step();
         assert_eq!(
             rt.element("status-input-modality").text.as_deref(),
+            Some("…")
+        );
+        assert_eq!(
+            rt.element("status-input-modality").label.as_deref(),
             Some("拼音 · 组词中")
         );
         rt.ime(Ime::Preedit(String::new(), None, Vec::new()));
         rt.step();
         assert_eq!(
             rt.element("status-input-modality").text.as_deref(),
-            Some(expected)
+            Some(short_exp)
+        );
+        assert_eq!(
+            rt.element("status-input-modality").label.as_deref(),
+            Some(full_exp)
         );
         rt.ime(Ime::Commit("b".to_owned()));
     }
@@ -895,6 +936,10 @@ fn ibus_candidates_are_not_a_committed_language_on_cancel() {
     rt.step();
     assert_eq!(
         rt.element("status-input-modality").text.as_deref(),
+        Some("中?")
+    );
+    assert_eq!(
+        rt.element("status-input-modality").label.as_deref(),
         Some("上次输入中文 · 拼音")
     );
     let id = rt.state.active_document().unwrap();
@@ -1104,7 +1149,7 @@ fn status_bar_input_modality_sits_left_of_editor_metrics_with_zero_shift_jitter(
         "status-word-count {word_before:?} must sit to the left of status-position {pos_before:?}"
     );
 
-    // Holding Shift widens `英文` -> `英文 · Shift` leftward into the empty spacer
+    // Holding Shift widens `EN` -> `EN ⇧` leftward into the empty spacer
     // without moving a single neighbor on the status bar.
     rt.physical_input(PhysicalInput::Modifiers(Mods {
         shift: true,
@@ -1114,10 +1159,14 @@ fn status_bar_input_modality_sits_left_of_editor_metrics_with_zero_shift_jitter(
     let ime_shift = rt.element_rect("status-input-modality");
     assert_eq!(
         rt.element("status-input-modality").text.as_deref(),
+        Some("EN ⇧")
+    );
+    assert_eq!(
+        rt.element("status-input-modality").label.as_deref(),
         Some("英文 · Shift")
     );
     assert!(
-        ime_shift[2] > ime_en[2] + 10.0,
+        ime_shift[2] > ime_en[2] + 3.0,
         "Shift must widen status-input-modality: en={ime_en:?}, shift={ime_shift:?}"
     );
     assert!(
@@ -1138,7 +1187,7 @@ fn status_bar_input_modality_sits_left_of_editor_metrics_with_zero_shift_jitter(
         );
     }
 
-    // Switching to Pinyin + composing expands even further leftward with 0px neighbor shift.
+    // Switching to Pinyin + composing keeps neighbors completely stationary.
     rt.physical_input(PhysicalInput::Modifiers(Mods::default()));
     rt.set_input_source(
         InputSource::new()
@@ -1150,6 +1199,10 @@ fn status_bar_input_modality_sits_left_of_editor_metrics_with_zero_shift_jitter(
     rt.frame(crate::test_support::FRAME_DT);
     assert_eq!(
         rt.element("status-input-modality").text.as_deref(),
+        Some("中")
+    );
+    assert_eq!(
+        rt.element("status-input-modality").label.as_deref(),
         Some("中文 · 拼音 · 组词中")
     );
     for (name, before) in [
@@ -1165,4 +1218,26 @@ fn status_bar_input_modality_sits_left_of_editor_metrics_with_zero_shift_jitter(
             "IME composing shoved `{name}`: before={before:?}, after={after:?}"
         );
     }
+}
+
+#[test]
+fn custom_ime_display_mapping_renders_short_tokens_and_engine_overrides() {
+    let mut cfg = pica_settings::ImeDisplayConfig {
+        show_engine: true,
+        english: "en".to_owned(),
+        chinese: "zh".to_owned(),
+        shift: "↑".to_owned(),
+        ..pica_settings::ImeDisplayConfig::default()
+    };
+    cfg.engines.insert("wetype".to_owned(), "微".to_owned());
+    let mut tracker = InputModalityTracker::new();
+    tracker.apply_os_source(
+        &InputSource::new()
+            .with_source_id("com.tencent.inputmethod.wetype.pinyin")
+            .with_uses_ime(true)
+            .with_conversion_mode(InputConversionMode::Native),
+    );
+    tracker.sync_shift(true);
+    let m = tracker.modality(None);
+    assert_eq!(m.compact_status_label(&cfg), "zh·微 ↑");
 }

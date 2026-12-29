@@ -398,12 +398,354 @@ pub(crate) fn editor_section<S: 'static>(
         SettingsPanel::set_ime_indicator_position,
     );
 
+    let ime_display_card = build_ime_display_mapping_card(panel, theme, Rc::clone(&lens));
+
     section_heading_block(tr("settings.section_editor"), theme)
         .child(view_item)
         .child(ime_mode_item)
         .child(ime_pos_item)
+        .child(ime_display_card)
         .child(spell_item)
         .child(dict_card)
+}
+
+fn build_ime_display_mapping_card<S: 'static>(
+    panel: &SettingsPanel,
+    theme: WorkbenchTheme,
+    lens: PanelLens<S>,
+) -> El {
+    let ime_cfg = &panel.draft().editor.ime_display;
+    let show_engine = ime_cfg.show_engine;
+    let preview_text = {
+        let en = if ime_cfg.english.trim().is_empty() {
+            "EN"
+        } else {
+            ime_cfg.english.trim()
+        };
+        let zh = if ime_cfg.chinese.trim().is_empty() {
+            "中"
+        } else {
+            ime_cfg.chinese.trim()
+        };
+        let sh = if ime_cfg.shift.trim().is_empty() {
+            "⇧"
+        } else {
+            ime_cfg.shift.trim()
+        };
+        let zh_sample = if show_engine {
+            let tag = ime_cfg
+                .engines
+                .get("wetype")
+                .map(String::as_str)
+                .filter(|s| !s.is_empty())
+                .unwrap_or("微");
+            format!("{zh}·{tag}")
+        } else {
+            zh.to_owned()
+        };
+        format!("{en}  ·  {zh_sample}  ·  {en} {sh}")
+    };
+
+    let show_engine_lens = Rc::clone(&lens);
+    let show_engine_item = setting_item::boolean_item(
+        SettingItemMeta::new(
+            "settings-ime-show-engine",
+            tr("settings.ime_display_show_engine"),
+        )
+        .description(tr("settings.ime_display_show_engine_desc")),
+        show_engine,
+        theme,
+        move |host| {
+            show_engine_lens(host).set_ime_show_engine(!show_engine);
+        },
+    );
+
+    let preset_minimal_l = Rc::clone(&lens);
+    let preset_code_l = Rc::clone(&lens);
+    let preset_engine_l = Rc::clone(&lens);
+    let preset_reset_l = Rc::clone(&lens);
+    let presets_row = row()
+        .w_full()
+        .min_w(0.0)
+        .flex_wrap()
+        .items_center()
+        .gap(6.0)
+        .child(small_button(
+            "settings-ime-preset-minimal",
+            tr("settings.ime_preset_minimal"),
+            theme,
+            move |host: &mut S, _tx| {
+                preset_minimal_l(host)
+                    .apply_ime_display(pica_settings::ImeDisplayConfig::default());
+            },
+        ))
+        .child(small_button(
+            "settings-ime-preset-code",
+            tr("settings.ime_preset_code"),
+            theme,
+            move |host: &mut S, _tx| {
+                preset_code_l(host).apply_ime_display(pica_settings::ImeDisplayConfig {
+                    show_engine: false,
+                    english: "EN".to_owned(),
+                    chinese: "ZH".to_owned(),
+                    japanese: "JA".to_owned(),
+                    korean: "KO".to_owned(),
+                    shift: "⇧".to_owned(),
+                    caps_lock: "⇪".to_owned(),
+                    engines: std::collections::BTreeMap::new(),
+                });
+            },
+        ))
+        .child(small_button(
+            "settings-ime-preset-engine",
+            tr("settings.ime_preset_engine"),
+            theme,
+            move |host: &mut S, _tx| {
+                preset_engine_l(host).apply_ime_display(pica_settings::ImeDisplayConfig {
+                    show_engine: true,
+                    ..pica_settings::ImeDisplayConfig::default()
+                });
+            },
+        ))
+        .child(small_button(
+            "settings-ime-preset-reset",
+            tr("settings.ime_preset_reset"),
+            theme,
+            move |host: &mut S, _tx| {
+                preset_reset_l(host).apply_ime_display(pica_settings::ImeDisplayConfig::default());
+            },
+        ));
+
+    let make_token_field =
+        |key: &'static str,
+         label: String,
+         value: &rune::TextEdit,
+         placeholder: &'static str,
+         select: fn(&mut crate::settings::CoreSettingsForm) -> &mut rune::TextEdit| {
+            let edit_l = Rc::clone(&lens);
+            let chg_l = Rc::clone(&lens);
+            col()
+                .w(92.0)
+                .gap(3.0)
+                .child(text(label.clone()).font(theme.caption).color(theme.muted))
+                .child(
+                    text_input(value, theme.detail)
+                        .key(key)
+                        .label(label)
+                        .placeholder(placeholder, theme.muted)
+                        .single_line()
+                        .color(theme.ink)
+                        .w_full()
+                        .h(26.0)
+                        .px(7.0)
+                        .radius(5.0)
+                        .fill(theme.canvas)
+                        .border(1.0, theme.rule)
+                        .focus_ring(1.5, 1.0, focus_color(theme))
+                        .on_edit(move |host: &mut S| select(edit_l(host).core_form_mut()))
+                        .on_input_change(move |host: &mut S, _tx| {
+                            chg_l(host).preview_draft();
+                        }),
+                )
+        };
+
+    let form = panel.core_form();
+    let token_grid = row()
+        .key("settings-ime-token-grid")
+        .w_full()
+        .min_w(0.0)
+        .flex_wrap()
+        .gap(8.0)
+        .child(make_token_field(
+            "settings-ime-tok-en",
+            tr("ime.english"),
+            &form.ime_english,
+            "EN",
+            |f| &mut f.ime_english,
+        ))
+        .child(make_token_field(
+            "settings-ime-tok-zh",
+            tr("ime.chinese"),
+            &form.ime_chinese,
+            "中",
+            |f| &mut f.ime_chinese,
+        ))
+        .child(make_token_field(
+            "settings-ime-tok-ja",
+            tr("ime.japanese"),
+            &form.ime_japanese,
+            "日",
+            |f| &mut f.ime_japanese,
+        ))
+        .child(make_token_field(
+            "settings-ime-tok-ko",
+            tr("ime.korean"),
+            &form.ime_korean,
+            "한",
+            |f| &mut f.ime_korean,
+        ))
+        .child(make_token_field(
+            "settings-ime-tok-shift",
+            "Shift".to_owned(),
+            &form.ime_shift,
+            "⇧",
+            |f| &mut f.ime_shift,
+        ))
+        .child(make_token_field(
+            "settings-ime-tok-caps",
+            tr("ime.caps_lock"),
+            &form.ime_caps_lock,
+            "⇪",
+            |f| &mut f.ime_caps_lock,
+        ));
+
+    let eng_k_l = Rc::clone(&lens);
+    let eng_v_l = Rc::clone(&lens);
+    let eng_sub_l = Rc::clone(&lens);
+    let eng_add_l = Rc::clone(&lens);
+    let engine_add_row = row()
+        .w_full()
+        .min_w(0.0)
+        .items_center()
+        .gap(6.0)
+        .child(
+            text_input(&form.ime_engine_key, theme.detail)
+                .key("settings-ime-engine-key")
+                .label(tr("settings.ime_engine_slug_placeholder"))
+                .placeholder(tr("settings.ime_engine_slug_placeholder"), theme.muted)
+                .single_line()
+                .color(theme.ink)
+                .w(160.0)
+                .h(26.0)
+                .px(7.0)
+                .radius(5.0)
+                .fill(theme.canvas)
+                .border(1.0, theme.rule)
+                .focus_ring(1.5, 1.0, focus_color(theme))
+                .on_edit(move |host: &mut S| &mut eng_k_l(host).core_form_mut().ime_engine_key),
+        )
+        .child(
+            text("→")
+                .font(theme.caption)
+                .color(theme.muted)
+                .shrink_by(0.0),
+        )
+        .child(
+            text_input(&form.ime_engine_val, theme.detail)
+                .key("settings-ime-engine-val")
+                .label(tr("settings.ime_engine_badge_placeholder"))
+                .placeholder(tr("settings.ime_engine_badge_placeholder"), theme.muted)
+                .single_line()
+                .color(theme.ink)
+                .w(108.0)
+                .h(26.0)
+                .px(7.0)
+                .radius(5.0)
+                .fill(theme.canvas)
+                .border(1.0, theme.rule)
+                .focus_ring(1.5, 1.0, focus_color(theme))
+                .on_edit(move |host: &mut S| &mut eng_v_l(host).core_form_mut().ime_engine_val)
+                .on_submit(move |host: &mut S, _tx| {
+                    eng_sub_l(host).submit_ime_engine_mapping();
+                }),
+        )
+        .child(small_button(
+            "settings-ime-engine-add",
+            tr("settings.spell_dictionary_add"),
+            theme,
+            move |host: &mut S, _tx| {
+                eng_add_l(host).submit_ime_engine_mapping();
+            },
+        ));
+
+    let mut card = col()
+        .key("settings-ime-display-card")
+        .w_full()
+        .min_w(0.0)
+        .gap(10.0)
+        .pt(4.0)
+        .child(
+            row()
+                .w_full()
+                .min_w(0.0)
+                .items_center()
+                .justify_between()
+                .gap(8.0)
+                .child(
+                    text(tr("settings.ime_display_title"))
+                        .font(theme.label_sm)
+                        .color(theme.ink)
+                        .min_w(0.0)
+                        .shrink(),
+                )
+                .child(
+                    text(preview_text)
+                        .key("settings-ime-display-preview")
+                        .font(theme.mono_xs)
+                        .color(theme.accent)
+                        .px(8.0)
+                        .py(3.0)
+                        .radius(5.0)
+                        .fill(theme.sunken)
+                        .shrink_by(0.0),
+                ),
+        )
+        .child(
+            text(tr("settings.ime_display_description"))
+                .font(theme.detail)
+                .color(theme.muted)
+                .wrap_anywhere(),
+        )
+        .child(show_engine_item)
+        .child(presets_row)
+        .child(token_grid)
+        .child(engine_add_row);
+
+    if !ime_cfg.engines.is_empty() {
+        let mut chips = row().w_full().min_w(0.0).flex_wrap().gap(6.0);
+        for (idx, (slug, badge)) in ime_cfg.engines.iter().enumerate() {
+            let rm_l = Rc::clone(&lens);
+            let rm_slug = slug.clone();
+            chips = chips.child(
+                row()
+                    .key(format!("settings-ime-engine-chip-{idx}"))
+                    .items_center()
+                    .gap(5.0)
+                    .pl(8.0)
+                    .pr(4.0)
+                    .py(2.0)
+                    .radius(4.0)
+                    .fill(theme.sunken)
+                    .child(
+                        text(format!("{slug} → {badge}"))
+                            .font(theme.mono_xs)
+                            .color(theme.ink),
+                    )
+                    .child(
+                        crate::ui_kit::button_base(
+                            format!("settings-ime-engine-remove-{idx}"),
+                            tr("definitions.close"),
+                            theme,
+                        )
+                        .size(16.0, 16.0)
+                        .center()
+                        .radius(3.0)
+                        .on_press(move |host: &mut S, _tx: &mut Tx| {
+                            rm_l(host).remove_ime_engine_mapping(&rm_slug);
+                        })
+                        .child(
+                            text("×")
+                                .font(theme.caption)
+                                .color(theme.muted)
+                                .a11y_hidden(),
+                        ),
+                    ),
+            );
+        }
+        card = card.child(chips);
+    }
+
+    card
 }
 
 /// Builds the Files section (Open gesture, Open location, Auto-save, Auto-save delay).

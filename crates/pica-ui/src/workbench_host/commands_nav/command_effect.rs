@@ -290,7 +290,11 @@ pub(crate) fn dispatch_command_effect(
         }
         CommandEffect::OpenProblems if state.is_workspace_session(window_key) => {
             state.with_window_ctx(window_key, |ctx| {
+                ctx.window.sub.clear_popover();
                 ctx.window.sub.problems_drawer_open = true;
+                ctx.window.sub.bottom_dock_tab = crate::workbench_host::BottomDockTab::Problems;
+                let h = crate::workbench_chrome::effective_bottom_dock_height(ctx.window);
+                ctx.window.bottom_dock_height_live.set(h);
                 ctx.window.sub.sync_visibility(ctx.workspace);
             });
             tx.focus_when_shown(crate::problems::PROBLEMS_PAGE_KEY, false);
@@ -319,10 +323,18 @@ pub(crate) fn dispatch_command_effect(
         CommandEffect::OpenReview if state.is_workspace_session(window_key) => {
             // Unified review presentation: whenever ANY pending inline hunk,
             // merge conflict, staged proposal, or CoW branch exists, jump
-            // straight into the live editor's single unified review surface
-            // instead of splitting into a separate Review Center screen.
+            // directly in the live editor AND reveal the spacious Agent Review
+            // tab in the bottom workbench dock (staying on ActiveSurface::Document).
             if crate::workbench_host::inline_review_navigate(state, window_key, true, tx) {
-                // Landed directly inside the live editor at the pending review target.
+                state.with_window_ctx(window_key, |ctx| {
+                    ctx.window.sub.clear_popover();
+                    ctx.window.sub.problems_drawer_open = true;
+                    ctx.window.sub.bottom_dock_tab =
+                        crate::workbench_host::BottomDockTab::AgentReview;
+                    let h = crate::workbench_chrome::effective_bottom_dock_height(ctx.window);
+                    ctx.window.bottom_dock_height_live.set(h);
+                    ctx.window.sub.sync_visibility(ctx.workspace);
+                });
             } else if let Some(first_path) = state
                 .workspace
                 .mcp()
@@ -337,6 +349,15 @@ pub(crate) fn dispatch_command_effect(
                     tx,
                     |_, _, _| {},
                 );
+                state.with_window_ctx(window_key, |ctx| {
+                    ctx.window.sub.clear_popover();
+                    ctx.window.sub.problems_drawer_open = true;
+                    ctx.window.sub.bottom_dock_tab =
+                        crate::workbench_host::BottomDockTab::AgentReview;
+                    let h = crate::workbench_chrome::effective_bottom_dock_height(ctx.window);
+                    ctx.window.bottom_dock_height_live.set(h);
+                    ctx.window.sub.sync_visibility(ctx.workspace);
+                });
             } else {
                 state.toast_info(window_key, crate::i18n::tr("review.empty"), tx);
             }

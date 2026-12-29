@@ -396,7 +396,7 @@ def default_scenarios() -> list[Scenario]:
                 {"t": 4.45, "type": "key", "name": "Escape"},
                 {"t": 5.05, "type": "tap", "key": "status-word-count"},
                 {"t": 5.65, "type": "key", "name": "Escape"},
-                {"t": 6.25, "type": "tap", "key": "projection-menu-trigger"},
+                {"t": 6.25, "type": "tap", "key": "projection-control"},
                 {"t": 6.85, "type": "key", "name": "Escape"},
             ],
             duration_secs=8.25,

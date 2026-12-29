@@ -642,7 +642,7 @@ fn review_prev_next_scrolls_and_centers_offscreen_hunks_and_conflicts_even_when_
                 "expected_revision": rev0,
                 "section_slug": "mid-target",
                 "mode": "replace",
-                "markdown": "## Mid Target\n\nUpdated middle paragraph by Claude.",
+                "markdown": "Updated middle paragraph by Claude.",
                 "cow": true
             }),
             Some("Claude Code"),
@@ -842,6 +842,8 @@ fn open_editorial_review_highlights_only_inserted_words_and_eliminates_duplicate
         .unwrap();
     });
     rt.settle();
+    // Switch explicitly to Editorial Inline mode to verify word-level highlights.
+    rt.click_settle("agent-inline-mode-inline");
 
     // Word/CJK-level inserted ranges must pinpoint ONLY "且零抖动" and "新增尾巴",
     // never highlighting the unchanged prefix "我们支持高精度".
@@ -881,7 +883,8 @@ fn open_editorial_review_highlights_only_inserted_words_and_eliminates_duplicate
         "pure insertions must not mount an empty deleted-text strip"
     );
 
-    // Clean mode must return zero highlight ranges.
+    // Clean mode is the calm default and returns zero inline word-highlight ranges
+    // while keeping the highlighted card frame visible around modified blocks.
     rt.click_settle("agent-inline-mode-clean");
     assert!(
         rt.state
@@ -898,25 +901,7 @@ fn open_editorial_review_highlights_only_inserted_words_and_eliminates_duplicate
             .visible_highlights(doc_id, current_revision, &snaps, flash)
             .is_empty()
     );
-
-    // Split mode must embed the live editable leaf directly inside the right column of
-    // `agent-hunk-split-*` (1:1 comparison, zero 3rd duplicate copy below).
-    rt.click_settle("agent-inline-mode-split");
-    let splits = rt.keys_with_prefix("agent-hunk-split-");
-    assert_eq!(splits.len(), 2);
-    let split_rect = rt.element_rect(&splits[0]);
-    let live_leaf = rt
-        .elements()
-        .into_iter()
-        .find(|e| e.text.as_deref().is_some_and(|t| t.contains("且零抖动")))
-        .expect("live leaf inside split right column");
-    assert!(
-        live_leaf.rect[0] >= split_rect[0] + split_rect[2] * 0.45
-            && live_leaf.rect[1] >= split_rect[1] - 2.0
-            && live_leaf.rect[1] + live_leaf.rect[3] <= split_rect[1] + split_rect[3] + 2.0,
-        "live edited leaf must sit inside Split right column: leaf={:?}, split={split_rect:?}",
-        live_leaf.rect
-    );
+    assert!(!rt.has_key("agent-inline-mode-split"));
 }
 
 #[test]
@@ -1125,10 +1110,11 @@ fn inline_proposal_buttons_work_under_real_pointer_clicks_and_two_section_diff_m
     rt.settle();
     let doc_id = rt.state.active_doc_id(MAIN_WINDOW_KEY).unwrap();
 
-    // 1. Default stacked (`上下对照`) shows separate clean `Before` and `After` sections
-    //    (never interleaving deleted and inserted text in one sentence), and real mouse
-    //    pointer click on Reject (`拒绝整份提案`) must NOT be stolen by editor gap-snap.
+    // 1. Default Clean (`终稿`) shows clean framed final prose with per-card controls;
+    //    switching to Inline (`修订`) shows separate Before and After texts, and real
+    //    mouse pointer click on Reject must NOT be stolen by editor gap-snap.
     stage_proposal(&mut rt, proposed);
+    real_mouse_click(&mut rt, "agent-inline-mode-inline");
     let card_texts: Vec<String> = rt.elements().into_iter().filter_map(|e| e.text).collect();
     assert!(
         card_texts.iter().any(|t| t == original) && card_texts.iter().any(|t| t == proposed),
@@ -1161,18 +1147,18 @@ fn inline_proposal_buttons_work_under_real_pointer_clicks_and_two_section_diff_m
         "rejecting proposal must preserve original document text"
     );
 
-    // 2. Stage again, switch to side-by-side (`左右对照`) via real pointer click,
-    //    verify separate columns, then Accept (`接受整份提案`) via real pointer click!
+    // 2. Stage again, switch back to Clean (`终稿`) via real pointer click,
+    //    verify framed clean prose, then Accept via real pointer click!
     stage_proposal(&mut rt, proposed);
-    real_mouse_click(&mut rt, "agent-inline-mode-split");
+    real_mouse_click(&mut rt, "agent-inline-mode-clean");
     assert_eq!(
         rt.state.app.inline_review.view_mode(),
-        crate::agent_inline_review::InlineDiffViewMode::Split
+        crate::agent_inline_review::InlineDiffViewMode::Clean
     );
-    let split_texts: Vec<String> = rt.elements().into_iter().filter_map(|e| e.text).collect();
+    let clean_texts: Vec<String> = rt.elements().into_iter().filter_map(|e| e.text).collect();
     assert!(
-        split_texts.iter().any(|t| t == original) && split_texts.iter().any(|t| t == proposed),
-        "split diff must render clean separate Before and After columns"
+        clean_texts.iter().any(|t| t == proposed),
+        "clean framed proposal must render proposed prose"
     );
 
     let accept_key = rt
@@ -1356,6 +1342,11 @@ fn multi_block_rendered_visual_diff_math_collapse_toggle_per_block_and_layout_au
 
     // 1. Default rendered mode mounts RaTeX math (`role == "img"`) INSIDE the proposal
     //    card itself and NEVER dumps raw `$$` / `\nabla_\theta` source inside the card.
+    // Switch to Inline diff mode to verify Before & After RaTeX math images,
+    // collapsed unchanged context, and per-card source toggle.
+    rt.click_settle("agent-inline-mode-inline");
+    rt.update(|_, tx| tx.scroll_to_instant("document-scroll", 0.0, 0.0));
+    rt.settle();
     let elems = rt.elements();
     let card_el = elems
         .iter()
@@ -1417,18 +1408,18 @@ fn multi_block_rendered_visual_diff_math_collapse_toggle_per_block_and_layout_au
     rt.click(&unchanged_key);
     rt.settle();
 
-    // 3. Layout audit passes in Stacked & Split at both wide (1280pt) and narrow (640pt).
+    // 3. Layout audit passes in Inline & Clean at both wide (1280pt) and narrow (640pt).
     crate::layout_audit::settle_math_and_layout(&mut rt);
-    crate::layout_audit::audit_runtime(&rt).assert_clean("visual-diff stacked wide");
-    rt.click("agent-inline-mode-split");
+    crate::layout_audit::audit_runtime(&rt).assert_clean("visual-diff inline wide");
+    rt.click("agent-inline-mode-clean");
     crate::layout_audit::settle_math_and_layout(&mut rt);
-    crate::layout_audit::audit_runtime(&rt).assert_clean("visual-diff split wide");
+    crate::layout_audit::audit_runtime(&rt).assert_clean("visual-diff clean wide");
     rt.set_viewport((640.0, 820.0), 1.0);
     crate::layout_audit::settle_math_and_layout(&mut rt);
-    crate::layout_audit::audit_runtime(&rt).assert_clean("visual-diff split narrow");
+    crate::layout_audit::audit_runtime(&rt).assert_clean("visual-diff clean narrow");
     rt.click("agent-inline-mode-inline");
     crate::layout_audit::settle_math_and_layout(&mut rt);
-    crate::layout_audit::audit_runtime(&rt).assert_clean("visual-diff stacked narrow");
+    crate::layout_audit::audit_runtime(&rt).assert_clean("visual-diff inline narrow");
     rt.set_viewport((1280.0, 820.0), 1.0);
     crate::layout_audit::settle_math_and_layout(&mut rt);
 
@@ -1598,7 +1589,8 @@ fn issue_585_unified_review_bar_change_list_focus_only_auto_advance_reading_and_
         .map(|p| p.as_str().to_owned());
     assert_eq!(jumped_back.as_deref(), Some("a.md"));
 
-    // 4. Heavy rewrite Compare toggle (`agent-hunk-compare-toggle-*`) and Clean Preview mode.
+    // 4. Heavy rewrite Compare toggle (`agent-hunk-compare-toggle-*`) in Inline mode and Clean framed mode.
+    rt.click_settle("agent-inline-mode-inline");
     rt.click_settle("agent-inline-next");
     let cmp_key = rt
         .keys_with_prefix("agent-hunk-compare-toggle-")
@@ -1609,8 +1601,8 @@ fn issue_585_unified_review_bar_change_list_focus_only_auto_advance_reading_and_
     audit_runtime(&rt).assert_clean("issue-585-compare-original-expanded");
     rt.click_settle("agent-inline-mode-clean");
     assert!(
-        rt.keys_with_prefix("agent-hunk-actions-").is_empty(),
-        "Clean Preview must hide all review controls on blocks"
+        !rt.keys_with_prefix("agent-hunk-actions-").is_empty(),
+        "Clean framed review keeps per-hunk controls on the active framed block"
     );
     audit_runtime(&rt).assert_clean("issue-585-clean-preview");
     rt.click_settle("agent-inline-mode-inline");
@@ -1772,6 +1764,7 @@ fn a_five_byte_time_edit_keeps_the_table_in_both_review_paths() {
             .unwrap();
         });
         rt.settle();
+        rt.click_settle("agent-inline-mode-inline");
         let inline = mode == "inline-review";
         assert!(
             rt.has_text("06:15 → 06:20") && rt.has_text("12:15"),
@@ -1893,11 +1886,206 @@ fn floating_review_dock_causes_zero_top_shift_and_hold_original_peeks_pre_agent_
     assert!(!rt.state.app.inline_review.is_peeking_original());
     assert!(rt.has_text("Revised clear paragraph"));
 
-    // 3. Unified status-bar Agent button opens the same AgentCenter popover with permissions + files.
+    // 3. Unified status-bar Agent button opens the spacious Bottom Workbench Dock
+    //    on the Agent Review tab with permissions + file review list.
     rt.click_settle(crate::status_chrome::STATUS_AGENT_KEY);
-    assert!(rt.has_key(crate::status_chrome::AGENT_POPOVER_KEY));
+    assert!(rt.has_key("problems-drawer"));
     assert!(rt.has_key("agent-perm-writable"));
     assert!(rt.has_key("agent-perm-readonly"));
     assert!(rt.has_key("agent-review-change-file-0"));
-    audit_runtime(&rt).assert_clean("unified-agent-center-popover");
+    audit_runtime(&rt).assert_clean("unified-agent-center-bottom-dock");
+}
+
+#[test]
+fn multi_block_insertion_splits_into_granular_hunks_and_bottom_dock_resizes_and_switches_tabs() {
+    use crate::layout_audit::audit_runtime;
+    use crate::state::MAIN_WINDOW_KEY;
+    use crate::test_support::TestWorkbench;
+    use crate::workbench_host::handle_cli_command;
+    use serde_json::json;
+
+    let before = "# Intro\n\nExisting paragraph.\n";
+    let mut rt = TestWorkbench::new()
+        .unwatched()
+        .with_file("granular.md", before)
+        .enable_all_plugins()
+        .open_markdown("granular.md")
+        .live()
+        .boot_strict((1280.0, 820.0), true);
+    let root = rt.state.workspace.root().to_path_buf();
+    let insertion = "\nAdded paragraph one.\n\n| Col A | Col B |\n| --- | --- |\n| 1 | 2 |\n\nAdded paragraph two.\n";
+
+    rt.update(|s, tx| {
+        let rev = handle_cli_command(
+            s,
+            MAIN_WINDOW_KEY,
+            Some(&root),
+            "doc_read",
+            json!({"path": "granular.md"}),
+            Some("pica-cli"),
+            None,
+            tx,
+        )
+        .unwrap()["revision"]
+            .as_u64()
+            .unwrap();
+        handle_cli_command(
+            s,
+            MAIN_WINDOW_KEY,
+            Some(&root),
+            "doc_apply_edits",
+            json!({
+                "path": "granular.md",
+                "expected_revision": rev,
+                "edits": [{"range": {"start": before.len(), "end": before.len()}, "replacement": insertion}]
+            }),
+            Some("pica-cli"),
+            Some("inline-review"),
+            tx,
+        )
+        .unwrap();
+    });
+    rt.settle();
+
+    // 1. Multi-block pure insertion split cleanly into 3 independent hunks (para 1, table, para 2).
+    assert_eq!(rt.state.app.inline_review.total_count(), 3);
+    assert!(rt.has_key("agent-inline-revert-current"));
+    assert!(rt.has_key("agent-inline-keep-current"));
+
+    // Accept hunk #1 individually, discard hunk #2 (table) individually, leaving hunk #3 pending.
+    rt.click_settle("agent-inline-keep-current");
+    assert_eq!(rt.state.app.inline_review.total_count(), 2);
+    rt.click_settle("agent-inline-revert-current");
+    assert_eq!(rt.state.app.inline_review.total_count(), 1);
+    let body_now = rt.active_text();
+    assert!(body_now.contains("Added paragraph one."));
+    assert!(!body_now.contains("| Col A | Col B |"));
+    assert!(body_now.contains("Added paragraph two."));
+
+    // 2. Unified 3-tab bottom dock opens, switches tabs, expands/restores, and resizes cleanly.
+    rt.click_settle(crate::status_chrome::STATUS_AGENT_KEY);
+    assert!(rt.has_key("problems-drawer"));
+    let h_default = rt.element_rect("problems-drawer")[3];
+    rt.click_settle("bottom-dock-expand");
+    let h_expanded = rt.element_rect("problems-drawer")[3];
+    assert!(
+        h_expanded > h_default + 40.0,
+        "expand must increase dock height: default={h_default}, expanded={h_expanded}"
+    );
+    rt.click_settle("bottom-dock-expand");
+    let h_restored = rt.element_rect("problems-drawer")[3];
+    assert!((h_restored - h_default).abs() < 2.0);
+
+    // Drag vertical resize handle upward to grow the dock.
+    let handle = rt.element_rect("bottom-dock-resize-handle");
+    let hx = handle[0] + handle[2] * 0.5;
+    let hy = handle[1] + handle[3] * 0.5;
+    rt.pointer_down(hx, hy);
+    rt.pointer_move(hx, hy - 80.0);
+    rt.pointer_up(hx, hy - 80.0);
+    rt.settle();
+    let h_dragged = rt.element_rect("problems-drawer")[3];
+    assert!(
+        h_dragged > h_default + 50.0,
+        "dragging handle up must grow dock: default={h_default}, dragged={h_dragged}"
+    );
+
+    // Switch between all 3 dock tabs cleanly + 1-click status-bar popover switching.
+    rt.click_settle("bottom-dock-tab-problems");
+    assert!(rt.has_key(crate::problems::PROBLEMS_PAGE_KEY));
+    rt.click_settle("bottom-dock-tab-activity");
+    assert!(rt.has_key("activity-empty-state") || rt.has_key("activity-center-entries"));
+    rt.click_settle("projection-control");
+    assert!(rt.has_key("projection-menu"));
+    rt.click_settle("status-word-count");
+    assert!(rt.has_key("stats-popover"));
+    assert!(!rt.has_key("projection-menu"));
+    rt.click_settle("location-bookmarks-btn");
+    assert!(rt.has_key(crate::bookmarks::BOOKMARKS_POPOVER_KEY));
+    assert!(!rt.has_key("stats-popover"));
+    audit_runtime(&rt).assert_clean("unified-3-tab-dock-and-1-click-status-bar");
+}
+
+#[test]
+fn multi_block_section_replace_splits_into_per_block_hunks_and_reverts_losslessly() {
+    use crate::state::MAIN_WINDOW_KEY;
+    use crate::test_support::TestWorkbench;
+    use crate::workbench_host::handle_cli_command;
+
+    let original = concat!(
+        "# MCTS\n\n",
+        "## Example\n\n",
+        "Unvisited actions must be expanded first.\n\n",
+        "## Notes\n\n",
+        "Tail paragraph stays untouched.\n",
+    );
+    let mut rt = TestWorkbench::new()
+        .with_file("mcts.md", original)
+        .open_markdown("mcts.md")
+        .live()
+        .boot_strict((1280.0, 820.0), false);
+    let ws = rt.state.workspace.root().to_path_buf();
+
+    rt.update(|s, tx| {
+        let rev = handle_cli_command(
+            s,
+            MAIN_WINDOW_KEY,
+            Some(ws.as_path()),
+            "doc_read",
+            json!({"path": "mcts.md"}),
+            Some("pica-cli"),
+            None,
+            tx,
+        )
+        .unwrap()["revision"]
+            .as_u64()
+            .unwrap();
+        let replacement = concat!(
+            "Unvisited actions ($N(s,a)=0$) must be expanded first.\n\n",
+            "Worked example comparing action A and action B:\n\n",
+            "| Action | Mean | Visits |\n| --- | --- | --- |\n| A | 0.70 | 90 |\n| B | 0.50 | 10 |\n\n",
+            "Therefore UCT chooses action B on this round.",
+        );
+        handle_cli_command(
+            s,
+            MAIN_WINDOW_KEY,
+            Some(ws.as_path()),
+            "doc_edit_section",
+            json!({
+                "path": "mcts.md",
+                "expected_revision": rev,
+                "section_slug": "example",
+                "mode": "replace",
+                "markdown": replacement,
+            }),
+            Some("pica-cli"),
+            Some("inline-review"),
+            tx,
+        )
+        .unwrap();
+    });
+    rt.settle();
+
+    // 1 modified paragraph + 3 newly added blocks (intro, table, conclusion) = 4 independent hunks!
+    assert_eq!(
+        rt.state.app.inline_review.total_count(),
+        4,
+        "section replace modifying 1 block and inserting 3 blocks must split into 4 granular hunks"
+    );
+    // Navigate to the table hunk (#3) and discard ONLY the table hunk via the review bar!
+    rt.click_settle("agent-inline-next"); // 1/4 (modified para)
+    rt.click_settle("agent-inline-next"); // 2/4 (intro para)
+    rt.click_settle("agent-inline-next"); // 3/4 (table)
+    rt.click_settle("agent-inline-revert-current");
+    let mid = rt.active_text();
+    assert!(mid.contains("Unvisited actions ($N(s,a)=0$)"));
+    assert!(mid.contains("Worked example comparing action A"));
+    assert!(!mid.contains("| Action | Mean | Visits |"));
+    assert!(mid.contains("Therefore UCT chooses action B"));
+    assert_eq!(rt.state.app.inline_review.total_count(), 3);
+
+    // Reverting remaining hunks via Discard All restores exact original bytes losslessly.
+    rt.click_settle("agent-inline-revert-all");
+    assert_eq!(rt.active_text(), original);
+    assert_eq!(rt.state.app.inline_review.total_count(), 0);
 }

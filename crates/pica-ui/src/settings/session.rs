@@ -328,6 +328,7 @@ impl super::panel::SettingsPanel {
             editor.spell_check,
             editor.ime_indicator_mode,
             editor.ime_indicator_position,
+            editor.ime_display,
             files.open_gesture,
             files.open_location,
             files.asset_directory,

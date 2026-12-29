@@ -160,9 +160,10 @@ pub(crate) fn outline_inspector_view(
         .min_w(0.)
         .flex_wrap()
         .px(10.)
-        .pt(10.)
+        .py(8.)
         .gap(3.)
         .items_center()
+        .border_sides([0.0, 0.0, 1.0, 0.0], theme.rule.alpha(0.5))
         .child(make_tab("desk-outline", tr("panels.outline"), Tab::Outline))
         .child(make_tab(
             "inspector-tab-comments",
@@ -189,7 +190,7 @@ pub(crate) fn outline_inspector_view(
             let k_comp = wk.clone();
             let k_rep = wk.clone();
             let hooks = crate::comments_panel::CommentsPanelHooks::<WorkbenchState> {
-                width,
+                width: (width - 6.0 - super::width::SHELL_INSET).max(140.0),
                 on_action: Rc::new(move |s, action, tx| {
                     if s.with_window(&k_act, |w| w.active_document_id()) == Some(active_doc) {
                         crate::workbench_host::dispatch_comment_action(s, &k_act, action, tx);
@@ -284,28 +285,35 @@ pub(crate) fn outline_inspector_view(
     if !is_narrow {
         rail = rail.live_width(&window.outline_width_live);
     }
-    slot.child(
-        rail.children((!is_narrow).then_some(resize_handle)).child(
+    let card = col()
+        .key("outline-inspector-card")
+        .grow(1.0)
+        .min_w(0.0)
+        .h_full()
+        .min_h(0.0)
+        .radius(super::width::FRAME_RADIUS)
+        .clip_rounded(super::width::FRAME_RADIUS)
+        .fill(theme.paper)
+        .border(1.0, theme.rule.alpha(if theme.dark { 0.65 } else { 0.85 }))
+        .child(tab_bar)
+        .child(
             col()
+                .key("inspector-content")
                 .grow(1.0)
                 .min_w(0.0)
-                .h_full()
                 .min_h(0.0)
                 .clip_rounded(0.0)
-                .child(tab_bar)
                 .child(
-                    col()
-                        .key("inspector-content")
-                        .grow(1.0)
-                        .min_w(0.0)
-                        .min_h(0.0)
-                        .clip_rounded(0.0)
-                        .child(
-                            body.transition(rune::Transition::none())
-                                .mount_whole()
-                                .motion_intent(rune::MotionIntent::CUT),
-                        ),
+                    body.transition(rune::Transition::none())
+                        .mount_whole()
+                        .motion_intent(rune::MotionIntent::CUT),
                 ),
-        ),
+        );
+
+    slot.child(
+        rail.pr(super::width::SHELL_INSET)
+            .pb(super::width::BOTTOM_INSET)
+            .children((!is_narrow).then_some(resize_handle))
+            .child(card),
     )
 }

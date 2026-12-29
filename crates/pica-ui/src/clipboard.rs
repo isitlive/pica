@@ -13,25 +13,17 @@ use rune::{ClipboardContent, Tx};
 /// without losing callouts, footnotes, frontmatter, HTML, or `:::fold` blocks.
 const PICA_CLIPBOARD_HTML_MARKER: &str = "<!--pica-markdown-->";
 
-/// Copies the active selection(s) as exact Markdown (`text/plain`) plus rendered
-/// HTML (`text/html`, via `pica-markdown::render_html`) for Markdown documents.
+/// Copies the active selection(s) as exact raw Markdown source (`text/plain`)
+/// so pasting into any external app (chat, terminal, notes, browser, AI CLI)
+/// always preserves exact Markdown syntax verbatim.
 pub(crate) fn copy_selection(
     document: &DocumentSession,
     pane: &PaneState,
-    is_markdown: bool,
+    _is_markdown: bool,
     tx: &mut Tx,
 ) -> Option<String> {
     let plain = selected_plain_text(document, pane)?;
-    if is_markdown {
-        let html = render_selection_html(document, &plain);
-        let mut content = ClipboardContent::new(plain.clone());
-        if !html.is_empty() {
-            content = content.with_html(format!("{PICA_CLIPBOARD_HTML_MARKER}{html}"));
-        }
-        tx.copy_rich(content);
-    } else {
-        tx.copy(plain.clone());
-    }
+    tx.copy(plain.clone());
     Some(plain)
 }
 
@@ -52,7 +44,8 @@ pub(crate) fn selected_plain_text(document: &DocumentSession, pane: &PaneState) 
 }
 
 /// Renders Markdown selection text to semantic HTML through `pica-markdown`
-/// (the single parser across the entire product).
+/// (retained for HTML-paste round-trip tests).
+#[cfg(test)]
 #[must_use]
 pub(crate) fn render_selection_html(document: &DocumentSession, markdown: &str) -> String {
     let parsed = pica_markdown::SyntaxTree::parse(markdown, document.syntax().dialect());

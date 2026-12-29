@@ -14,9 +14,11 @@ mod virtualized;
 #[allow(unused_imports)]
 pub(crate) use self::canvas::{document_view, document_view_for_studio_preview};
 #[allow(unused_imports)]
-pub(crate) use self::chrome::projection_control;
-#[allow(unused_imports)]
 pub(super) use self::chrome::{available_frontmatter, build_frontmatter_card};
+#[allow(unused_imports)]
+pub(crate) use self::chrome::{
+    mount_projection_menu_overlay, projection_control, projection_trigger_for_status_bar,
+};
 #[allow(unused_imports)]
 pub(super) use self::doc_meta_reuse::try_reuse_doc_meta;
 #[allow(unused_imports)]
