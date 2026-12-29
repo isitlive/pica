@@ -4,7 +4,7 @@ Concise working instructions for AI coding assistants in this repository.
 
 ## Overview
 
-Pica (`v1.4.4`) is a local-first native Markdown knowledge workbench written in Rust on **Rune** (`f2825b95`, `default-features = false`, zero GPUI, zero MPL-2.0, zero `[patch.crates-io]`). Workspace has **19 crates** in a strict one-way DAG and **4 official bundled plugins** (`backup_sync` default-on; `github`, `site_publishing`, `feishu` opt-in; local third-party `plugin.toml` installation built in).
+Pica (`v1.5.0`) is a local-first native Markdown knowledge workbench written in Rust on **Rune** (`f2825b95`, `default-features = false`, zero GPUI, zero MPL-2.0, zero `[patch.crates-io]`). Workspace has **19 crates** in a strict one-way DAG and **4 official bundled plugins** (`backup_sync` default-on; `github`, `site_publishing`, `feishu` opt-in; local third-party `plugin.toml` installation built in).
 
 - **Buffer-First core**: `pica-buffer` (CoW `Rope`) → `pica-markdown` (single lossless incremental Green/Red CST, CommonMark 652/652) → `pica-editor` (`DocumentSession` / `PaneState`) → `pica-workspace` (`DocumentRegistry`, `.pica-assets`, `.pica-comments`, `.pica-glossary`, search) → `pica-workbench` (UI-free app state, actions, tasks, `write_gate`, `locales/ui.yml`).
 - **Desktop UI**: `pica-ui` + `apps/pica-desktop` (sole Rune hosts; direct block rendering + `El::virtual_rows` + async math/mermaid/media/highlights islands; 5-tier layered motion system; unified status-bar `Agent` & `Activity & Notices` popovers; bottom-centered floating selection & review docks; opt-in `--features tooling` enables headless `--snap` / `--script` / `--tree` / `--strip` / `RUNE_MOTION_GATE` with zero release-binary bloat).

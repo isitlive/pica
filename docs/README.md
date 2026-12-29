@@ -1,6 +1,6 @@
 # Pica 技术文档索引
 
-本目录只保留与当前 `main`（`v1.4.4`，**19 个 Workspace Crate**，**4 个官方内置插件**）严格一致的活文档。过期快照与早期重复文档已按奥卡姆剃刀原则清理，历史记录保留在 git 中（旧 GPUI 版本归档于分支 `archive/main-gpui` / 标签 `archive-gpui-main`）。
+本目录只保留与当前 `main`（`v1.5.0`，**19 个 Workspace Crate**，**4 个官方内置插件**）严格一致的活文档。过期快照与早期重复文档已按奥卡姆剃刀原则清理，历史记录保留在 git 中（旧 GPUI 版本归档于分支 `archive/main-gpui` / 标签 `archive-gpui-main`）。
 
 文档中「必须 / 不得」表示强架构约束，「可以」表示允许替换的实现方式。
 
