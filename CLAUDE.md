@@ -4,7 +4,7 @@ Concise working instructions for AI coding assistants in this repository.
 
 ## Overview
 
-Pica (`v1.4.3`) is a local-first native Markdown knowledge workbench written in Rust on **Rune** (`f2825b95`, `default-features = false`, zero GPUI, zero MPL-2.0, zero `[patch.crates-io]`). Workspace has **19 crates** in a strict one-way DAG and **5 official bundled plugins** (`backup_sync` default-on; `github`, `site_publishing`, `feishu`, `ai_prompts` opt-in; Layer 0 packs were removed).
+Pica (`v1.4.4`) is a local-first native Markdown knowledge workbench written in Rust on **Rune** (`f2825b95`, `default-features = false`, zero GPUI, zero MPL-2.0, zero `[patch.crates-io]`). Workspace has **19 crates** in a strict one-way DAG and **5 official bundled plugins** (`backup_sync` default-on; `github`, `site_publishing`, `feishu`, `ai_prompts` opt-in; Layer 0 packs were removed).
 
 - **Buffer-First core**: `pica-buffer` (CoW `Rope`) → `pica-markdown` (single lossless incremental Green/Red CST, CommonMark 652/652) → `pica-editor` (`DocumentSession` / `PaneState`) → `pica-workspace` (`DocumentRegistry`, `.pica-assets`, `.pica-comments`, `.pica-glossary`, search) → `pica-workbench` (UI-free app state, actions, tasks, `write_gate`, `locales/ui.yml`).
 - **Desktop UI**: `pica-ui` + `apps/pica-desktop` (sole Rune hosts; direct block rendering + `El::virtual_rows` + async math/mermaid/media/highlights islands; 5-tier layered motion system; unified status-bar `Agent` & `Activity & Notices` popovers; bottom-centered floating selection & review docks; opt-in `--features tooling` enables headless `--snap` / `--script` / `--tree` / `--strip` / `RUNE_MOTION_GATE` with zero release-binary bloat).
@@ -16,7 +16,7 @@ Pica (`v1.4.3`) is a local-first native Markdown knowledge workbench written in 
 Read only what you need — do not recreate archived/duplicate design docs:
 
 - `docs/maintenance-and-ui-check.zh-CN.md` — **Primary playbook for maintenance, UI snapshots & 120Hz motion audits** (5-tier motion contract, isolated `--features tooling` `--snap`/`--script`/`--tree`/`--strip`, `pica-visual-check.py`, `pica-motion-check.py`, 6-point visual checklist, real-input regression rule, OS manual boundaries).
-- `docs/user-intent-ux.zh-CN.md` — First-principles UX spec (3 interaction invariants, 5 core human intent flows, live `v1.4.3` mindmap & audit table).
+- `docs/user-intent-ux.zh-CN.md` — First-principles UX spec (3 interaction invariants, 5 core human intent flows, live `v1.4.4` mindmap & audit table).
 - `docs/architecture.zh-CN.md` — 19-crate architecture, core invariants (`C-1`–`C-10`), 5-tier motion, 5 official plugins, security contracts, and "where to change what" table.
 - `docs/mcp-server.zh-CN.md` — CLI-first IPC, `inline-review` vs `review-required` approval protocol, unified Agent Center & bottom floating review dock, multimodal reads, command map.
 - `docs/feature-status.zh-CN.md` — User-facing capability ledger (update on user-visible changes).

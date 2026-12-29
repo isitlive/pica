@@ -1,6 +1,6 @@
 # Pica 技术文档索引
 
-本目录只保留与当前 `main`（`v1.4.3`，**19 个 Workspace Crate**，**5 个官方内置插件**）严格一致的活文档。过期快照与早期重复文档已按奥卡姆剃刀原则清理，历史记录保留在 git 中（旧 GPUI 版本归档于分支 `archive/main-gpui` / 标签 `archive-gpui-main`）。
+本目录只保留与当前 `main`（`v1.4.4`，**19 个 Workspace Crate**，**5 个官方内置插件**）严格一致的活文档。过期快照与早期重复文档已按奥卡姆剃刀原则清理，历史记录保留在 git 中（旧 GPUI 版本归档于分支 `archive/main-gpui` / 标签 `archive-gpui-main`）。
 
 文档中「必须 / 不得」表示强架构约束，「可以」表示允许替换的实现方式。
 
@@ -25,4 +25,4 @@
 6. [桌面发布、打包与更新检查](desktop-release.zh-CN.md) — 三平台安装包布局、Homebrew Cask 与一键脚本、校验和与安全更新检查（随 Linux/Windows 安装包附带）。
 7. [用户意图与第一性原理决策规范](user-intent-ux.zh-CN.md) — 双向第一性原理决策框架（自上而下用户意图与认知瓶颈 × 自下而上底层四连拷问）、三项交互铁律、Wave 0–11 完整演进、五大意图流思维导图与叶子节点体检表。
 
-相关入口：[最新发布说明 v1.4.3](releases/v1.4.3.md) · [协作与开发指南](../CONTRIBUTING.md) · [Agent CLI Skill](../skills/pica/SKILL.md)。
+相关入口：[最新发布说明 v1.4.4](releases/v1.4.4.md) · [协作与开发指南](../CONTRIBUTING.md) · [Agent CLI Skill](../skills/pica/SKILL.md)。

@@ -8,7 +8,7 @@
   <p><em>A local-first Markdown knowledge workbench with native GPU rendering,<br>lossless incremental CST, layered motion, and reviewable AI-agent edits — zero Electron or WebView.</em></p>
 
   <p>
-    <a href="https://github.com/isitlive/pica/releases"><img src="https://img.shields.io/badge/version-1.4.3-6f42c1" alt="Version 1.4.3"></a>
+    <a href="https://github.com/isitlive/pica/releases"><img src="https://img.shields.io/badge/version-1.4.4-6f42c1" alt="Version 1.4.4"></a>
     <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-blue" alt="Apache-2.0 license"></a>
     <a href="crates/pica-markdown/tests/spec_html.rs"><img src="https://img.shields.io/badge/CommonMark-652%2F652-success" alt="CommonMark 652/652"></a>
     <a href="Cargo.toml"><img src="https://img.shields.io/badge/unsafe__code-forbid-success" alt="unsafe code forbidden"></a>
@@ -52,7 +52,7 @@ Pica 直接打开任意本地目录或单文件，不把笔记导入私有数据
 
 Pica 不要求 Agent 模拟鼠标键盘，而是把整套无损 CST 引擎直接暴露为 `pica` CLI 控制面（34 条语义命令）：桌面运行时走本地 IPC 直连实时内存（含未保存内容与选区），离线时自动回退到同一 CST 引擎的无头磁盘模式。任何终端 Agent 执行 `pica skill` 即可读取绑定当前版本的完整 `SKILL.md`。
 
-- **版本绑定与结构化读取**：`pica skill --expect-version 1.4.3 --json` 强校验版本一致；大纲、自校验 `block_ref`（`#3~k7f2`）、多模态按原序读取、结构化检索与反向链接均输出机器可读 JSON。
+- **版本绑定与结构化读取**：`pica skill --expect-version 1.4.4 --json` 强校验版本一致；大纲、自校验 `block_ref`（`#3~k7f2`）、多模态按原序读取、结构化检索与反向链接均输出机器可读 JSON。
 - **乐观锁与写时校验门禁**：写入携带真实 `revision` 或 `block_ref`，支持 `--dry-run` 预演、`pica verify` 全链路门禁与 `pica doc apply --format-touched --verify` 写时拦截错误。
 - **统一 Agent 中心与底部悬浮审阅胶囊**：状态栏单一 `Agent` 入口管理「可写 · 审阅 / 🔒 只读锁定」与待审清单；默认 `inline-review` 模式下改动留在实时内存、接受前绝不写盘，文档底部居中浮现审阅胶囊（零顶部位移、与选区栏自动避让），支持「按住看原文」、`修订 | 对照 | 终稿` 切换与 `Alt+↑/↓/↵/⌫` 键盘流；多 Agent 并发支持 Copy-on-Write 自动三方合并。
 - **可视化 Co-Pilot 与零侵入协作**：`pica ui targets / spotlight / act` 在安全锁与 `Esc` 保护下引导界面；支持 `pica comment` 零侵入批注与纯 Markdown Artifact 版本发布。
@@ -61,7 +61,7 @@ Pica 不要求 Agent 模拟鼠标键盘，而是把整套无损 CST 引擎直接
 WS=/path/to/notes
 
 # 1) 校验已安装 CLI 与缓存 Skill 版本一致（不一致立即非零退出）
-pica skill --expect-version 1.4.3 --json
+pica skill --expect-version 1.4.4 --json
 
 # 2) 确认目标工作区与桌面实时上下文
 pica status --workspace "$WS" --json
@@ -156,7 +156,7 @@ Pica 的 **19 个 Workspace Crate** 保持严格单向依赖，全部强制 `uns
 
 | 我想了解… | 文档 |
 | --- | --- |
-| 真实能力范围与当前边界 | [能力状态清单](docs/feature-status.zh-CN.md) · [v1.4.3 发布说明](docs/releases/v1.4.3.md) |
+| 真实能力范围与当前边界 | [能力状态清单](docs/feature-status.zh-CN.md) · [v1.4.4 发布说明](docs/releases/v1.4.4.md) |
 | 19-Crate 架构与核心不变量 | [技术文档索引](docs/README.md) · [系统架构与核心契约](docs/architecture.zh-CN.md) |
 | 维护流程、UI 真图与 120Hz 动效自查 | [维护与 UI 自查指南](docs/maintenance-and-ui-check.zh-CN.md) · [用户意图与交互规范](docs/user-intent-ux.zh-CN.md) |
 | 随包离线导出运行时 | [随包导出运行时](docs/export-runtime.zh-CN.md) |
