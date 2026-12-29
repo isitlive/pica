@@ -630,6 +630,7 @@ pub fn view<S: 'static>(
         .child(find_row)
         .children(replace_row);
     crate::theme::frosted_surface(card, theme, 10.0)
+        .transition(crate::ui_kit::floating_bar_transition(-8.0))
 }
 
 // A click may originate in the editor with the panel still open. In that

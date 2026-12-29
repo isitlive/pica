@@ -330,6 +330,8 @@ pub(crate) fn mount_image_props_popover(
         col()
             .key("image-props-backdrop")
             .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+            .transition(rune::Transition::none())
+            .motion_intent(rune::MotionIntent::CUT)
             .on_press(move |s: &mut WorkbenchState, tx: &mut Tx| {
                 s.with_window_mut(&wk_dismiss, |w| {
                     w.sub.clear_popover();
@@ -339,6 +341,10 @@ pub(crate) fn mount_image_props_popover(
     );
     overlays.push(
         frosted_surface(body, theme, 10.0)
+            .transition(crate::ui_kit::anchored_popover_transition(
+                rune::Side::Bottom,
+                rune::Align::Center,
+            ))
             .anchored_fit(
                 &pop.anchor_key,
                 rune::Side::Bottom,

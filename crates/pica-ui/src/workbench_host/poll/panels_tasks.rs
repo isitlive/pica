@@ -229,7 +229,7 @@ pub(super) fn sync_all_tracked_tasks(window: &mut crate::state::WindowState) {
             TaskKind::Check,
             TaskScope::Workspace,
             TaskActor::Core,
-            window.sub.problems.is_scanning(),
+            window.sub.problems.is_long_running_scan(),
             "status.workspace_problems",
             TaskProgress::Indeterminate,
         ),

@@ -118,7 +118,7 @@ pub(super) fn titlebar(
                 });
             let mut host = row()
                 .key("titlebar-tabs-host")
-                .motion(rune::Spring::NONE)
+                .frame_motion(rune::Anim::INSTANT)
                 .min_w(0.0)
                 .shrink();
             host = if show_writing_tools
@@ -131,7 +131,7 @@ pub(super) fn titlebar(
             };
             let mut strip = row()
                 .key("titlebar-tabs-strip")
-                .motion(rune::Spring::NONE)
+                .frame_motion(rune::Anim::INSTANT)
                 .grow(1.0)
                 .shrink()
                 .min_w(0.0)
@@ -200,7 +200,6 @@ pub(super) fn titlebar(
             let show_inspectors = !(prefs || tool || window.is_search_open());
             let mut tools = row()
                 .key("titlebar-window-tools")
-                .motion(rune::Spring::NONE)
                 .shrink_by(0.0)
                 .gap(4.0)
                 .items_center()
@@ -233,7 +232,6 @@ pub(super) fn titlebar(
             tools
         })
         .build(&kit)
-        .motion(rune::Spring::NONE)
 }
 pub(super) fn single_tab(window_view: &WindowView<'_>) -> bool {
     let window = window_view.window;

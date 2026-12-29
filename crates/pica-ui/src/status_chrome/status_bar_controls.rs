@@ -53,6 +53,7 @@ pub(super) fn feishu_badge_button<S: 'static>(
             .build(kit)
             .cursor(rune::Cursor::Pointer)
             .key(STATUS_FEISHU_KEY)
+            .frame_motion(rune::Anim::INSTANT)
     } else {
         let badge = Badge::new(label.clone())
             .variant(variant)
@@ -65,6 +66,7 @@ pub(super) fn feishu_badge_button<S: 'static>(
             .build(kit)
             .cursor(rune::Cursor::Pointer)
             .key(STATUS_FEISHU_KEY)
+            .frame_motion(rune::Anim::INSTANT)
     }
 }
 
@@ -83,13 +85,16 @@ pub(super) fn append_target_controls<S: 'static>(
             word_count,
         } => {
             if let Some(wc) = word_count {
-                bar = bar.child(crate::usage_stats::status_word_count_chip(
-                    STATUS_WORD_COUNT_KEY,
-                    wc,
-                    compact,
-                    theme,
-                    move |s: &mut S, tx| on_action(s, StatusAction::OpenStatistics, tx),
-                ));
+                bar = bar.child(
+                    crate::usage_stats::status_word_count_chip(
+                        STATUS_WORD_COUNT_KEY,
+                        wc,
+                        compact,
+                        theme,
+                        move |s: &mut S, tx| on_action(s, StatusAction::OpenStatistics, tx),
+                    )
+                    .frame_motion(rune::Anim::INSTANT),
+                );
             }
             if !show_position {
                 return bar;
@@ -101,7 +106,8 @@ pub(super) fn append_target_controls<S: 'static>(
                     .key(STATUS_POSITION_KEY)
                     .font(theme.caption.features(crate::theme::TNUM))
                     .color(theme.muted)
-                    .shrink_by(0.0),
+                    .shrink_by(0.0)
+                    .frame_motion(rune::Anim::INSTANT),
             );
         }
         ActiveTargetStatus::Pdf(pdf) => {
@@ -117,7 +123,8 @@ pub(super) fn append_target_controls<S: 'static>(
                         })
                         .build(kit)
                         .cursor(rune::Cursor::Pointer)
-                        .key(STATUS_PDF_KEY),
+                        .key(STATUS_PDF_KEY)
+                        .frame_motion(rune::Anim::INSTANT),
                 )
                 .child(
                     small_ghost_button(pdf.zoom_label())
@@ -127,7 +134,8 @@ pub(super) fn append_target_controls<S: 'static>(
                         })
                         .build(kit)
                         .cursor(rune::Cursor::Pointer)
-                        .key(STATUS_PDF_ZOOM_KEY),
+                        .key(STATUS_PDF_ZOOM_KEY)
+                        .frame_motion(rune::Anim::INSTANT),
                 );
         }
         ActiveTargetStatus::Media(kind) => {
@@ -140,7 +148,8 @@ pub(super) fn append_target_controls<S: 'static>(
                 Badge::new(label)
                     .variant(BadgeVariant::Subtle)
                     .build(kit)
-                    .key(STATUS_MEDIA_KEY),
+                    .key(STATUS_MEDIA_KEY)
+                    .frame_motion(rune::Anim::INSTANT),
             );
         }
     }
@@ -174,6 +183,7 @@ pub(super) fn status_badge_button<S: 'static>(
                 .build(kit)
                 .cursor(rune::Cursor::Pointer)
                 .key(key)
+                .frame_motion(rune::Anim::INSTANT)
         } else {
             small_ghost_button(short)
                 .icon(glyph)
@@ -182,6 +192,7 @@ pub(super) fn status_badge_button<S: 'static>(
                 .build(kit)
                 .cursor(rune::Cursor::Pointer)
                 .key(key)
+                .frame_motion(rune::Anim::INSTANT)
         };
     }
     let capped = format_badge_count(count);
@@ -202,7 +213,10 @@ pub(super) fn status_badge_button<S: 'static>(
                 .child(badge)
         })
     };
-    btn.build(kit).cursor(rune::Cursor::Pointer).key(key)
+    btn.build(kit)
+        .cursor(rune::Cursor::Pointer)
+        .key(key)
+        .frame_motion(rune::Anim::INSTANT)
 }
 
 /// Single unified status-bar entry for Agent write permission and pending reviews.
@@ -259,7 +273,8 @@ pub(super) fn agent_status_button<S: 'static>(
             })
             .build(kit)
             .cursor(rune::Cursor::Pointer)
-            .key(STATUS_AGENT_KEY);
+            .key(STATUS_AGENT_KEY)
+            .frame_motion(rune::Anim::INSTANT);
     }
 
     if locked {
@@ -278,7 +293,8 @@ pub(super) fn agent_status_button<S: 'static>(
                 })
                 .build(kit)
                 .cursor(rune::Cursor::Pointer)
-                .key(STATUS_AGENT_KEY);
+                .key(STATUS_AGENT_KEY)
+                .frame_motion(rune::Anim::INSTANT);
         }
         let badge = Badge::new(badge_text)
             .variant(BadgeVariant::Warning)
@@ -293,7 +309,8 @@ pub(super) fn agent_status_button<S: 'static>(
             })
             .build(kit)
             .cursor(rune::Cursor::Pointer)
-            .key(STATUS_AGENT_KEY);
+            .key(STATUS_AGENT_KEY)
+            .frame_motion(rune::Anim::INSTANT);
     }
 
     let label = tr("status.agent_ro_unlocked_short");
@@ -307,6 +324,7 @@ pub(super) fn agent_status_button<S: 'static>(
             .build(kit)
             .cursor(rune::Cursor::Pointer)
             .key(STATUS_AGENT_KEY)
+            .frame_motion(rune::Anim::INSTANT)
     } else {
         small_ghost_button(label)
             .expanded(open)
@@ -318,5 +336,6 @@ pub(super) fn agent_status_button<S: 'static>(
             .build(kit)
             .cursor(rune::Cursor::Pointer)
             .key(STATUS_AGENT_KEY)
+            .frame_motion(rune::Anim::INSTANT)
     }
 }

@@ -486,7 +486,9 @@ pub(super) fn mount_agent_center_popover(
                 crate::window::shortcuts::restore_surface_focus(w, tx);
             });
         })
-        .anchored_backdrop(anchor_key),
+        .anchored_backdrop(anchor_key)
+        .transition(rune::Transition::none())
+        .motion_intent(rune::MotionIntent::CUT),
     );
     overlays.push(crate::view::build_agent_center_popover(
         state, window_key, anchor_key, align, theme,

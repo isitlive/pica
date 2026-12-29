@@ -491,6 +491,7 @@ pub(crate) fn glossary_browser_overlay_view<S: 'static>(
     let panel = frosted_surface(card.child(scroll_list), theme, 10.0)
         .w_full()
         .max_w(620.0)
+        .transition(crate::ui_kit::overlay_transition(0.97))
         .on_press(|_: &mut S| {});
 
     let k_mutate = Rc::clone(&actions.mutate);
@@ -507,6 +508,7 @@ pub(crate) fn glossary_browser_overlay_view<S: 'static>(
         .px(24.0)
         .py(24.0)
         .fill(Color::BLACK.alpha(if theme.dark { 0.45 } else { 0.25 }))
+        .transition(crate::ui_kit::scrim_transition())
         .modal(true, |_: &mut S| {})
         .on_key_preview(
             move |s: &mut S, ev: &rune::KeyEvent, tx: &mut Tx| match ev.key {

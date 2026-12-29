@@ -90,7 +90,15 @@ pub(crate) fn view_with_plugin_cards<S: 'static>(
     let visible_section = panel.effective_section();
     let typography_wide = visible_section == Some(SettingsSection::Typography) && !compact;
 
-    let card = |content: El| col().w_full().min_w(0.0).child(content);
+    let card = |content: El| {
+        col()
+            .w_full()
+            .min_w(0.0)
+            .transition(rune::Transition::none())
+            .mount_whole()
+            .motion_intent(rune::MotionIntent::CUT)
+            .child(content)
+    };
 
     let mut body = col()
         .key(SETTINGS_BODY_KEY)
@@ -196,7 +204,7 @@ pub(crate) fn view_with_plugin_cards<S: 'static>(
         }
         Some(SettingsSection::Backup) => {
             if let Some(backup) = backup_card {
-                body = body.child(backup);
+                body = body.child(card(backup).key("settings-card-backup"));
             }
         }
         Some(SettingsSection::AiPrompts) => {
@@ -221,8 +229,12 @@ pub(crate) fn view_with_plugin_cards<S: 'static>(
         }
         Some(SettingsSection::Plugins) => {
             body = body.child(
-                crate::settings_sections::plugins_section(panel, theme, Rc::clone(&lens))
-                    .key("settings-card-plugins"),
+                card(crate::settings_sections::plugins_section(
+                    panel,
+                    theme,
+                    Rc::clone(&lens),
+                ))
+                .key("settings-card-plugins"),
             );
         }
         Some(SettingsSection::About) => {
@@ -312,11 +324,17 @@ pub(crate) fn view_with_plugin_cards<S: 'static>(
             short,
             Rc::clone(&lens),
         )
+        .transition(rune::Transition::none())
+        .mount_whole()
+        .motion_intent(rune::MotionIntent::CUT)
     } else {
         rune_kit::scroll_bar(&kit, "settings-scroll-area", SETTINGS_BODY_KEY, body)
             .grow(1.0)
             .min_w(0.0)
             .min_h(0.0)
+            .transition(rune::Transition::none())
+            .mount_whole()
+            .motion_intent(rune::MotionIntent::CUT)
     };
     let mut footer = col().w_full().pt(12.0).gap(8.0);
     if let Some(note) = panel.preview_note() {

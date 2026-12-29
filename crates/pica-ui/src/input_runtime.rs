@@ -60,9 +60,12 @@ fn open_second_window(rt: &mut TestRuntime, relative: &str) -> String {
         window.frame(FRAME_DT);
         if window.find(&row_key).is_none() {
             window.click("activity-files");
-            window.frame(FRAME_DT);
+            window.frame(0.5);
+            window.frame(0.5);
         }
         window.click(&row_key);
+        window.frame(0.5);
+        window.frame(0.5);
     })
     .expect("secondary window stays open");
     key

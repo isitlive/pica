@@ -16,7 +16,7 @@ mod toasts;
 
 use std::path::PathBuf;
 
-use rune::{El, Icon, Spring, SpringPair, Transition, Tx, el, icon, row, text};
+use rune::{El, Icon, Tx, el, icon, row, text};
 use rune_kit::{
     Button, ButtonVariant, ControlSize, IconButton, IconButtonVariant, ToastRegion, glyphs,
 };
@@ -30,11 +30,12 @@ pub(crate) use notifications::NotificationCenterHost;
 #[allow(unused_imports)]
 pub(crate) use status_bar::{
     ActiveTargetStatus, FeishuSyncBadge, PdfStatusInfo, PdfZoomDisplay, StatusAction,
-    StatusBarProps, format_badge_count, is_compact_status_bar, status_bar_view,
+    StatusBarProps, format_badge_count, is_compact_status_bar, mount_activity_center_popover,
+    status_bar_view,
 };
 #[allow(unused_imports)]
 pub(crate) use task_center::{
-    TaskCenterHost, TaskEntry, TaskProgress, TaskRegistry, task_actor_label,
+    TaskCenterHost, TaskEntry, TaskProgress, TaskRegistry, task_activity_summary, task_actor_label,
 };
 #[allow(unused_imports)]
 pub(crate) use task_center_view::activity_center_popover_view;
@@ -463,12 +464,6 @@ pub(super) fn small_icon_button(glyph: &'static Icon, label: String) -> IconButt
         .control_size(ControlSize::Small)
         .label(label.clone())
         .help(label)
-}
-
-pub(crate) fn popover_transition() -> Transition {
-    Transition::scale(0.97)
-        .combined(Transition::opacity())
-        .springs(SpringPair::new(Spring::SNAPPY, Spring::SMOOTH))
 }
 
 #[cfg(test)]

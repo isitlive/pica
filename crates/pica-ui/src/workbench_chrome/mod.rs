@@ -259,13 +259,11 @@ fn activity_btn(
         .items_center()
         .child(
             el().w(2.0)
-                .h(if active { 14.0 } else { 0.0 })
+                .h(14.0)
                 .radius(1.0)
-                .fill(if active {
-                    theme.accent
-                } else {
-                    Color::TRANSPARENT
-                }),
+                .fill(theme.accent)
+                .opacity(if active { 1.0 } else { 0.0 })
+                .opacity_motion(rune::Spring::SNAPPY),
         )
         .child(row().grow(1.0).center().child(btn))
         .child(el().w(2.0))
@@ -468,164 +466,171 @@ pub(crate) fn status_bar_section(
 
     let wk = WinKey::new(window_key);
     let perf_pill = crate::perf_monitor::perf_hud_pill(&state.app.perf_monitor, theme);
-    let popovers_open = allow_activity_popover
-        || allow_agent_popover
-        || allow_stats_popover
-        || !window.sub.tasks.active().is_empty();
-    let rich_bar = if !popovers_open && perf_pill.is_none() {
-        let status_sig = {
-            use std::hash::{Hash as _, Hasher as _};
-            let mut h = std::collections::hash_map::DefaultHasher::new();
-            window_key.hash(&mut h);
-            state.app.locale.epoch().hash(&mut h);
-            theme.cache_signature().hash(&mut h);
-            props.viewport_width.to_bits().hash(&mut h);
-            props.document_save.hash(&mut h);
-            props.saved_elapsed.hash(&mut h);
-            props.compact_writing.hash(&mut h);
-            props
-                .plugins
-                .enabled(pica_workbench::plugins::ids::FEISHU)
-                .hash(&mut h);
-            props.problem_count.hash(&mut h);
-            props.review_pending_count.hash(&mut h);
-            props.agent_read_only.hash(&mut h);
-            props.activity_open.hash(&mut h);
-            props.agent_open.hash(&mut h);
-            props.input_modality.hash(&mut h);
-            std::mem::discriminant(&props.feishu_status).hash(&mut h);
-            if let Some(fs) = props.feishu_status {
-                std::mem::discriminant(&fs).hash(&mut h);
+    let status_sig = {
+        use std::hash::{Hash as _, Hasher as _};
+        let mut h = std::collections::hash_map::DefaultHasher::new();
+        window_key.hash(&mut h);
+        state.app.locale.epoch().hash(&mut h);
+        theme.cache_signature().hash(&mut h);
+        props.viewport_width.to_bits().hash(&mut h);
+        props.document_save.hash(&mut h);
+        props.saved_elapsed.hash(&mut h);
+        props.compact_writing.hash(&mut h);
+        props
+            .plugins
+            .enabled(pica_workbench::plugins::ids::FEISHU)
+            .hash(&mut h);
+        props.problem_count.hash(&mut h);
+        props.review_pending_count.hash(&mut h);
+        props.agent_read_only.hash(&mut h);
+        props.activity_open.hash(&mut h);
+        props.agent_open.hash(&mut h);
+        props.input_modality.hash(&mut h);
+        std::mem::discriminant(&props.feishu_status).hash(&mut h);
+        if let Some(fs) = props.feishu_status {
+            std::mem::discriminant(&fs).hash(&mut h);
+        }
+        match props.target {
+            None => 0u8.hash(&mut h),
+            Some(ActiveTargetStatus::Editor {
+                position,
+                word_count,
+            }) => {
+                1u8.hash(&mut h);
+                position.line.hash(&mut h);
+                position.column.hash(&mut h);
+                word_count
+                    .map(|w| {
+                        (
+                            w.total.words,
+                            w.total.chars_no_ws,
+                            w.total.lines,
+                            w.total.reading_seconds,
+                            w.selected_words,
+                        )
+                    })
+                    .hash(&mut h);
             }
-            match props.target {
-                None => 0u8.hash(&mut h),
-                Some(ActiveTargetStatus::Editor {
-                    position,
-                    word_count,
-                }) => {
-                    1u8.hash(&mut h);
-                    position.line.hash(&mut h);
-                    position.column.hash(&mut h);
-                    word_count
-                        .map(|w| {
-                            (
-                                w.total.words,
-                                w.total.chars_no_ws,
-                                w.total.lines,
-                                w.total.reading_seconds,
-                                w.selected_words,
-                            )
-                        })
-                        .hash(&mut h);
-                }
-                Some(ActiveTargetStatus::Pdf(info)) => {
-                    2u8.hash(&mut h);
-                    info.page.hash(&mut h);
-                    info.page_count.hash(&mut h);
-                    std::mem::discriminant(&info.zoom).hash(&mut h);
-                    if let PdfZoomDisplay::Percent(pct) = info.zoom {
-                        pct.hash(&mut h);
-                    }
-                }
-                Some(ActiveTargetStatus::Media(kind)) => {
-                    3u8.hash(&mut h);
-                    std::mem::discriminant(&kind).hash(&mut h);
+            Some(ActiveTargetStatus::Pdf(info)) => {
+                2u8.hash(&mut h);
+                info.page.hash(&mut h);
+                info.page_count.hash(&mut h);
+                std::mem::discriminant(&info.zoom).hash(&mut h);
+                if let PdfZoomDisplay::Percent(pct) = info.zoom {
+                    pct.hash(&mut h);
                 }
             }
-            window.sub.tasks.unread_count().hash(&mut h);
-            window.sub.tasks.attention_task_count().hash(&mut h);
-            window.sub.tasks.has_failed_task().hash(&mut h);
-            window.sub.tasks.attention().hash(&mut h);
-            window.sub.notifications.len().hash(&mut h);
-            if let Some(n) = window.sub.notifications.prominent() {
-                std::mem::discriminant(&n.severity()).hash(&mut h);
-                n.summary().hash(&mut h);
+            Some(ActiveTargetStatus::Media(kind)) => {
+                3u8.hash(&mut h);
+                std::mem::discriminant(&kind).hash(&mut h);
             }
-            h.finish()
-        };
-        rune::region_with(
-            format!("workbench-status-bar-region-{window_key}"),
-            status_sig,
-            || {
-                let mut empty_ov = Vec::new();
-                el().w_full().child(status_bar_view::<WorkbenchState>(
-                    &props,
-                    &window.sub.tasks,
-                    &window.sub.notifications,
-                    theme,
-                    &mut empty_ov,
-                    wk.on_action_tx(dispatch_status_action),
-                ))
-            },
-        )
-    } else {
-        let mut suppressed_ov = Vec::new();
-        let notice_ov: &mut Vec<El> = if allow_activity_popover {
-            &mut *overlays
-        } else {
-            &mut suppressed_ov
-        };
-        let base_bar = status_bar_view::<WorkbenchState>(
-            &props,
+        }
+        let active_tasks = window.sub.tasks.active();
+        active_tasks.len().hash(&mut h);
+        if let Some(first) = active_tasks.first() {
+            first.title.hash(&mut h);
+        }
+        if let Some(last) = active_tasks.last() {
+            last.title.hash(&mut h);
+            crate::status_chrome::task_activity_summary(last).hash(&mut h);
+            std::mem::discriminant(&last.phase).hash(&mut h);
+        }
+        window.sub.tasks.unread_count().hash(&mut h);
+        window.sub.tasks.attention_task_count().hash(&mut h);
+        window.sub.tasks.has_failed_task().hash(&mut h);
+        window.sub.tasks.attention().hash(&mut h);
+        window.sub.notifications.len().hash(&mut h);
+        if let Some(n) = window.sub.notifications.prominent() {
+            std::mem::discriminant(&n.severity()).hash(&mut h);
+            n.summary().hash(&mut h);
+        }
+        h.finish()
+    };
+    let bar_region = rune::region_with(
+        format!("workbench-status-bar-region-{window_key}"),
+        status_sig,
+        || {
+            let mut empty_ov = Vec::new();
+            el().w_full().child(status_bar_view::<WorkbenchState>(
+                &props,
+                &window.sub.tasks,
+                &window.sub.notifications,
+                theme,
+                &mut empty_ov,
+                wk.on_action_tx(dispatch_status_action),
+            ))
+        },
+    );
+    if allow_activity_popover {
+        crate::status_chrome::mount_activity_center_popover::<WorkbenchState>(
             &window.sub.tasks,
             &window.sub.notifications,
             theme,
-            notice_ov,
+            overlays,
             wk.on_action_tx(dispatch_status_action),
         );
-        if allow_stats_popover {
-            let active_doc_name = active
-                .and_then(|id| window_view.document_path(id))
-                .map(|p| p.file_name().to_owned());
-            let active_doc_stats = active.and_then(|id| {
-                let doc = window_view.workspace.document(id)?;
-                window.sub.doc_word_stats.peek(id, doc)
-            });
-            let snap = state.app.usage_tracker.snapshot(
-                window.sub.workspace_stats.latest().cloned(),
-                window.sub.workspace_stats.is_scanning(),
-                window.sub.workspace_stats.is_gc_running(),
-                window.sub.workspace_stats.is_collect_running(),
-                window.sub.workspace_stats.is_empty_clean_running(),
-                window.sub.workspace_stats.collect_progress().cloned(),
-                window.settings_panel.media_collect_keep_originals(),
-                active_doc_name,
-                active_doc_stats,
-            );
-            let k_close = wk.clone();
-            overlays.push(
-                rune_kit::scrim_tx("stats-popover-scrim", move |s: &mut WorkbenchState, tx| {
-                    s.with_window_mut(&k_close, |w| {
-                        w.sub.clear_popover();
-                        crate::window::shortcuts::restore_surface_focus(w, tx);
-                    });
-                })
-                .anchored_backdrop(crate::status_chrome::STATUS_WORD_COUNT_KEY),
-            );
-            let k_manage = wk.clone();
-            overlays.push(crate::usage_stats::stats_popover_view(
-                &snap,
-                window.sub.session_mode.is_workspace(),
-                crate::status_chrome::STATUS_WORD_COUNT_KEY,
-                theme,
-                move |s: &mut WorkbenchState, tx: &mut Tx| {
-                    s.with_window_mut(&k_manage, |w| w.sub.clear_popover());
-                    crate::workbench_host::open_files_storage_section(s, k_manage.as_str(), tx);
-                },
-            ));
-        }
-        if let Some(pill) = perf_pill {
-            row()
-                .w_full()
-                .items_center()
-                .gap(6.0)
-                .fill(theme.canvas)
-                .child(el().grow(1.0).min_w(0.0).child(base_bar))
-                .child(el().pr(8.0).shrink_by(0.0).child(pill))
-        } else {
-            base_bar
-        }
-    };
+    }
+    if allow_stats_popover {
+        let active_doc_name = active
+            .and_then(|id| window_view.document_path(id))
+            .map(|p| p.file_name().to_owned());
+        let active_doc_stats = active.and_then(|id| {
+            let doc = window_view.workspace.document(id)?;
+            window.sub.doc_word_stats.peek(id, doc)
+        });
+        let snap = state.app.usage_tracker.snapshot(
+            window.sub.workspace_stats.latest().cloned(),
+            window.sub.workspace_stats.is_scanning(),
+            window.sub.workspace_stats.is_gc_running(),
+            window.sub.workspace_stats.is_collect_running(),
+            window.sub.workspace_stats.is_empty_clean_running(),
+            window.sub.workspace_stats.collect_progress().cloned(),
+            window.settings_panel.media_collect_keep_originals(),
+            active_doc_name,
+            active_doc_stats,
+        );
+        let k_close = wk.clone();
+        overlays.push(
+            rune_kit::scrim_tx("stats-popover-scrim", move |s: &mut WorkbenchState, tx| {
+                s.with_window_mut(&k_close, |w| {
+                    w.sub.clear_popover();
+                    crate::window::shortcuts::restore_surface_focus(w, tx);
+                });
+            })
+            .anchored_backdrop(crate::status_chrome::STATUS_WORD_COUNT_KEY)
+            .transition(rune::Transition::none())
+            .motion_intent(rune::MotionIntent::CUT),
+        );
+        let k_manage = wk.clone();
+        overlays.push(crate::usage_stats::stats_popover_view(
+            &snap,
+            window.sub.session_mode.is_workspace(),
+            crate::status_chrome::STATUS_WORD_COUNT_KEY,
+            theme,
+            move |s: &mut WorkbenchState, tx: &mut Tx| {
+                s.with_window_mut(&k_manage, |w| w.sub.clear_popover());
+                crate::workbench_host::open_files_storage_section(s, k_manage.as_str(), tx);
+            },
+        ));
+    }
+    let rich_bar = row()
+        .key("status-bar-shell")
+        .w_full()
+        .items_center()
+        .fill(theme.canvas)
+        .child(
+            el().key("status-bar-main")
+                .grow(1.0)
+                .min_w(0.0)
+                .child(bar_region),
+        )
+        .children(perf_pill.map(|pill| {
+            el().key("status-bar-perf-pill")
+                .pl(6.0)
+                .pr(8.0)
+                .shrink_by(0.0)
+                .child(pill)
+        }));
 
     // Keep the semantic `document-status` / `status-message` ARIA surface at
     // zero height (no giant full-width bottom bar). Feedback renders via the

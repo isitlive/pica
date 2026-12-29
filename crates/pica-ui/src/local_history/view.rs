@@ -574,6 +574,8 @@ pub(crate) fn local_history_overlay_view(
         };
         col()
             .key("history-diff-scroll")
+            .transition(rune::Transition::none())
+            .motion_intent(rune::MotionIntent::CUT)
             .w_full()
             .grow(1.)
             .min_h(0.)
@@ -590,6 +592,7 @@ pub(crate) fn local_history_overlay_view(
 
     let right_stage = col()
         .key("history-paper")
+        .frame_motion(rune::Anim::INSTANT)
         .fill(theme.paper)
         .grow(1.0)
         .min_w(0.0)
@@ -598,6 +601,7 @@ pub(crate) fn local_history_overlay_view(
         .child(stage_scroll)
         .child(restore_footer);
 
+    let show_rail = store.loading || ui.busy() || !rows.is_empty();
     let body = if active_tab == HistorySourceTab::Published {
         super::artifact_view::published_artifacts_stage(
             artifacts,
@@ -611,7 +615,13 @@ pub(crate) fn local_history_overlay_view(
             .w_full()
             .grow(1.0)
             .min_h(0.0)
-            .children((!rows.is_empty()).then_some(left_rail))
+            .children(
+                show_rail.then_some(
+                    left_rail
+                        .transition(rune::Transition::none())
+                        .motion_intent(rune::MotionIntent::CUT),
+                ),
+            )
             .child(right_stage)
     };
     let panel = col()

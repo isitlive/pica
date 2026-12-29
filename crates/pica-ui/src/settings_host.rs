@@ -192,6 +192,7 @@ pub(crate) fn close_settings(state: &mut WorkbenchState, key: &str, tx: &mut run
         return;
     }
     window.settings_panel.set_open(false);
+    tx.instant();
     crate::workbench_host::restore_after_tool(state, key, tx);
     crate::window::sync_launcher_window_size(state, key, tx);
     if state.has_workspace {
@@ -211,7 +212,9 @@ pub(crate) fn panel_view_with_backup(
     let window_key = key.to_owned();
     let close_key = key.to_owned();
     el().key("settings-section")
-        .motion(rune::Spring::NONE)
+        .transition(rune::Transition::none())
+        .mount_whole()
+        .motion_intent(rune::MotionIntent::CUT)
         .grow(1.0)
         .min_h(0.0)
         .w_full()

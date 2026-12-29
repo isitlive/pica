@@ -20,7 +20,10 @@ pub(crate) fn main_surface_view(
         let hide_ws_chrome = window.sub.session_mode.hide_workspace_chrome();
         let activity_w = if hide_ws_chrome { 0.0 } else { 42.0 };
         let avail_width = (window.sub.viewport_width - activity_w).max(320.0);
-        return render_syntax_studio_surface(state, window_view, &wk, avail_width, theme, overlays);
+        return render_syntax_studio_surface(state, window_view, &wk, avail_width, theme, overlays)
+            .transition(rune::Transition::none())
+            .mount_whole()
+            .motion_intent(rune::MotionIntent::CUT);
     }
     if window.settings_panel.is_open() {
         let backup_card = build_backup_settings_card(window_view, window_key, theme);
@@ -195,11 +198,13 @@ pub(super) fn render_surface(
     let window = window_view.window;
     let empty_with_drop = || {
         let k = wk.clone();
-        crate::view::workspace_empty_stage_view(state, window_view, wk, theme).on_drop_files(
-            move |s: &mut WorkbenchState, paths, tx| {
+        crate::view::workspace_empty_stage_view(state, window_view, wk, theme)
+            .transition(rune::Transition::none())
+            .mount_whole()
+            .motion_intent(rune::MotionIntent::CUT)
+            .on_drop_files(move |s: &mut WorkbenchState, paths, tx| {
                 crate::workbench_host::handle_pane_file_drop(s, &k, pane_slot, paths, tx);
-            },
-        )
+            })
     };
     match surface {
         ActiveSurface::FolderBrowser => crate::folders::view_with_nav::<WorkbenchState>(
@@ -211,7 +216,10 @@ pub(super) fn render_surface(
             wk.read(|w| &w.sub.folder_browser),
             wk.lens(|w| &mut w.sub.folder_browser),
             wk.on_action_tx(dispatch_folder_action),
-        ),
+        )
+        .transition(rune::Transition::none())
+        .mount_whole()
+        .motion_intent(rune::MotionIntent::CUT),
         ActiveSurface::Pdf(path) => {
             let slot = pane_slot.unwrap_or(window.sub.dock.active_pane);
             let Some(pdf) = window.sub.pdf_tab(slot, path) else {
@@ -231,7 +239,12 @@ pub(super) fn render_surface(
                 pane_slot,
                 theme,
             );
+            let surface_prefix = window.pane_key_prefix(pane_slot);
             col()
+                .key(format!("{surface_prefix}pdf-surface-col"))
+                .transition(rune::Transition::none())
+                .mount_whole()
+                .motion_intent(rune::MotionIntent::CUT)
                 .w_full()
                 .grow(1.0)
                 .min_h(0.0)
@@ -285,7 +298,16 @@ pub(super) fn render_surface(
                 },
                 wk.on_action_tx(dispatch_resource_action),
             );
-            col().w_full().grow(1.0).min_h(0.0).child(loc).child(viewer)
+            col()
+                .key(format!("{key_prefix}resource-surface-col"))
+                .transition(rune::Transition::none())
+                .mount_whole()
+                .motion_intent(rune::MotionIntent::CUT)
+                .w_full()
+                .grow(1.0)
+                .min_h(0.0)
+                .child(loc)
+                .child(viewer)
         }
         ActiveSurface::Document => {
             let active = doc_override.or_else(|| window_view.active_document());
@@ -383,7 +405,10 @@ pub(super) fn render_surface(
                 disk_conflict_banner_view(state, window_view, wk, doc_id, &surface_prefix, theme);
             col()
                 .key(format!("{surface_prefix}document-surface-col"))
-                .motion(rune::Spring::NONE)
+                .frame_motion(theme.kit().motion.disclosure)
+                .transition(rune::Transition::none())
+                .mount_whole()
+                .motion_intent(rune::MotionIntent::CUT)
                 .w_full()
                 .grow(1.0)
                 .min_h(0.0)

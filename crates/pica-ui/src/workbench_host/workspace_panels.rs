@@ -95,6 +95,7 @@ fn open_settings_with_stats(
     focus_key: &'static str,
     tx: &mut Tx,
 ) {
+    tx.instant();
     tx.focus_when_shown(focus_key, false);
     state.app.usage_tracker.tick_activity(Instant::now(), true);
     state.with_window_ctx(window_key, |ctx| {

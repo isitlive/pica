@@ -12,15 +12,34 @@ pub(crate) fn sidebar_view(
     overlays: &mut Vec<El>,
 ) -> El {
     let window = window_view.window;
-    if !sidebar_visible(window) {
-        return el().key("navigation-column-collapsed");
-    }
-    let applied = window.settings_panel.applied_settings();
+    let open = sidebar_visible(window);
+    let disclosure = theme.kit().motion.disclosure;
     let max_width = super::width::sidebar_limit(window);
     let width = window
         .sub
         .sidebar_width
         .clamp(pica_settings::SIDEBAR_WIDTH_MIN, max_width);
+    let mut slot = row()
+        .key("navigation-column-slot")
+        .w(if open { width } else { 0.0 })
+        .max_w(max_width)
+        .shrink_by(0.0)
+        .min_w(0.0)
+        .h_full()
+        .min_h(0.0)
+        .clip_soft(0.0)
+        .frame_motion(disclosure);
+    if !open {
+        return slot.child(
+            el().key("navigation-column-collapsed")
+                .size(0.0, 0.0)
+                .a11y_hidden()
+                .transition(rune::Transition::none())
+                .motion_intent(rune::MotionIntent::CUT),
+        );
+    }
+    slot = slot.live_width(&window.sidebar_width_live);
+    let applied = window.settings_panel.applied_settings();
 
     let wk = WinKey::new(window_key);
     let body = match window.sub.sidebar_tab {
@@ -71,12 +90,18 @@ pub(crate) fn sidebar_view(
             // resizable right-side Inspector rail.
             col()
                 .key("navigation-section")
+                .transition(rune::Transition::none())
+                .mount_whole()
+                .motion_intent(rune::MotionIntent::CUT)
                 .w_full()
                 .h_full()
                 .min_h(0.0)
                 .child(files_el)
         }
-        SidebarTab::Search => knowledge::view(window_view, cx, &wk, theme),
+        SidebarTab::Search => knowledge::view(window_view, cx, &wk, theme)
+            .transition(rune::Transition::none())
+            .mount_whole()
+            .motion_intent(rune::MotionIntent::CUT),
     };
 
     let k_read = wk.clone();
@@ -108,18 +133,19 @@ pub(crate) fn sidebar_view(
         },
     );
 
-    row()
+    let panel = row()
         .key("navigation-column")
         .w(width)
         .live_width(&window.sidebar_width_live)
         .max_w(max_width)
-        .shrink_by(0.0)
-        .min_w(0.0)
         .h_full()
         .min_h(0.0)
-        .clip_rounded(0.0)
-        .motion(rune::Spring::NONE)
+        .pin(None, Some(0.0), Some(0.0), Some(0.0))
         .fill(theme.canvas)
+        .transition(rune::Transition::opacity().springs(rune::SpringPair::new(
+            rune::Spring::new(0.18, 0.0),
+            rune::Spring::new(0.22, 0.0),
+        )))
         .child(
             col()
                 .grow(1.0)
@@ -129,7 +155,8 @@ pub(crate) fn sidebar_view(
                 .clip_rounded(0.0)
                 .child(body),
         )
-        .child(resize_handle)
+        .child(resize_handle);
+    slot.child(panel)
 }
 
 /// Renders the lightweight resizable Quick Note Inbox sidebar column without
@@ -140,13 +167,31 @@ pub(crate) fn inbox_sidebar_view(
     theme: WorkbenchTheme,
 ) -> El {
     let window = window_view.window;
-    if window.syntax_studio.is_open() || window.sub.inbox_sidebar_collapsed {
-        return el().key("inbox-sidebar-collapsed");
-    }
+    let open = !window.syntax_studio.is_open() && !window.sub.inbox_sidebar_collapsed;
+    let disclosure = theme.kit().motion.disclosure;
     let width = window.sub.inbox_sidebar_width.clamp(
         crate::inbox_panel::INBOX_SIDEBAR_MIN_W,
         crate::inbox_panel::INBOX_SIDEBAR_MAX_W,
     );
+    let mut slot = row()
+        .key("inbox-navigation-column-slot")
+        .w(if open { width } else { 0.0 })
+        .shrink_by(0.0)
+        .min_w(0.0)
+        .h_full()
+        .min_h(0.0)
+        .clip_soft(0.0)
+        .frame_motion(disclosure);
+    if !open {
+        return slot.child(
+            el().key("inbox-sidebar-collapsed")
+                .size(0.0, 0.0)
+                .a11y_hidden()
+                .transition(rune::Transition::none())
+                .motion_intent(rune::MotionIntent::CUT),
+        );
+    }
+    slot = slot.live_width(&window.inbox_width_live);
     let active = window.active_document_id().and_then(|id| {
         let path = window_view.workspace.document_path(id)?;
         (window.sub.inbox_panel.active_rel() == Some(path.as_str()))
@@ -189,17 +234,18 @@ pub(crate) fn inbox_sidebar_view(
         },
     );
 
-    row()
+    let panel = row()
         .key("inbox-navigation-column")
         .w(width)
         .live_width(&window.inbox_width_live)
-        .shrink_by(0.0)
-        .min_w(0.0)
         .h_full()
         .min_h(0.0)
-        .clip_rounded(0.0)
-        .motion(rune::Spring::NONE)
+        .pin(None, Some(0.0), Some(0.0), Some(0.0))
         .fill(theme.canvas)
+        .transition(rune::Transition::opacity().springs(rune::SpringPair::new(
+            rune::Spring::new(0.18, 0.0),
+            rune::Spring::new(0.22, 0.0),
+        )))
         .child(
             col()
                 .grow(1.0)
@@ -209,5 +255,6 @@ pub(crate) fn inbox_sidebar_view(
                 .clip_rounded(0.0)
                 .child(body),
         )
-        .child(resize_handle)
+        .child(resize_handle);
+    slot.child(panel)
 }

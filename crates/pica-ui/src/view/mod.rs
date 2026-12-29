@@ -87,9 +87,6 @@ pub(crate) const VIRTUALIZE_BLOCK_THRESHOLD: usize = 64;
 
 pub(crate) fn view(state: &WorkbenchState, cx: &mut Cx<WorkbenchState>) -> El {
     cx.disabled_cursor(Cursor::NotAllowed);
-    // Keep structural surface/panel/tab/section swaps instant and ghost-free;
-    // floating modals, popovers, and toasts opt into explicit transitions.
-    cx.default_transition(rune::Transition::none());
     let window_key = WinKey::new(cx.window_key().unwrap_or(crate::state::MAIN_WINDOW_KEY));
     let Some(window_view) = state.view(Some(&window_key)) else {
         return text("This window is no longer part of the workspace.");
@@ -177,6 +174,7 @@ pub(crate) fn view(state: &WorkbenchState, cx: &mut Cx<WorkbenchState>) -> El {
                     .unwrap_or("Workspace");
                 row()
                     .key("document-tabs")
+                    .frame_motion(rune::Anim::INSTANT)
                     .grow(1.0)
                     .min_w(0.0)
                     .min_h(34.0)
@@ -190,6 +188,7 @@ pub(crate) fn view(state: &WorkbenchState, cx: &mut Cx<WorkbenchState>) -> El {
             } else {
                 let mut strip = row()
                     .key("document-tabs")
+                    .frame_motion(rune::Anim::INSTANT)
                     .role("tablist")
                     .label(crate::i18n::tr("a11y.open_documents"))
                     .w(0.0)
@@ -311,6 +310,7 @@ pub(crate) fn view(state: &WorkbenchState, cx: &mut Cx<WorkbenchState>) -> El {
                 .min_w(0.0)
                 .items_center()
                 .clip_x()
+                .frame_motion(rune::Anim::INSTANT)
                 .child(inner_tabs)
         },
     );
@@ -382,7 +382,6 @@ pub(crate) fn view(state: &WorkbenchState, cx: &mut Cx<WorkbenchState>) -> El {
     );
     let workbench = col()
         .key("workbench")
-        .motion(rune::Spring::NONE)
         .label(crate::i18n::tr("a11y.workspace"))
         .w_full()
         .h_full()
@@ -397,15 +396,17 @@ pub(crate) fn view(state: &WorkbenchState, cx: &mut Cx<WorkbenchState>) -> El {
                 );
                 if !w.update_viewport(rect[2], rect[3]) {
                     tx.live_only();
-                } else if w.sub.history_ui.open {
-                    w.sub.history_ui.reveal_focus(tx);
+                } else {
+                    tx.instant();
+                    if w.sub.history_ui.open {
+                        w.sub.history_ui.reveal_focus(tx);
+                    }
                 }
             }
         }))
         .child(
             col()
                 .key("workspace-chrome")
-                .motion(rune::Spring::NONE)
                 .w_full()
                 .child(titlebar),
         )
@@ -413,7 +414,6 @@ pub(crate) fn view(state: &WorkbenchState, cx: &mut Cx<WorkbenchState>) -> El {
         .child(
             row()
                 .key("workspace-body")
-                .motion(rune::Spring::NONE)
                 .w_full()
                 .grow(1.0)
                 .min_h(0.0)
@@ -422,7 +422,7 @@ pub(crate) fn view(state: &WorkbenchState, cx: &mut Cx<WorkbenchState>) -> El {
                 .child(
                     col()
                         .key("workspace-stage-col")
-                        .motion(rune::Spring::NONE)
+                        .frame_motion(theme.kit().motion.disclosure)
                         .grow(1.0)
                         .min_w(0.0)
                         .min_h(0.0)
@@ -433,54 +433,43 @@ pub(crate) fn view(state: &WorkbenchState, cx: &mut Cx<WorkbenchState>) -> El {
                             scattered_media_banner,
                             surface,
                         ))
-                        .children(
-                            (window.sub.problems_drawer_open
+                        .child({
+                            let problems_open = window.sub.problems_drawer_open
                                 && !crate::workbench_chrome::is_primary_overlay_open(window)
-                                && !crate::workbench_chrome::actions::focused(window))
-                            .then(|| {
+                                && !crate::workbench_chrome::actions::focused(window);
+                            let mut slot = col()
+                                .key("problems-drawer-slot")
+                                .w_full()
+                                .h(if problems_open { 210.0 } else { 0.0 })
+                                .shrink_by(0.0)
+                                .min_w(0.0)
+                                .clip_soft(0.0)
+                                .frame_motion(theme.kit().motion.disclosure);
+                            if problems_open {
                                 let k_close = window_key.clone();
                                 let k_esc = window_key.clone();
                                 let k_get = window_key.clone();
-                                col()
-                                    .key("problems-drawer")
-                                    .w_full()
-                                    .h(210.0)
-                                    .shrink_by(0.0)
-                                    .min_w(0.0)
-                                    .border_sides([1.0, 0.0, 0.0, 0.0], theme.rule)
-                                    .fill(theme.canvas)
-                                    .on_key(move |s: &mut WorkbenchState, ev: &rune::KeyEvent, tx| {
-                                        if matches!(ev.key, rune::Key::Escape) {
-                                            s.with_window_ctx(&k_esc, |ctx| {
-                                                ctx.window.sub.problems_drawer_open = false;
-                                                ctx.window.sub.sync_visibility(ctx.workspace);
-                                                crate::window::shortcuts::restore_surface_focus(
-                                                    ctx.window,
-                                                    tx,
-                                                );
-                                            });
-                                            true
-                                        } else {
-                                            false
-                                        }
-                                    })
-                                    .child(el().w_full().grow(1.0).min_h(0.0).child(
-                                        crate::problems::view::<WorkbenchState>(
-                                            state,
-                                            theme,
-                                            window.sub.viewport_width,
-                                            move |s| &s.windows[k_get.as_str()].sub.problems,
-                                            window_key.on_action_tx(
-                                                crate::workbench_host::dispatch_problems_command,
+                                slot = slot.child(
+                                    col()
+                                        .key("problems-drawer")
+                                        .w_full()
+                                        .h(210.0)
+                                        .min_w(0.0)
+                                        .pin(Some(0.0), Some(0.0), Some(0.0), None)
+                                        .border_sides([1.0, 0.0, 0.0, 0.0], theme.rule)
+                                        .fill(theme.canvas)
+                                        .transition(rune::Transition::opacity().springs(
+                                            rune::SpringPair::new(
+                                                rune::Spring::new(0.18, 0.0),
+                                                rune::Spring::new(0.22, 0.0),
                                             ),
-                                            Some(crate::ui_kit::icon_button_tx(
-                                                "problems-drawer-close",
-                                                "×",
-                                                crate::i18n::tr("definitions.close"),
-                                                20.0,
-                                                theme,
-                                                move |s: &mut WorkbenchState, tx| {
-                                                    s.with_window_ctx(&k_close, |ctx| {
+                                        ))
+                                        .on_key(
+                                            move |s: &mut WorkbenchState,
+                                                  ev: &rune::KeyEvent,
+                                                  tx| {
+                                                if matches!(ev.key, rune::Key::Escape) {
+                                                    s.with_window_ctx(&k_esc, |ctx| {
                                                         ctx.window.sub.problems_drawer_open = false;
                                                         ctx.window
                                                             .sub
@@ -490,12 +479,47 @@ pub(crate) fn view(state: &WorkbenchState, cx: &mut Cx<WorkbenchState>) -> El {
                                                             tx,
                                                         );
                                                     });
-                                                },
-                                            )),
-                                        ),
-                                    ))
-                            }),
-                        ),
+                                                    true
+                                                } else {
+                                                    false
+                                                }
+                                            },
+                                        )
+                                        .child(el().w_full().grow(1.0).min_h(0.0).child(
+                                            crate::problems::view::<WorkbenchState>(
+                                                state,
+                                                theme,
+                                                window.sub.viewport_width,
+                                                move |s| &s.windows[k_get.as_str()].sub.problems,
+                                                window_key.on_action_tx(
+                                                    crate::workbench_host::dispatch_problems_command,
+                                                ),
+                                                Some(crate::ui_kit::icon_button_tx(
+                                                    "problems-drawer-close",
+                                                    "×",
+                                                    crate::i18n::tr("definitions.close"),
+                                                    20.0,
+                                                    theme,
+                                                    move |s: &mut WorkbenchState, tx| {
+                                                        s.with_window_ctx(&k_close, |ctx| {
+                                                            ctx.window.sub.problems_drawer_open =
+                                                                false;
+                                                            ctx.window
+                                                                .sub
+                                                                .sync_visibility(ctx.workspace);
+                                                            crate::window::shortcuts::restore_surface_focus(
+                                                                ctx.window,
+                                                                tx,
+                                                            );
+                                                        });
+                                                    },
+                                                )),
+                                            ),
+                                        )),
+                                );
+                            }
+                            slot
+                        }),
                 )
                 .child(inspector),
         )

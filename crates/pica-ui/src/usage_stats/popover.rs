@@ -98,6 +98,10 @@ pub(crate) fn stats_popover_view<S: 'static>(
     if is_workspace {
         let ws_body = if let Some(ws) = snap.workspace.as_deref().filter(|w| !w.unavailable) {
             row()
+                .key("stats-ws-metrics")
+                .transition(rune::Transition::none())
+                .mount_whole()
+                .motion_intent(rune::MotionIntent::CUT)
                 .w_full()
                 .justify_between()
                 .gap(8.0)
@@ -118,6 +122,9 @@ pub(crate) fn stats_popover_view<S: 'static>(
                 ))
         } else if snap.workspace_scanning {
             row()
+                .key("stats-ws-scanning")
+                .transition(rune::Transition::none())
+                .motion_intent(rune::MotionIntent::CUT)
                 .w_full()
                 .items_center()
                 .gap(8.0)
@@ -128,7 +135,9 @@ pub(crate) fn stats_popover_view<S: 'static>(
                         .color(theme.muted),
                 )
         } else {
-            el()
+            el().key("stats-ws-empty")
+                .transition(rune::Transition::none())
+                .motion_intent(rune::MotionIntent::CUT)
         };
         card = card.child(ws_body);
     }
@@ -201,7 +210,10 @@ pub(crate) fn stats_popover_view<S: 'static>(
     }
 
     frosted_surface(card, theme, 9.0)
-        .transition(crate::ui_kit::overlay_transition(0.97))
+        .transition(crate::ui_kit::anchored_popover_transition(
+            Side::Top,
+            Align::End,
+        ))
         .anchored_fit(anchor_key, Side::Top, Align::End, 6.0)
 }
 

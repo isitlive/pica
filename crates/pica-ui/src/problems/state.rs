@@ -1,5 +1,5 @@
 use std::collections::HashSet;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use pica_buffer::Revision;
 use pica_editor::DocumentSession;
@@ -42,6 +42,7 @@ pub(crate) struct ProblemsState {
     pub(super) report_generation: u64,
     pub(super) rows_version: u64,
     pub(super) scan_cancel: Option<WorkspaceDiagnosticsCancel>,
+    pub(super) scan_started_at: Option<Instant>,
     pub(super) debounced_scan: Latest<ScanOutcome>,
     pub(super) immediate_scan: Latest<ScanOutcome>,
     pub(super) active_scan_generation: u64,
@@ -90,6 +91,7 @@ impl ProblemsState {
             report_generation: 0,
             rows_version: 0,
             scan_cancel: None,
+            scan_started_at: None,
             debounced_scan: Latest::default().debounce(debounce),
             immediate_scan: Latest::default(),
             active_scan_generation: 0,
@@ -386,6 +388,17 @@ impl ProblemsState {
             || self.scan_cancel.as_ref().is_some_and(|c| !c.is_cancelled())
     }
 
+    /// Whether a background workspace scan has been running long enough (`>= 150ms`)
+    /// to warrant surfacing a live spinner pill in the status bar without 1-frame
+    /// visual blips on small workspaces.
+    #[must_use]
+    pub(crate) fn is_long_running_scan(&self) -> bool {
+        self.is_scanning()
+            && self
+                .scan_started_at
+                .is_some_and(|started| started.elapsed() >= Duration::from_millis(150))
+    }
+
     /// Returns `true` when either a workspace scan or the debounced active-document
     /// diagnostic scan is still pending (used by test settling harnesses).
     #[cfg(test)]
@@ -440,6 +453,7 @@ impl ProblemsState {
         let snapshot = workspace.diagnostics_snapshot();
         let cancel = WorkspaceDiagnosticsCancel::new();
         self.scan_cancel = Some(cancel.clone());
+        self.scan_started_at = Some(Instant::now());
         let slot = if debounced {
             &self.debounced_scan
         } else {
@@ -593,6 +607,7 @@ impl ProblemsState {
                 continue;
             }
             self.scan_cancel = None;
+            self.scan_started_at = None;
             changed = true;
             if outcome.report.cancelled || !self.enabled {
                 continue;

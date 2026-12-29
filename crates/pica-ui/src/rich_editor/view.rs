@@ -78,6 +78,7 @@ pub(crate) fn mount_rich_block_editor_overlay(
             36.0,
             Color::BLACK.alpha(if theme.dark { 0.45 } else { 0.16 }),
         )
+        .transition(crate::ui_kit::overlay_transition(0.97))
         .on_press(|_s: &mut WorkbenchState, tx: &mut rune::Tx| tx.live_only())
         .on_escape(wk_esc.on_tx(dismiss_rich_editor))
         .on_key_preview(
@@ -112,6 +113,7 @@ pub(crate) fn mount_rich_block_editor_overlay(
             .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
             .center()
             .fill(Color::BLACK.alpha(if theme.dark { 0.44 } else { 0.22 }))
+            .transition(crate::ui_kit::scrim_transition())
             .modal(true, |_: &mut WorkbenchState| {})
             .on_press(wk_bg.on_tx(|s, k, tx| request_dismiss_rich_editor(s, k, false, tx)))
             .child(dialog),

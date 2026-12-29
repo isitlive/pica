@@ -11,12 +11,32 @@ pub(crate) fn outline_inspector_view(
 ) -> El {
     let window = window_view.window;
     let wk = WinKey::new(window_key);
-    if !outline_inspector_visible(window) {
-        return el().key("outline-inspector-collapsed");
-    }
+    let open = outline_inspector_visible(window);
+    let disclosure = theme.kit().motion.disclosure;
     let width = right_inspector_width(window);
     let is_narrow = window.sub.viewport_width < OUTLINE_INSPECTOR_MIN_VIEWPORT
         || (!both_panels_fit(window) && window.sub.dock.pane_count() > 1);
+    let mut slot = row()
+        .key("outline-inspector-slot")
+        .w(if open { width } else { 0.0 })
+        .shrink_by(0.0)
+        .min_w(0.0)
+        .h_full()
+        .min_h(0.0)
+        .clip_soft(0.0)
+        .frame_motion(disclosure);
+    if !open {
+        return slot.child(
+            el().key("outline-inspector-collapsed")
+                .size(0.0, 0.0)
+                .a11y_hidden()
+                .transition(rune::Transition::none())
+                .motion_intent(rune::MotionIntent::CUT),
+        );
+    }
+    if !is_narrow {
+        slot = slot.live_width(&window.outline_width_live);
+    }
     let k_read = wk.clone();
     let k_live = wk.clone();
     let k_commit = wk.clone();
@@ -111,17 +131,26 @@ pub(crate) fn outline_inspector_view(
                 text(label)
                     .min_w(0.)
                     .truncate()
-                    .font(if selected { theme.ui_strong } else { theme.ui })
+                    .font(theme.ui)
                     .color(if selected { theme.ink } else { theme.muted })
                     .a11y_hidden(),
             )
+            .children((tab == Tab::Outline && selected).then(|| {
+                crate::workspace_search::outline_count(headings, theme)
+                    .transition(rune::Transition::none())
+                    .motion_intent(rune::MotionIntent::CUT)
+            }))
             .children(
-                (tab == Tab::Outline && selected)
-                    .then(|| crate::workspace_search::outline_count(headings, theme)),
-            )
-            .children(
-                (tab == Tab::Comments && open_comments > 0 && (!english || width >= 204.))
-                    .then(|| el().size(5., 5.).radius(3.).fill(theme.accent)),
+                (tab == Tab::Comments && open_comments > 0 && (!english || width >= 204.)).then(
+                    || {
+                        el().key("inspector-comments-dot")
+                            .size(5., 5.)
+                            .radius(3.)
+                            .fill(theme.accent)
+                            .transition(rune::Transition::none())
+                            .motion_intent(rune::MotionIntent::CUT)
+                    },
+                ),
             )
     };
     let tab_bar = row()
@@ -244,32 +273,39 @@ pub(crate) fn outline_inspector_view(
     let mut rail = row()
         .key("outline-inspector")
         .w(width)
-        .shrink_by(0.0)
-        .min_w(0.0)
         .h_full()
         .min_h(0.0)
-        .clip_rounded(0.0)
-        .motion(rune::Spring::NONE)
-        .fill(theme.canvas);
+        .pin(Some(0.0), Some(0.0), None, Some(0.0))
+        .fill(theme.canvas)
+        .transition(rune::Transition::opacity().springs(rune::SpringPair::new(
+            rune::Spring::new(0.18, 0.0),
+            rune::Spring::new(0.22, 0.0),
+        )));
     if !is_narrow {
         rail = rail.live_width(&window.outline_width_live);
     }
-    rail.children((!is_narrow).then_some(resize_handle)).child(
-        col()
-            .grow(1.0)
-            .min_w(0.0)
-            .h_full()
-            .min_h(0.0)
-            .clip_rounded(0.0)
-            .child(tab_bar)
-            .child(
-                col()
-                    .key("inspector-content")
-                    .grow(1.0)
-                    .min_w(0.0)
-                    .min_h(0.0)
-                    .clip_rounded(0.0)
-                    .child(body),
-            ),
+    slot.child(
+        rail.children((!is_narrow).then_some(resize_handle)).child(
+            col()
+                .grow(1.0)
+                .min_w(0.0)
+                .h_full()
+                .min_h(0.0)
+                .clip_rounded(0.0)
+                .child(tab_bar)
+                .child(
+                    col()
+                        .key("inspector-content")
+                        .grow(1.0)
+                        .min_w(0.0)
+                        .min_h(0.0)
+                        .clip_rounded(0.0)
+                        .child(
+                            body.transition(rune::Transition::none())
+                                .mount_whole()
+                                .motion_intent(rune::MotionIntent::CUT),
+                        ),
+                ),
+        ),
     )
 }

@@ -481,6 +481,9 @@ pub(crate) fn activate_pane_tab(
     let Some(w) = state.windows.get(window_key) else {
         return;
     };
+    if w.settings_panel.is_open() || w.syntax_studio.is_open() {
+        tx.instant();
+    }
     let Some(dest) = w.sub.dock.panes.get(&slot) else {
         return;
     };

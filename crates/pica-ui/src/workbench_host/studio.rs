@@ -54,6 +54,7 @@ pub(crate) fn open_syntax_studio(
         sync_studio_preview(state, window_key);
     }
     if let Some(tx) = tx {
+        tx.instant();
         crate::window::sync_launcher_window_size(state, window_key, tx);
         tx.focus_when_shown(crate::syntax_studio::STUDIO_SCOPE_KEY, false);
     }
@@ -390,6 +391,7 @@ fn finish_close_studio(state: &mut WorkbenchState, window_key: &str, tx: Option<
         .unwrap_or(false);
     invalidate_all_window_caches(state);
     if let Some(tx) = tx {
+        tx.instant();
         if !return_to_settings {
             super::restore_after_tool(state, window_key, tx);
         }

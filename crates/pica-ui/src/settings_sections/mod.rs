@@ -317,7 +317,7 @@ fn nav_item<S: 'static>(
             text(label)
                 .min_w(0.0)
                 .truncate()
-                .font(if selected { theme.ui_strong } else { theme.ui })
+                .font(theme.ui)
                 .color(if selected { theme.ink } else { theme.muted })
                 .a11y_hidden(),
         )

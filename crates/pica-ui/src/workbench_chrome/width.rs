@@ -83,9 +83,10 @@ pub(crate) fn document_stage_frame(
 ) -> El {
     let (inset_l, inset_r, inset_b, border) = document_stage_insets(window);
     let paper_radius = if border > 0.0 { FRAME_RADIUS } else { 0.0 };
+    let disclosure = theme.kit().motion.disclosure;
     let mut stage = col()
         .key("document-stage-card")
-        .motion(rune::Spring::NONE)
+        .frame_motion(disclosure)
         .w_full()
         .grow(1.0)
         .min_h(0.0)
@@ -100,6 +101,7 @@ pub(crate) fn document_stage_frame(
     }
     col()
         .key("workspace-main")
+        .frame_motion(disclosure)
         .grow(1.0)
         .min_w(0.0)
         .h_full()
@@ -107,7 +109,6 @@ pub(crate) fn document_stage_frame(
         .pl(inset_l)
         .pr(inset_r)
         .pb(inset_b)
-        .motion(rune::Spring::NONE)
         .child(
             stage
                 .child(recovery_banner)
@@ -115,7 +116,7 @@ pub(crate) fn document_stage_frame(
                 .child(
                     col()
                         .key("main-surface-slot")
-                        .motion(rune::Spring::NONE)
+                        .frame_motion(disclosure)
                         .w_full()
                         .grow(1.0)
                         .min_h(0.0)

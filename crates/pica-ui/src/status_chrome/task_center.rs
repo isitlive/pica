@@ -415,7 +415,7 @@ pub(super) fn task_kind_icon(kind: TaskKind, scope: Scope) -> &'static Icon {
     }
 }
 
-pub(super) fn task_activity_summary(task: &TaskEntry) -> String {
+pub(crate) fn task_activity_summary(task: &TaskEntry) -> String {
     if task.phase != Phase::Running {
         return tr(match task.phase {
             Phase::Queued => "tasks.queued",

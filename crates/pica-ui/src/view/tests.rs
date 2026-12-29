@@ -3465,8 +3465,115 @@ fn structural_surface_and_panel_switches_produce_zero_crossfade_ghosts() {
     rt.click("inspector-tab-comments");
     assert_no_exiting(&mut rt, "switch inspector tab");
 
-    // Open Workspace Search via activity-bar click.
+    // Open Workspace Search via activity-bar click: the Files content panel cuts
+    // cleanly to Search with zero crossfade ghost, while the right inspector rail
+    // is allowed to slide out gracefully via L3 disclosure.
     rt.click(crate::workbench_chrome::ACTIVITY_SEARCH_KEY);
     assert!(rt.main_win().is_search_open());
-    assert_no_exiting(&mut rt, "open workspace search");
+    rt.frame(crate::test_support::FRAME_DT);
+    let structural_ghosts: Vec<_> = rt
+        .elements()
+        .into_iter()
+        .filter(|e| {
+            e.exiting
+                && !e.path.contains("/outline-inspector/")
+                && matches!(
+                    e.key.as_deref(),
+                    Some(
+                        "navigation-section"
+                            | "settings-section"
+                            | "document-surface-col"
+                            | "inspector-content"
+                    )
+                )
+        })
+        .map(|e| (e.key, e.path))
+        .collect();
+    assert!(
+        structural_ghosts.is_empty(),
+        "open workspace search: expected zero exiting structural panel ghosts, found {structural_ghosts:?}"
+    );
+}
+
+#[test]
+fn layered_motion_animates_rails_and_overlays_smoothly() {
+    let mut rt = TestWorkbench::new()
+        .with_file(
+            "motion.md",
+            "# Heading\n\nBody text for layered motion check.\n",
+        )
+        .auto_save(pica_settings::AutoSaveMode::Off)
+        .open_markdown("motion.md")
+        .boot((1280., 800.), true);
+    rt.open_navigation();
+    rt.settle();
+
+    // L3: Collapsing the left sidebar animates its slot width smoothly over intermediate frames
+    // instead of snapping from full width to 0 in a single frame.
+    let sidebar_open_w = rt.element_rect("navigation-column-slot")[2];
+    assert!(sidebar_open_w > 180.0, "sidebar_open_w={sidebar_open_w}");
+    rt.click(crate::workbench_chrome::ACTIVITY_FILES_KEY);
+    rt.frame(0.05);
+    let sidebar_mid_w = rt.element_rect("navigation-column-slot")[2];
+    assert!(
+        sidebar_mid_w > 5.0 && sidebar_mid_w < sidebar_open_w - 5.0,
+        "L3 sidebar must animate smoothly mid-flight: open={sidebar_open_w}, mid={sidebar_mid_w}"
+    );
+    rt.settle();
+    assert!(
+        rt.element_rect("navigation-column-slot")[2] < 0.5,
+        "L3 sidebar must settle to 0 width"
+    );
+
+    // L3: Toggling the right outline inspector animates its slot width smoothly.
+    let inspector_open_w = rt.element_rect("outline-inspector-slot")[2];
+    assert!(
+        inspector_open_w > 180.0,
+        "inspector_open_w={inspector_open_w}"
+    );
+    rt.click(crate::window::INSPECTOR_TOGGLE_KEY);
+    rt.frame(0.05);
+    let inspector_mid_w = rt.element_rect("outline-inspector-slot")[2];
+    assert!(
+        inspector_mid_w > 5.0 && inspector_mid_w < inspector_open_w - 5.0,
+        "L3 inspector must animate smoothly mid-flight: open={inspector_open_w}, mid={inspector_mid_w}"
+    );
+    rt.settle();
+
+    // L2: Find bar enters with a real opacity transition (never hard-pops at opacity 1.0 on frame 1).
+    rt.click(EDITOR_KEY);
+    rt.settle();
+    rt.key(crate::test_support::cmd_key('f'));
+    rt.frame(0.03);
+    let find_el = rt.element(crate::find::FIND_PANEL_KEY);
+    assert!(
+        find_el.opacity > 0.02 && find_el.opacity < 0.98,
+        "L2 find panel must animate smoothly on enter, got opacity={}",
+        find_el.opacity
+    );
+    rt.settle();
+    assert!(rt.element(crate::find::FIND_PANEL_KEY).opacity > 0.99);
+
+    // L2: Real `rune_kit::Dialog` (unsaved-changes prompt) retains Rune's default transition
+    // and never gets silently killed by a global `default_transition(Transition::none())`.
+    rt.press_key(rune::Key::Escape);
+    rt.settle();
+    rt.click(EDITOR_KEY);
+    rt.press_key(rune::Key::Text("x".to_owned()));
+    rt.settle();
+    let doc_id = rt.active_doc();
+    assert!(
+        rt.state.workspace.document(doc_id).unwrap().is_dirty(),
+        "document must be dirty before triggering unsaved prompt"
+    );
+    rt.key(crate::test_support::cmd_key('w'));
+    rt.frame(0.03);
+    let dlg_btn = rt.element("unsaved-prompt-cancel");
+    assert!(
+        dlg_btn.opacity > 0.02 && dlg_btn.opacity < 0.98,
+        "L2 rune_kit::Dialog must animate smoothly on enter, got opacity={}",
+        dlg_btn.opacity
+    );
+    rt.settle();
+    assert!(rt.element("unsaved-prompt-cancel").opacity > 0.99);
 }

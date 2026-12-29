@@ -442,6 +442,7 @@ impl ProblemsState {
         if let Some(cancel) = self.scan_cancel.take() {
             cancel.cancel();
         }
+        self.scan_started_at = None;
         self.debounced_scan.cancel();
         self.immediate_scan.cancel();
         self.scan_generation = self.scan_generation.wrapping_add(1);

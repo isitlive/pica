@@ -312,6 +312,10 @@ pub(crate) fn mount_bookmarks_popover<S: 'static>(
         );
 
     let card = crate::theme::frosted_surface(inner, theme, 10.0)
+        .transition(crate::ui_kit::anchored_popover_transition(
+            rune::Side::Bottom,
+            rune::Align::End,
+        ))
         .anchored_fit(anchor_key, rune::Side::Bottom, rune::Align::End, 4.0)
         .anchored_margin(8.0);
     overlays.push(
@@ -319,6 +323,8 @@ pub(crate) fn mount_bookmarks_popover<S: 'static>(
             .key("bookmarks-popover-backdrop")
             .label(tr("components.close"))
             .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+            .transition(rune::Transition::none())
+            .motion_intent(rune::MotionIntent::CUT)
             .on_press(move |s: &mut S, tx: &mut Tx| {
                 on_dismiss(s, BookmarkUiAction::Dismiss, tx);
             }),

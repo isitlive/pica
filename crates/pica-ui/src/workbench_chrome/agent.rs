@@ -166,6 +166,7 @@ pub(crate) fn modal_view(v: &WindowView<'_>, wk: &WinKey, t: WorkbenchTheme) -> 
     let card = crate::theme::frosted_surface(body, t, 10.0)
         .w(modal_w)
         .h(modal_h)
+        .transition(crate::ui_kit::overlay_transition(0.97))
         .on_press(|_: &mut WorkbenchState| {});
     Some(
         col()
@@ -175,6 +176,7 @@ pub(crate) fn modal_view(v: &WindowView<'_>, wk: &WinKey, t: WorkbenchTheme) -> 
             .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
             .center()
             .fill(Color::BLACK.alpha(if t.dark { 0.45 } else { 0.25 }))
+            .transition(crate::ui_kit::scrim_transition())
             .modal(true, |_: &mut WorkbenchState| {})
             .on_press(dismiss)
             .child(card),

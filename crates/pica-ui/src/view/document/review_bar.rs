@@ -379,7 +379,7 @@ pub(in crate::view) fn build_inline_review_dock(
 
     let bar_content = row()
         .key("agent-inline-review-bar")
-        .motion(rune::Spring::NONE)
+        .frame_motion(rune::Anim::INSTANT)
         .instant_changes()
         .role("region")
         .label(crate::i18n::tr("a11y.agent_changes"))
@@ -426,8 +426,9 @@ pub(in crate::view) fn build_inline_review_dock(
         .pin(Some(0.), None, Some(0.), Some(0.))
         .items_center()
         .no_scroll_anchor()
-        .motion(rune::Spring::NONE)
+        .frame_motion(rune::Anim::INSTANT)
         .instant_changes()
+        .transition(crate::ui_kit::floating_bar_transition(8.0))
         .pt(12.)
         .pb(inset)
         .child(fade)
@@ -1004,7 +1005,10 @@ pub(crate) fn build_agent_center_popover(
     }
 
     frosted_surface(panel, theme, 10.0)
-        .transition(crate::status_chrome::popover_transition())
+        .transition(crate::ui_kit::anchored_popover_transition(
+            rune::Side::Top,
+            align,
+        ))
         .anchored_fit(anchor_key, rune::Side::Top, align, 6.0)
         .anchored_margin(8.0)
 }

@@ -194,7 +194,11 @@ pub(crate) fn mount_slash_menu_popover(
     );
 
     overlays.push(
-        card.anchored_fit(crate::view::EDITOR_CARET, Side::Bottom, Align::Start, 6.0)
-            .anchored_unscaled(),
+        card.transition(crate::ui_kit::anchored_popover_transition(
+            Side::Bottom,
+            Align::Start,
+        ))
+        .anchored_fit(crate::view::EDITOR_CARET, Side::Bottom, Align::Start, 6.0)
+        .anchored_unscaled(),
     );
 }

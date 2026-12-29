@@ -84,7 +84,9 @@ pub(crate) fn view<S: 'static>(
             .control_size(ControlSize::Small)
             .on_press(move |s: &mut S, tx: &mut Tx| cancel_cmd(s, ProblemsCommand::CancelScan, tx))
             .build(&kit)
-            .key("workspace-cancel-scan"),
+            .key("workspace-cancel-scan")
+            .transition(rune::Transition::none())
+            .motion_intent(rune::MotionIntent::CUT),
         );
     }
     actions_bar = actions_bar.child(

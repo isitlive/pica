@@ -1074,3 +1074,95 @@ fn tight_lines_use_the_corner_without_changing_the_caret_preference() {
     );
     crate::layout_audit::audit_runtime(&rt).assert_clean("ime-tight-lines");
 }
+
+#[test]
+fn status_bar_input_modality_sits_left_of_editor_metrics_with_zero_shift_jitter() {
+    let _locale = crate::i18n::with_test_locale(crate::i18n::SIMPLIFIED_CHINESE);
+    let mut rt = TestWorkbench::new()
+        .unwatched()
+        .with_file("status.md", "# Title\n\nSome content for word count.\n")
+        .open_markdown("status.md")
+        .live()
+        .boot_strict((1280.0, 800.0), true);
+    rt.click(EDITOR_KEY);
+    rt.set_input_source(InputSource::new().with_source_id("keyboard-us"));
+    rt.settle();
+
+    let ime_en = rt.element_rect("status-input-modality");
+    let word_before = rt.element_rect("status-word-count");
+    let pos_before = rt.element_rect("status-position");
+    let agent_before = rt.element_rect("status-agent");
+    let act_before = rt.element_rect("status-activity");
+    let save_before = rt.element_rect("status-document-label");
+
+    assert!(
+        ime_en[0] + ime_en[2] <= word_before[0] + 0.5,
+        "status-input-modality {ime_en:?} must sit strictly to the left of status-word-count {word_before:?}"
+    );
+    assert!(
+        word_before[0] + word_before[2] <= pos_before[0] + 0.5,
+        "status-word-count {word_before:?} must sit to the left of status-position {pos_before:?}"
+    );
+
+    // Holding Shift widens `英文` -> `英文 · Shift` leftward into the empty spacer
+    // without moving a single neighbor on the status bar.
+    rt.physical_input(PhysicalInput::Modifiers(Mods {
+        shift: true,
+        ..Mods::default()
+    }));
+    rt.frame(crate::test_support::FRAME_DT);
+    let ime_shift = rt.element_rect("status-input-modality");
+    assert_eq!(
+        rt.element("status-input-modality").text.as_deref(),
+        Some("英文 · Shift")
+    );
+    assert!(
+        ime_shift[2] > ime_en[2] + 10.0,
+        "Shift must widen status-input-modality: en={ime_en:?}, shift={ime_shift:?}"
+    );
+    assert!(
+        (ime_shift[0] + ime_shift[2] - (ime_en[0] + ime_en[2])).abs() < 0.5,
+        "status-input-modality right edge must stay anchored: en={ime_en:?}, shift={ime_shift:?}"
+    );
+    for (name, before) in [
+        ("status-word-count", word_before),
+        ("status-position", pos_before),
+        ("status-agent", agent_before),
+        ("status-activity", act_before),
+        ("status-document-label", save_before),
+    ] {
+        let after = rt.element_rect(name);
+        assert!(
+            (after[0] - before[0]).abs() < 0.05 && (after[2] - before[2]).abs() < 0.05,
+            "Shift toggle shoved `{name}`: before={before:?}, after={after:?}"
+        );
+    }
+
+    // Switching to Pinyin + composing expands even further leftward with 0px neighbor shift.
+    rt.physical_input(PhysicalInput::Modifiers(Mods::default()));
+    rt.set_input_source(
+        InputSource::new()
+            .with_source_id("pinyin")
+            .with_uses_ime(true)
+            .with_conversion_mode(InputConversionMode::Native),
+    );
+    rt.ime(Ime::Preedit("nihao".to_owned(), Some((5, 5)), Vec::new()));
+    rt.frame(crate::test_support::FRAME_DT);
+    assert_eq!(
+        rt.element("status-input-modality").text.as_deref(),
+        Some("中文 · 拼音 · 组词中")
+    );
+    for (name, before) in [
+        ("status-word-count", word_before),
+        ("status-position", pos_before),
+        ("status-agent", agent_before),
+        ("status-activity", act_before),
+        ("status-document-label", save_before),
+    ] {
+        let after = rt.element_rect(name);
+        assert!(
+            (after[0] - before[0]).abs() < 0.05,
+            "IME composing shoved `{name}`: before={before:?}, after={after:?}"
+        );
+    }
+}

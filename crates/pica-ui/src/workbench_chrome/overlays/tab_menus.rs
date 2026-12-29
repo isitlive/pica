@@ -243,8 +243,13 @@ pub(super) fn mount_tab_context_menu_overlay(
             .justify_start()
             .pl(x)
             .pt(y)
+            .transition(rune::Transition::none())
+            .motion_intent(rune::MotionIntent::CUT)
             .on_press(wk.on_state(crate::workbench_host::close_tab_context_menu))
-            .child(panel),
+            .child(panel.transition(crate::ui_kit::anchored_popover_transition(
+                rune::Side::Bottom,
+                rune::Align::Start,
+            ))),
     );
 }
 

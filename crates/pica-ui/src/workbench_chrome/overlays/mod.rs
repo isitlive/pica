@@ -62,6 +62,10 @@ pub(super) fn anchored_menu_overlay(
             .max_h(cfg.max_height),
     );
     let card = crate::theme::frosted_surface(inner, theme, cfg.radius)
+        .transition(crate::ui_kit::anchored_popover_transition(
+            rune::Side::Bottom,
+            cfg.align,
+        ))
         .anchored_fit(cfg.anchor_key, rune::Side::Bottom, cfg.align, 4.0)
         .anchored_margin(8.0);
     overlays.push(
@@ -69,6 +73,8 @@ pub(super) fn anchored_menu_overlay(
             .key(cfg.backdrop_key)
             .label(tr("components.close"))
             .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+            .transition(rune::Transition::none())
+            .motion_intent(rune::MotionIntent::CUT)
             .on_press(on_dismiss),
     );
     overlays.push(card);

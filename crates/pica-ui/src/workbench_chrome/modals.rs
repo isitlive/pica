@@ -527,6 +527,7 @@ fn move_card(content: El, compact: bool, wk: &WinKey, theme: WorkbenchTheme) -> 
             28.0,
             Color::BLACK.alpha(if theme.dark { 0.42 } else { 0.16 }),
         )
+        .transition(crate::ui_kit::overlay_transition(0.97))
         .on_press(|_s: &mut WorkbenchState, tx: &mut rune::Tx| tx.live_only())
         .child(content);
     col()
@@ -536,6 +537,7 @@ fn move_card(content: El, compact: bool, wk: &WinKey, theme: WorkbenchTheme) -> 
         .center()
         .px(24.0)
         .fill(Color::BLACK.alpha(if theme.dark { 0.56 } else { 0.34 }))
+        .transition(crate::ui_kit::scrim_transition())
         .modal(true, |_: &mut WorkbenchState| {})
         .on_press(wk.on_tx(dismiss_move))
         .child(card)

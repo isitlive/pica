@@ -195,6 +195,31 @@ pub(crate) fn scrim_transition() -> Transition {
     Transition::opacity().springs(SpringPair::new(Spring::SNAPPY, Spring::SMOOTH))
 }
 
+/// Anchored popover/menu transition that subtly scales and fades from the trigger edge,
+/// matching `rune_kit`'s `anchor_at` convention.
+pub(crate) fn anchored_popover_transition(side: rune::Side, align: rune::Align) -> Transition {
+    let along = match align {
+        rune::Align::Start => 0.0,
+        rune::Align::Center => 0.5,
+        rune::Align::End => 1.0,
+    };
+    let origin = match side {
+        rune::Side::Top => rune::Vec2::new(along, 1.0),
+        rune::Side::Bottom => rune::Vec2::new(along, 0.0),
+        rune::Side::Left => rune::Vec2::new(1.0, along),
+        rune::Side::Right => rune::Vec2::new(0.0, along),
+    };
+    Transition::scale_anchor(0.96, origin).springs(SpringPair::new(Spring::SNAPPY, Spring::SMOOTH))
+}
+
+/// Subtle vertical slide + opacity transition for floating document bars
+/// (negative `dy` for top-pinned Find bar, positive `dy` for bottom-pinned docks).
+pub(crate) fn floating_bar_transition(dy: f32) -> Transition {
+    Transition::offset(0.0, dy)
+        .combined(Transition::opacity())
+        .springs(SpringPair::new(Spring::SNAPPY, Spring::SMOOTH))
+}
+
 type BackdropDismissTxFn<S> = Box<dyn Fn(&mut S, &mut Tx)>;
 
 /// Dismissal strategy for [`spotlight_modal`].

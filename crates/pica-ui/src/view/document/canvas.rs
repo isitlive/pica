@@ -364,10 +364,10 @@ fn document_view_inner(
     } else {
         Cursor::Text
     };
+    let disclosure = theme.kit().motion.disclosure;
     let mut editor = col()
         .key(format!("{key_prefix}{EDITOR_KEY}"))
-        .motion(rune::Spring::NONE)
-        .instant_changes()
+        .frame_motion(disclosure)
         .role("document")
         .label(crate::i18n::tr_fmt!("a11y.editor",path=>path))
         .focusable(true)
@@ -495,8 +495,7 @@ fn document_view_inner(
     // by `ResolvedPageRail` with zero secondary clamping (#538, #594).
     let reading_col = col()
         .key(format!("{key_prefix}document-reading-column"))
-        .motion(rune::Spring::NONE)
-        .instant_changes()
+        .frame_motion(disclosure)
         .w_full()
         .min_w(0.0)
         .max_w(page_rail.outer_max_w)
@@ -504,7 +503,7 @@ fn document_view_inner(
         .pr(page_rail.right_outer_pad)
         .pt(32.0)
         .pb(bottom_pad.max(clearance))
-        .child(body);
+        .child(body.motion(rune::Spring::NONE).instant_changes());
     let editor = editor.child(reading_col.self_center());
 
     // Keep the dock's per-pane offset current even while only one pane is
@@ -528,6 +527,7 @@ fn document_view_inner(
     let kit = theme.kit();
     let mut scroll_viewport = col()
         .key(scroll_key.clone())
+        .frame_motion(disclosure)
         .role("region")
         .label(crate::i18n::tr_fmt!("a11y.document",path => path))
         .w_full()
@@ -591,8 +591,7 @@ fn document_view_inner(
     let scroll_viewport = scroll_viewport.child(editor);
     let mut doc_col = col()
         .key(doc_key)
-        .motion(rune::Spring::NONE)
-        .instant_changes()
+        .frame_motion(disclosure)
         .w_full()
         .grow(1.0)
         .min_h(0.0)
@@ -600,6 +599,7 @@ fn document_view_inner(
     let scroll_pane_el = scroll_viewport
         .scroll_bar_styled(document_scrollbar_style(&kit, theme))
         .key(scrollbar_key)
+        .frame_motion(disclosure)
         .grow(1.0)
         .min_w(0.0)
         .min_h(0.0);

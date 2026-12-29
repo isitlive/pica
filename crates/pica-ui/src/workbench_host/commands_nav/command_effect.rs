@@ -42,6 +42,7 @@ pub(crate) fn dispatch_command_effect(
             state.with_window_ctx(window_key, |ctx| {
                 ctx.enter_settings();
             });
+            tx.instant();
             crate::window::sync_launcher_window_size(state, window_key, tx);
             tx.focus_when_shown("settings-search", false);
         }

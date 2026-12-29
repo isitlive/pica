@@ -259,16 +259,19 @@ pub(crate) fn status_bar_view<S: 'static>(
         } else {
             StatusAction::SaveActiveDocument
         };
-        bar = bar.child(save_status_view(
-            "status-document-label".to_owned(),
-            save_kind,
-            props.saved_elapsed,
-            compact,
-            theme,
-            Some(move |s: &mut S, tx: &mut Tx| {
-                cb_save(s, click_action.clone(), tx);
-            }),
-        ));
+        bar = bar.child(
+            save_status_view(
+                "status-document-label".to_owned(),
+                save_kind,
+                props.saved_elapsed,
+                compact,
+                theme,
+                Some(move |s: &mut S, tx: &mut Tx| {
+                    cb_save(s, click_action.clone(), tx);
+                }),
+            )
+            .frame_motion(rune::Anim::INSTANT),
+        );
     }
 
     if props.plugins.enabled(FEISHU)
@@ -284,18 +287,9 @@ pub(crate) fn status_bar_view<S: 'static>(
 
     bar = bar.child(spacer());
 
-    if let Some(target) = props.target {
-        bar = append_target_controls(
-            bar,
-            target,
-            compact,
-            !writing,
-            theme,
-            &kit,
-            on_action.clone(),
-        );
-    }
-
+    // Place the variable-width IME/Shift readout at the leftmost edge of the
+    // right-aligned cluster (adjacent to the flexible spacer) so toggling Shift
+    // or composing expands leftward into open space with 0px neighbor shift.
     if let Some(modality) = props.input_modality {
         let color = if modality.is_cjk() || modality.composing {
             theme.accent
@@ -315,7 +309,21 @@ pub(crate) fn status_bar_view<S: 'static>(
                 })
                 .color(color)
                 .min_w(0.0)
-                .truncate(),
+                .truncate()
+                .frame_motion(rune::Anim::INSTANT)
+                .motion_intent(rune::MotionIntent::STEP | rune::MotionIntent::CUT),
+        );
+    }
+
+    if let Some(target) = props.target {
+        bar = append_target_controls(
+            bar,
+            target,
+            compact,
+            !writing,
+            theme,
+            &kit,
+            on_action.clone(),
         );
     }
 
@@ -348,34 +356,55 @@ pub(crate) fn status_bar_view<S: 'static>(
         on_action.clone(),
     ));
 
-    bar = bar.child(activity_center_trigger(
-        tasks,
-        notices,
-        props.activity_open,
-        compact,
-        theme,
-        &kit,
-        on_action.clone(),
-    ));
-
-    if props.activity_open {
-        let close_cb = on_action.clone();
-        overlays.push(
-            scrim_tx("activity-center-scrim", move |s: &mut S, tx| {
-                close_cb(s, StatusAction::CloseActivityCenter, tx);
-            })
-            .anchored_backdrop(STATUS_ACTIVITY_KEY),
-        );
-        overlays.push(super::activity_center_popover_view(
+    bar = bar.child(
+        activity_center_trigger(
             tasks,
             notices,
-            STATUS_ACTIVITY_KEY,
+            props.activity_open,
+            compact,
             theme,
-            on_action,
-        ));
+            &kit,
+            on_action.clone(),
+        )
+        .frame_motion(rune::Anim::INSTANT),
+    );
+
+    if props.activity_open {
+        mount_activity_center_popover(tasks, notices, theme, overlays, on_action);
     }
 
     bar
+}
+
+/// Mounts the Activity & Notices popover and its click-outside backdrop into `overlays`.
+///
+/// Kept callable independently from [`status_bar_view`] so the workbench can keep the
+/// status bar inside a stable `rune::region_with` without remounting the bar whenever
+/// the popover opens or closes.
+pub(crate) fn mount_activity_center_popover<S: 'static>(
+    tasks: &TaskCenterHost,
+    notices: &NotificationCenterHost,
+    theme: WorkbenchTheme,
+    overlays: &mut Vec<El>,
+    on_action: impl Fn(&mut S, StatusAction, &mut Tx) + 'static,
+) {
+    let on_action = std::rc::Rc::new(on_action);
+    let close_cb = std::rc::Rc::clone(&on_action);
+    overlays.push(
+        scrim_tx("activity-center-scrim", move |s: &mut S, tx| {
+            close_cb(s, StatusAction::CloseActivityCenter, tx);
+        })
+        .anchored_backdrop(STATUS_ACTIVITY_KEY)
+        .transition(rune::Transition::none())
+        .motion_intent(rune::MotionIntent::CUT),
+    );
+    overlays.push(super::activity_center_popover_view(
+        tasks,
+        notices,
+        STATUS_ACTIVITY_KEY,
+        theme,
+        move |s: &mut S, action, tx| on_action(s, action, tx),
+    ));
 }
 
 /// Far-right unified trigger for background tasks and persistent notices.
@@ -418,18 +447,27 @@ fn activity_center_trigger<S: 'static>(
         } else {
             tr_fmt!("activity.running_multi", count => format_badge_count(active_count))
         };
-        let spinner = Spinner::new().size(12.5).color(theme.accent).build(kit);
+        let spinner = Spinner::new()
+            .size(12.5)
+            .color(theme.accent)
+            .build(kit)
+            .key("status-activity-spinner")
+            .transition(rune::Transition::none())
+            .motion_intent(rune::MotionIntent::CUT);
         let a11y = format!("{} · {label}", tr("activity.title"));
         return small_ghost_button(a11y)
             .expanded(open)
             .leading(spinner)
             .label_with(move |font, ink| {
                 text(label)
+                    .key("status-activity-label")
                     .font(font)
                     .color(ink)
                     .max_w(136.0)
                     .truncate()
                     .min_w(0.0)
+                    .transition(rune::Transition::none())
+                    .motion_intent(rune::MotionIntent::CUT)
             })
             .help(tip)
             .on_press(move |s: &mut S, tx: &mut Tx| {
@@ -469,7 +507,10 @@ fn activity_center_trigger<S: 'static>(
             .variant(variant)
             .icon(glyph)
             .mono()
-            .build(kit);
+            .build(kit)
+            .key("status-activity-alert-badge")
+            .transition(rune::Transition::none())
+            .motion_intent(rune::MotionIntent::CUT);
         return small_ghost_button(full_label)
             .expanded(open)
             .label_with(move |_, _| badge)
@@ -489,8 +530,21 @@ fn activity_center_trigger<S: 'static>(
         let text_label = if compact { capped } else { full_label.clone() };
         return small_ghost_button(full_label)
             .expanded(open)
-            .leading(icon(&glyphs::CHECK, 12.5).color(theme.saved))
-            .label_with(move |font, ink| text(text_label).font(font).color(ink))
+            .leading(
+                icon(&glyphs::CHECK, 12.5)
+                    .color(theme.saved)
+                    .key("status-activity-done-icon")
+                    .transition(rune::Transition::none())
+                    .motion_intent(rune::MotionIntent::CUT),
+            )
+            .label_with(move |font, ink| {
+                text(text_label)
+                    .key("status-activity-label")
+                    .font(font)
+                    .color(ink)
+                    .transition(rune::Transition::none())
+                    .motion_intent(rune::MotionIntent::CUT)
+            })
             .help(tr_fmt!("tasks.unread_label", count => display_count))
             .on_press(move |s: &mut S, tx: &mut Tx| {
                 on_action(s, StatusAction::ToggleActivityCenter, tx)
@@ -502,8 +556,11 @@ fn activity_center_trigger<S: 'static>(
 
     let tip = tr("activity.title");
     let glyph_el = el()
+        .key("status-activity-idle-icon")
         .size(16.0, 16.0)
         .center()
+        .transition(rune::Transition::none())
+        .motion_intent(rune::MotionIntent::CUT)
         .child(icon(&ICON_BELL, 13.5).color(theme.muted));
     IconButton::from_el(glyph_el)
         .variant(IconButtonVariant::GhostMuted)

@@ -8,7 +8,7 @@ use super::notifications::{NotificationCenterHost, notice_row_view};
 use super::status_bar::StatusAction;
 use super::task_center::{TaskCenterHost, TaskEntry, task_needs_attention};
 use super::task_center_rows::task_row_view;
-use super::{ACTIVITY_POPOVER_KEY, popover_transition, small_ghost_button, small_icon_button};
+use super::{ACTIVITY_POPOVER_KEY, small_ghost_button, small_icon_button};
 use crate::i18n::tr;
 use crate::theme::{TNUM, WorkbenchTheme, frosted_surface};
 use crate::workbench_editorial::editorial_section_rule;
@@ -257,7 +257,10 @@ pub(crate) fn activity_center_popover_view<S: 'static>(
         .child(body);
 
     frosted_surface(panel, theme, 10.0)
-        .transition(popover_transition())
+        .transition(crate::ui_kit::anchored_popover_transition(
+            Side::Top,
+            Align::End,
+        ))
         .anchored_fit(anchor_key, Side::Top, Align::End, 6.0)
         .anchored_margin(8.0)
 }
