@@ -1,65 +1,59 @@
-# Design Philosophy & Restraint
+# Design Philosophy, Restraint & Motion
 
-Every architectural and visual decision in Pica follows one principle: **a writing tool should feel like quiet, fast, reliable paper — never a noisy dashboard competing for your attention.**
-
----
-
-## 1. Why No Electron and No Proprietary Database
-
-### File sovereignty first: plain `.md` is the only truth
-
-Pica opens any local folder directly, plus standalone Single-File and Quick Note windows that require no workspace setup. You never import, migrate, or fear vendor lock-in.
-
-- Comments live in `.pica-comments/` using W3C `TextQuoteSelector` anchors that re-locate automatically as prose evolves — **zero proprietary tags injected into `.md` files**.
-- Layout preferences such as table column widths live in `.pica-meta/`, keeping Git diffs clean.
-- Imported media files are organized by type under `.pica-assets/{images,audio,video}/` with a SHA-256 deduplication ledger (`ledger.json`).
-
-### One lossless incremental engine instead of five parsers
-
-Text truth lives in an immutable Copy-on-Write `Rope` (`pica-buffer`) paired with a lossless incremental Green/Red CST (`pica-markdown`, passing **652/652** CommonMark spec tests). Editing, Live Preview, Outline, Search, lossless formatting, portable export, and AI section edits all share that single tree:
-
-- Saving preserves original `CRLF` / `LF`, BOMs, and untouched bytes verbatim.
-- Human edits, formatting, and sandboxed plugin writes all commit as single undo transactions (`Cmd+Z / Ctrl+Z`).
-
-### Pure Rust + Rune GPU, zero `unsafe`
-
-The workspace enforces `#![forbid(unsafe_code)]` across all 19 crates. Text shaping, RaTeX math rendering, native vector Mermaid diagrams (`rune-mermaid`), and virtualized long-document lists all execute on the same native Rune GPU pipeline with zero embedded browser.
+From its first commit, Pica refused to be a browser window wrapped in a desktop shell or a dashboard packed with competing toolbars. Across eleven waves of architectural and UX convergence from `v1.0` through `v1.4.2`, every product decision obeys five first-principles commitments.
 
 ---
 
-## 2. The Five UI Design Prohibitions (`#583`)
+## 1. File Sovereignty Outlives Software
 
-To resist the generic "rounded card stack + shadow + glassmorphism + rainbow pill" look common in modern apps, Pica enforces **five explicit prohibitions** directly in code and CI (`check-repo-guards.py` and `layout_audit`):
+Apps change and operating systems evolve, but your research notes, technical specifications, and books should remain readable decades from now.
 
-1. **No card stacking**
-   Avoid nested bordered rounded cards, floating shadows, and repetitive box grids. Build hierarchy through open whitespace, alignment, type scale, and crisp 1px hairlines.
-2. **No decorative AI-style ornament**
-   Strictly **0 gradients, 0 glows, 0 `backdrop_blur`, 0 `SystemMaterial::Popover` vibrancy, 0 `SPARKLE` icons, and 0 fake static audio waveforms**. Every visual element must carry real information.
-3. **No mechanical layouts**
-   Do not blindly center body text or split every form into equal 50/50 or 3-column/4-column boxes. Size fields proportionally to their content, and give data views a clear typographic focal point.
-4. **No color or typeface sprawl**
-   Limit the interface to **cool-slate neutrals + one restrained accent + semantic warning/danger**, and at most **two typeface families** (sans + mono). Dark-mode semantic fills use opaque OKLCH surface mixing (`mix_surface` / `callout_colors`) so dark surfaces never blow out into harsh translucent slabs.
-5. **No cookie-cutter templates**
-   Each view is laid out around its reading order and primary action rather than forced into a uniform KPI/card template.
-
-::: tip Enforced in CI, not just prose
-Static ratchets block `.backdrop_blur(`, `SystemMaterial::Popover`, and `glyphs::SPARKLE` at `0/0` before compilation, while `layout_audit::ergonomics` verifies typographic monotonicity, borderless indicators, dark/light tone calibration, and anti-squeeze geometry on every rendered test frame.
-:::
+- **No proprietary database**: Your workspace is an ordinary local directory. Uninstall Pica tomorrow and every byte of your knowledge stays intact.
+- **Byte-for-byte lossless saving**: A single incremental lossless Green/Red CST (passing 652/652 CommonMark tests) powers editing, search, formatting, and export. Editing one paragraph never disturbs untouched CRLF/LF line endings, UTF-8 BOMs, indentation, or spacing—keeping Git diffs clean.
+- **Sidecars instead of syntax pollution**: Comments live in `.pica-comments/`, glossaries in `.pica-glossary/`, media in `.pica-assets/`, and local snapshots in your OS user-data directory. Your `.md` files remain pure Markdown.
 
 ---
 
-## 3. Non-Squeezing, Non-Jumping, Flash-Free Rich Editing
+## 2. Editorial Restraint: Five UI Prohibitions (#583)
 
-Three subtle bugs ruin flow in most Markdown editors; Pica treats them as hard invariants:
+Most knowledge tools feel exhausting not because they are powerful, but because their chrome constantly competes for attention. Pica enforces five UI prohibitions across code review and static CI guards:
 
-- **Never crush the editor column when previewing formulas or Mermaid**: `compute_page_column_geometry` collapses cosmetic side margins responsively as pane width tightens, and `resolve_preview_dock` chooses Right vs. Bottom docking automatically (wide landscape `flowchart LR` docks bottom; portrait `flowchart TD` hugs its intrinsic width without dead void), paired with a 1-click Right/Bottom toggle and a zero-rebuild drag handle.
-- **Never jump back to top on deep clicks**: `document-scroll` stays permanently mounted under a fixed-key host (`document-preview-host -> document-preview-row`), so opening, toggling, or closing a live preview never resets deep scroll position.
-- **Zero full-page flash while typing**: Tables and Mermaid islands key off `VirtualHeightTable::stable_id` (surviving double-Enter structural splits), and Math, Mermaid, and syntax highlighting all use **Stale-While-Revalidate** so keystrokes never flash blank or fall back to loading skeletons.
+1. **No decorative gradients or glows**: Calm cool-slate neutrals and disciplined ink hierarchy separate primary prose from secondary chrome, anchored by one restrained slate-indigo accent.
+2. **No glassmorphism (`backdrop_blur`)**: `scripts/check-repo-guards.py` statically rejects any `.backdrop_blur` call. Crisp hairlines age better and cost less GPU bandwidth.
+3. **No nested card stacks**: Use whitespace, 1px hairlines, and one unified typographic scale rather than wrapping boxes inside shadowed boxes.
+4. **Strict two-typeface discipline**: System sans for prose/UI and monospace for code/coordinates—no decorative font proliferation.
+5. **One intent, one primary entry**: Competing rails and orphan tabs were systematically retired. The right inspector holds only `Outline` and `Comments`; notifications and tasks converge into one far-right status-bar bell; Agent permissions and pending changes live in one status-bar `Agent` trigger; read-only stats live in a compact status-bar popover while maintenance lives cleanly in **Settings → Files & Storage**.
 
 ---
 
-## 4. Why AI Collaboration Must Be CLI-First + Human-Confirmed
+## 3. Five-Tier Layered Motion: Physical Continuity Without Noise
 
-- **Injected protocol, zero fragile GUI automation**: Agents run `pica --skill` and `pica op capabilities --json` to discover exact version-pinned schemas and run mock dry-runs (`pica op test` / `pica op mock`) without touching real files.
-- **Safe concurrency**: Every write carries a real `revision`; `--dry-run` previews exact diffs; `pica op cow` isolates concurrent multi-agent edits via Copy-on-Write branches and 3-way merge.
-- **Human final sign-off**: In default `inline-review` mode, agent edits land in live memory for hunk-by-hunk Keep / Undo and are never written to disk until you accept.
+Good motion clarifies spatial cause and effect. Bad motion either flashes full screens with dizzying crossfades or brutally strips every transition until the interface feels frozen. `v1.4.2` establishes a strict **five-tier layered motion model**, verified automatically at 120Hz:
+
+| Tier | Scope | Behavior & Contract |
+| --- | --- | --- |
+| **L1 Micro-interactions** | Buttons, tabs, switches, list/nav hover & active states | Preserve Rune OKLab color and control springs; freezing a single container's layout never kills descendant hover springs |
+| **L2 Overlays & Floating Bars** | Dialogs, status-bar popovers, find bar, selection bar, review dock, toasts | Restrained enter/exit transitions; transparent backdrops cut cleanly without full-screen dim flicker |
+| **L3 Rail & Drawer Disclosure** | Left file tree, right outline/comments rail, bottom Problems drawer | Critically-damped spring slide in strict phase lockstep with the reading column; OS window drags settle immediately with zero lag tail |
+| **L4 Full-Stage & Tab Cuts** | Full-stage Settings, Syntax Studio, Settings sections, main tab switches | Instant flash-free cuts with zero semi-transparent overlap or crossfade ghosting |
+| **L5 Zero-Latency Editor Body** | Prose blocks, virtualized rows, caret, above-caret IME badge | Zero-latency typing, selection, and scrolling under strict `T0–T4` invariants; only the above-caret `中`/`A` badge pulses briefly on IME switch |
+
+Even the status-bar **IME / Caps Lock indicator** obeys this physical discipline: anchored at the leftmost slot of the right cluster (flush against flexible whitespace), holding `Shift` or toggling input mode expands strictly leftward—producing **0px horizontal shift** on word count, cursor position, Agent status, and the notification bell.
+
+---
+
+## 4. Rich Content Without Squeezing Prose
+
+- **One vertical metric across views**: `Live` and `Reading` share the exact same blank-line and paragraph spacing formula, so switching modes causes zero vertical jump.
+- **On-demand floating chrome**: `⌘F` floats in the top-right corner with zero document shift; selection tools and the Agent review dock float centered at the bottom and auto-yield to one another; math and Mermaid previews dock intelligently next to source without blocking the caret.
+- **Low-frequency tools stay out of sight**: Syntax Studio, site publishing, backup setup, and plugin management open on demand, leaving the default canvas open for reading, writing, and finding.
+
+---
+
+## 5. AI Moves Fast; Humans Hold the Pen
+
+Rather than bolting another chat pane onto an editor, Pica exposes a **structured, verifiable, undoable local control plane**:
+
+- **CLI-First**: Any agent that can run shell commands and read a Skill (Claude Code, Codex, OpenClaw, and custom scripts) speaks the same `pica` CLI—no vendor lock-in.
+- **No blind writes, no silent saves**: Every mutation requires an optimistic `--revision` lock. Desktop defaults to `inline-review`: edits appear live in memory and in the bottom floating review dock, where you can **Hold for Original** and accept or revert hunk by hunk before a single byte hits disk.
+- **First-principles convergence in the open**: Every intent domain and all eleven convergence waves are tracked transparently in [`docs/user-intent-ux.zh-CN.md`](https://github.com/isitlive/pica/blob/main/docs/user-intent-ux.zh-CN.md).

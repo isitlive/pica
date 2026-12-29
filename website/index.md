@@ -3,11 +3,8 @@ layout: home
 
 hero:
   name: Pica
-  text: 本地 Markdown，原生 GPU 速度，可审阅的 AI 协作
-  tagline: 用 Rust 与 Rune 构建的原生知识工作台——无 Electron、无 WebView、无私有数据库，也是 AI Agent 安全读写本地笔记的 CLI-First 控制面。
-  image:
-    src: /pica.svg
-    alt: Pica
+  text: 安静、锋利的原生 Markdown 知识工作台
+  tagline: 纯 Rust 与 Rune GPU 渲染，零 Electron、零 WebView。把普通文件夹变成无损本地知识库：五层克制动效、离线多格式出版，以及人类掌握签收权的 CLI-First AI 协作。
   actions:
     - theme: brand
       text: 安装与快速开始
@@ -16,54 +13,77 @@ hero:
       text: 阅读设计理念
       link: /philosophy
     - theme: alt
-      text: GitHub Releases
-      link: https://github.com/isitlive/pica/releases/latest
+      text: AI Agent 控制面
+      link: /agents/
 
 features:
-  - title: 你的笔记，始终是普通 .md 文件
-    details: 直接打开任意本地目录或单文件，不导入私有库。底层由不可变 Copy-on-Write Rope 与无损增量 Green/Red CST 驱动，保存时保留原始换行符、BOM 与未修改字节。
-  - title: 原生 GPU 渲染与零抖动排版
-    details: 基于 Rust 与 Rune 统一纯排版引擎直接绘制，零浏览器内核。Live 与 Reading 垂直节奏 1:1 对齐，左侧源行号轨严格 0px 横向抖动，内置可配置输入法/大写锁定指示器与 T1–T4 瞬态帧防残影护栏。
-  - title: 富文本编辑不挤压正文
-    details: 完整 CommonMark 652/652、GFM、2D 表格、RaTeX 公式与原生矢量 Mermaid。编辑公式和图表时自动智能分屏（右/下可一键切换与拖拽宽度），深处点击不回跳页首。
-  - title: AI Agent 接入，但人类拥有终审权
-    details: pica CLI 通过本地 IPC 直连实时桌面端或回退无头 CST 引擎。内置版本绑定 Skill、pica verify 校验门禁、自适应审阅（文中修订 / 对照 / 终稿预览）、多 Agent 自动三方 CoW 合并与可视化 Co-Pilot（pica ui targets / spotlight / act）。
+  - title: 纯 Rust 原生 GPU，零浏览器包袱
+    details: 基于 Rune 跨平台 GPU 引擎从零构建。无 Electron、无 WebView、零 unsafe 代码，静止帧零空闲重绘，4 万字长文与复杂公式表格依然丝滑响应。
+  - title: 你的文件夹就是唯一真相
+    details: 无私有数据库、无云端账号绑架、无隐藏锁死。单一增量无损 CST（CommonMark 652/652）严格保留原始 CRLF/LF、BOM 与未触碰空白，随时可用任意文本工具接管。
+  - title: 五层分级动效与克制视觉
+    details: 侧栏与问题抽屉采用临界阻尼平滑滑展且与正文同相位锁步，弹层轻巧过渡，设置与语法工坊全舞台零闪动硬切，正文画布零延迟；由 120Hz 官方动效门禁自动化守护。
+  - title: 真正为专业长文打磨的富内容
+    details: 实时预览、源码、只读三态零跳变切换；内建 RaTeX 数学公式、原生 GPU 矢量 Mermaid、纯 Rust 80+ 语言高亮、2D 表格、W3C 批注侧车、纯 Rust PDF 阅读与独立词库。
+  - title: CLI-First，可审阅的 AI 协作
+    details: 34 条 pica CLI 命令与版本绑定 Skill 让外部 Agent 直接操作活跃工作区。强制 revision 乐观锁、默认 inline-review，经统一状态栏 Agent 中心与底部悬浮审阅胶囊按住看原文、逐块签收。
+  - title: 随包离线出版与去重备份
+    details: 免 Pandoc 便携 Markdown 与随包 Pandoc / Typst / Noto Sans SC 离线多格式导出；内建内容寻址去重备份（本地 / S3 / WebDAV）与纯 Rust 休眠态沙箱插件，零遥测、默认离线。
 ---
 
-<div class="pica-install-strip">
-  <div class="pica-install-label">macOS 零成本安装 / 更新（Homebrew Cask 或一键脚本，SHA-256 校验，免 Gatekeeper 弹窗）</div>
-  <pre><code>brew install --cask isitlive/tap/pica   # 或：curl -fsSL https://isitlive.github.io/pica/install-macos.sh | bash</code></pre>
+<div class="pica-metrics">
+  <div>
+    <div class="pica-metric-num">19</div>
+    <div class="pica-metric-label">严格单向分层的 Rust Crate，全仓 <code>unsafe_code = "forbid"</code></div>
+  </div>
+  <div>
+    <div class="pica-metric-num">652 / 652</div>
+    <div class="pica-metric-label">CommonMark 基准全通过，单一无损增量 Green/Red CST</div>
+  </div>
+  <div>
+    <div class="pica-metric-num">5 层动效</div>
+    <div class="pica-metric-label">侧栏滑展 × 全舞台硬切 × 正文零延迟，120Hz 自动化门禁守护</div>
+  </div>
+  <div>
+    <div class="pica-metric-num">34 命令</div>
+    <div class="pica-metric-label">Live-First IPC + 离线回退的 <code>pica</code> CLI 与版本绑定 Skill</div>
+  </div>
 </div>
 
-<div class="vp-doc" style="max-width: 1152px; margin: 0 auto; padding: 0 24px 64px;">
+<div class="pica-install-strip">
+  <div class="pica-install-label">macOS Apple Silicon 快速安装（免 Gatekeeper 弹窗，同步安装 pica CLI）</div>
+  <pre><code># 方式一：Homebrew Cask（推荐）
+brew install --cask isitlive/tap/pica
+# 方式二：零依赖官方安装与原地升级脚本
+curl -fsSL https://isitlive.github.io/pica/install-macos.sh | bash</code></pre>
+  <div class="pica-install-note">
+    同时提供 Windows x64（MSI / 便携 ZIP）与 Linux x86_64（DEB / 便携 tar.gz）原生安装包，详见 <a href="/pica/getting-started">安装与快速开始</a>。
+  </div>
+</div>
 
 <PicaShot
   light="/images/workbench-light.png"
   dark="/images/workbench-dark.png"
-  alt="Pica 浅色工作台：Markdown 实时预览、表格、图片与大纲"
-  alt-dark="Pica 深色工作台：Markdown 实时预览、表格、图片与大纲"
+  alt="Pica v1.4.2 亮色主工作台实景"
+  alt-dark="Pica v1.4.2 暗色主工作台实景"
+  caption="Pica v1.4.2 主工作台真机截图（随页面右上角亮/暗外观自动切换）：左文件树、实时预览正文（矢量图、2D 表格、RaTeX 公式）、克制右大纲与统一零位移底部状态栏。"
 />
 
-## 为什么做 Pica
+## 为什么选择 Pica
 
-现代知识工具常常把用户困在两个极端里：一端是套壳 Electron 的重型笔记库，导入后文件变得不再透明、启动和滚动吃满内存；另一端是纯文本编辑器，写起数学公式、Mermaid 图表、宽表格、批注和长文档知识库时又捉襟见肘。
+| 维度 | 传统 Web / Electron 笔记软件 | Pica v1.4.2 |
+| --- | --- | --- |
+| **渲染与内存** | 浏览器内核 + DOM 重排，后台静置也持续耗电 | 纯 Rust + Rune 原生 GPU 渲染，静止零空闲重绘 |
+| **文件主权** | 私有数据库、隐藏 ID 或静默改写整篇格式 | 普通本地文件夹 + 单一无损 CST，逐字节保留未改动区域 |
+| **界面与动效** | 卡片套卡片、毛玻璃眩光或生硬闪屏 | 纸张级安静留白 + 五层分级动效（120Hz 门禁守卫） |
+| **排版与出版** | 依赖手工配置环境或外部在线转换 | 随包离线 Pandoc / Typst / Noto Sans SC + 免 Pandoc 便携 Markdown |
+| **AI 协作边界** | 黑盒覆写整文件，或局限于聊天框复制粘贴 | 34 条 `pica` CLI + 乐观锁 + 状态栏 `AgentCenter` + 底部悬浮审阅胶囊 |
+| **备份与扩展** | 绑定私有云同步，插件冷启动拖慢打开速度 | 本地/S3/WebDAV 去重备份 + 5 个官方插件 + 纯 Rust 休眠态沙箱 |
 
-与此同时，AI Agent 正在从「聊天框复制粘贴」变成「直接读写本地文档」。如果编辑器缺乏机器可读的结构接口、修订号保护和行内审阅流程，让 Agent 改笔记要么效率极低，要么风险失控。
+## 从哪里开始
 
-Pica 把这两件事合在同一套引擎上解决：
-
-| 维度 | Pica 的选择 | 带来的直接结果 |
-|---|---|---|
-| **存储模型** | 普通本地 `.md` + 零侵入 `.pica-*` 侧边元数据 | 可随时用 Git、grep 或其他编辑器协作，原文不被注入私有语法 |
-| **解析与渲染** | Rust + Rune 原生 GPU + 单一增量无损 CST | 零 WebView 内存开销；源码/实时预览/只读、搜索、导出共用同一棵语法树 |
-| **界面设计** | 五条 UI 禁令 + 代码级视觉/人体工学 CI 护栏 | 拒绝卡片套娃与 AI 装饰味，字号/边距/分屏比例由自动化测试兜底 |
-| **AI 协作** | `pica` CLI-First 控制面 + 自适应审阅 + Co-Pilot | 任何终端 Agent 经 `pica skill`、`pica verify` 与单行自适应审阅安全协同，接受前不落盘 |
-
-## 从哪里开始阅读
-
-- 想了解背后的取舍与五条 UI 禁令 → [设计意图与界面克制](/philosophy)
-- 准备在 macOS / Windows / Linux 上安装与更新 → [安装、更新与快速开始](/getting-started)
-- 深入了解三视图写作、公式/Mermaid 实时分屏、表格与批注 → [写作、富文本块与实时分屏](/guide/writing)
-- 想把 Claude Code / Codex / Cursor / OpenCode 等 Agent 接入笔记库 → [AI Agent 控制面与行内审阅](/agents/)
-
-</div>
+- **想先理解产品取舍与设计克制** → 阅读 [设计理念、界面克制与分层动效](/philosophy)
+- **三分钟装好并上手核心快捷键** → 查看 [安装、更新与快速开始](/getting-started)
+- **深入了解日常写作与知识管理** → 从 [写作、富内容与实时排版](/guide/writing) 与 [工作区、批注与统一状态栏](/guide/workspace) 开始
+- **让 Claude Code / Codex / OpenClaw 安全协作** → 查看 [AI Agent 控制面与底部审阅](/agents/)
+- **查验工程细节、五层护栏与离线承诺** → 阅读 [系统架构、五层护栏与隐私](/architecture)

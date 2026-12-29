@@ -1,6 +1,6 @@
 # 随包导出运行时：获取、固定、打包与验收
 
-> 对应 #200。运行时边界与两阶段导出管线见 [系统架构设计](architecture.zh-CN.md) §6（本文覆盖“如何把运行时装进安装包”）。
+> 对应 #200。运行时安全边界与导出管线见 [系统架构与核心契约](architecture.zh-CN.md) §3（本文覆盖“如何把运行时装进安装包”）。
 
 Pica 只使用随安装包分发的 Pandoc、Typst、字体与模板。仓库里只有一份小型清单，大型二进制从不入库，下载只发生在打包阶段，应用运行和导出阶段没有任何下载通道。
 
@@ -28,7 +28,7 @@ Pica 只使用随安装包分发的 Pandoc、Typst、字体与模板。仓库里
 
 目标：`aarch64-apple-darwin`、`x86_64-apple-darwin`、`x86_64`/`aarch64-unknown-linux-gnu`（Typst 使用官方 musl 静态构建）、`x86_64-pc-windows-msvc`（Pandoc 与 Typst 官方均无 Windows ARM 资产）。五个目标的压缩包 SHA-256 均已实际下载并与 GitHub 发布的摘要核对，五个目标都已用 `fetch-export-runtime.py` 实际安装一遍；**只有 `aarch64-apple-darwin` 的二进制被实际运行并通过验收，其余标 `unverified`**（Linux/Windows 的安装包级验收依赖 #90，Linux 官方 Pandoc 的动态库依赖未在目标发行版上检查）。
 
-升级任何一项只能改 `manifest.toml`（独立 PR），并重跑本文第 6 节验收。
+升级任何一项只能改 `manifest.toml`（独立 PR），并重跑本文第 7 节验收。
 
 ## 3. 获取与安装
 

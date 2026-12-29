@@ -1,59 +1,89 @@
-# Workspaces, Knowledge & Media
+# Workspaces, Comments & Status Bar
 
-Pica brings multi-note navigation, non-intrusive reviews, glossaries, and native media viewing together while keeping your folder structure completely plain and portable.
-
-<PicaShot src="/images/knowledge-compare.png" alt="Pica split-pane knowledge comparison" />
+Pica turns any ordinary folder into a high-density research and writing environment with 4-pane split comparisons, clean sidecar annotations and glossaries, unified version history, and a single zero-jitter status bar.
 
 ---
 
-## File Tree, Folder Gallery & 4-Pane Splits
+## 1. File Tree, Folder Gallery & 4-Pane Splits
 
-- **File Tree**: Tree expand and drill-down navigation, pinned favorites, drag-and-drop moves, CRUD operations, and `.gitignore` / `.picaignore` visibility toggles.
-- **Folder Gallery & List**: Open the Gallery view from the sidebar or location bar to browse excerpt cards or compact tabular rows with shared sorting.
-- **Tabs & up to 4 Split Panes**: Drag to reorder tabs, jump with number keys, navigate Back/Forward, and reopen closed tabs. Split panes track independent view modes, carets, and scroll offsets while sharing the live buffer and undo history for the same note.
-- **Unified Quick Open & Full-Text Search**: `⌘P / Ctrl+P` combines `All / Files & Headings / Full Text` tabs to match paths, headings, and line-numbered body snippets with direct jump-to-line; the titlebar Command Palette uses a dedicated `>_` glyph; the Empty Workspace Stage and Command Palette both open the interactive `Pica-Starter-Guide.md`.
-- **Refactored Task Center Tab**: Dedicated Tasks tab with `All / Agent / Export / Sync & Scan / Attention` filters, quiet grouping, and 1-primary-action collapsed rows; concurrent background tasks collapse into one bottom-right aggregate pill.
+- **Left sidebar (`Files` & `Search`)**: Respects `.gitignore` and `.picaignore`, supports drag-and-drop moves, starring, and CST-powered renames that safely update relative links across your vault (unsaved drafts follow the new path, and any un-rewritten references are clearly reported). Selecting a folder opens a **Folder Gallery / List view** with excerpt previews.
+- **Up to 4 split panes**: Opening the same note across panes or windows shares one `DocumentSession` and undo history through `DocumentRegistry`, while each pane keeps its own caret, scroll offset, and projection mode (e.g., Live on the left, Source or a reference paper on the right).
 
----
-
-## Non-Intrusive Comments (`.pica-comments/`)
-
-<PicaShot src="/images/comments-thread.png" alt="Pica non-intrusive comments sidebar" />
-
-- Select any passage and press `⌘⇧M / Ctrl+Shift+M` to open a comment thread with replies, resolve/reopen states, and filters.
-- Threads are stored in `.pica-comments/` with **zero custom markup added to `.md` files**.
-- Anchors use W3C `TextQuoteSelector` (exact quote + prefix/suffix context) so comments re-anchor cleanly when prose changes and remain readable even if the original passage is deleted.
+<PicaShot
+  light="/images/knowledge-compare-light.png"
+  dark="/images/knowledge-compare-dark.png"
+  alt="Pica two-pane side-by-side knowledge comparison (light)"
+  alt-dark="Pica two-pane side-by-side knowledge comparison (dark)"
+  caption="Side-by-side split comparison: field notes on the left paired with harmonic tables, equation (1), and syntax-highlighted shell commands on the right."
+/>
 
 ---
 
-## Glossary Vault (`.pica-glossary/`) & Footnotes
+## 2. Quick Open, Parallel Reading & Restrained Outline
 
-- Supports standard footnotes (`[^id]`), abbreviation definitions (`*[Term]: definition`), and explicit inline references (`[[term:Term|label]]`).
-- Workspace `.pica-glossary/` (compatible with `.pica-glossary.md`) and an optional global glossary run through an Aho-Corasick matcher handling 2,000+ terms in milliseconds.
-- Click highlighted terms to view definitions, capture new terms, mark terms mastered, or jump to full term notes; export supports `plain`, `footnotes`, and `appendix` modes.
-
----
-
-## Managed Media Vault (`.pica-assets/`) & Housekeeping
-
-- Pasted, picked, or dropped images (including SVG), audio, and video are stored under `.pica-assets/{images,audio,video}/` with a SHA-256 deduplication ledger (`ledger.json`).
-- Inline images support drag-to-resize (`![alt|width]` or `<img width>`) and reserve intrinsic aspect ratios upfront to eliminate scroll layout jumps.
-- **Consolidate scattered media**: Preview and move scattered assets into `.pica-assets/` while rewriting links cleanly (`pica media collect --dry-run` or **Settings → Statistics → Maintenance**).
-- **Orphan GC & empty folder cleanup**: Reclaim unreferenced assets (`pica media gc`) and remove nested empty folders (`pica clean`) while strictly protecting `.git` and `.pica-*`.
+- **Unified Quick Open (<kbd>⌘P</kbd> / <kbd>Ctrl+P</kbd>)**: Combines `All / Files & Headings / Full Text` in one keyboard-first modal—showing filenames, heading breadcrumbs, and line-numbered snippets and jumping directly to the matching line without disturbing sidebar layout.
+- **Workspace Full-Text & Regex Search (<kbd>⌘⇧F</kbd> / <kbd>Ctrl+Shift+F</kbd>)**: Memory-first search includes unsaved edits immediately and offers one-click **Open Beside** comparison with matching terms highlighted.
+- **Right Outline inspector**: Tracks unsaved headings synchronously and follows the active section as you move; `v1.4.2` removed the distracting left blue accent bar in favor of a calm soft highlight. Pair with line bookmarks (<kbd>⌘F2</kbd> / <kbd>⌥F2</kbd>) to jump swiftly across long manuscripts.
 
 ---
 
-## Native PDF & Resource Viewer
+## 3. W3C Sidecar Comments (`.pica-comments/`)
 
-- **Pure-Rust PDF reader (`hayro`)**: Open PDFs alongside notes in split panes with continuous scroll, zoom, page jump, and `[citation](paper.pdf#page=3)` deep links.
-- **Standalone image / audio / video tabs**: High-refresh zoom/pan and adjacent-image navigation for images; native Rune audio/video playback with auto-pause on tab hide and saved playback positions, kept strictly outside text `Rope`s.
+Select any passage and press <kbd>⇧⌘M</kbd> (Windows/Linux <kbd>Ctrl+Shift+M</kbd>) to open a comment thread in the right `Comments` inspector:
+
+- **Zero Markdown pollution**: Threads are stored as standard W3C `TextQuoteSelector` anchors (exact quote + prefix/suffix context) under `.pica-comments/<device-id>/<doc-hash>.json`. Your `.md` files stay untouched.
+- **Resilient re-anchoring**: When surrounding prose evolves, Pica re-locates quotes automatically and highlights them inline; even if a quoted sentence is deleted, the discussion stays preserved.
+- **Git-friendly & CLI-accessible**: Per-device directories prevent merge conflicts across machines, and scripts or AI agents can participate via `pica comment list / add / reply / resolve`.
+
+<PicaShot
+  light="/images/comments-thread-light.png"
+  dark="/images/comments-thread-dark.png"
+  alt="Pica right comments inspector with inline quote highlights (light)"
+  alt-dark="Pica right comments inspector with inline quote highlights (dark)"
+  caption="Right Comments inspector filtering Unresolved / Resolved / All threads with amber inline quote highlights and jump-to-quote links—stored purely in .pica-comments/."
+/>
 
 ---
 
-## Local History & Disk Conflict Diff
+## 4. Local Glossary Vault (`.pica-glossary/`) & Footnotes
 
-- Pica keeps deduplicated local snapshots when you open and save a note. Pick a time in History, then choose Snapshot, Changes, Current, or Split. Current includes unsaved edits.
-- Changes uses the same reading order as Agent review. Strikethrough marks old text and underlining marks new text. Annotations explain changes to formatting and link targets. In a table with the same structure, a changed cell can show both values.
-- Click a paragraph or use the arrows at the bottom. Hold to see the original or choose Source to inspect Markdown. If Pica cannot reliably match the two sides, it shows the source.
-- Restore replaces the selected section with its snapshot text. Tables and grouped paragraphs are restored together. Restore this version in the sidebar applies to the entire note. Undo either action with `⌘Z` or `Ctrl+Z`. Reading mode lets you inspect changes without restoring them. If another window or an agent edits the draft during review, select Review again before restoring.
-- External modifications (e.g. from Git or another editor) surface a non-blocking banner with side-by-side compare, reload, keep-local, or save-copy actions.
+Built for academic manuscripts, specs, and translations:
+
+- Supports standard footnotes `[^id]`, inline definitions `*[Term]: Explanation`, and explicit `[[term:Term|Label]]` links;
+- Workspace `.pica-glossary/` (plus optional global glossary) matches 2,000+ entries in milliseconds via Aho-Corasick;
+- Hover cards let you capture new terms, mark entries mastered, or jump to full glossary notes; supports `pica glossary` CLI and three export modes (`plain`, `footnotes`, `appendix`).
+
+---
+
+## 5. Unified Local History & Published Artifacts (`All | Local | Published`)
+
+Pica deduplicates local snapshots in your user-data directory on open and save, and merges versions published via `pica artifact publish` into one unified history view:
+
+- Filter instantly across **`All | Local | Published`**;
+- Switch between **`Snapshot | Changes | Current | Split`** plus **Hold for Original**;
+- Rendered Markdown diffs cover prose, formatting, links, and tables; restoring any single section, group, or full document runs through `Transaction` so **`Mod+Z` always undoes it**;
+- External disk changes never overwrite your edits silently—a non-blocking conflict bar lets you compare, save a copy, reload, or keep local changes.
+
+---
+
+## 6. Media Vault, Pure-Rust PDF & Resource Tabs
+
+- **Hidden media vault (`.pica-assets/`)**: Pasted or dropped images (including SVG), audio, and video are magic-byte classified into `.pica-assets/{images,audio,video}/` and tracked by SHA-256 in `ledger.json`, hidden from the default file tree.
+- **Pure-Rust PDF reader (`hayro`)**: Split-screen PDF reading with continuous scroll, zoom, page jump, text selection, and `[see page 3](paper.pdf#page=3)` Markdown deep links—no browser or external PDF plugin.
+- **Native media & plain-text tabs**: Play audio/video inline or in dedicated tabs; edit non-Markdown UTF-8 text files directly on the same `Rope`.
+
+---
+
+## 7. Unified Status Bar & Activity Center
+
+`v1.4.2` consolidates every workspace signal into one quiet, non-shifting bottom bar:
+
+| Position | Control | Purpose |
+| --- | --- | --- |
+| **Far left** | Save dot + optional Feishu sync badge | Shows Saved, Unsaved changes, or Disk conflict at a glance |
+| **Leftmost of right cluster** | IME / Caps Lock readout | Sits flush against flexible whitespace, expanding leftward on `Shift`/switch with **0px neighbor shift** |
+| **Right center** | Word count · reading time | Shows selection + total words when highlighting; click to open the compact **Statistics popover** (with `Manage Storage…`) |
+| **Right center** | `Line, Col` | Live cursor coordinates |
+| **Conditional** | Problems badge (only when > 0) | Smoothly slides open the bottom Problems drawer |
+| **Right** | Unified `Agent` trigger | Combines write lock and pending review count; opens the unified `AgentCenter` popover |
+| **Far right** | Unified **Activity & Notices** bell (<kbd>⌘⇧N</kbd>) | Combines persistent alerts (`Action Needed`), active tasks (`Running`), and `Recent` history; fast background checks use a `150ms` spinner debounce to prevent 1-frame blips |

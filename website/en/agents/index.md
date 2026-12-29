@@ -1,106 +1,104 @@
-# AI Agent Control Plane & Inline Review
+# AI Agent Control Plane & Review
 
-Instead of forcing AI tools to click around a UI or blindly overwrite files on disk, Pica exposes its lossless CST engine directly to terminals and coding agents (Claude Code, Codex, Cursor, OpenCode, Gemini CLI, etc.) while keeping final review authority firmly with the human author.
-
-<PicaShot src="/images/agent-excerpt.png" alt="Sending a Pica selection to an AI agent for inline review" />
+Pica neither forces your notes into a proprietary cloud AI nor clutters the editor with another chat panel. Instead, it gives Claude Code, Codex, OpenClaw, and custom scripts a **CLI-first, live-first, optimistic-locked local control plane** where humans always sign off before anything touches disk.
 
 ---
 
-## 1. Zero-Config Onboarding: Native Version-Pinned `pica skill`
+## 1. Install the Version-Locked Pica Skill
 
-No manual config editing required. `pica --help` directs AI agents straight to `pica skill`, which emits a `SKILL.md` **strictly bound to the installed Pica version and live command fingerprint**:
+Every release ships a single version-bound [`skills/pica/SKILL.md`](https://github.com/isitlive/pica/blob/main/skills/pica/SKILL.md) so external agents always match your installed CLI:
 
 ```bash
-# Print the version-pinned Agent Skill guide (aliases: pica --skill / pica op skill)
-pica skill
+# Option 1: Install via skills CLI (works across agent tools)
+npx skills add isitlive/pica
 
-# Fail fast if the installed CLI version drifts from a cached skill
+# Option 2: Emit directly from your local pica binary
+pica skill --install
+```
+
+Step 0 of every agent session verifies exact version parity:
+
+```bash
 pica skill --expect-version 1.4.2 --json
-
-# Inspect live semantic commands and JSON schemas
-pica op capabilities --json
-
-# Run the built-in zero-disk CoW + 3-way merge mock test suite
-pica op test --json
-
-# Dry-run a multi-step edit plan inside an in-memory sandbox
-pica op mock --scenario plan.json
 ```
+
+If the Skill and binary diverge, `pica` returns a structured mismatch error with exact upgrade instructions—eliminating stale-prompt failures before a single edit runs.
 
 ---
 
-## 2. Standard Read/Write Flow: `--live` vs `--headless`
+## 2. Unified Status-Bar Agent Center & Bottom Review Dock
 
-- **`--live` (connected to the running desktop app)**: Talks over local IPC directly to desktop memory, reading **unsaved edits**, active tab, cursor position, and selection (`pica ui context --live --json`). If the desktop app is offline, `--live` fails explicitly instead of silently falling back to disk writes.
-- **`--headless` (offline disk mode)**: When the desktop app is closed, uses the exact same `pica-markdown` lossless CST engine to read/write `.md` files, query backlinks, or run exports on disk.
+In the desktop app, AI write permissions, pending files, and hunk-by-hunk review live in two quiet, predictable landmarks:
 
-### Step 1 — Locate Workspace & Live Context
+- **Single status-bar `Agent` trigger**: Displays `Agent Writable`, `🔒 Agent Read-Only`, or `Agent · N Pending`. Click it to open the unified **`AgentCenter` popover**, toggling `Writable · Review / 🔒 Read-Only Lock` and inspecting every pending file and proposal in one place.
+- **Bottom-centered floating Review Dock**: Appears centered at the bottom of the document pane only when reviewable edits exist (**zero top layout shift**, automatically yielding to the selection toolbar), featuring:
+  - **Hold for Original**: Press and hold to glimpse the untouched pre-agent draft instantaneously, releasing to return to the review view;
+  - **Three review views**: Switch between `Revisions`, `Diff`, and `Final`;
+  - **Keyboard-first review flow**: <kbd>Alt</kbd>+<kbd>↑</kbd>/<kbd>↓</kbd> to jump hunks, <kbd>Alt</kbd>+<kbd>Enter</kbd> to keep, <kbd>Alt</kbd>+<kbd>Backspace</kbd> to revert, plus cross-file navigation and Keep All / Discard All;
+  - Routine inline agent edits no longer spam the Activity & Notices Center.
 
-```bash
-WS=/path/to/notes
-
-pica status --workspace "$WS" --json
-pica ui context --live --workspace "$WS" --json
-```
-
-### Step 2 — Structured & Multimodal Reads
-
-```bash
-# Search, outline, backlinks
-pica doc search "Monte Carlo" --live --workspace "$WS" --json
-pica doc outline notes/04-mc.md --live --workspace "$WS" --json
-pica doc backlinks notes/04-mc.md --live --workspace "$WS" --json
-
-# Read text and image/diagram asset paths in document order (for multimodal models)
-pica doc read notes/04-mc.md --multimodal --live --workspace "$WS" --json
-```
-
-### Step 3 — Dry-Run & Write with Real `revision`
-
-Every mutation requires the exact `revision` returned by the preceding read, preventing stale blind overwrites after the human keeps typing:
-
-```bash
-# Step 1: Zero-side-effect dry run
-pica doc edit-section notes/04-mc.md \
-  --revision 42 \
-  --section summary \
-  --op replace \
-  --client claude-code \
-  --mode inline-review \
-  --live --workspace "$WS" --dry-run --json <<'EOF'
-Updated section summary text.
-EOF
-
-# Unified verification gate (Markdown + Lint + LaTeX + Mermaid + local links + custom syntax + format)
-pica verify notes/04-mc.md --live --workspace "$WS" --json
-
-# Apply edits with touched-block formatting & write-time error gate (rejects broken writes before disk/review)
-pica doc apply notes/04-mc.md --edits-json '[{"block_ref":"#3~k7f2","replacement":"Revised."}]' --format-touched --verify --json
-```
+<PicaShot
+  light="/images/agent-center-light.png"
+  dark="/images/agent-center-dark.png"
+  alt="Pica unified status-bar AgentCenter popover (light)"
+  alt-dark="Pica unified status-bar AgentCenter popover (dark)"
+  caption="Clicking the status-bar Agent entry opens the unified AgentCenter popover to toggle Writable · Review / Read-Only Lock and manage pending agent edits."
+/>
 
 ---
 
-## 3. Unified Review UX, Write Policies & Multi-Agent Concurrency
+## 3. Live-First IPC & Four Write Policies
 
-Desktop review converges on **one single-line top Review Bar + anchored Change List dropdown** (`Editorial | Compare | Clean preview`): light edits render in place as track changes, heavy rewrites show clean new prose with 1-click original compare, and only the focused item displays a borderless action row. Supports `Alt+↑/↓` cross-file navigation, `Alt+↵` accept, `Alt+⌫` discard, `Esc` exit focus, human-edit takeover per hunk, and Reading-mode decisions.
+When Pica Desktop is running on the target workspace, `pica` connects automatically over a per-user local Unix Socket (`pica-ipc` v2) directly to the live `Rope` and Undo stack. When desktop is closed or targeting another folder, it falls back seamlessly to headless mode on the exact same `pica-markdown` CST engine (override with `--live` / `--headless`).
 
-Configure how agents may touch each workspace from the desktop app or workspace config:
+Every mutation requires an optimistic `--revision` lock—if you edited the document while an agent was thinking, `pica` rejects the blind write with `REVISION_CONFLICT`.
 
-| Policy | Behavior | Best For |
-|---|---|---|
-| `inline-review` (default) | Changes land in live memory with inline diff highlights and per-hunk **Keep / Undo** controls—**nothing hits disk until accepted** | Everyday human-in-the-loop drafting & editing |
-| `review-required` | Writes into the proposal queue (`pica proposal list`) for side-by-side approval in the Review Center | Multi-file refactoring |
-| `read-only` | Blocks all agent writes while permitting search, reads, and navigation | Sensitive archives |
-| `auto-apply` | Applies directly after `revision` check (still preserves undo history and attribution) | Explicitly authorized pipelines |
-
-### Multi-Agent Copy-on-Write (CoW)
-
-When multiple agents edit the same workspace or document concurrently, `pica op cow` isolates each writer on its own copy-on-write fork and performs three-way merging with explicit conflict detection (automatic cross-agent 3-way CoW merge works in both `InlineReview` and `AutoApply`) and per-`client` attribution—eliminating silent clobbering.
+| Policy | Behavior |
+| --- | --- |
+| **`inline-review` (default)** | Validated edits apply directly to the in-memory `Rope` (supporting 20+ chained edits without deadlocking revisions), yet **never touch disk until you accept them**. Edits appear inline and in the bottom review dock; destructive operations (`doc rename`, overwriting exports) still require explicit approval |
+| **`review-required`** | Edits queue as proposals with unique `proposal_id` and diffs, approved individually via `AgentCenter` or `pica proposal list/show/accept/reject` |
+| **`auto-apply`** | Applies after optimistic lock verification; ideal for trusted automation and concurrent agents (with automatic 3-way CoW merging via `pica op cow`) |
+| **`read-only`** | Locked as `🔒 Agent Read-Only` in the status bar; blocks all mutations while keeping search, reading, and diagnostics available |
 
 ---
 
-## 4. Visual Co-Pilot, Pure-Markdown Artifacts & Non-Invasive Comments
+## 4. Self-Verifying `block_ref` Anchors & Closed-Loop Verification
 
-- **Agent Visual Co-Pilot**: `pica ui targets --json` enumerates canonical controls, while `pica ui spotlight` and `pica ui act --visual --mode guide|step|confirm` guide or trigger actions on screen under `agent_read_only` safety lock and `Esc` dismissal.
-- **Versioned Artifacts**: Long reports or review drafts produced by an agent can be published as version-tracked Markdown Artifacts, inspectable and restorable in the side/standalone Artifact panel.
-- **Agent Comments**: Agents can call `pica comment` to anchor feedback or replies onto exact prose quotes without altering a single byte of document content; click any quote in the **Comments** panel to jump straight to that passage.
+Pica equips agents with semantic tools far cleaner than brittle line numbers and full-file rewrites:
+
+- **Self-verifying `block_ref` (e.g. `#3~k7f2`)**: Generated by the CST with both block index and content fingerprint:
+  ```bash
+  pica doc read notes/tide.md --block-ref '#3~k7f2' --json
+  pica open 'notes/tide.md#3~k7f2'   # Highlights the target block in desktop without stealing focus
+  ```
+- **In-order multimodal reading**: `pica doc read note.md --multimodal --json` returns `[text, image, math, table]` in exact UTF-8 document order, enriched with image dimensions and MIME types from `pica-media`;
+- **Live UI context**: `pica ui context --json` exposes active path, `revision`, caret/selection, heading breadcrumb, nearby media, and pending inline edits;
+- **Format-touched + verify on write**:
+  ```bash
+  # Single atomic call: patch block + format only touched blocks + verify 22 diagnostic rules
+  pica doc apply notes/tide.md \
+    --revision 14 \
+    --client "claude-code" \
+    --format-touched --verify --json
+  ```
+- **Visual Co-Pilot**: Discover UI landmarks with `pica ui targets`, highlight elements for the user with `pica ui spotlight`, and trigger scoped UI actions via `pica ui act`.
+
+---
+
+## 5. Hand a Selection to Any Chat App
+
+Prefer pasting into a browser or standalone chat window? Select prose and click **AI** on the bottom floating selection bar (inside `•••` on narrow panes) to preview the excerpt, attach custom instructions, validate the current revision, and copy a clean prompt block to your clipboard.
+
+---
+
+## 6. Overview of All 34 Top-Level CLI Commands
+
+| Group | Commands | Role |
+| --- | --- | --- |
+| **Session, Status & Skill** | `skill`, `status`, `open`, `ui`, `daemon`, `watch`, `update` | Version-locked Skill, live status, non-focus deep open, live context & Visual Co-Pilot, daemon (HTTP v1 / SSE), watch, updates |
+| **Semantic Docs & Comments** | `doc`, `comment`, `proposal`, `call`, `glossary`, `prompt`, `artifact` | Multimodal & `block_ref` read/apply, W3C comments, proposals, glossary, prompt templates, and Artifact publishing (unified in Local History) |
+| **Quality Gates & Search** | `check`, `format`, `verify`, `search` | 22-rule parallel diagnostics & safe fixes, Level 1/2 lossless formatting, unified write verification, and workspace search |
+| **Live Style Reload** | `style` | Inspect/export `.pica-syntax.toml`, switch presets, and hot-reload desktop typography |
+| **Media, Backup & Cleanup** | `media`, `backup`, `clean` | `.pica-assets` collect/GC, `pica-sync` deduplicated backup/restore, safe empty-folder cleanup |
+| **Export & Publishing** | `export`, `export-site`, `publish-site` | Pandoc-free portable Markdown, offline multi-format single/batch export, static sites & publishing |
+| **Plugins & Op Router** | `plugins`, `op` | `plugins doctor`, multi-agent `op cow` 3-way merge, and `op test` / `op mock` offline harness |

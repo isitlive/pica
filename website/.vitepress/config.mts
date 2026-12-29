@@ -8,7 +8,7 @@ export default defineConfig({
 
   head: [
     ['link', { rel: 'icon', type: 'image/svg+xml', href: '/pica/pica.svg' }],
-    ['meta', { name: 'theme-color', content: '#4f5d95' }],
+    ['meta', { name: 'theme-color', content: '#475896' }],
   ],
 
   themeConfig: {
@@ -36,6 +36,23 @@ export default defineConfig({
               },
             },
           },
+          en: {
+            translations: {
+              button: {
+                buttonText: 'Search docs',
+                buttonAriaLabel: 'Search docs',
+              },
+              modal: {
+                noResultsText: 'No matching documentation found',
+                resetButtonTitle: 'Clear query',
+                footer: {
+                  selectText: 'Select',
+                  navigateText: 'Navigate',
+                  closeText: 'Close',
+                },
+              },
+            },
+          },
         },
       },
     },
@@ -54,7 +71,7 @@ export default defineConfig({
     root: {
       label: '简体中文',
       lang: 'zh-CN',
-      description: '本地 Markdown，原生 GPU 速度，可审阅的 AI 协作工作台。',
+      description: '本地优先、纯 Rust / Rune 原生 GPU 渲染、CLI-First 可审阅 AI 协作的 Markdown 知识工作台。',
       themeConfig: {
         nav: [
           { text: '设计理念', link: '/philosophy' },
@@ -62,30 +79,30 @@ export default defineConfig({
           { text: '使用指南', link: '/guide/writing' },
           { text: 'AI Agent', link: '/agents/' },
           { text: '架构与隐私', link: '/architecture' },
-          { text: '下载', link: 'https://github.com/isitlive/pica/releases/latest' },
+          { text: '下载 v1.4.2', link: 'https://github.com/isitlive/pica/releases/latest' },
         ],
         sidebar: [
           {
             text: '入门与理念',
             items: [
-              { text: '设计意图与界面克制', link: '/philosophy' },
+              { text: '设计理念、界面克制与分层动效', link: '/philosophy' },
               { text: '安装、更新与快速开始', link: '/getting-started' },
             ],
           },
           {
             text: '使用指南',
             items: [
-              { text: '写作、富文本块与实时分屏', link: '/guide/writing' },
-              { text: '工作区、知识库与媒体管理', link: '/guide/workspace' },
-              { text: '排版引擎、自定义语法与插件', link: '/guide/customization' },
+              { text: '写作、富内容与实时排版', link: '/guide/writing' },
+              { text: '工作区、批注与统一状态栏', link: '/guide/workspace' },
+              { text: '排版引擎、语法工坊与插件', link: '/guide/customization' },
               { text: '备份、同步、导出与发布', link: '/guide/sync-and-export' },
             ],
           },
           {
             text: 'AI 协作与工程',
             items: [
-              { text: 'AI Agent 控制面与行内审阅', link: '/agents/' },
-              { text: '系统架构、测试护栏与隐私', link: '/architecture' },
+              { text: 'AI Agent 控制面与底部审阅', link: '/agents/' },
+              { text: '系统架构、五层护栏与隐私', link: '/architecture' },
               { text: '常见问题与排障（FAQ）', link: '/faq' },
             ],
           },
@@ -98,7 +115,7 @@ export default defineConfig({
         darkModeSwitchLabel: '外观',
         langMenuLabel: '切换语言',
         footer: {
-          message: '基于 Apache-2.0 协议开源 · 零 Electron、零 WebView、零 unsafe 代码',
+          message: '基于 Apache-2.0 协议开源 · 19 个 Rust Crate · 零 Electron、零 WebView、零 unsafe 代码',
           copyright: 'Copyright © isitlive/pica',
         },
       },
@@ -109,7 +126,7 @@ export default defineConfig({
       lang: 'en-US',
       link: '/en/',
       description:
-        'Local-first Markdown knowledge workbench with native GPU rendering and reviewable AI-agent edits.',
+        'Local-first Markdown knowledge workbench built in pure Rust & Rune GPU with layered motion and CLI-first reviewable AI collaboration.',
       themeConfig: {
         nav: [
           { text: 'Philosophy', link: '/en/philosophy' },
@@ -123,16 +140,16 @@ export default defineConfig({
           {
             text: 'Start & Philosophy',
             items: [
-              { text: 'Design Philosophy & Restraint', link: '/en/philosophy' },
+              { text: 'Design Philosophy, Restraint & Motion', link: '/en/philosophy' },
               { text: 'Install, Update & Quick Start', link: '/en/getting-started' },
             ],
           },
           {
             text: 'User Guide',
             items: [
-              { text: 'Writing, Rich Blocks & Live Split', link: '/en/guide/writing' },
-              { text: 'Workspaces, Knowledge & Media', link: '/en/guide/workspace' },
-              { text: 'Typography, Custom Syntax & Plugins', link: '/en/guide/customization' },
+              { text: 'Writing, Rich Blocks & Live Layout', link: '/en/guide/writing' },
+              { text: 'Workspaces, Comments & Status Bar', link: '/en/guide/workspace' },
+              { text: 'Typography, Syntax Studio & Plugins', link: '/en/guide/customization' },
               { text: 'Backup, Sync, Export & Publishing', link: '/en/guide/sync-and-export' },
             ],
           },
@@ -140,7 +157,7 @@ export default defineConfig({
             text: 'AI Collaboration & Internals',
             items: [
               { text: 'AI Agent Control Plane & Review', link: '/en/agents/' },
-              { text: 'Architecture, Guardrails & Privacy', link: '/en/architecture' },
+              { text: 'Architecture, 5-Layer Guardrails & Privacy', link: '/en/architecture' },
               { text: 'FAQ & Troubleshooting', link: '/en/faq' },
             ],
           },
@@ -153,7 +170,7 @@ export default defineConfig({
         docFooter: { prev: 'Previous', next: 'Next' },
         lastUpdated: { text: 'Last updated' },
         footer: {
-          message: 'Released under Apache-2.0 · Zero Electron, Zero WebView, Zero unsafe code',
+          message: 'Released under Apache-2.0 · 19 Rust Crates · Zero Electron, Zero WebView, Zero unsafe code',
           copyright: 'Copyright © isitlive/pica',
         },
       },

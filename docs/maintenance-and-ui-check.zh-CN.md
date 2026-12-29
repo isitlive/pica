@@ -1,15 +1,21 @@
 # Pica 维护与 UI 自查指南
 
-本文档专门面向 Pica 维护者与 AI 编程助手，回答一个具体问题：**改完 UI（或核心代码）之后，该按什么流程查、能用哪些 Pica 专属工具、哪些边界必须留给真机复验。**
+本文档专门面向 Pica 维护者与 AI 编程助手，回答一个具体问题：**改完 UI（或核心代码）之后，该按什么流程查、能用哪些 Pica 专属工具、五层动效边界怎么守、哪些边界必须留给真机复验。**
 
 ---
 
-## 1. 四条维护原则
+## 1. 五条维护原则
 
-1. **优先用类型与单一入口消除整类 bug**：能用编译器拦住的问题绝不靠堆测试去碰。例如多窗口事件必须显式传递 `window_key`，禁止静默回退 `MAIN_WINDOW_KEY`；弹窗与错误提示统一走单一路由（如 Toast），减少模式组合爆炸。
+1. **优先用类型与单一入口消除整类 bug**：能用编译器拦住的问题绝不靠堆测试去碰。例如多窗口事件必须显式传递 `window_key`，禁止静默回退 `MAIN_WINDOW_KEY`；弹窗与错误提示统一走单一路由，减少模式组合爆炸。
 2. **交互测试必须走真实输入路径**：涉及点击、选区、拖拽、快捷键、焦点、多窗口的测试，必须通过真实 `pointer_down/move/up`、`click`、键盘事件驱动，禁止绕过路由直接修改内部 `state`。
-3. **视觉与排版交给真图 + AI 看图**：代码只断言客观逻辑结果（光标位置、文件是否落盘、弹窗是否关闭）与框架健康底线；叠字、裁切、留白、对比度和观感统一用 Rune 无头 `--snap` 出真图让 AI 直接审视，不再维护上万行脆性几何启发式。
-4. **无头运行必须隔离用户配置（`ProfileGuard`）**：debug 版 `pica-desktop` 内置 `pica-settings::ProfileGuard`，只要跑无头工具参数或测试就必须显式指定独立的 `PICA_CONFIG_DIR`、`PICA_DATA_DIR`、`PICA_IPC_DIR`（且不要指回真实用户目录或与 `XDG_CONFIG_HOME` / `XDG_DATA_HOME` 重合），避免污染本机真实笔记与配置。
+3. **守住五层分级动效边界，严禁一刀切关动画**：
+   - **严禁**在窗口根容器使用 `.motion(Spring::NONE)` 或全局调用 `ctx.set_default_transition(Transition::none())`（会连带杀死按钮 OKLab 悬停、开关弹簧和 `rune_kit::Dialog` 默认入场过渡）；
+   - 需要冻结单容器布局尺寸（如菜单栏/状态栏）而不破坏子控件微交互时，必须使用**非继承**的 `.frame_motion(Anim::INSTANT)`；
+   - 左侧栏（`navigation-column-slot`）、右侧栏（`outline-inspector-slot`）和底部问题抽屉（`problems-drawer-slot`）统一使用 `theme.kit().motion.disclosure` + `.clip_soft(0.0)` 与正文阅读列同相位滑展，OS 窗口拖拽缩放时通过 `tx.instant()` 消除拖尾；
+   - 全舞台覆层（Settings、Syntax Studio）和整页标签切换使用 `Transition::none()` + `mount_whole()` + `MotionIntent::CUT` + `tx.instant()`，杜绝整屏交叉淡入闪动；
+   - 文档正文容器使用 `.motion(Spring::NONE).instant_changes()`，严守 `T0–T4` 零残影与零延迟底线。
+4. **视觉与动效交给无头真图 + 官方 120Hz `RUNE_MOTION_GATE` + AI 看图**：代码只断言客观逻辑结果与框架健康底线；叠字、裁切、留白、对比度用 `scripts/pica-visual-check.py` 出真图让 AI 审视，过渡/滑展/闪动回归用 `scripts/pica-motion-check.py` 跑官方 120Hz `RUNE_MOTION_GATE` 门禁。
+5. **无头运行必须隔离用户配置（`ProfileGuard`）**：debug 版 `pica-desktop` 内置 `pica-settings::ProfileGuard`，只要跑无头工具参数或测试就必须显式指定独立的 `PICA_CONFIG_DIR`、`PICA_DATA_DIR`、`PICA_IPC_DIR`（且不要指回真实用户目录或与 `XDG_CONFIG_HOME` / `XDG_DATA_HOME` 重合），避免污染本机真实笔记与配置。
 
 ---
 
@@ -31,7 +37,7 @@ RUST_TEST_THREADS=4 cargo test --locked -p pica-ui --lib <模块或测试名关�
 | **瞬态帧一致性（`T0–T4`）** | [`layout_audit/transient.rs`](../crates/pica-ui/src/layout_audit/transient.rs) | 逐帧 `16.6ms` 检查无重复兄弟 key（`T0`）、文档阅读列无 exiting 残影（`T1`）、块/卡片无异常滑动（`T2`）、终态零残留 `agent_decorations` 与僵尸审阅计数（`T3`）、合并 `agent_ranges` 严格有序不相交（`T4`） |
 | **毫秒级静态 CI 门禁** | `scripts/check-repo-guards.py` | 零裸 `"document-scroll"`、零缺 `Phase::Up`/`.cancelled()` 的 `on_drag`、零忽略返回值的 `spawn`、零 `.backdrop_blur`、生产文件 `<= 1500L` 防大泥球上限（按职责内聚拆分）、死代码棘轮、纯 Sans-IO 与单写者边界 |
 
-### 第 2 步：Rune 原生真图 + 交互脚本 + 元素树（核心手段）
+### 第 2 步：Rune 原生真图 + 120Hz 动效门禁 + 交互脚本（核心手段）
 
 #### A. 全套 12 场景视觉与性能自检（大改 UI 或发版前）
 
@@ -39,7 +45,7 @@ RUST_TEST_THREADS=4 cargo test --locked -p pica-ui --lib <模块或测试名关�
 python3 -I scripts/pica-visual-check.py --build --out-dir /tmp/pica-snaps
 ```
 
-该脚本会自动执行 `cargo build --locked -p pica-desktop --bin pica-desktop --features tooling`（按需开启 Rune 无头工具，零正式发版体积开销），创建隔离临时工作区与配置，复用 `RUNE_PAINT_KEEP_STRICT=1` 与 `--chrome macos` 渲染 12 个真实工作台场景（亮/暗主题、命令面板、设置→插件、分屏、公式+表格+大纲、自定义语法、4 万字虚拟化文档、统计、批注、语法工坊、400 行长表查找），并自动断言：
+该脚本自动构建 `pica-desktop --features tooling`（按需开启 Rune 无头工具，零正式发版体积开销），创建隔离临时工作区与配置，复用 `RUNE_PAINT_KEEP_STRICT=1` 与 `--chrome macos` 渲染 12 个真实工作台场景（亮/暗主题、命令面板、设置→插件、分屏、公式+表格+大纲、自定义语法、4 万字虚拟化文档、统计浮层、批注、语法工坊、400 行长表查找），并自动断言：
 - PNG 有效非空白、尺寸与主题明暗极性一致；
 - macOS 标题栏红绿灯区 `0 overlapping elements`；
 - 静止帧 `the window draws none`（零空闲重绘自旋）；
@@ -48,10 +54,26 @@ python3 -I scripts/pica-visual-check.py --build --out-dir /tmp/pica-snaps
 
 跑完直接把 `/tmp/pica-snaps/*.png` 交给 AI 看图检查。
 
-#### B. 单场景精准快速复验（平时改一个小界面时用，秒级闭环）
+#### B. 5 场景 120Hz 官方 `RUNE_MOTION_GATE` 动效体检（改布局、侧栏、弹层、动效或发版前必跑）
 
 ```bash
-# 首次构建带 Rune 无头工具的 debug 二进制（按需开启，不进入正式发版体积）
+# 快速运行 5 个 120Hz 动效场景（默认输出每个场景的动画帧数、静止帧数、p99 与违规项）
+python3 -I scripts/pica-motion-check.py --build
+
+# 附带导出关键过程的多帧接触表（--strip），供肉眼或 AI 检查中间过渡帧
+python3 -I scripts/pica-motion-check.py --build --strips --out-dir /tmp/pica-motion
+```
+
+覆盖 Pica 五层动效的全部核心交互：
+1. `01-rails-disclosure`：左文件树与右大纲栏平滑滑展（拦截硬跳、阅读列失步或残影）；
+2. `02-overlays-and-bars`：查找条、本地历史、活动与通知中心、Agent 中心、统计浮层与投影菜单（拦截过渡丢失、状态栏重挂或历史纸张过冲）；
+3. `03-settings-stage`：全舞台设置打开、切分节、导航悬停与关闭（拦截全屏交叉淡入闪动、分节重叠、字号跳动与控件弹簧被误杀）；
+4. `04-problems-drawer`：底部问题抽屉平滑滑出与收起；
+5. `05-dialog-and-hover`：真实 `rune_kit::Dialog` 未保存退出确认弹窗与顶栏按钮悬停弹簧（拦截全局 `default_transition(Transition::none())` 或根 `.motion(Spring::NONE)` 回归）。
+
+#### C. 单场景精准快速复验（平时改一个小界面时用，秒级闭环）
+
+```bash
 cargo build --locked -p pica-desktop --features tooling
 
 OUT=/tmp/pica-ui-check
@@ -93,16 +115,16 @@ target/debug/pica-desktop "$WS" note.md -- --window <WINDOW_KEY> --snap "$OUT/au
 - **`"type"` 不会自动聚焦**：输入文字前必须先用 `"tap"` 或 `"focus_key"` 把焦点放到目标输入框（`type` 事件会忽略自带的 `"key"` 字段）。
 - **跨平台主快捷键用 `"cmd": true`**：在 Linux/Windows 下单独写 `"ctrl": true` 只代表物理 Ctrl 键，不会触发 `Mods::cmd` / `Key::Command` 绑定的应用主快捷键；便携脚本统一写 `"cmd": true`。
 
-看完记得 `rm -rf /tmp/pica-ui-check`（或清理 `/tmp/pica-snaps`）。
+看完记得清理 `/tmp/pica-ui-check`、`/tmp/pica-snaps` 与 `/tmp/pica-motion`。
 
-#### C. AI 看图 6 项检查清单
+#### D. AI 看图 6 项检查清单
 
-打开截出的 PNG 时，按顺序扫这 6 点：
+打开截出的 PNG（含 `--strip` 动效接触表）时，按顺序扫这 6 点：
 1. 有无文字重叠、截断或冲出卡片/弹窗/按钮边界；
 2. 亮/暗双主题下正文、次要文字、边框和选中态对比度是否清楚；
 3. macOS 标题栏左侧红绿灯区域（`--chrome macos`）有无压盖按钮或标签；
-4. 弹窗、悬浮窗、下拉菜单在打开与关闭后是否干净、无残留遮罩或重影；
-5. 窄屏（`680x760`）下侧栏、正文与工具栏是否仍可读、不挤成一条；
+4. 弹窗、悬浮窗、下拉菜单、侧栏滑展在打开、过渡中间帧与关闭后是否干净、无残留遮罩或重影；
+5. 窄屏（`680x760`）下侧栏、正文、状态栏（尤其最左侧输入法文字展开）与工具栏是否仍可读、不挤成一条或顶跑邻居；
 6. 整体留白、对齐、层级与视觉重心是否顺眼。
 
 ### 第 3 步：什么时候补自动回归测试？
@@ -114,7 +136,7 @@ target/debug/pica-desktop "$WS" note.md -- --window <WINDOW_KEY> --snap "$OUT/au
 ### 第 4 步：真机人工复验边界
 
 Rune 无头环境覆盖不到 OS 外壳和外部真实链路。只有改动碰到下面 **5 类边界** 时，才需要你在真机上点一遍：
-1. macOS 原生输入法（候选框位置、切换灵敏度、Rune `#11131` `on_input_source_change`）；
+1. macOS 原生输入法（候选框位置、切换灵敏度、`on_input_source_change` 与状态栏 Shift 瞬间响应）；
 2. 真实操作系统多窗口焦点切换与系统原生菜单栏；
 3. macOS TCC 权限提示、系统文件选择器、`.dmg` 签名与覆盖升级；
 4. 触控板惯性滚动与真实 Metal/GPU 合成器手感；
@@ -127,6 +149,7 @@ Rune 无头环境覆盖不到 OS 外壳和外部真实链路。只有改动碰�
 | 改动部位 | 首选验证命令 / 工具 |
 | :--- | :--- |
 | **桌面 UI / 样式 / 弹窗 / 快捷键** | `RUST_TEST_THREADS=4 cargo test --locked -p pica-ui --lib <关键词>` + `scripts/pica-visual-check.py --build` 或单场景 `--snap/--script/--tree` |
+| **侧栏/抽屉滑展、过渡动效、弹层、状态栏** | `python3 -I scripts/pica-motion-check.py --build --strips --out-dir /tmp/pica-motion` |
 | **核心缓冲 / Markdown / 编辑器** | `cargo test --locked -p pica-buffer -p pica-markdown -p pica-editor`（含 CommonMark 652/652 基准） |
 | **工作区 / 设置 / 同步** | `cargo test --locked -p pica-workspace -p pica-settings -p pica-sync` |
 | **CLI / IPC / Agent 行内审阅** | `cargo test --locked -p pica-ipc -p pica-mcp -p pica-cli`；真桌面端到端可用 `xvfb-run -a python3 scripts/check-live-review.py <bin-dir>` |
@@ -142,6 +165,10 @@ Rune 无头环境覆盖不到 OS 外壳和外部真实链路。只有改动碰�
 ```bash
 # 提交前全量门禁（包含 fmt、clippy、全工作区测试、highlight fallback 测试、doctests 与全部静态守卫）
 RUST_TEST_THREADS=4 bash scripts/check.sh
+
+# UI / 动效变动补跑视觉与 120Hz 动效门禁
+python3 -I scripts/pica-visual-check.py --build --out-dir /tmp/pica-snaps
+python3 -I scripts/pica-motion-check.py --build
 
 # 若改动涉及外部脚本插件或 plugin_approval_ui.rs，补跑 script-plugins 特性检查
 cargo clippy --locked -p pica-ui --features script-plugins --all-targets -- -D warnings

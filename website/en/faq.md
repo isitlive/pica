@@ -1,74 +1,82 @@
 # FAQ & Troubleshooting
 
-## macOS says “Pica is damaged and can’t be opened” or “cannot verify developer”?
+---
 
-Pica is an independent open-source project. macOS release builds currently use local ad-hoc signing rather than a paid Apple Developer ID notarization certificate. When a `.dmg` is downloaded through a browser, macOS attaches a `com.apple.quarantine` attribute that triggers Gatekeeper.
+## macOS says "Developer cannot be verified" or "App is damaged" — what should I do?
 
-**Zero-cost fix**: Install via Homebrew Cask or the one-line terminal installer (both verify SHA-256 and avoid browser quarantine):
+Official Pica builds currently use ad-hoc signing rather than paid Apple Developer notarization, so DMGs downloaded through a web browser receive macOS's `com.apple.quarantine` attribute.
+
+The cleanest way to install or upgrade—bypassing browser quarantine automatically while linking the `pica` CLI—is either official command-line channel:
 
 ```bash
+# Recommended: Homebrew Cask
 brew install --cask isitlive/tap/pica
-# Or via the dependency-free script:
+
+# Or: Zero-dependency official installer & upgrader (verifies SHA-256 and codesign)
 curl -fsSL https://isitlive.github.io/pica/install-macos.sh | bash
 ```
 
-If you already dragged `Pica.app` into `/Applications` manually after verifying its `.sha256` from GitHub Releases, clear quarantine once in Terminal:
+If you downloaded the DMG manually from GitHub Releases, verify its `.sha256` digest first and then clear the quarantine attribute:
 
 ```bash
+shasum -a 256 -c Pica-1.4.2-arm64.dmg.sha256
 xattr -dr com.apple.quarantine /Applications/Pica.app
 ```
 
 ---
 
-## How do I update Pica on macOS later? Will I lose notes or settings?
+## Can I run Pica on an Intel Mac?
 
-**You will never lose notes or settings.** Run the exact same command again to perform an in-place upgrade:
-
-```bash
-curl -fsSL https://isitlive.github.io/pica/install-macos.sh | bash
-```
-
-- Save your work and quit Pica (`⌘Q`) before upgrading.
-- The script replaces only `/Applications/Pica.app` and refreshes the `pica` CLI symlink—it never touches your workspaces, `.pica-*` metadata, or user settings.
-- You can also copy the update command in one click or download a SHA-256-verified installer directly from **Settings → About → Check for Updates**.
-
-::: info Note on macOS folder permissions
-Because builds currently use ad-hoc signing, each version has a fresh binary signature hash, so macOS may prompt once after an upgrade to re-allow access to Desktop / Documents / Downloads. Once Apple Developer ID notarization is added in the future, folder grants persist across upgrades automatically.
-:::
+Starting with `v1.4.0`, prebuilt macOS DMGs target **Apple Silicon (`arm64`)** only. The final prebuilt release for Intel Macs is **`v1.3.0`** on [GitHub Releases](https://github.com/isitlive/pica/releases/tag/v1.3.0), or you can compile the latest version locally with Cargo—see [Build from Source](/en/getting-started#build-from-source).
 
 ---
 
-## What are the `.pica-*` directories in my workspace? Should I commit them to Git?
+## Which `.pica-*` directories in my workspace should be committed to Git?
 
-Pica **never pollutes your `.md` source files**. All companion metadata lives cleanly inside hidden directories by responsibility:
+Pica never injects proprietary metadata into your `.md` prose; workspace sidecars live in clearly named hidden folders (Single-File mode never creates any `.pica-*` directory):
 
-| Path | Purpose | Commit to Git? |
-|---|---|---|
-| `.pica-assets/` | Normalized images, audio, video, and `ledger.json` deduplication index | **Recommended** (or back up via Git LFS / `pica-sync`) |
-| `.pica-comments/` | Non-invasive W3C annotations and discussion threads | **Recommended** if collaborating or syncing comments across devices |
-| `.pica-glossary/` | Workspace-scoped terminology glossary | **Recommended** |
-| `.pica-syntax.toml` | Workspace custom syntax and typography rules | **Recommended** |
-| `.pica-site.toml` | Static site publishing and visibility rules | **Recommended** |
-| `.pica-meta/` | Table column widths, fold states, and local layout preferences | Optional (typically ignored in shared repos) |
-| `.pica-cache/` | Static site HTML render cache | **Do not commit** (regenerated automatically) |
+| Directory / File | Purpose | Git Recommendation |
+| --- | --- | --- |
+| `.pica-assets/` | Deduplicated images, audio, video & `ledger.json` | **Commit** (keeps media portable with your notes) |
+| `.pica-comments/` | Per-device W3C comment threads | **Commit** (merge-friendly across devices & teammates) |
+| `.pica-glossary/` | Workspace glossary vault | **Commit** |
+| `.pica-syntax.toml` / `.pica-site.toml` | Custom syntax styles & site publishing rules | **Commit** (shares consistent styling & publishing config) |
+| `.pica-cache/` | Static site HTML build cache | **Add to `.gitignore`** (regenerated automatically) |
+| `.pica-publish/` | Local publish state | Ignore as needed |
+
+Local history snapshots and usage statistics live in your OS user-data directory and never clutter your workspace folder.
 
 ---
 
-## `pica` CLI is not found in Terminal?
+## After upgrading to v1.4.2, where did "Settings → Statistics" and the Save/Discard buttons go?
 
-- **macOS**: The one-line installer automatically links `/usr/local/bin/pica` or `~/.local/bin/pica`. If Terminal still reports `command not found`, ensure `~/.local/bin` is on your `PATH`, or link it manually:
+Both were simplified in recent convergence waves:
+
+1. **Instant-save Settings**: Every preference saves atomically the moment you change it—no bottom Save/Discard footer. `Appearance` was merged into **Settings → General**, and <kbd>⌘W</kbd> / <kbd>Esc</kbd> closes Settings without closing your open tabs.
+2. **Read-only stats vs. storage maintenance**:
+   - Quick word counts, reading time, and 7-day activity → click the **word count in the bottom status bar** to open the compact Statistics popover;
+   - Directory line-count chart, `.pica-assets` orphan GC, scattered media collection, and empty-folder cleanup → click **`Manage Storage…`** in the popover or open **Settings → Files & Storage**.
+
+---
+
+## My terminal reports `pica: command not found`
+
+- **macOS**: Installing via Homebrew Cask or `install-macos.sh` links `pica` into your `PATH` automatically. If you dragged the DMG manually, create a symlink:
   ```bash
-  ln -sf /Applications/Pica.app/Contents/MacOS/pica ~/.local/bin/pica
+  sudo ln -sf /Applications/Pica.app/Contents/MacOS/pica /usr/local/bin/pica
   ```
-- **Windows**: The MSI installer places `pica.exe` alongside the desktop executable; add that folder to your user `PATH`.
-- **Linux**: The `.deb` installs `/usr/bin/pica` directly; the `.tar.gz` bundle's `./install.sh` links `~/.local/bin/pica` by default.
+- **Windows**: Both the MSI and portable ZIP include `pica.exe` next to `pica-desktop.exe`; add that folder to your user `PATH`.
+- **Linux**: The DEB installs onto the system `PATH`; `./install.sh` from the tarball installs to `~/.local/bin/pica` (ensure `~/.local/bin` is on your `PATH`).
 
 ---
 
-## How do I report a layout bug, flicker, or crash?
+## Linux X11 IBus Pinyin occasionally leaves an underlined candidate after pressing Esc
 
-Please open an issue at [isitlive/pica Issues](https://github.com/isitlive/pica/issues) and include:
+Some X11 IBus bridges omit a preedit-cancel notification on `Esc`. Pica guards against this by discarding uncommitted preedit text whenever you click back into prose or switch windows, and **saving always writes only committed text**. If an underlined candidate lingers after `Esc`, click once in the editor before continuing or saving (tracked in [#690](https://github.com/isitlive/pica/issues/690)).
 
-1. `pica --version` plus your OS and CPU architecture (e.g., macOS arm64, Windows x64, Ubuntu 24.04).
-2. Trigger conditions (window width, font size, light/dark mode, split preview) and a minimal Markdown snippet that reproduces it.
-3. For visual or layout glitches, attach a screenshot—we typically add a regression check in `layout_audit` alongside the fix so the issue stays fixed permanently.
+---
+
+## Where can I check exact feature maturity or report an issue?
+
+- Every capability's exact status (Shipped vs. Partial with transparent boundaries) is maintained in [`docs/feature-status.zh-CN.md`](https://github.com/isitlive/pica/blob/main/docs/feature-status.zh-CN.md) (also linked from **Settings → About**).
+- To report bugs or request features, include your OS version and `pica --version` output on [GitHub Issues](https://github.com/isitlive/pica/issues).

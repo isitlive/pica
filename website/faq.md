@@ -1,74 +1,82 @@
 # 常见问题与排障（FAQ）
 
-## macOS 提示「Pica 已损坏，无法打开」或「无法验证开发者」？
+---
 
-Pica 是个人开源项目，当前 macOS 构建使用本地 ad-hoc 签名，尚未购买 Apple Developer 年费公证。浏览器下载的 `.dmg` 会被 macOS 打上 `com.apple.quarantine` 标记，从而触发 Gatekeeper 拦截。
+## macOS 提示“无法验证开发者”或应用已损坏怎么办？
 
-**零成本彻底解决**：改用 Homebrew Cask 或终端一键安装脚本（均强制校验 SHA-256 并免浏览器 quarantine 拦截）：
+Pica 当前使用开源项目常见的 ad-hoc 签名，尚未配置付费 Apple Developer 公证，因此**通过浏览器直接下载 DMG** 会被 macOS 自动打上 `com.apple.quarantine` 隔离属性。
+
+最省心的做法是使用下面任一官方通道安装或升级（都不会触发隔离拦截，并自动安装 `pica` CLI）：
 
 ```bash
+# 推荐：Homebrew Cask
 brew install --cask isitlive/tap/pica
-# 或使用无依赖一键脚本：
+
+# 或：零依赖官方安装与原地升级脚本（内置 SHA-256 与 codesign 校验）
 curl -fsSL https://isitlive.github.io/pica/install-macos.sh | bash
 ```
 
-如果你已经手动拖进了 `/Applications/Pica.app` 并在 GitHub Releases 核对过 `.sha256`，也可以在终端执行一次：
+如果你已经从浏览器手动下载了 DMG，请先核验 `.sha256` 文件确认安装包来自官方 GitHub Releases，再移除隔离属性：
 
 ```bash
+shasum -a 256 -c Pica-1.4.2-arm64.dmg.sha256
 xattr -dr com.apple.quarantine /Applications/Pica.app
 ```
 
 ---
 
-## macOS 后续有新版本时怎么更新？会丢笔记或设置吗？
+## 我的 Mac 是 Intel 芯片，还能运行 Pica 吗？
 
-**不会丢任何笔记或设置。** 重新运行同一条命令即可完成原地升级：
-
-```bash
-curl -fsSL https://isitlive.github.io/pica/install-macos.sh | bash
-```
-
-- 升级前先在 Pica 中保存文档并完全退出（`⌘Q`）；
-- 脚本只替换 `/Applications/Pica.app` 并刷新 `pica` CLI 软链，绝不触碰你的笔记目录、`.pica-*` 元数据或用户设置；
-- 也可以在桌面端 **设置 → 关于 → 检查更新** 中一键复制更新命令或直接下载校验过的安装包。
-
-::: info 关于 macOS 目录授权
-因为当前采用 ad-hoc 签名，每次升级版本后二进制签名哈希变化，macOS 可能会再次弹窗询问是否允许访问「桌面 / 文稿 / 下载」目录，点允许即可。未来如果接入 Apple Developer ID 公证，目录授权将跨版本永久保留。
-:::
+自 `v1.4.0` 起，官方预编译的 macOS DMG 聚焦 **Apple Silicon（M 系列 / `arm64`）**。Intel Mac 的最后一个官方预编译版本为 **`v1.3.0`**，可在 [GitHub Releases](https://github.com/isitlive/pica/releases/tag/v1.3.0) 直接下载；也可以按 [安装与快速开始](/getting-started#从源码构建) 中的说明在本地用 Cargo 从源码编译最新版本。
 
 ---
 
-## 工作区里的 `.pica-*` 文件夹都是干什么的？应该提交进 Git 吗？
+## 工作区里生成的 `.pica-*` 目录，哪些该提交进 Git，哪些该忽略？
 
-Pica 坚持**绝不污染你的 `.md` 原文**，所有辅助数据全部按职责存放在隐藏目录中：
+Pica 绝不往你的 `.md` 文件正文塞专有字段，所有工作区辅助元数据都放在清晰的隐藏目录中（单文件模式不会生成任何 `.pica-*`）：
 
-| 目录 / 文件 | 用途 | 是否建议入 Git |
-|---|---|---|
-| `.pica-assets/` | 统一收纳的图片、音频、视频与 `ledger.json` 去重索引 | **建议入 Git**（或配合 Git LFS / `pica-sync` 备份） |
-| `.pica-comments/` | 零侵入 W3C 批注与讨论线程 | 团队或跨设备需要保留批注时 **建议入 Git** |
-| `.pica-glossary/` | 工作区专属术语词库 | **建议入 Git** |
-| `.pica-syntax.toml` | 工作区自定义语法与排版规则 | **建议入 Git** |
-| `.pica-site.toml` | 静态站点发布与可见性规则 | **建议入 Git** |
-| `.pica-meta/` | 表格列宽、折叠状态等 UI 排版偏好 | 按个人偏好决定（协作库通常可忽略） |
-| `.pica-cache/` | 静态站点 HTML 渲染缓存 | **不建议入 Git**（可随时重建） |
+| 目录 / 文件 | 作用 | Git 建议 |
+| --- | --- | --- |
+| `.pica-assets/` | 统一收纳的图片、音频、视频及 `ledger.json` | **建议提交**（保证笔记图片与媒体完整随库迁移） |
+| `.pica-comments/` | 按设备分目录存储的 W3C 批注线程 | **建议提交**（天然支持多人与多设备合并） |
+| `.pica-glossary/` | 工作区独立术语词库 | **建议提交** |
+| `.pica-syntax.toml` / `.pica-site.toml` | 工作区自定义语法样式与站点发布范围 | **建议提交**（团队共享统一排版与出版规则） |
+| `.pica-cache/` | 静态站点 HTML 渲染缓存 | **加入 `.gitignore`**（可随时重建） |
+| `.pica-publish/` | 本地发布状态记录 | 按需忽略 |
+
+本地历史快照与使用统计保存在**系统用户数据目录**，不会出现在你的工作区文件夹内。
 
 ---
 
-## `pica` 命令行找不到怎么办？
+## 升级到 v1.4.2 后，原来的「设置 → 数据统计」和底部的「保存 / 放弃」按钮去哪了？
 
-- **macOS**：用一键安装脚本安装时会自动创建软链到 `/usr/local/bin/pica` 或 `~/.local/bin/pica`。如果终端仍提示 `command not found`，检查 `~/.local/bin` 是否在 `PATH` 中，或手动软链：
+这两处都在近几轮架构收敛中做了更顺手的减法：
+
+1. **设置改为即时落盘**：你在设置页改的任何一项都会立即原子保存，不再需要每次翻到底部点「保存」；外观选项也已合并入 **设置 → 通用**。按 <kbd>⌘W</kbd> 或 <kbd>Esc</kbd> 直接关闭设置覆层回到正文。
+2. **只读统计与存储维护彻底分工**：
+   - 想看字数、阅读时间与近 7 天写作活跃 → 直接点击**底部状态栏的字数区域**弹出紧凑统计浮层；
+   - 想看目录行数分布环形图、清理 `.pica-assets` 孤立媒体、收纳散落媒体或清理空文件夹 → 点浮层里的 **「管理存储…」**，或直接打开 **设置 → 文件与存储**。
+
+---
+
+## 终端提示 `pica: command not found` 怎么办？
+
+- **macOS**：使用 Homebrew Cask 或 `install-macos.sh` 安装会自动把 `pica` 链接进 `PATH`。若手动拖拽 DMG 安装，可自行建立符号链接：
   ```bash
-  ln -sf /Applications/Pica.app/Contents/MacOS/pica ~/.local/bin/pica
+  sudo ln -sf /Applications/Pica.app/Contents/MacOS/pica /usr/local/bin/pica
   ```
-- **Windows**：MSI 安装包默认把 `pica.exe` 放在桌面程序同目录；将其加入用户 `PATH` 即可全局调用。
-- **Linux**：`.deb` 会直接安装 `/usr/bin/pica`；`.tar.gz` 执行 `./install.sh` 默认安装到 `~/.local/bin/pica`。
+- **Windows**：MSI 安装版与便携版都自带 `pica.exe`（位于 `pica-desktop.exe` 同目录），将该目录加入用户 `PATH` 即可在任意终端调用。
+- **Linux**：DEB 安装后位于系统 `PATH`；tar.gz 运行 `./install.sh` 后位于 `~/.local/bin/pica`（确认 `~/.local/bin` 在你的 shell `PATH` 中）。
 
 ---
 
-## 遇到排版异常、卡顿或 Bug 怎么反馈？
+## Linux 下使用 IBus 拼音输入法按 Esc 取消候选偶发残留怎么办？
 
-欢迎直接前往 [isitlive/pica Issues](https://github.com/isitlive/pica/issues) 提交问题，建议附上：
+部分 X11 桌面环境下的 IBus 桥接在按 `Esc` 取消候选时偶尔不会发送取消通知。Pica 已经加了保护：只要点击正文或切换窗口，编辑器就会自动丢弃未确认的预编辑文字，**保存时永远只落盘你真正确认过的正文**。如果按 `Esc` 后偶尔看到残留的下划线候选字，点一下正文再继续输入或保存即可（跟踪于 [#690](https://github.com/isitlive/pica/issues/690)）。
 
-1. `pica --version` 与操作系统/架构（如 macOS arm64 / Windows x64 / Ubuntu 24.04）；
-2. 触发场景（窗口宽度、字号、是否开启深色模式或分屏）与最小可复现 Markdown 片段；
-3. 如有界面布局异常，直接贴一张截图——我们通常会先在 `layout_audit` 中补一条自动化回归用例再修复，确保同类问题永不复发。
+---
+
+## 如何查看全部功能的真实完成度或反馈问题？
+
+- 每一项能力的真实实现状态（含“已实装 / 部分实装”透明边界）均维护在 [能力状态清单](https://github.com/isitlive/pica/blob/main/docs/feature-status.zh-CN.md)（在桌面端也可通过 **设置 → 关于** 直达）。
+- 遇到 Bug 或建议，欢迎附带你的系统版本与 `pica --version` 输出提交至 [GitHub Issues](https://github.com/isitlive/pica/issues)。

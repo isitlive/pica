@@ -11,29 +11,42 @@ const PicaShot = defineComponent({
     dark: { type: String, default: '' },
     alt: { type: String, required: true },
     altDark: { type: String, default: '' },
+    caption: { type: String, default: '' },
   },
   setup(props) {
     return () => {
-      if (props.light && props.dark) {
-        return h('div', { class: 'pica-shot' }, [
-          h('img', {
-            class: 'pica-shot-light',
-            src: withBase(props.light),
-            alt: props.alt,
-          }),
-          h('img', {
-            class: 'pica-shot-dark',
-            src: withBase(props.dark),
-            alt: props.altDark || props.alt,
-          }),
-        ])
+      const children =
+        props.light && props.dark
+          ? [
+              h('img', {
+                class: 'pica-shot-light',
+                src: withBase(props.light),
+                alt: props.alt,
+                loading: 'lazy',
+                decoding: 'async',
+              }),
+              h('img', {
+                class: 'pica-shot-dark',
+                src: withBase(props.dark),
+                alt: props.altDark || props.alt,
+                loading: 'lazy',
+                decoding: 'async',
+              }),
+            ]
+          : [
+              h('img', {
+                src: withBase(props.src || props.light),
+                alt: props.alt,
+                loading: 'lazy',
+                decoding: 'async',
+              }),
+            ]
+
+      if (props.caption) {
+        children.push(h('figcaption', { class: 'pica-shot-caption' }, props.caption))
       }
-      return h('div', { class: 'pica-shot' }, [
-        h('img', {
-          src: withBase(props.src || props.light),
-          alt: props.alt,
-        }),
-      ])
+
+      return h('figure', { class: 'pica-shot' }, children)
     }
   },
 })

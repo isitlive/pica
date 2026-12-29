@@ -1,11 +1,11 @@
 # Pica 系统架构与核心契约
 
-> 核对基线：`main`（`v1.4.2`，2026-12-29，19 个严格单向分层 Crate，5 个官方内置插件）。
-> 本文合并原系统架构、核心契约与架构治理文档，作为 Pica 端到端结构、模块所有权、核心不变量与安全边界的唯一规范文档。
+> 核对基线：`main`（`v1.4.2`，2026-12-29，**19 个严格单向分层 Crate**，**5 个官方内置插件**）。
+> 本文是 Pica 端到端分层结构、模块所有权、核心不变量、五层分级动效模型与安全边界的唯一规范文档。
 
 ---
 
-## 1. 20-Crate 单向分层与职责
+## 1. 19-Crate 单向分层与职责
 
 ```text
 用户键盘 / 鼠标 / IME / 触控板                AI Agent / 终端脚本（pica CLI + Skill）
@@ -41,24 +41,24 @@ pica-ui + apps/pica-desktop（唯一 Rune GPU 桌面宿主）
 | 分层 | Crate | 职责与核心约束 |
 | --- | --- | --- |
 | **文本与语法内核** | `pica-buffer` | 不可变 CoW `Rope`（`SumTree`）、UTF-8/UTF-16/行号摘要、`Transaction`、Undo/Redo、强类型 `BufferOffset` / `Anchor` |
-| | `pica-markdown` | 唯一无损增量 Green/Red CST（CommonMark 652/652 + GFM + Pica 扩展）、`DialectFlags`、`ReferenceIndex`、`GlossaryIndex`、诊断与 QuickFix；纯内存无 IO |
-| | `pica-editor` | `DocumentSession`、`PaneState`、三模态投影（`RawSource` / `LiveWysiwyg` / `Reading`）、`ViewportProjection`、编辑命令、查找替换、无损格式化 |
+| | `pica-markdown` | 唯一无损增量 Green/Red CST（CommonMark 652/652 + GFM + Pica 扩展）、`DialectFlags`、`ReferenceIndex`、`GlossaryIndex`、22 条诊断规则与 QuickFix；纯内存无 IO |
+| | `pica-editor` | `DocumentSession`、`PaneState`、三模态投影（`RawSource` / `LiveWysiwyg` / `Reading`）、`ViewportProjection`、编辑命令、查找替换、无损格式化（Level 1/2） |
 | **工作区与存储** | `pica-workspace` | 单实例 `DocumentRegistry`、文件监听、`.gitignore`/`.picaignore` 文件树、内存优先搜索、`.pica-assets` 统一媒体库与并行收纳、空目录清理、原子落盘 |
-| | `pica-sync` | 内容寻址去重备份与三向同步（本地目录、S3/R2/OSS/MinIO、WebDAV、可选 ChaCha20-Poly1305 加密、历史快照与孤立块 GC） |
+| | `pica-sync` | 内容寻址去重备份与三向同步（本地目录、S3/R2/OSS/MinIO、WebDAV、可选 ChaCha20-Poly1305 加密、按需延迟加载快照与孤立块 GC） |
 | **导出、发布与同步** | `pica-export` | CST → Pandoc JSON AST（随包 Pandoc / Typst）、纯 Rust 免 Pandoc 便携 Markdown 导出、批量导出引擎与静态站点构建 |
-| | `pica-publish` | 统一发布适配层（`preview` → `plan` → `publish`、`.pica-publish/state.json`） |
+| | `pica-publish` | 统一发布适配层（`preview` → `plan` → `publish`、`SiteRequest`、`.pica-publish/state.json`） |
 | | `pica-git` | 站点发布内部 Git 引擎（参数数组、环境白名单、`core.hooksPath=/dev/null`、超时与单写者，不暴露用户 Git 面板） |
 | | `pica-github` | GitHub 设备码登录、钥匙串令牌、域名白名单 REST 客户端、`PICA_GIT_ASKPASS` 与稳定版本检查下载 |
 | | `pica-lark` | 飞书原生 `.md` 与在线 Docx 文档三方合并同步 |
-| **基础叶子 Crate** | `pica-settings` | 版本化设置（`SETTINGS_VERSION = 15`）、原子持久化、自定义语法样式 `[styles.*]` 与 `ProfileGuard` |
+| **基础叶子 Crate** | `pica-settings` | 版本化设置（`SETTINGS_VERSION = 18`）、即时原子持久化、5 个官方插件声明、自定义语法样式 `[styles.*]` 与 `ProfileGuard` |
 | | `pica-ipc` | 本机当前用户 Unix Socket 单实例与 CLI 控制面协议（v2，长度前缀 JSON） |
 | | `pica-pdf` | 纯 Rust `hayro` 只读 PDF 解析、页面几何、文本提取与光栅化（永不进入 `Rope`） |
 | | `pica-media` | 魔数探测图片/SVG/音视频类型与尺寸、大小上限校验（冲突报 `VMD203`） |
-| **控制面与无 UI 核心** | `pica-mcp` | 嵌入式语义文档/工作区操作内核（多模态按原序读取、章节/表格/Frontmatter 原子编辑、审阅提案队列与乐观锁） |
-| | `pica-cli` | 统一 `pica` CLI（Live-first IPC、离线无头 CST 回退、`pica daemon` / `pica verify` 等） |
-| | `pica-workbench` | 零 UI 依赖工作台状态（标签、历史、**5 个官方插件**门控、任务注册表与 `TaskActor`、封闭 `ActionRegistry`、`write_gate`、`locales/ui.yml`） |
-| **桌面宿主** | `pica-ui` | 唯一 Rune GPU 桌面界面（启动器、三层壳层、排版引擎与样式工坊、直接块渲染、`El::virtual_rows`、异步 Islands、三层通知） |
-| | `apps/pica-desktop` | 轻量桌面可执行入口（支持按需 `--features tooling` 开启 Rune 无头调试工具） |
+| **控制面与无 UI 核心** | `pica-mcp` | 嵌入式语义文档/工作区操作内核（多模态按原序读取、章节/表格/Frontmatter 原子编辑、`block_ref` 锚点、审阅提案队列、三方 CoW 合并与乐观锁） |
+| | `pica-cli` | 统一 `pica` CLI（34 条语义命令、Live-first IPC、离线无头 CST 回退、`pica daemon` / `pica verify` / `pica skill` 等） |
+| | `pica-workbench` | 零 UI 依赖工作台状态（标签、本地历史与已发布版本、**5 个官方插件**门控、任务注册表与 `TaskActor`、封闭 `ActionRegistry`、`write_gate`、`locales/ui.yml`） |
+| **桌面宿主** | `pica-ui` | 唯一 Rune GPU 桌面界面（启动器、4 表面主壳层、全舞台覆层设置与语法工坊、统一状态栏、直接块渲染、`El::virtual_rows`、异步 Islands、五层分级动效） |
+| | `apps/pica-desktop` | 轻量桌面可执行入口（支持按需 `--features tooling` 开启 Rune 无头调试工具与 120Hz 动效门禁） |
 
 ---
 
@@ -71,36 +71,61 @@ pica-ui + apps/pica-desktop（唯一 Rune GPU 桌面宿主）
 | C-3 | 单一语法前端 | 全产品共用 `pica-markdown` 无损增量 CST，严禁第二套 Markdown 解析器或正则预处理。 |
 | C-4 | 增量与全量等价 | 增量重解析得到的 Green 树、`ReferenceIndex`、`DiagnosticSet` 与全量重解析逐值一致。 |
 | C-5 | 强类型坐标不越层 | 核心与渲染统一使用 `BufferOffset` 配合按视口懒加载的 `ViewportProjection`；UTF-16 仅出现在系统 IME 边界。 |
-| C-6 | 全操作可撤销 | 所有用户编辑、格式化、本地历史恢复与已打开笔记的媒体链接改写均走 `Transaction` 支持 `Mod+Z`。 |
+| C-6 | 全操作可撤销 | 所有用户编辑、格式化、本地历史与已发布版本恢复、已打开笔记的媒体链接改写均走 `Transaction` 支持 `Mod+Z`。 |
 | C-7 | IME 安全 | 围栏/公式自动配对与成对符号输入在 IME 组合态下完全冻结。 |
-| C-8 | 内建核心 vs 插件解耦 | 格式化、高亮（`rune-highlights`）、Mermaid、数学公式、表格、诊断、PDF、媒体预览、笔记媒体、工作区工具、单篇导出、行内审阅已内建常开；**5 个官方插件**（`backup_sync` 默认开启；`github`、`site_publishing`、`feishu`、`ai_prompts` 默认关闭）停用后不得影响正文编辑、撤销与保存。 |
-| C-9 | 零主线程自旋 | 后台任务与异步富媒体解码仅在完成时唤醒 UI；严禁在 `poll()` 内同步调用 Rune `Waker`，静止态保持零空闲重绘。 |
+| C-8 | 内建核心 vs 插件解耦 | 12 项核心能力（格式化、高亮、`rune-highlights`、Mermaid、数学公式、表格、诊断、PDF、媒体预览、笔记媒体、工作区工具、单篇导出、行内审阅）已内建常开；**5 个官方插件**（`backup_sync` 默认开启；`github`、`site_publishing`、`feishu`、`ai_prompts` 默认关闭）停用后不得影响正文编辑、撤销与保存。外部脚本扩展统一采用纯 Rust `rune-psychoscript` 休眠态沙箱（`plugin.toml`）。 |
+| C-9 | 零主线程自旋 | 后台任务与异步富媒体解码仅在完成时唤醒 UI；严禁在 `poll()` 内同步调用 Rune `Waker`，静止态保持零空闲重绘（`the window draws none`）。 |
 | C-10 | 严格依赖与安全边界 | 仅 `{pica-desktop, pica-ui}` 链接 Rune（零 GPUI、零 MPL-2.0）；全部 19 个 Workspace Crate 强制 `unsafe_code = "forbid"`；保持 `pica-ui --no-default-features` 绿灯。 |
 
 ---
 
-## 3. 桌面宿主、媒体库与安全契约
+## 3. 桌面宿主壳层、媒体库与安全契约
 
-- **启动模式**：紧凑键盘启动器（`560×500`）→ 随手记（`Quick Note`，独立 `900×640` 窗口 + 轻量收件箱，三阶段安全移入工作区） / 单文件模式（原路径读写，不创建 `.pica-*`） / 完整工作区模式（独立持久化几何，互不覆盖）。
+- **启动模式与窗口策略**：紧凑键盘启动器（`560×500`）→ 随手记（`Quick Note`，独立 `900×640` 窗口 + 轻量收件箱，三阶段 `Plan → Commit → Source Cleanup` 移入工作区） / 单文件模式（原路径读写，不创建 `.pica-*`） / 完整工作区模式（独立持久化几何，互不覆盖）。
+- **四表面主舞台与全舞台覆层**：
+  - 主舞台 `ActiveSurface` 严格收敛为 4 种内容表面：`Document`、`FolderBrowser`（画廊/列表）、`Pdf`、`Resource`。
+  - 左侧栏 `SidebarTab` 仅保留 `Files` 与 `Search`；右侧栏 `RightInspectorTab` 仅保留 `Outline`（纯柔和高亮，无左侧蓝色竖条）、`Comments`（`.pica-comments/` W3C `TextQuoteSelector`）与动态 `PluginPanel`。
+  - `Settings`（即时落盘、3 组 9 节、无底部保存/放弃栏）与 `Syntax Studio` 作为全舞台覆层挂载，`⌘W / Esc` 仅关闭覆层而不误关后台标签。
+  - `Problems` 作为舞台列底部可平滑滑展的抽屉；`Local History` 融合已发布版本（`全部 | 本地快照 | 已发布版本`），共享渲染态 Markdown Diff 与「按住看原文」。
+- **统一底部状态栏与按需悬浮条**：
+  - 左侧：保存圆点与状态 + 可选飞书同步徽标。
+  - 右侧（从左至右）：`status-input-modality` 输入法/大写锁定（紧贴中间弹性空白 `spacer()` 最左端，按住 `Shift` 或切换状态时仅向左伸展，**对右侧任何邻居零位移**）、可点击字数/预计阅读时间（弹出紧凑统计浮层，附「管理存储…」直达 `设置 → 文件与存储`）、光标行列、有告警时才显现的问题角标、单一 `Agent` 入口（弹出 `AgentCenter` 合并读写锁与待审列表）、最右侧单一「活动与通知」铃铛（后台快速扫描加 `150ms` 防抖，避免正常检查产生 1 帧闪烁）。
+  - 文档内按需悬浮条：右上角零位移查找/替换卡片（`⌘F` / `⌥⌘F`）、底部居中选区工具栏（拖拽与 IME 组词期间隐藏，窄栏自动收敛至 `•••`）、底部居中 Agent 审阅胶囊（零顶部跳变、与选区栏互斥避让、支持「按住看原文」与 `Alt+↑/↓/↵/⌫`）。
 - **直接渲染与异步 Islands**：正文直接从 `DocumentSession` + CST run 构建（严禁用 `rune::TextEdit` 镜像正文）；超过 64 个顶层块自动切换 `El::virtual_rows`；公式（RaTeX）、高亮（纯 Rust `rune-highlights`，80+ 语言）、Mermaid、表格、媒体与 PDF 均复用统一 `DocumentStyleSheet` 与主题。
-- **三层通知**：顶部中上方单槽胶囊承接瞬时完成提示；右下角仅展示运行中长耗时进度（超过 1 项折叠为聚合胶囊）与警告/错误；独立任务中心 Tab 带 `TaskActor` 来源与阅后自动清理。
 - **媒体库、历史与备份**：图片/音频/视频统一收纳于隐藏 `.pica-assets/{images,audio,video}/` 并由 `ledger.json` 按 SHA-256 溯源；本地历史快照隔离存放在用户数据目录；`pica-sync` 提供本地/S3/WebDAV 去重备份。
-- **导出运行时安全**：非 Markdown 导出只调用随包固定的 Pandoc / Typst / Noto Sans SC（见 [随包导出运行时](export-runtime.zh-CN.md)），参数数组 + 清空环境 + 死代理运行，绝不联网或扫描用户 `PATH`。
-- **Rune 固定策略**：整组 Rune Crate 锁定于单一 rev（当前 `f2825b95`，`default-features = false`，零 `[patch.crates-io]`，零 MPL-2.0）；`rune-kit` 指向 `rune-kit-core`（禁用 `markdown` 与 `studio`）；无头 `--snap`/`--script`/`--tree` 通过按需特性 `--features tooling` 开启（仅额外引入一方 `rune-preview`，零发版体积开销）。
+- **导出运行时安全**：非 Markdown 导出只调用随包固定的 Pandoc 3.14 / Typst 0.15.1 / Noto Sans SC（见 [随包导出运行时](export-runtime.zh-CN.md)），参数数组 + 清空环境 + 死代理（`127.0.0.1:9`）运行，绝不联网或扫描用户 `PATH`。
+- **Rune 固定策略**：整组 Rune Crate 锁定于单一 rev（当前 `f2825b95`，`default-features = false`，零 `[patch.crates-io]`，零 MPL-2.0）；`rune-kit` 指向 `rune-kit-core`（禁用 `markdown` 与 `studio`）；无头 `--snap`/`--script`/`--tree` 与 `RUNE_MOTION_GATE` 通过按需特性 `--features tooling` 开启（仅额外引入一方 `rune-preview`，零发版体积开销）。
 
 ---
 
-## 4. 改动入口速查表（Where to Change What）
+## 4. 五层分级动效模型（v1.4.2）
+
+Pica 严格禁止一刀切关闭全局动画（如根容器 `.motion(Spring::NONE)` 或 `ctx.set_default_transition(Transition::none())`），也禁止全屏覆层做跨页面交叉淡入淡出。整个桌面壳层按五个层级分工：
+
+| 层级 | 范围 | 动效策略与 Rune 原语 |
+| --- | --- | --- |
+| **L1 微交互** | 按钮、标签、列表项、开关、导航项悬停/激活/选中 | 保留 Rune OKLab 色彩与控件弹簧；需要冻结单容器尺寸但不破坏子控件悬停时，使用**非继承**的 `.frame_motion(Anim::INSTANT)` 而非继承式 `.motion(Spring::NONE)` |
+| **L2 浮层与悬浮条** | `rune_kit::Dialog`、状态栏弹层、查找条、选区栏、审阅胶囊、Toast | 保留 `rune_kit::Dialog` 默认居中入场过渡；锚定弹层用 `anchored_popover_transition`，文档悬浮条用 `floating_bar_transition`；透明点击遮罩用 `Transition::none()` + `MotionIntent::CUT` 防整屏闪动 |
+| **L3 侧栏与抽屉滑展** | 左侧栏 `navigation-column-slot`、右侧栏 `outline-inspector-slot`、底部 `problems-drawer-slot` | 统一绑定 `theme.kit().motion.disclosure` 临界阻尼弹簧 + `.clip_soft(0.0)`，与文档阅读列宽变严格同相位滑展；OS 窗口拖拽缩放时调用 `tx.instant()` 消除拖尾 |
+| **L4 全舞台与标签硬切** | 设置全舞台覆层、语法工坊、设置分节、主标签切换、启动台切工作区 | `Transition::none()` + `mount_whole()` + `MotionIntent::CUT` + 切页 `tx.instant()`，零半透明重叠与旧帧重影 |
+| **L5 零延迟正文画布** | 文档正文块、虚拟行、光标、输入法上浮标识 | 正文容器 `.motion(Spring::NONE).instant_changes()`，严守 `T0–T4` 瞬态帧不变量；仅允许光标上方 `中`/`A` 切换时做轻克制脉冲缩放 |
+
+该五层模型由官方 120Hz `RUNE_MOTION_GATE` 自动化门禁（`scripts/pica-motion-check.py`，5 个真实交互场景）持续守护。
+
+---
+
+## 5. 改动入口速查表（Where to Change What）
 
 | 要改什么 | 正确入口 | 禁止误改位置 |
 | --- | --- | --- |
-| Markdown 语法、方言开关、诊断码 | `crates/pica-markdown/src/` | 严禁在 `pica-ui` 或 `pica-export` 写正则预处理 |
+| Markdown 语法、方言开关、22 条诊断码 | `crates/pica-markdown/src/` | 严禁在 `pica-ui` 或 `pica-export` 写正则预处理 |
 | 编辑命令、自动配对、2D 表格、无损格式化 | `crates/pica-editor/src/{commands,format,table}.rs` | 不在 UI 事件处理器里直接拼字符串改文本 |
 | 媒体收纳、孤立/空目录清理、搜索/重命名 | `crates/pica-workspace/src/` | 不在 UI 线程同步遍历大目录 |
 | 备份与同步逻辑 | `crates/pica-sync/src/` + `crates/pica-ui/src/sync_panel.rs` | 不恢复面向用户的 Git 侧边栏 |
 | 界面文案与诊断提示 | `crates/pica-workbench/locales/ui.yml`（中英同步） | 禁止硬编码中文，须过 `i18n_keys` 双向校验 |
-| 官方插件开关、动作元数据、任务来源 | `crates/pica-workbench/src/{plugins,actions,tasks}.rs` | 不绕过 `ActionRegistry` 零散写死菜单与热键 |
+| 官方插件开关、动作元数据、任务来源 | `crates/pica-settings/src/official_plugins.rs` + `crates/pica-workbench/src/{plugins,actions,tasks}.rs` | 不绕过 `ActionRegistry` 零散写死菜单与热键 |
 | 排版防重叠、字号间距、样式工坊 | `crates/pica-ui/src/{layout_engine,style_customizer}.rs` | 不在组件内硬编码与 `DocumentStyleSheet` 脱节的尺寸 |
+| 五层动效、弹层过渡、侧栏滑展、对话框 | `crates/pica-ui/src/ui_kit_dialogs.rs`、`crates/pica-ui/src/window/chrome.rs`、`crates/pica-ui/src/status_bar.rs` | 禁止在根视图加 `.motion(Spring::NONE)` 或全局覆盖 `default_transition(Transition::none())` |
 | 启动器、窗口策略、多窗口路由 | `crates/pica-ui/src/window/`、`persistence.rs` | 禁止多窗口事件静默回退 `MAIN_WINDOW_KEY` |
 | CLI 子命令与 Agent Skill | `crates/pica-cli/src/` + `skills/pica/SKILL.md` | 改完 CLI 必须同步更新 `skills/pica/SKILL.md` |
-| 维护、UI 自查与无头截图 | [维护与 UI 自查指南](maintenance-and-ui-check.zh-CN.md) | 不再往 `layout_audit` 堆几何启发式或状态图猴子测试 |
+| 维护、UI 自查、无头截图与 120Hz 动效门禁 | [维护与 UI 自查指南](maintenance-and-ui-check.zh-CN.md) | 不再往 `layout_audit` 堆几何启发式或状态图猴子测试 |

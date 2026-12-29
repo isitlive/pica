@@ -1,106 +1,104 @@
-# AI Agent 控制面与行内审阅
+# AI Agent 控制面与底部审阅
 
-Pica 不是让 AI 去「模拟鼠标点击」，而是把整套无损 CST 引擎直接暴露给终端和各类 AI Agent（Claude Code、Codex、Cursor、OpenCode、Gemini CLI 等），同时把最终决定权牢牢留在人类手里。
-
-<PicaShot src="/images/agent-excerpt.png" alt="Pica 将选区交给 Agent 并行内审阅" />
+Pica 不要求你把全部笔记上传给某一家云端 AI，也不在编辑器里硬塞一个聊天侧边栏。相反，它提供了一套 **CLI-First、Live-First、强校验且人类拥有最终签收权** 的本地控制面，让 Claude Code、Codex、OpenClaw 等任意 Agent 与你并肩协作。
 
 ---
 
-## 一、零配置接入：原生版本绑定 `pica skill` 与自检
+## 1. 为外部 Agent 安装版本绑定的 Pica Skill
 
-不需要手工改配置文件。`pica --help` 直接向 AI Agent 指引入口，运行 `pica skill` 即可输出**严格绑定当前二进制版本号与命令指纹**的 `SKILL.md`：
+推荐使用单一版本强绑定的 [`skills/pica/SKILL.md`](https://github.com/isitlive/pica/blob/main/skills/pica/SKILL.md)，让 Agent 始终按照与当前二进制严格一致的协议工作：
 
 ```bash
-# 输出绑定当前版本的 Agent Skill 文档（等价别名：pica --skill / pica op skill）
-pica skill
+# 方式一：通过 skills CLI 安装（跨工具通用）
+npx skills add isitlive/pica
 
-# 强校验已安装 CLI 版本与缓存 Skill 是否一致（不一致立即非零退出）
+# 方式二：直接从本机已安装的 pica 二进制写出当前版本 Skill
+pica skill --install
+```
+
+Agent 每次接入工作区的第 0 步都会先执行版本对齐校验：
+
+```bash
 pica skill --expect-version 1.4.2 --json
-
-# 查询实时支持的语义命令与 Schema
-pica op capabilities --json
-
-# 运行内置的零写盘 CoW + 三方合并 Mock 测试套件，验证协作链路
-pica op test --json
-
-# 在零磁盘沙箱中预演多步编辑计划
-pica op mock --scenario plan.json
 ```
+
+若本机二进制与 Skill 版本不一致，CLI 会立即返回结构化错误与精确升级指令，彻底杜绝“旧 Prompt 调用新接口”引发的错乱。
 
 ---
 
-## 二、标准读写工作流：`--live` 与 `--headless`
+## 2. 统一状态栏 Agent 中心与底部悬浮审阅胶囊
 
-- **`--live`（连接正在运行的桌面端）**：通过本地 IPC 直连桌面内存，能读取**尚未保存的编辑内容**、当前活动标签、光标与选区（`pica ui context --live --json`）。如果桌面离线，`--live` 会明确报错而绝不静默降级写盘。
-- **`--headless`（无头盘上模式）**：桌面未启动时，直接复用同一套 `pica-markdown` 无损 CST 引擎读写磁盘上的 `.md` 文件、检索反向链接或执行导出。
+在桌面端，与 AI 协作的一切权限开关、待审清单与逐块验收都收束在两个极其克制的地标中：
 
-### 1. 先定位工作区与实时上下文
+- **状态栏单一 `Agent` 入口**：根据当前状态显示 `Agent 可写`、`🔒 Agent 只读` 或 `Agent · 待审 N`。点击展开统一的 **`AgentCenter` 弹层**，在一处完成「`可写 · 审阅 / 🔒 只读锁定`」切换，并查看所有待审文件与提案清单。
+- **底部居中悬浮审阅胶囊**：只要存在未验收的 Agent 改动，文档底部居中便浮现审阅胶囊（**顶部排版零跳变**，与选区工具栏互斥自动避让），提供：
+  - **按住看原文**：长按按钮瞬时切换为修改前的完整原文，松手即回审阅视图，零认知负担核对语感变化；
+  - **三视图对照**：在 `修订 / 对照 / 终稿` 间即时切换；
+  - **全键盘高频审阅流**：<kbd>Alt</kbd>+<kbd>↑</kbd>/<kbd>↓</kbd> 跳转下一处修改、<kbd>Alt</kbd>+<kbd>↵</kbd> 保留当前块、<kbd>Alt</kbd>+<kbd>⌫</kbd> 撤销当前块，也可跨文件跳转或一键全部保留/撤销；
+  - 常规 Agent 文内编辑不再向右上或活动中心塞入噪音任务卡片。
 
-```bash
-WS=/path/to/notes
-
-pica status --workspace "$WS" --json
-pica ui context --live --workspace "$WS" --json
-```
-
-### 2. 结构化读取与多模态内容
-
-```bash
-# 搜索、大纲、反向链接
-pica doc search "蒙特卡洛" --live --workspace "$WS" --json
-pica doc outline notes/04-mc.md --live --workspace "$WS" --json
-pica doc backlinks notes/04-mc.md --live --workspace "$WS" --json
-
-# 按原文顺序读取文本 + 图片/图表路径（供多模态模型精准读图）
-pica doc read notes/04-mc.md --multimodal --live --workspace "$WS" --json
-```
-
-### 3. 携带 `revision` 预演并写入
-
-每次写入必须携带刚读取的真实 `revision`，防止在人类刚改完内容后发生盲写覆盖：
-
-```bash
-# 第一步：零副作用预演（--dry-run），或用 pica doc apply --format-touched --verify 走写时校验门禁
-pica doc edit-section notes/04-mc.md \
-  --revision 42 \
-  --section summary \
-  --op replace \
-  --client claude-code \
-  --mode inline-review \
-  --live --workspace "$WS" --dry-run --json <<'EOF'
-更新后的章节摘要内容。
-EOF
-
-# 统一校验门禁（Markdown + Lint + LaTeX + Mermaid + 本地链接 + 自定义语法 + 格式）
-pica verify notes/04-mc.md --live --workspace "$WS" --json
-
-# 写入并自动格式化改动块、阻断新引入错误（VERIFY_FAILED 时零写入、不入审阅队列）
-pica doc apply notes/04-mc.md --edits-json '[{"block_ref":"#3~k7f2","replacement":"Revised."}]' --format-touched --verify --json
-```
+<PicaShot
+  light="/images/agent-center-light.png"
+  dark="/images/agent-center-dark.png"
+  alt="Pica 状态栏统一 AgentCenter 弹层（亮色）"
+  alt-dark="Pica 状态栏统一 AgentCenter 弹层（暗色）"
+  caption="点击底部状态栏 Agent 入口展开统一 AgentCenter：一处切换「可写 · 审阅 / 只读锁定」并统一管理待审变更与提案。"
+/>
 
 ---
 
-## 三、统一审阅体验、四种写入策略与多 Agent 并发安全
+## 3. Live-First 通信模型与四级写入权限
 
-桌面端已将审阅入口收敛为**单行顶部审阅栏 + 锚定变更清单下拉**（`Editorial | Compare | Clean preview`）：轻度修改就地文中修订，大段重写默认展示干净新稿并支持一键对照，仅聚焦项显示无边框操作行；支持 `Alt+↑/↓` 跨文件切换、`Alt+↵` 采纳、`Alt+⌫` 放弃、`Esc` 退出焦点、人工直接编辑自动接管单个 hunk，以及只读模式下的审阅决策。
+当桌面端正在运行且匹配当前工作区时，`pica` CLI 自动通过当前用户本地 Unix Socket（`pica-ipc` v2）直连桌面活跃内存 `Rope` 与 Undo 栈；桌面未运行时则自动无头回退到完全相同的 `pica-markdown` CST 引擎（也可用 `--live` / `--headless` 显式指定）。
 
-你可以在桌面端或配置中为工作区设定写入权限等级：
+所有修改类命令都强制携带 `--revision` 乐观锁——如果你在 Agent 思考期间亲手修改了文档，写入会立即收到 `REVISION_CONFLICT` 而拒绝盲写覆盖。
 
-| 策略 | 行为 | 适用场景 |
-|---|---|---|
-| `inline-review`（默认） | 修改落在实时内存中，编辑器高亮标注并支持逐处 Keep / Undo，**接受前不写盘** | 日常人机协同改写与润色 |
-| `review-required` | 写入审阅提案队列（`pica proposal list`），在审阅中心统一对比后批准 | 批量跨文件重构 |
-| `read-only` | 彻底禁止任何 Agent 写入，仅开放读取、搜索与导航 | 重要归档库 |
-| `auto-apply` | 经 revision 校验后直接应用（仍保留撤销历史与操作归属） | 明确授权的自动化流水线 |
-
-### 多 Agent Copy-on-Write（写时复制）
-
-当多个 Agent 并发修改同一工作区甚至同一文档时，`pica op cow` 为每个写入方隔离独立分支副本并在合入阶段执行三方合并与冲突检测（`InlineReview` 与 `AutoApply` 模式下均支持跨 Agent 自动三方 CoW 合并），记录每个 Agent 的 `client` 身份与任务来源，避免彼此静默覆盖。
+| 写入策略 | 行为与适用场景 |
+| --- | --- |
+| **`inline-review`（默认）** | 校验版本号后改动直接进入内存 `Rope`（支持连续 20+ 次链式编辑而不锁死版本号），但**你显式采纳之前绝不落盘**；底部审阅胶囊与正文原位呈现增删改，破坏性操作（重命名、覆盖导出等）依然单独确认 |
+| **`review-required`** | 改动先进入带唯一 `proposal_id` 与 Diff 的提案队列，经 `AgentCenter` 或 `pica proposal list/show/accept/reject` 逐条批准 |
+| **`auto-apply`** | 经乐观锁校验后直接应用，适合受信任的自动化脚本与多 Agent 并发（支持 `pica op cow` 三方自动合并） |
+| **`read-only`** | 在状态栏锁定为 `🔒 Agent 只读`，拒绝一切写入，仅允许读取上下文、搜索与诊断 |
 
 ---
 
-## 四、可视化 Co-Pilot、纯 Markdown Artifact 与零侵入批注
+## 4. `block_ref` 精准锚点与写时闭环校验
 
-- **Agent 可视化 Co-Pilot**：`pica ui targets --json` 列出可交互规范控件，`pica ui spotlight` 与 `pica ui act --visual --mode guide|step|confirm` 在桌面端高亮引导用户或代操作，全程受 `agent_read_only` 安全锁与 `Esc` 中断保护。
-- **Artifact 版本发布**：Agent 生成的长报告或评审稿可以发布为受版本追踪的 Markdown Artifact，在右侧/独立 Artifact 面板对比历史修订并按需恢复。
-- **Agent 批注**：Agent 可以调用 `pica comment` 在指定引文上发起评论或回复，不修改正文半个字节，人类随时可以在右侧「批注」面板点引文回跳原文。
+Pica 为 Agent 设计了超越“脆性行号 + 全文重写”的语义工具链：
+
+- **自校验块锚点 `block_ref`（如 `#3~k7f2`）**：由 CST 生成，同时包含块序号与内容指纹，可精准定位单个段落、标题、表格或代码块：
+  ```bash
+  pica doc read notes/tide.md --block-ref '#3~k7f2' --json
+  pica open 'notes/tide.md#3~k7f2'   # 在桌面高亮定位目标块，默认不抢夺你的窗口焦点
+  ```
+- **按原文顺序多模态读取**：`pica doc read note.md --multimodal --json` 按 UTF-8 原文顺序输出 `[text, image, math, table]`，同时附带经 `pica-media` 探测的图片宽高与 MIME 类型；
+- **实时界面上下文**：`pica ui context --json` 返回当前激活笔记路径、`revision`、光标/选区、标题面包屑与未确认的 Agent 变更；
+- **写时局部格式化 + 自动校验闭环**：
+  ```bash
+  # 单次原子操作：精准修改 + 只格式化触碰块（不抖动整篇 Diff）+ 22 条规则闭环校验
+  pica doc apply notes/tide.md \
+    --revision 14 \
+    --client "claude-code" \
+    --format-touched --verify --json
+  ```
+- **Visual Co-Pilot 界面协作**：通过 `pica ui targets` 枚举界面地标、`pica ui spotlight` 高亮指引用户查看、`pica ui act` 在权限边界内触发受控 UI 动作。
+
+---
+
+## 5. 把选区交给任意聊天型 Agent
+
+如果你偏好用网页或独立桌面聊天应用与大模型交流，不需要任何配置：选中正文点击底部悬浮选区栏的 **AI** 按钮（窄栏在 `•••` 内），即可预览选区与路径、附加你的指令并校验版本后一键复制完整上下文，再粘贴给任意 AI 工具。
+
+---
+
+## 6. 34 条顶层 CLI 命令速览
+
+| 分组 | 命令 | 核心用途 |
+| --- | --- | --- |
+| **状态、会话与 Skill** | `skill`, `status`, `open`, `ui`, `daemon`, `watch`, `update` | 版本绑定 Skill、在线状态、无焦点跳转、实时上下文与 Visual Co-Pilot、常驻服务（HTTP v1 / SSE）、监听与更新 |
+| **语义文档与批注** | `doc`, `comment`, `proposal`, `call`, `glossary`, `prompt`, `artifact` | 多模态与 `block_ref` 读写、W3C 批注、提案审批、词库、提示词模板与 Artifact 发布（自动并入本地历史 Diff） |
+| **质量门禁与搜索** | `check`, `format`, `verify`, `search` | 22 条规则并行诊断与安全修复、Level 1/2 无损格式化、统一写后校验与工作区搜索 |
+| **样式与热重载** | `style` | 读取/导出 `.pica-syntax.toml`、切换预设并即时热刷新桌面排版 |
+| **媒体、备份与清理** | `media`, `backup`, `clean` | `.pica-assets` 收纳与孤立 GC、`pica-sync` 去重备份还原、空目录安全清理 |
+| **导出与站点发布** | `export`, `export-site`, `publish-site` | 免 Pandoc 便携 Markdown 与离线多格式单篇/批量导出、静态站构建与发布 |
+| **插件与操作路由** | `plugins`, `op` | `plugins doctor` 健康体检、多 Agent `op cow` 三方合并与 `op test` / `op mock` 离线验证 |

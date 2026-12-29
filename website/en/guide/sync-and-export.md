@@ -1,60 +1,82 @@
 # Backup, Sync, Export & Publishing
 
-Everything after writing—safe retention, cross-device sync, offline document delivery, and static publishing—is built directly into Pica's native engine rather than bolted on through fragile third-party plugins.
+Finishing a manuscript is only half the workflow. Pica bundles everything from local writing statistics and disk cleanup to content-addressed deduplicated backup, offline multi-format publishing, and static site generation—with zero cloud account lock-in.
 
 ---
 
-## Embedded Content-Addressed Deduplicated Backup & Sync (`pica-sync`)
+## 1. Status-Bar Statistics Popover × Files & Storage Maintenance
 
-Available in **Settings → Backup & Sync** or via `pica backup`:
+`v1.4.2` cleanly separates quick read-only writing metrics from occasional disk maintenance, keeping all usage data strictly on your machine:
 
-- **Ready out of the box**: Fast unencrypted deduplicated snapshots saved to `Documents/Pica Backups/<workspace>`, with manual snapshots, silent scheduled backups (15 / 30 / 60 / 120 minutes), snapshot history browsing, one-click restore, and orphan-chunk GC.
-- **Multi-backend sync**: Local folders, S3 / Cloudflare R2 / Alibaba Cloud OSS / MinIO, and WebDAV, with optional end-to-end encryption and OS keychain credential storage (no plaintext secrets in config files).
-- **Efficient deduplication**: Content-addressed chunking writes only changed chunks when large media files or small text edits occur.
-
----
-
-## Offline Multi-Format Document Export
-
-Release packages bundle a SHA-256-verified offline export runtime (Pandoc, Typst, and CJK/Latin typography fonts)—no manual LaTeX installation or network download required:
-
-- **Supported formats**: PDF (Typst engine), HTML, DOCX, EPUB, Typst, LaTeX, PPTX, and more.
-- **Single CST pipeline**: `pica-markdown` converts the lossless CST directly into Pandoc JSON AST so custom syntax, glossary expansions, and relative media paths match what you see in the editor.
-- **Pandoc-free portable Markdown export**: Ideal for migrating or archiving notes—automatically degrades custom syntax, expands glossary terms, copies & deduplicates referenced media, and rewrites relative links:
-  ```bash
-  pica export notes/article.md \
-    --to markdown --portable \
-    --assets-dir ./export/assets \
-    --glossary-mode footnotes
-  ```
-- **Batch export engine**: Supports `--workspace --all`, filtering by `.gitignore` / tags / globs, mirrored directories or `--flat`, `--shared-assets-dir` cross-note media deduplication, `--incremental` skipping, and zero-write `--dry-run --json` previews.
-
----
-
-## Static Site Export & Publishing
-
-- **Static site generator**: `pica export-site` or the desktop **Publish** sidebar compiles your workspace into a static HTML site with navigation tree, breadcrumbs, light/dark toggle, and incremental render cache (`.pica-cache/site-html/`).
-- **Explicit visibility rules**: Control private drafts cleanly via `.pica-site.toml` or frontmatter (`draft: true` / `publish: false`), with pre-publish reporting for broken links and references to hidden targets.
-- **Guided publishing**: Supports generic Git remote branches and GitHub Pages device-code authentication.
-
----
-
-## Optional Feishu / Lark Two-Way Sync
-
-Enabling the built-in Feishu/Lark sync plugin synchronizes local workspace `.md` files with Feishu cloud docs in both directions:
-
-- Built-in Markdown ↔ Feishu Docx conversion with explicit warnings for lossy elements.
-- Concurrent edits open an interactive conflict diff view so you choose local or remote per block—never silent overwrites.
-
----
-
-## Statistics & Workspace Maintenance
+- **Compact status-bar Statistics popover**: Click the word count / reading time readout in the bottom status bar to inspect current document counts (including unsaved edits), 7-day writing activity, and workspace totals without leaving your prose.
+- **One-click jump to maintenance**: Click **`Manage Storage…`** at the bottom of the popover (or open **Settings → Files & Storage**) to view the directory line-count donut chart, inspect `.pica-assets` breakdown, and run:
+  - **Scattered media collection**: Preview first, keep originals by default, preserve BOM/newlines/query params when rewriting links (`pica media collect --dry-run --keep-originals`);
+  - **Orphan media GC**: Safely prune unreferenced files in `.pica-assets/` (`pica media gc --dry-run`);
+  - **Empty folder cleanup**: Remove nested empty directories while strictly protecting `.git`, `.pica-*`, hidden folders, and symlinks (`pica clean --dry-run`).
 
 <PicaShot
-  light="/images/settings-statistics.png"
-  dark="/images/settings-statistics-dark.png"
-  alt="Pica light statistics dashboard"
-  alt-dark="Pica dark statistics dashboard"
+  light="/images/stats-popover-light.png"
+  dark="/images/stats-popover-dark.png"
+  alt="Pica status-bar Usage Statistics popover (light)"
+  alt-dark="Pica status-bar Usage Statistics popover (dark)"
+  caption="Clicking the status-bar word count opens a compact Usage Statistics popover without leaving the document; click Manage Storage… to open Files & Storage maintenance."
 />
 
-Open **Settings → Statistics** to inspect current-document word count, reading time, workspace totals, storage breakdown, and 7-day writing activity, alongside one-click media normalization, orphan media GC, and empty-folder cleanup. All statistics stay strictly on your machine.
+---
+
+## 2. Content-Addressed Deduplicated Backup & Sync (`pica-sync`)
+
+Instead of exposing a noisy Git sidebar, Pica enables the official `backup_sync` plugin by default:
+
+- **Fast local snapshots out of the box**: Deduplicated unencrypted snapshots to `Documents/Pica Backups/<workspace>` manually (`BackupNow` / `SyncNow`) or silently on schedule;
+- **Zero resident snapshot bloat**: Snapshot metadata loads lazily on demand—even 10,000 files across 15 snapshots keep startup snapshot heap at `0 B`;
+- **Open object storage & WebDAV**: Sync to AWS S3, Cloudflare R2, Aliyun OSS, MinIO, or WebDAV with optional **ChaCha20-Poly1305 client-side end-to-end encryption**;
+- **Full history & CLI parity**: Browse and restore any historical snapshot, prune orphan chunks, or automate everything through `pica backup`.
+
+---
+
+## 3. Pandoc-Free Portable Markdown & Batch Export Engine
+
+Share clean Markdown with collaborators or external repos without invoking any external toolchain:
+
+```bash
+# Pandoc-free portable Markdown: downgrade custom blocks, expand glossary, copy & rewrite media
+pica export note.md \
+  --to markdown --portable \
+  --assets-dir ./dist/assets \
+  --split-media-by-kind \
+  --glossary-mode footnotes
+
+# Concurrent workspace batch export with content-hashed shared assets & incremental skipping
+pica export --workspace --all \
+  --to markdown --portable \
+  --shared-assets-dir ./dist/assets \
+  --incremental --jobs 4 --dry-run --json
+```
+
+`pica-export::batch` supports directory mirroring or `--flat --collision suffix`, `.gitignore`/`.picaignore`/draft/tag filters, cross-note link policies (`rewrite` / `plain` / `strict`), and atomic staging directories.
+
+---
+
+## 4. Bundled Offline Multi-Format Publishing
+
+All non-Markdown exports (HTML, PDF, DOCX, EPUB, Typst, LaTeX, PPTX, and more) run through a **two-stage offline pipeline**:
+
+1. Pica emits standard Pandoc JSON AST directly from the internal `pica-markdown` CST (external tools never re-parse your Markdown);
+2. The bundled, pinned **Pandoc 3.14**, **Typst 0.15.1**, and **Noto Sans SC (Regular + Bold)** render the output completely offline.
+
+Security guarantees:
+- Subprocesses launch with cleared environments and a dead proxy (`127.0.0.1:9`), while Typst `@preview` imports are statically rejected—**zero network access, zero `PATH` scanning**;
+- The Export drawer header includes an always-ready **Recheck** button (full runtime audit lives in **Settings → About**), and completed exports trigger a top-center toast with **Reveal in File Manager**.
+
+::: tip Color Emoji in PDF Exports
+To honor our strict official-release-only supply chain, the bundled PDF fonts are Noto Sans SC (Regular + Bold) plus Typst's embedded DejaVu Sans Mono and New Computer Modern Math. Third-party color emoji fonts are not bundled; Pica surfaces a clear notice when exporting documents containing color emoji to PDF.
+:::
+
+---
+
+## 5. Unified Publish Center, Static Sites & Feishu Sync
+
+- **Static docs sites (`site_publishing` / `pica export-site`)**: Builds light/dark static sites with sidebar trees, folder cards, and breadcrumbs using a shared `.pica-cache/site-html/` cache. Respects `.pica-site.toml` and `draft: true` / `publish: false` frontmatter, and embeds your Syntax Studio typography and custom block rules directly into the generated stylesheet.
+- **Modal Publish Center & GitHub Docs (`github` / `pica publish-site`)**: Drives local site builds and GitHub Pages deployments from one modal `PublishCenter` (with consistent `← Back` navigation), Device-Flow OAuth, keychain tokens, a restricted internal Git runner (`core.hooksPath=/dev/null`, argv arrays only), and top-level `Pull` / `Push` commands.
+- **Feishu Cloud Sync (`feishu`)**: Bidirectional three-way merge for native `.md` and online Docx files via `pica-lark`, with inline CLI path configuration.

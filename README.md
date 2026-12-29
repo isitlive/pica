@@ -3,9 +3,9 @@
 
   <h1>Pica</h1>
 
-  <p><strong>本地 Markdown，原生速度，可审阅的 AI 协作。</strong></p>
+  <p><strong>本地 Markdown，原生 GPU 速度，可审阅的 AI 协作。</strong></p>
   <p>用 Rust 与 Rune 构建的原生 GPU Markdown 知识工作台，<br>也是 AI Agent 安全读写本地笔记的 CLI-First 控制面。</p>
-  <p><em>A local-first Markdown knowledge workbench with native GPU rendering,<br>lossless parsing, and reviewable AI-agent edits — no Electron, Tauri, or WebView.</em></p>
+  <p><em>A local-first Markdown knowledge workbench with native GPU rendering,<br>lossless incremental CST, layered motion, and reviewable AI-agent edits — zero Electron or WebView.</em></p>
 
   <p>
     <a href="https://github.com/isitlive/pica/releases"><img src="https://img.shields.io/badge/version-1.4.2-6f42c1" alt="Version 1.4.2"></a>
@@ -28,95 +28,84 @@
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/workbench-dark.png">
   <source media="(prefers-color-scheme: light)" srcset="docs/assets/workbench-light.png">
-  <img alt="Pica 工作台：Markdown 实时预览、图片、表格与上下文操作" src="docs/assets/workbench-light.png">
+  <img alt="Pica v1.4.2 工作台：实时预览、插图、表格公式、大纲与统一状态栏" src="docs/assets/workbench-light.png">
 </picture>
 
 ## 你的笔记，始终归你所有
 
-Pica 直接打开本地文件夹，不要求把笔记导入私有数据库。文档始终是普通的 `.md` 文件，可以用其他编辑器打开，也可以交给 Git 或你已有的备份工具管理。核心编辑、搜索与本地备份均可离线使用；更新检查、站点发布和云同步只在显式使用时联网。
+Pica 直接打开任意本地目录或单文件，不把笔记导入私有数据库。每篇笔记始终是普通 `.md` 文件，可以随时用 Git、grep 或其他编辑器协作。核心写作、搜索、离线导出与本地去重备份全部离线可用；版本检查、云同步与站点发布仅在你显式触发时联网。
 
-在这层简单的文件模型之下，Pica 用不可变 Copy-on-Write `Rope` 保存唯一文本真相，用同一套无损增量 Green/Red CST 驱动编辑、预览、搜索、导出和 Agent 工具。保存时保留 CRLF/LF、BOM 与未触碰的原始字节，不让编辑器悄悄重写整篇笔记。
+底层由不可变 Copy-on-Write `Rope`（`pica-buffer`）保存唯一文本真相，由同一棵无损增量 Green/Red CST（`pica-markdown`）驱动三视图编辑、实时搜索、无损格式化、多格式导出与 AI Agent 章节修改。落盘严格保留原始 `CRLF`/`LF`、BOM 与未触碰字节，绝不悄悄改写你的整篇笔记。
 
 ## 核心体验
 
-- **轻快的工作台**：键盘优先启动器、随手记收件箱、单文件模式、文件树、`⌘P` 统一快速打开与全文搜索（`全部 / 文件与标题 / 全文内容`）、交互式上手活文档（`Pica-Starter-Guide.md`）、多标签与最多 4 窗格分屏；同一文档跨窗格共享正文和撤销历史。
-- **三种视图，一份文档**：在 `源码`、`实时预览`、`只读` 之间切换，Live 与 Reading 垂直排版 1:1 零跳变且只读保留折叠，配合统一纯排版引擎、零抖动左侧源行号轨（`关闭 / 静谧跟随 / 极淡常驻`，点击复制 `file:line`）与标题徽标模式、在光标上方显示“中”或“A”的输入法与大写锁定指示器（`关闭 / 仅切换时显示 / 常驻显示`，`跟随光标 / 编辑器角落`）、查找替换、智能成对输入、IME 保护、本地历史与外部修改冲突对比。
-- **选区操作**　选中文字后，工具栏浮在当前编辑栏底部中央。分屏时只占当前栏，窄栏可展开更多操作。
-- **完整而开放的 Markdown**：CommonMark 652/652、GFM、Frontmatter、2D 表格、RaTeX 数学、Mermaid、代码高亮、脚注、词库、本地媒体与 PDF 阅读；Syntax Studio 可视化管理内置 `:::fold` / `:::proof` 覆写与重置、`.pica-syntax.toml` 规则；内置多核并行缓存诊断（22 条规则）与 Level 1 / Level 2 建设性格式化。
-- **零侵入批注与版面状态**：评论锚点和表格布局分别存入 `.pica-comments/` 与 `.pica-meta/`，不向 `.md` 原文插入私有标记；W3C `TextQuoteSelector` 帮助评论在正文修改后重新定位。
-- **在原文中核对改动**。本地历史和 Agent 审阅共用文字、格式、链接与表格的标记。在历史里可回看旧稿、核对源码、单独还原一处改动并撤销。
-- **可扩展，但不引入浏览器**：5 个官方可选/外部插件可按需启停并支持 `pica plugins doctor` 健康体检（核心写作/阅读能力全部内建常开）；独立重构后的任务中心 Tab 支持快捷筛选、安静分组与多任务聚合胶囊；第三方扩展支持声明式 TOML 包和沙箱 JS/TS 插件，原生渲染、三态高危权限审批、资源限制、超时熔断与热重载一应俱全。
-- **从整理到发布**：统一媒体库 `.pica-assets/`、内容寻址去重备份、本地/S3/WebDAV 同步、便携 Markdown、多格式文档导出、静态站点发布与可选飞书同步。
+- **安静、克制、分层动效的原生工作台**：键盘优先启动器、随手记收件箱、单文件模式、左侧文件树/目录画廊、`⌘P` 统一快速打开与全文检索、交互式上手活文档（`Pica-Starter-Guide.md`）、多标签与最多 4 窗格分屏。遵循五条 UI 禁令与五层动效体系：侧栏、大纲/批注检查器与底部问题抽屉平滑滑开且与正文锁相，设置页与语法工作台全舞台瞬切零重影，微交互与弹窗自然过渡，编辑画布零延迟。
+- **三视图零跳变与低干扰写作细节**：在 `实时预览`、`源码`、`只读` 之间无缝切换（Live 与 Reading 垂直排版 1:1 零跳变且只读保留折叠）；底部居中选区悬浮条按需浮现；零抖动左侧源行号轨（点击复制 `file:line`）与标题徽标；光标上方实时显示 `中`/`A`/`⇧`/`⇪` 输入法徽章，底部状态栏输入法指示器锚定在右侧信息区最左端（按住 Shift 或中文组词仅向左伸入空白，0px 推挤相邻指标）。
+- **完整而开放的 Markdown 与富内容**：CommonMark **652/652**、GFM、YAML/TOML Frontmatter、2D 连续编辑表格、RaTeX 数学公式、原生 GPU 矢量 Mermaid（含智能右/下停靠预览与防挤压阅读列）、纯 Rust `rune-highlights`（80+ 语言）、脚注、词库（`.pica-glossary/`）、纯 Rust PDF 分屏阅读（`hayro`）与原生音视频标签；内置多核并行缓存诊断（22 条规则）与 Level 1 / Level 2 无损格式化。
+- **零侵入批注与统一版本历史**：批注以 W3C `TextQuoteSelector` 保存在 `.pica-comments/`，绝不污染 `.md` 原文；本地历史（`全部 / 本地快照 / 已发布`）与 Agent 审阅共用渲染态 Markdown 差异视图，支持按住看原文、查源码、按段或整篇还原并单步撤销。
+- **收口后的状态栏中心与可扩展架构**：状态栏最右侧单一「活动与通知」入口统一承接后台任务与持久提醒（免去冗余浮卡与短任务 1 帧闪烁）；点击字数即开紧凑统计弹层，存储构成与清理归位至「设置 → 文件与存储」；设置页 9 分区即时落盘；12 项核心能力内建常开，保留 **5 个官方内置插件**按需热启停（仅 `backup_sync` 默认开启，`github` / `site_publishing` / `feishu` / `ai_prompts` 默认关闭，配套 `pica plugins doctor`）以及纯 Rust `rune-psychoscript` 休眠态沙箱外部插件。
+- **从整理到离线交付**：分类媒体库 `.pica-assets/`（SHA-256 去重与散落媒体收纳）、嵌入式 `pica-sync` 去重备份（本地 / S3 / R2 / OSS / MinIO / WebDAV）、免 Pandoc 便携 Markdown 与随包离线 Pandoc/Typst 多格式导出、静态站点发布与可选飞书双向同步。
 
-完整功能边界和尚未覆盖的场景见[能力状态清单](docs/feature-status.zh-CN.md)，不把规划中的能力写成既成事实。
+完整功能边界与尚待真机/后续补齐项见 [能力状态清单](docs/feature-status.zh-CN.md)，不把规划中能力写成既成事实。
 
 ## 为 AI Agent 而生，也由你最终确认
 
-Pica 不要求 Agent 模拟键盘操作。`pica` CLI 通过本地 IPC 连接正在运行的桌面端；桌面未运行时，文档读写、搜索和导出可回退到同一 CST 引擎的无头模式。任何终端 Agent 运行 `pica skill` 即可读取绑定当前版本的完整 `SKILL.md`（`pica --help` 内置引导，`pica skill --expect-version <版本>` 可做版本一致性校验）。
+Pica 不要求 Agent 模拟鼠标键盘，而是把整套无损 CST 引擎直接暴露为 `pica` CLI 控制面（34 条语义命令）：桌面运行时走本地 IPC 直连实时内存（含未保存内容与选区），离线时自动回退到同一 CST 引擎的无头磁盘模式。任何终端 Agent 执行 `pica skill` 即可读取绑定当前版本的完整 `SKILL.md`。
 
-- **先读后写**：大纲、章节、多模态内容、结构化搜索和反向链接都有机器可读的 JSON 输出。
-- **拒绝盲写**：写入携带文档 revision，配合路径沙箱；支持 `--dry-run` 预演与过期修改冲突检测。
-- **统一审阅体验与零残影渲染**：状态栏单一 `Agent` 弹层统一管理读写权限与待审变更，文档底部居中悬浮审阅胶囊支持「按住看原文」与自适应 Diff（`修订 | 对照 | 终稿`），顶部正文零位移；支持流式键盘操作（`Alt+↑/↓/↵/⌫`）、人工编辑自动接管与只读模式审阅；`inline-review` 默认将修改留在实时内存中，接受前不写盘；`InlineReview` 与 `AutoApply` 均支持多 Agent 三方 CoW 自动合并；单调 `stable_id` 与异步合并提交消除大规模编辑残影与卡顿。
-- **全链路校验门禁与可视化 Co-Pilot**：`pica verify` 与 `pica doc apply --format-touched --verify` 在写盘或入审前拦截错误与格式漂移；`pica skill --expect-version 1.4.1 --json` 强校验 Skill 与二进制版本一致性；`pica ui targets / spotlight / act` 支持安全受控的界面引导。
-- **全过程可追溯**：记录 Agent 身份与任务来源，支持事件流、审阅队列、零侵入评论，以及带版本历史的纯 Markdown Artifact 发布。
+- **版本绑定与结构化读取**：`pica skill --expect-version 1.4.2 --json` 强校验版本一致；大纲、自校验 `block_ref`（`#3~k7f2`）、多模态按原序读取、结构化检索与反向链接均输出机器可读 JSON。
+- **乐观锁与写时校验门禁**：写入携带真实 `revision` 或 `block_ref`，支持 `--dry-run` 预演、`pica verify` 全链路门禁与 `pica doc apply --format-touched --verify` 写时拦截错误。
+- **统一 Agent 中心与底部悬浮审阅胶囊**：状态栏单一 `Agent` 入口管理「可写 · 审阅 / 🔒 只读锁定」与待审清单；默认 `inline-review` 模式下改动留在实时内存、接受前绝不写盘，文档底部居中浮现审阅胶囊（零顶部位移、与选区栏自动避让），支持「按住看原文」、`修订 | 对照 | 终稿` 切换与 `Alt+↑/↓/↵/⌫` 键盘流；多 Agent 并发支持 Copy-on-Write 自动三方合并。
+- **可视化 Co-Pilot 与零侵入协作**：`pica ui targets / spotlight / act` 在安全锁与 `Esc` 保护下引导界面；支持 `pica comment` 零侵入批注与纯 Markdown Artifact 版本发布。
 
 ```bash
 WS=/path/to/notes
 
-# 校验已安装 CLI 与缓存 Skill 版本一致（不一致立即非零退出）
-pica skill --expect-version 1.4.1 --json
+# 1) 校验已安装 CLI 与缓存 Skill 版本一致（不一致立即非零退出）
+pica skill --expect-version 1.4.2 --json
 
-# 确认目标工作区与桌面连接状态
+# 2) 确认目标工作区与桌面实时上下文
 pica status --workspace "$WS" --json
+pica ui context --live --workspace "$WS" --json
 
-# 读取结构和图文内容；--live 包含桌面中尚未保存的修改
+# 3) 读取结构、block_ref 与图文内容（--live 包含桌面未保存修改）
 pica doc outline notes/design.md --live --workspace "$WS" --json
 pica doc read notes/design.md --multimodal --live --workspace "$WS" --json
 
-# 统一校验门禁（Markdown + Lint + LaTeX + Mermaid + 链接 + 格式）
+# 4) 统一校验门禁（Markdown + Lint + LaTeX + Mermaid + 本地链接 + 自定义语法 + 格式）
 pica verify notes/design.md --live --workspace "$WS" --json
 
-# 发现可引导的规范 UI 控件（Co-Pilot）
-pica ui targets --live --workspace "$WS" --json
+# 5) 携带真实 block_ref / revision 预演并带写时门禁提交至实时审阅
+pica doc apply notes/design.md \
+  --edits-json '[{"block_ref":"#3~k7f2","replacement":"更新后的段落内容。"}]' \
+  --format-touched --verify --client my-agent \
+  --live --workspace "$WS" --dry-run --json
 
-# 使用读取结果中的真实 revision 与 section；先预演，不写文件
-pica doc edit-section notes/design.md \
-  --revision 42 \
-  --section architecture \
-  --op replace \
-  --stdin \
-  --client my-agent \
-  --mode inline-review \
-  --live --workspace "$WS" --dry-run --json <<'EOF'
-更新后的章节内容。
-EOF
-
-# 核对预演结果后，去掉 --dry-run 执行；随后在桌面中审阅
+# 核对预演结果后去掉 --dry-run 执行；随后在桌面底部悬浮审阅胶囊中逐处确认
 pica ui changes --live --workspace "$WS" --json
 ```
 
-> 示例中的 revision `42` 和 section `architecture` 只是占位符。请使用刚读取到的真实值，不要复用旧修订号。需要只分析磁盘文件时可改用 `--headless`；处理实时编辑上下文时不要静默回退。
+> 示例中的 `#3~k7f2` 只是占位符，请使用刚从 `pica doc outline` / `read` 得到的真实 `block_ref` 或 `revision`。仅分析磁盘文件时使用 `--headless`；需要实时上下文时不要静默回退。
 
-更多批注、词库、导出、备份和插件命令见[完整命令参考](skills/pica/references/commands.md)。
+更多批注、词库、导出、备份与插件命令见 [Agent CLI Skill](skills/pica/SKILL.md) 与 [CLI 控制面文档](docs/mcp-server.zh-CN.md)。
 
 ## 快速开始
 
-### 预编译包
+### 预编译安装包
 
-Pica 的打包流程支持 macOS（仅 Apple 芯片 / M 系列 `arm64`）、Windows x64（MSI / ZIP）和 Linux x86_64（DEB / tar.gz）。安装包包含桌面应用、`pica` CLI 与离线导出运行时。
+原生安装包覆盖 **macOS（仅 Apple 芯片 / M 系列 `arm64`；Intel Mac 最终版本为 `v1.3.0`）**、**Windows x64（MSI / ZIP）** 与 **Linux x86_64（DEB / tar.gz）**，均内置桌面应用、`pica` CLI 与离线导出运行时。
 
-**macOS 零成本安装 / 原地更新**（仅支持 Apple Silicon，自动校验 SHA-256、安装桌面应用与 `pica` CLI，免 Gatekeeper 弹窗）：
+**macOS 安装与原地升级**（自动校验 SHA-256、免浏览器 Gatekeeper 拦截，同时安装桌面端与 `pica` CLI）：
 
 ```bash
-# 方式一：Homebrew Cask（推荐，安装与升级一步到位）
+# 方式一：Homebrew Cask（推荐）
 brew install --cask isitlive/tap/pica
 # 后续升级：brew upgrade --cask pica
 
-# 方式二：零依赖终端一键脚本
+# 方式二：零依赖终端一键脚本（安装与升级同命令）
 curl -fsSL https://isitlive.github.io/pica/install-macos.sh | bash
 ```
 
-前往 [Releases](https://github.com/isitlive/pica/releases) 查看全平台安装包；完整文档与安装排障见 [Pica 文档站](https://isitlive.github.io/pica/) 与[桌面端安装指南](docs/desktop-release.zh-CN.md)。
+前往 [GitHub Releases](https://github.com/isitlive/pica/releases/latest) 获取全平台安装包与 `.sha256` 校验文件；详细安装与排障见 [Pica 文档站](https://isitlive.github.io/pica/) 与 [桌面端安装指南](docs/desktop-release.zh-CN.md)。
 
 ### 从源码构建
 
@@ -127,61 +116,57 @@ git clone https://github.com/isitlive/pica.git
 cd pica
 cargo build --locked --release -p pica-desktop -p pica-cli
 
-# 无参数：启动器；目录：工作区；文件：单文件模式
+# 无参数：键盘优先启动器；目录：工作区；文件：单文件模式
 ./target/release/pica-desktop
 ./target/release/pica-desktop /path/to/notes
 ./target/release/pica-desktop /path/to/note.md
 
-# CLI 与无窗口宿主
+# CLI 与后台常驻宿主
 ./target/release/pica status --json
 ./target/release/pica-desktop --background
 ```
 
-## 一套引擎，而不是五套实现
+## 一套引擎，19 个单向分层 Crate
 
-Pica 的 19 个 Workspace Crate 保持严格单向依赖。首页只保留最重要的边界：
+Pica 的 **19 个 Workspace Crate** 保持严格单向依赖，全部强制 `unsafe_code = "forbid"`，零 GPUI、零 MPL-2.0，仅桌面层链接 Rune：
 
-| 层 | 模块 | 职责 |
+| 层级 | Crate | 职责 |
 | --- | --- | --- |
-| 文本与语法 | `pica-buffer` · `pica-markdown` · `pica-editor` | Rope、事务与撤销、无损增量 CST、文档会话与视图投影 |
-| 工作区与输出 | `pica-workspace` · `pica-export` · `pica-sync` | 文件与索引、媒体库、导出、发布和内容寻址备份 |
-| 应用核心 | `pica-workbench` | 标签、分屏、历史、任务、动作、i18n 与 5 个官方插件；零 UI 框架依赖 |
-| Agent 控制面 | `pica-cli` · `pica-ipc` · `pica-mcp` | CLI、进程间通信与语义事务；`pica-mcp` 不是对外 MCP JSON-RPC 服务端 |
-| 原生桌面 | `pica-ui` · `pica-desktop` | 唯一的 Rune GPU 宿主，直接渲染文档与异步富媒体组件 |
+| **文本与语法** | `pica-buffer` · `pica-markdown` · `pica-editor` | CoW `Rope`、原子事务与撤销、唯一无损增量 CST、三视图会话与格式化 |
+| **工作区与存储** | `pica-workspace` · `pica-sync` · `pica-media` · `pica-pdf` | 单实例 `DocumentRegistry`、搜索/双链、`.pica-assets` 媒体库、去重备份同步与纯 Rust PDF |
+| **导出与外联** | `pica-export` · `pica-publish` · `pica-git` · `pica-github` · `pica-lark` | CST → Pandoc/Typst 离线导出、便携 Markdown、静态站发布、GitHub 与飞书协议 |
+| **配置与控制面** | `pica-settings` · `pica-ipc` · `pica-mcp` · `pica-cli` | 版本化设置（v18）、本地 IPC、嵌入式语义事务内核与统一 `pica` CLI |
+| **无 UI 核心与桌面** | `pica-workbench` · `pica-ui` · `pica-desktop` | 零 UI 依赖工作台状态（含 **5 个官方内置插件**门控）与唯一 Rune GPU 桌面宿主 |
 
-架构约束由测试和脚本机械守护：全部 19 个 Workspace Crate 均强制 `unsafe_code = "forbid"`（输入法感知复用 Rune 原生 `#11131` 接口）；禁止第二套 Markdown 解析器，增量解析必须与全量解析等价，仅桌面层允许链接 Rune。详细边界、模块所有权与维护流程见[系统架构](docs/architecture.zh-CN.md)和[维护与 UI 自查指南](docs/maintenance-and-ui-check.zh-CN.md)。
+质量由五道轻量自动化防线守护：`scripts/check-repo-guards.py`（静态红线与 1500 行上限）、`layout_audit`（含 `T0–T4` 瞬态帧检查）、`scripts/pica-visual-check.py`（12 场景 GPU 真图与静止帧性能）、`scripts/pica-motion-check.py`（5 场景 120Hz Rune 官方 `RUNE_MOTION_GATE` 动效门禁）以及每日 Fuzz / 上游 Rune Canary。详见 [系统架构](docs/architecture.zh-CN.md) 与 [维护与 UI 自查指南](docs/maintenance-and-ui-check.zh-CN.md)。
 
 ## GitHub Actions 与自动发布
 
-当前仓库仅保留 5 个职责清晰的工作流（均遵循第一性原理精简，不在每次 `push` / PR 上空跑）：
+仓库保持 5 条职责清晰的工作流（不在每次 `push`/PR 空跑，由本地 `RUST_TEST_THREADS=4 bash scripts/check.sh` 兜底）：
 
-| 工作流 | 触发条件 | 作用与关键情况 |
+| 工作流 | 触发条件 | 职责 |
 | --- | --- | --- |
-| [CI](.github/workflows/ci.yml) (`ci.yml`) | 每日定时（UTC `18:00` / 北京时间 `02:00`）、手动触发 | 并行执行 Linux 全量门禁（[scripts/check.sh](scripts/check.sh) + 脚本单测）、Windows 平台检查，以及 macOS ARM64 检查（排队超时或不可用自动回退 Intel runner 交叉检查 `arm64`） |
-| [Upstream Rune canary](.github/workflows/rune-canary.yml) (`rune-canary.yml`) | 每日定时（UTC `17:00` / 北京时间 `01:00`）、手动触发 | 先用约 5 秒比对 `Cargo.toml` 锁定的 `anomalyco/rune` SHA 与上游 `HEAD`，无变化直接跳过；有更新则在 Linux 验证 `clippy` + `pica-ui --lib` + `pica-desktop` 构建，通过后自动创建/更新 `chore/rune-sync` PR（不直推 `main`） |
-| [Desktop release matrix](.github/workflows/desktop-release.yml) (`desktop-release.yml`) | 推送 `v*` 标签、手动触发 | 先跑一次 `preflight` 校验，再并行构建并验收 5 个三端安装包及 `.sha256`（仅 Apple Silicon `arm64` macOS，排队超时自动回退 Intel runner 交叉编译）；仅 `v*` 标签会公开 GitHub Release 并触发 Homebrew Tap 更新，手动触发只打包验证不发布 |
-| [macOS ARM64 worker](.github/workflows/macos-arm-worker.yml) (`macos-arm-worker.yml`) | 仅 `workflow_dispatch`（由 `ci.yml` / `desktop-release.yml` 通过 [scripts/macos_arm_dispatch.py](scripts/macos_arm_dispatch.py) 自动调用） | 在 Apple Silicon（`macos-15`）上执行 `ci`（原生 ARM64 检查）或 `release`（原生打包验收 `arm64` DMG） |
-| [Docs Site](.github/workflows/docs-site.yml) (`docs-site.yml`) | 推送 `main` 且修改 `website/**`、[scripts/install-macos.sh](scripts/install-macos.sh) 或工作流本身、手动触发 | 同步 `install-macos.sh`、构建 VitePress 文档站并部署至 GitHub Pages |
-
-- **为什么不是每次 push/PR 都跑 CI**：日常开发由本地 `RUST_TEST_THREADS=4 bash scripts/check.sh` 兜底，云端仅在每日定时或手动触发时跑三端 CI，不再在发版打 `v*` tag 时与发布流水线争抢 `macos-15` runner。
-- **macOS ARM64 自动降级机制**：`ci.yml`（默认等 480 秒）与 `desktop-release.yml`（默认等 600 秒）优先派发 Apple Silicon runner；若排队超时、配额不可用或基础设施取消，自动取消该 worker 并降级到 `macos-15-intel` 执行 `aarch64-apple-darwin` 交叉检查 / 交叉编译（并用 `lipo -archs` 核验架构）。
-- **发版保护与 Homebrew 同步**：手动触发 `desktop-release.yml` 只做全平台打包与校验，不会改写正式 Release；推 `v*` 标签前需确保与 `Cargo.toml` 版本一致，未配置 `HOMEBREW_TAP_TOKEN` 时不报错失败，由 `isitlive/homebrew-tap` 定时自动同步。
+| [CI](.github/workflows/ci.yml) | 每日定时（北京时间 `02:00`）、手动触发 | Linux 全量门禁 + Windows 检查 + macOS ARM64 检查（排队超时自动回退 Intel 交叉检查 `arm64`） |
+| [Upstream Rune canary](.github/workflows/rune-canary.yml) | 每日定时（北京时间 `01:00`）、手动触发 | 核对上游 `anomalyco/rune` SHA，有更新时验证通过后自动创建/更新 `chore/rune-sync` PR |
+| [Desktop release matrix](.github/workflows/desktop-release.yml) | 推送 `v*` 标签、手动触发 | 预检门禁 → 三端并行构建并验收 5 个安装包及 `.sha256` → 仅 `v*` 标签公开 GitHub Release 并同步 Homebrew Tap |
+| [macOS ARM64 worker](.github/workflows/macos-arm-worker.yml) | 由 `ci.yml` / `desktop-release.yml` 调度 | 在 `macos-15` 原生执行 ARM64 检查或 DMG 打包验收 |
+| [Docs Site](.github/workflows/docs-site.yml) | 推送 `main` 修改 `website/**` 或 `install-macos.sh`、手动触发 | 同步安装脚本、构建 VitePress 双语文档站并部署至 GitHub Pages |
 
 ## 文档导航
 
 | 我想了解… | 文档 |
 | --- | --- |
-| 当前有哪些能力、哪些仍有限制 | [能力状态清单](docs/feature-status.zh-CN.md) · [v1.4.1 发布说明](docs/releases/v1.4.1.md) |
-| 整体设计与 19-Crate 依赖边界 | [技术设计索引](docs/README.md) · [系统架构](docs/architecture.zh-CN.md) |
-| 维护流程与改完 UI 后怎么自查 | [维护与 UI 自查指南](docs/maintenance-and-ui-check.zh-CN.md) · [用户意图与交互规范](docs/user-intent-ux.zh-CN.md) |
-| 导出运行时 | [随包导出运行时](docs/export-runtime.zh-CN.md) |
-| 如何接入终端 Agent 与 CLI 控制面 | [Pica Skill](skills/pica/SKILL.md) · [CLI 与语义内核](docs/mcp-server.zh-CN.md) |
-| 构建、测试与贡献流程 | [参与开发](CONTRIBUTING.md) |
+| 真实能力范围与当前边界 | [能力状态清单](docs/feature-status.zh-CN.md) · [v1.4.2 发布说明](docs/releases/v1.4.2.md) |
+| 19-Crate 架构与核心不变量 | [技术文档索引](docs/README.md) · [系统架构与核心契约](docs/architecture.zh-CN.md) |
+| 维护流程、UI 真图与 120Hz 动效自查 | [维护与 UI 自查指南](docs/maintenance-and-ui-check.zh-CN.md) · [用户意图与交互规范](docs/user-intent-ux.zh-CN.md) |
+| 随包离线导出运行时 | [随包导出运行时](docs/export-runtime.zh-CN.md) |
+| AI Agent 控制面与审阅协议 | [Agent CLI Skill](skills/pica/SKILL.md) · [CLI 与审阅协议](docs/mcp-server.zh-CN.md) |
+| 本地构建、测试与协作规范 | [参与开发](CONTRIBUTING.md) |
 
 ## 开源协议
 
 - 主仓库采用 [Apache License 2.0](LICENSE)，第三方声明见 [NOTICE](NOTICE)。
-- [插件示例](examples/plugins/)、[插件契约](crates/pica-workbench/plugin-contract.json)与 [TypeScript 定义](crates/pica-workbench/pica.d.ts)采用 [MIT License](examples/plugins/LICENSE)，便于自由构建和发布第三方插件。
+- [插件示例](examples/plugins/)、[插件契约](crates/pica-workbench/plugin-contract.json)与 [TypeScript 定义](crates/pica-workbench/pica.d.ts)采用 [MIT License](examples/plugins/LICENSE)。
 
 ---
 

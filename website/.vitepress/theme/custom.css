@@ -1,7 +1,7 @@
 /* Pica Documentation Theme — strictly aligned with Pica #583 UI Prohibitions:
- * 1. Open editorial typography & hairlines instead of shadowed card stacks.
- * 2. Zero decorative gradients, glows, or glassmorphism.
- * 3. Two typefaces only (system sans + monospace) and high-contrast ink hierarchy.
+ * 1. Open editorial typography & crisp hairlines instead of shadowed card stacks.
+ * 2. Zero decorative gradients, glows, or glassmorphism (backdrop-filter).
+ * 3. Two typefaces only (system sans + monospace) and disciplined ink hierarchy.
  * 4. Neutral cool-slate surfaces paired with one restrained slate-indigo accent.
  */
 
@@ -13,7 +13,7 @@
 
   --vp-c-text-1: #1f2430;
   --vp-c-text-2: #4f5869;
-  --vp-c-text-3: #717b8e;
+  --vp-c-text-3: #6e788b;
 
   --vp-c-divider: #e4e7ee;
   --vp-c-border: #dce0e9;
@@ -43,7 +43,7 @@
 
   --vp-c-text-1: #e4e7ef;
   --vp-c-text-2: #a5adbe;
-  --vp-c-text-3: #7c8598;
+  --vp-c-text-3: #7d8699;
 
   --vp-c-divider: #2d323e;
   --vp-c-border: #323745;
@@ -78,7 +78,7 @@
 }
 
 .VPFeatures .VPFeature .box {
-  padding: 20px 8px 12px 0 !important;
+  padding: 20px 10px 14px 0 !important;
 }
 
 .VPFeatures .VPFeature .title {
@@ -106,7 +106,8 @@
 
 .VPHero .tagline {
   color: var(--vp-c-text-2) !important;
-  line-height: 1.6 !important;
+  line-height: 1.65 !important;
+  max-width: 680px;
 }
 
 /* Clean flat buttons */
@@ -118,21 +119,31 @@
 .VPButton.alt {
   border-radius: 6px !important;
   background-color: var(--vp-c-bg-soft) !important;
-  border-color: transparent !important;
+  border-color: var(--vp-c-border) !important;
 }
 
-/* Theme-aware screenshots */
+/* Theme-aware editorial screenshots */
 .pica-shot {
   margin: 24px 0 28px;
   border: 1px solid var(--vp-c-divider);
   border-radius: 8px;
   overflow: hidden;
+  background-color: var(--vp-c-bg-soft);
 }
 
 .pica-shot img {
   display: block;
   width: 100%;
   height: auto;
+}
+
+.pica-shot-caption {
+  padding: 10px 14px;
+  border-top: 1px solid var(--vp-c-divider);
+  background-color: var(--vp-c-bg-alt);
+  color: var(--vp-c-text-2);
+  font-size: 13px;
+  line-height: 1.5;
 }
 
 .pica-shot-dark {
@@ -163,11 +174,56 @@
   border-left-color: #b8534a !important;
 }
 
+/* Crisp keyboard keycaps */
+.vp-doc kbd {
+  display: inline-block;
+  padding: 1px 6px;
+  font-family: var(--vp-font-family-mono);
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--vp-c-text-1);
+  background-color: var(--vp-c-bg-soft);
+  border: 1px solid var(--vp-c-border);
+  border-radius: 4px;
+}
+
+/* Editorial landing facts strip (open hairline columns, zero cards) */
+.pica-metrics {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 20px;
+  margin: 28px 0 36px;
+  padding: 20px 0;
+  border-top: 1px solid var(--vp-c-divider);
+  border-bottom: 1px solid var(--vp-c-divider);
+}
+
+@media (max-width: 768px) {
+  .pica-metrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.pica-metric-num {
+  font-family: var(--vp-font-family-mono);
+  font-size: 22px;
+  font-weight: 600;
+  color: var(--vp-c-text-1);
+  letter-spacing: -0.02em;
+  line-height: 1.2;
+}
+
+.pica-metric-label {
+  margin-top: 4px;
+  font-size: 13px;
+  color: var(--vp-c-text-2);
+  line-height: 1.5;
+}
+
 /* Clean editorial install strip on landing page */
 .pica-install-strip {
-  max-width: 1152px;
-  margin: 0 auto 40px;
-  padding: 20px 24px;
+  margin: 28px 0 36px;
+  padding: 20px 0;
   border-top: 1px solid var(--vp-c-divider);
   border-bottom: 1px solid var(--vp-c-divider);
 }
@@ -178,16 +234,24 @@
   letter-spacing: 0.04em;
   text-transform: uppercase;
   color: var(--vp-c-text-3);
-  margin-bottom: 8px;
+  margin-bottom: 10px;
 }
 
 .pica-install-strip pre {
   margin: 0;
-  padding: 12px 14px;
+  padding: 13px 16px;
   background-color: var(--vp-c-bg-soft);
+  border: 1px solid var(--vp-c-divider);
   border-radius: 6px;
   overflow-x: auto;
   font-family: var(--vp-font-family-mono);
   font-size: 13px;
+  line-height: 1.6;
   color: var(--vp-c-text-1);
+}
+
+.pica-install-note {
+  margin-top: 10px;
+  font-size: 13px;
+  color: var(--vp-c-text-2);
 }

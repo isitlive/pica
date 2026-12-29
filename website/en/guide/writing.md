@@ -1,56 +1,105 @@
-# Writing, Rich Blocks & Live Split
+# Writing, Rich Blocks & Live Layout
 
-Pica lets you switch between three views on the exact same `.md` buffer without leaving the keyboard:
+Pica's editor canvas is not a wrapped web rich-text control. Every paragraph, formula, table cell, and diagram is rendered directly on the GPU from an immutable copy-on-write `Rope` and one lossless incremental Green/Red CST, anchored directly to exact UTF-8 byte offsets.
 
-- **Live Preview (WYSIWYG)**: Default writing mode — formatted typography with automatic inline syntax reveal under the caret.
-- **Source**: Clean monospace raw Markdown with left line numbers and low-distraction syntax coloring.
-- **Reading**: Read-only lock that keeps selection, copy, find, section/fold collapse controls, and rich diagram/math interaction active, sharing the exact same vertical blank-line rhythm as Live Preview (0px vertical drift across modes).
-
----
-
-## Full Markdown & Input Ergonomics
-
-- **Spec-faithful Markdown**: CommonMark **652/652** compliant, with GFM task lists, strikethrough, autolinks, collapsible YAML/TOML Frontmatter, `==highlight==`, super/subscript, callouts, and footnotes.
-- **Selection toolbar**  Select text and release the mouse to show the toolbar at the bottom center of the active document pane. Choose B for bold or H for heading levels. Press Esc to collapse the extra controls. In a narrow pane, open **•••** for headings, inline code, strikethrough and AI. Reading mode shows only comment and search in a workspace and hides the toolbar for a single file.
-- **Smart pairing & IME protection**: Selecting text and pressing `*`, `~`, `=`, `$`, `` ` ``, or paired Latin/CJK quotes wraps the selection cleanly; auto-pairing freezes during active CJK IME composition (Preedit) so pinyin segmentation is never interrupted.
-- **Zero-jitter left-margin source line rail & heading badges**: Live and Reading modes offer `Off / FocusHover / SubtleAlways` read-only source line numbers (exact `0px` horizontal jitter, narrow-split backoff, click-to-copy `file:line`) plus configurable heading badge placement (`Trailing / MergedMargin / Hidden`).
-- **Input language and Caps Lock**  Look above the caret for A (English), 中 (Chinese) or ⇪ (Caps Lock). The indicator slightly overlaps the line above. It grows briefly when you switch modes and shrinks as you type. You can type immediately. It stays at its normal size when the system requests reduced motion. The status bar identifies the engine and modifiers when available. A question mark means the system did not report the mode. A? or 中? indicates only the last input. In **Settings → Editor**, set **Input method & Caps Lock indicator** to **Always** and **Indicator placement** to **Editor corner** to keep the full name in view. The default is **Follow caret**. **Off** hides the editor indicator and keeps the status bar label. Tight line spacing uses the corner. With **On switch**, the indicator disappears after about 2.5 seconds. The editor indicator hides on blur.
-- **Large document virtualization**: Documents over 64 blocks switch automatically to viewport-windowed virtual rows; over 2,048 blocks use sampled off-screen height estimates for instant jumping.
-
-On Linux without a system tray, Fcitx5 may switch engines through an external command without sending a notification. If the label looks stale, refocus the window or tap Ctrl.
-
-If your Pinyin input method uses `Ctrl+Shift+F` to switch between simplified and traditional Chinese, click the magnifying glass in the sidebar to search the workspace. You can also press `Ctrl+P`, type the query, and press `Shift+Enter`, or remap **Search in Workspace** under **Settings → Keyboard Shortcuts**.
+<PicaShot
+  light="/images/workbench-light.png"
+  dark="/images/workbench-dark.png"
+  alt="Pica live Markdown editing and rich content (light theme)"
+  alt-dark="Pica live Markdown editing and rich content (dark theme)"
+  caption="One note combining a local SVG diagram, a 2D GFM table with inline RaTeX math, structured prose, a quiet right outline, and the unified zero-shift status bar."
+/>
 
 ---
 
-## RaTeX Math & Native GPU Mermaid Live Split
+## 1. Three Projection Modes: Live, Source & Reading
 
-Clicking any display math block (`$$ ... $$`) or Mermaid block (```` ```mermaid ````) in Live Preview reveals its raw source in place and opens a **non-overlapping docked live preview**:
+Switch modes instantly per split pane from the top-right projection selector:
 
-1. **Anti-squeeze reading column**: Side margins collapse responsively when the right preview opens so active code and prose retain comfortable editing width.
-2. **Adaptive docking**:
-   - Wide landscape diagrams (`flowchart LR`, Gantt) and narrow viewports automatically dock at the **bottom** so both source code and diagram keep full horizontal width.
-   - Portrait diagrams (`flowchart TD`) and display equations on wide panes dock on the **right**, hugging the diagram's intrinsic width instead of wasting dark void.
-3. **Manual toggle & live drag resize**:
-   - Click **Bottom / Right** in the preview header to switch placement in one click.
-   - Drag the left-edge separator on a right-docked preview for 120Hz zero-rebuild width resizing; **double-click the handle to reset to auto-fit width**.
-   - Click **Done** or move the caret outside the block to dismiss the preview.
-4. **Scroll position invariant**: Opening, toggling Right/Bottom, resizing, or closing a preview deep inside a long document never resets the left editor back to the top.
-5. **Interactive Mermaid & Stale-While-Revalidate**: Reading mode supports GPU vector zoom/pan, node hover highlight, and 1-click PNG export; editing keeps the previous rendered frame visible while recomputing so keystrokes never flash blank.
+- **Live Preview**: Editorial typography by default; Markdown delimiters reveal cleanly when your caret enters a line or inline span and collapse seamlessly when you move on.
+- **Source**: Exact raw Markdown with a monospace line-number rail for inspecting complex syntax or fine-grained edits.
+- **Reading**: Distraction-free reading mode that **shares the exact blank-line and paragraph-spacing formula with Live**, delivering 1:1 vertical layout with zero jump when toggling. Full folding support for headings, `:::fold`, `:::proof`, and callouts stays active, and workspace Reading mode keeps comments and search available.
 
 ---
 
-## Continuous 2D Table Editing
+## 2. Contextual Assistance That Stays Out of Your Way
 
-GFM tables render as a true 2D grid:
+### Bottom-Centered Floating Selection Toolbar
 
-- Columns auto-size proportionally to content and support live divider dragging (persisted in `.pica-meta/`, never mutating Markdown source).
-- Cells support inline math, links, footnotes, and images.
-- Pressing `Tab` or `Enter` in the final cell extends the table smoothly; the table menu previews exact row/column deletions and alignments before you click.
+Select prose to summon a compact floating toolbar centered at the bottom of the active document pane:
+
+- **Automatically hidden** during mouse dragging and IME composition so it never covers words you are actively selecting;
+- **Adaptive narrow layout**: Inline code, strikethrough, heading controls, and "Send to Agent" fold neatly into an overflow `•••` menu in narrow splits;
+- Workspace Reading mode trims the toolbar to Comments and Search; single-file Reading hides it completely.
+
+### Smart Pairing & IME Safety
+
+- Typing `*`, `~`, `=`, `$`, `` ` ``, or paired Latin/CJK brackets and quotes wraps the active selection cleanly;
+- Auto-pairing and fence/math completion automatically freeze during CJK IME preedit so candidate selection is never interrupted.
+
+### Above-Caret & Zero-Shift Status-Bar IME Indicators
+
+Powered by Rune's native input-source and conversion-mode hooks:
+
+- **Above-caret micro badge**: Briefly pulses `中` or `A` above your caret on language switches and tucks away as soon as you type (honors OS Reduce Motion). Configure visibility (`Off` / `On Switch` / `Always`) and placement (`Follow Caret` / `Editor Corner`) in **Settings → Editor**.
+- **Zero-shift status-bar readout**: Anchored at the leftmost position of the right-side status cluster (next to the flexible spacer), holding `Shift` or switching input modes expands exclusively leftward—guaranteeing **0px horizontal shift** for word count, cursor coordinates, Agent status, and the notification bell.
+
+### Zero-Jitter Margin Line Rail & Heading Badges
+
+Rendered in the page margin via `ResolvedPageRail` without shrinking your reading column:
+
+- **Source line rail**: `Off` / `Quiet Follow` (default) / `Subtle Always`, auto-yielding below `420pt` pane width; click any line number to copy `file:line`;
+- **Heading badges**: Show inline right of headings, fold into the left margin, or hide completely.
 
 ---
 
-## Syntax Highlighting & Lossless Formatting
+## 3. Native Rich Blocks
 
-- **Code blocks**: Asynchronous Tree-sitter highlighting with Stale-While-Revalidate (zero white flashes while typing), plus per-block language picker, soft-wrap toggle, fold toggle, and 1-click copy.
-- **Parallel cached diagnostics & constructive formatting**: Multi-core cached workspace scans cover 22 rules (including `VMD007`–`VMD009`, `VMD105`–`VMD106`) with reverse local-asset invalidation; `⌥⇧F / Alt+Shift+F` or `pica format` supports Level 1 strict and Level 2 constructive formatting (grapheme-aware CJK/Emoji/math table widths, block blank-line isolation, optional CJK spacing) with single-block `--block-ref` incremental verification inside a single undo transaction.
+### RaTeX Mathematics
+
+- Inline `$...$`, display `$$...$$`, and `\[...\]` math rendered directly in native Rust;
+- Standalone display equations receive automatic right-aligned numbering `(1)`, `(2)` and honor `\tag{...}`;
+- Live editing previews dock smartly around the active expression without covering the source line under your caret.
+
+### Native GPU Vector Mermaid
+
+- Pure-Rust `rune-mermaid` renders flowcharts, sequence diagrams, state machines, class diagrams, and Gantt charts directly on the GPU—no headless browser or JS runtime;
+- Interactive zoom and pan with automatic light/dark theme alignment.
+
+### Continuous-Flow 2D GFM Tables
+
+- Edit cells in place with inline RaTeX math, inline code, and footnotes;
+- Row/column menus add, delete, or re-align columns in one click;
+- Press <kbd>Tab</kbd> or <kbd>Enter</kbd> in the final cell to append a new row seamlessly.
+
+### 80+ Language Pure-Rust Highlighting & Extended Blocks
+
+- Asynchronous pure-Rust `rune-highlights` across 80+ languages with line numbers and one-click copy;
+- YAML/TOML frontmatter, `==highlight==`, super/subscripts, callouts, `[^id]` footnotes, and customizable `:::fold` / `:::proof` containers;
+- Inline width syntax `![alt|480](...)` and `<img width>`, plus click-to-adjust `ImagePropsPopover`.
+
+---
+
+## 4. Lossless Formatting & 22 Parallel Diagnostics
+
+### Single-Transaction Undoable Formatting
+
+Press <kbd>⇧⌥F</kbd> (Windows/Linux <kbd>Shift+Alt+F</kbd>) or run `pica format`. Powered by the same `pica-markdown` CST and fully undoable with one `Mod+Z`:
+
+- **Level 1 (strictly semantic-preserving)**: CJK/Emoji/math-aware table alignment, clean block spacing, normalized blockquotes/lists, and optional CJK-Latin spacing;
+- **Level 2 (safe structural cleanup)**: Pad ragged table rows, normalize list markers/numbering, fix CJK emphasis boundaries, and auto-promote nested code fences;
+- Supports scoped `--block-ref '#3~k7f2'` formatting so untouched sections keep clean Git diffs.
+
+### 22 Diagnostics & Smooth Bottom Problems Drawer
+
+Multi-core sharded scanning with `(mtime, size)` caching and a reverse local-asset dependency map (deleting or renaming a referenced image invalidates cleanly and flags `VMD203`):
+
+- **22 built-in rules**, including un-promoted nested fences (`VMD007`), mismatched fold markers (`VMD008`), inline math spacing/full-width punctuation (`VMD009`), skipped heading levels & duplicate anchors (`VMD105`), and leaked machine-absolute paths (`VMD106`);
+- Click inline underlines for undoable QuickFixes; the status-bar badge stays silent at zero issues and smoothly slides open the bottom **Problems drawer** when issues exist.
+
+---
+
+## 5. Long-Document Virtualization & Zero-Shift Find/Replace
+
+- **Viewport virtualization**: Documents over 64 top-level blocks switch automatically to `El::virtual_rows`; beyond 2,048 blocks, off-screen heights are sampled; single blocks above 64 KiB use an 8 KiB preview window.
+- **Top-right floating Find & Replace**: <kbd>⌘F</kbd> / <kbd>Ctrl+F</kbd> (replace: <kbd>⌥⌘F</kbd> / <kbd>Ctrl+H</kbd>) floats in the top-right corner with **zero vertical document shift**, seeds short single-line selections automatically, runs large/regex searches off the main thread, and discards stale results immediately on edit or tab switch.

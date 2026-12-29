@@ -1,140 +1,148 @@
 # Install, Update & Quick Start
 
-Pica ships native packages for **macOS (Apple Silicon / `arm64` only)**, **Windows x64**, and **Linux x86_64**. Every package bundles `pica-desktop`, the `pica` CLI, and the offline export runtime (Pandoc, Typst, and fonts).
+Every official release archive ships complete with the **Pica desktop app**, the **`pica` CLI**, and the **bundled offline export runtime** (Pandoc 3.14 + Typst 0.15.1 + Noto Sans SC). No post-install runtime downloads are required.
 
 ---
 
-## macOS (Zero-Cost Install & In-Place Update)
+## 1. Install Pica
 
-Pica's macOS builds currently use ad-hoc signing (not Apple notarized). Downloading a `.dmg` through a web browser causes macOS to attach a `com.apple.quarantine` attribute, making Gatekeeper warn that the app is "damaged" or cannot be verified.
+### macOS (Apple Silicon / `arm64`)
 
-**Option 1 — Homebrew Cask (recommended; installs both `Pica.app` and the `pica` CLI)**
+::: info Intel Mac Note
+Starting with `v1.4.0`, official prebuilt macOS DMGs target **Apple Silicon (`arm64`)** exclusively. The final prebuilt Intel Mac release is `v1.3.0`, available on [GitHub Releases](https://github.com/isitlive/pica/releases/tag/v1.3.0), or you can compile the latest release from source below.
+:::
+
+**Option 1: Homebrew Cask (recommended — avoids Gatekeeper quarantine and links `pica` CLI)**
 
 ```bash
-# Install (verifies arm64 SHA-256 and clears quarantine in postflight)
 brew install --cask isitlive/tap/pica
 
-# Upgrade in place later
+# Upgrade later
 brew upgrade --cask pica
 ```
 
-**Option 2 — Dependency-free one-line terminal installer & updater (same command for fresh installs and upgrades)**
+**Option 2: Zero-dependency official installer & in-place upgrader**
 
 ```bash
 curl -fsSL https://isitlive.github.io/pica/install-macos.sh | bash
 ```
 
-The script source is auditable in [scripts/install-macos.sh](https://github.com/isitlive/pica/blob/main/scripts/install-macos.sh) and performs these exact steps:
+The script fetches the official Apple Silicon DMG over HTTPS, verifies both the `.sha256` digest and `codesign` integrity, atomically replaces `/Applications/Pica.app`, and symlinks `pica` onto your `PATH`. Because it bypasses browser download quarantine, it launches cleanly without Gatekeeper prompts.
 
-1. Verifies the host is Apple Silicon (`arm64`; the last Intel macOS release is `v1.3.0`).
-2. Queries official `isitlive/pica` GitHub Releases over HTTPS only (rejecting drafts, prereleases, and non-matching URLs).
-3. Checks the currently installed `/Applications/Pica.app` version and exits cleanly if already up to date.
-4. Downloads the `.dmg` and `.sha256` sidecar and **strictly verifies SHA-256 against both the sidecar and GitHub API digest**.
-5. Refuses to overwrite a running `pica-desktop` process (protecting unsaved work), mounts the DMG read-only, runs `codesign --verify --deep --strict`, and atomically swaps `Pica.app` with automatic rollback on failure.
-6. Symlinks `Pica.app/Contents/MacOS/pica` into `/usr/local/bin/pica` (or `~/.local/bin/pica` when `/usr/local/bin` is not writable).
-
-### Useful Flags
+Preview, pin a version, or uninstall cleanly:
 
 ```bash
-# Dry run — inspect resolved version, URLs, and paths without writing anything
+# Dry run without writing to disk
 curl -fsSL https://isitlive.github.io/pica/install-macos.sh | bash -s -- --dry-run
 
-# Pin a specific release tag
+# Install a specific release
 curl -fsSL https://isitlive.github.io/pica/install-macos.sh | bash -s -- --version v1.4.2
 
-# Reinstall even if versions match
-curl -fsSL https://isitlive.github.io/pica/install-macos.sh | bash -s -- --force
-
-# Uninstall Pica.app and the managed CLI symlink (never touches notes or settings)
+# Remove Pica.app and CLI symlink (never touches your notes or settings)
 curl -fsSL https://isitlive.github.io/pica/install-macos.sh | bash -s -- --uninstall
 ```
 
-### Manual DMG Download
+**Option 3: Manual DMG Download**
 
-1. Download the matching `.dmg` and `.dmg.sha256` from [GitHub Releases](https://github.com/isitlive/pica/releases/latest).
-2. Verify the checksum: `shasum -a 256 -c Pica-*-arm64.dmg.sha256`.
-3. Drag `Pica.app` to Applications. If Gatekeeper blocks first launch after you verified the checksum, run:
-   ```bash
-   xattr -dr com.apple.quarantine /Applications/Pica.app
-   ```
+Download `Pica-1.4.2-arm64.dmg` and its `.sha256` file from [GitHub Releases](https://github.com/isitlive/pica/releases/latest), verify the checksum, and drag `Pica.app` into `/Applications`:
 
-::: info In-App Update Checks
-Open **Settings → About → Check for updates**. On macOS, you can click **Copy terminal update** to copy the verified updater command in one click, or download the SHA-256-verified DMG directly from Settings (in-app downloads no longer stamp browser quarantine attributes).
-:::
-
----
-
-## Windows x64
-
-Download from [GitHub Releases](https://github.com/isitlive/pica/releases/latest):
-
-- **MSI Installer (recommended)**: `Pica-<version>-windows-x86_64.msi` — per-user install, clean upgrades and uninstall via Windows Installed Apps, adds Start Menu shortcut and `.md` Open With registration.
-- **Portable ZIP**: `Pica-<version>-windows-x86_64.zip` — extract and run `pica-desktop.exe` directly, or optionally run `./Install-Pica.ps1` / `./Uninstall-Pica.ps1`.
-
-Verify checksum (PowerShell):
-
-```powershell
-Get-FileHash .\Pica-1.4.2-windows-x86_64.msi -Algorithm SHA256
+```bash
+shasum -a 256 -c Pica-1.4.2-arm64.dmg.sha256
+# Releases currently use ad-hoc signing; after verifying SHA-256, clear quarantine if prompted:
+xattr -dr com.apple.quarantine /Applications/Pica.app
 ```
 
 ---
 
-## Linux x86_64
+### Windows (x64)
 
 Download from [GitHub Releases](https://github.com/isitlive/pica/releases/latest):
 
-- **Debian / Ubuntu (`.deb`)**:
-  ```bash
-  sha256sum -c Pica-1.4.2-linux-amd64.deb.sha256
-  sudo apt install ./Pica-1.4.2-linux-amd64.deb
-  ```
-- **Portable tarball (`.tar.gz`)**:
-  ```bash
-  sha256sum -c Pica-1.4.2-linux-x86_64.tar.gz.sha256
-  tar -xzf Pica-1.4.2-linux-x86_64.tar.gz
-  cd Pica-1.4.2-linux-x86_64
-  ./install.sh          # Installs to ~/.local without root; ./uninstall.sh removes it
-  ```
+- **Installer (recommended)**: `Pica-1.4.2-windows-x86_64.msi` — per-user install with Start Menu shortcut and `.md` "Open with" registration; subsequent versions upgrade cleanly in place.
+- **Portable ZIP**: `Pica-1.4.2-windows-x86_64.zip` — unzip and launch `pica-desktop.exe` (`pica.exe` sits alongside it). Optionally run `./Install-Pica.ps1` (pass `-SetDefault` only if you want Pica as default for `.md`); `./Uninstall-Pica.ps1` removes shortcuts without touching notes.
+
+Verify integrity in PowerShell:
+
+```powershell
+Get-FileHash Pica-1.4.2-windows-x86_64.msi -Algorithm SHA256
+Get-Content Pica-1.4.2-windows-x86_64.msi.sha256
+```
 
 ---
 
-## Build from Source
+### Linux (x86_64)
 
-Requires Rust **1.99.1+** (Linux needs Fontconfig, Freetype, X11, Wayland, and D-Bus dev headers).
+Download from [GitHub Releases](https://github.com/isitlive/pica/releases/latest):
+
+- **Debian / Ubuntu (DEB)**:
+
+```bash
+sha256sum -c Pica-1.4.2-linux-amd64.deb.sha256
+sudo apt install ./Pica-1.4.2-linux-amd64.deb
+```
+
+- **Universal Portable Tarball (no root required)**:
+
+```bash
+sha256sum -c Pica-1.4.2-linux-x86_64.tar.gz.sha256
+tar -xzf Pica-1.4.2-linux-x86_64.tar.gz
+cd Pica-1.4.2-linux-x86_64
+./install.sh            # Installs into ~/.local with automatic rollback on failure
+# ./uninstall.sh        # Removes installed binaries/desktop entry only; notes stay untouched
+```
+
+---
+
+### Build from Source
+
+Requires Rust (`1.85+`) and standard system graphics libraries:
 
 ```bash
 git clone https://github.com/isitlive/pica.git
 cd pica
-cargo build --locked --release -p pica-desktop -p pica-cli
+cargo run --release --locked -p pica-desktop
+# Build the CLI alongside it
+cargo build --release --locked -p pica-cli
 ```
 
 ---
 
-## Three Window Modes
+## 2. Verified Update Checks
 
-Each mode maintains independent window geometry:
+- **Desktop**: Open **Settings → About → Check for Updates** (optional startup checks are off by default and rate-limited to once every 24 hours). Checks query only the public GitHub Releases API anonymously—no tokens, cookies, or file paths—verify the downloaded archive's SHA-256 while streaming, and always let you launch the installer yourself.
+- **CLI**:
 
-| Launch Method | Mode | Purpose |
-|---|---|---|
-| Open app / no args | **Keyboard-First Launcher** (`560×500`) | Live filter, `↑/↓`, `Enter`, `⌘1–9` to jump into Quick Note or recent workspaces |
-| `pica-desktop /path/to/notes` | **Full Workspace** | File tree, Gallery/List browser, tabs, up to 4 split panes, full search & comments |
-| `pica-desktop /path/to/note.md` | **Single-File Mode** (`900×640`) | Edit any standalone `.md` file cleanly without creating workspace metadata |
-| Launcher item 0 / Tray menu | **Quick Note** | Lightweight capture window with Inbox sidebar and safe "Move to Workspace" pipeline |
+```bash
+pica update --json                         # Anonymous check for latest stable release
+pica update --download ~/Downloads --json  # Download and verify SHA-256
+```
 
 ---
 
-## Essential Shortcuts
+## 3. Four Launch Modes, Each With Clear Boundaries
 
-All bindings are searchable and customizable in **Settings → Keybindings**.
+| Mode | Best For | Window & File Behavior |
+| --- | --- | --- |
+| **Keyboard Launcher (`560×500`)** | Starting fresh or switching contexts | `↑/↓`, instant search, `⌘1–9` jump; item 0 creates a Quick Note, item 1 opens a workspace, followed by recent workspaces and single files |
+| **Quick Note** | Scratchpads, meeting jottings, fast capture | Dedicated `900×640` window with a lightweight inbox sidebar; promotes cleanly into any workspace via a three-stage `Plan → Commit → Cleanup` pipeline without overwriting main workbench geometry |
+| **Single-File Mode** | Opening a stray `.md` from Finder or terminal | Dedicated compact window editing in place—never scans the parent folder and never creates `.pica-*` metadata directories |
+| **Full Workspace** | Research vaults, manuscripts, documentation repos | Full file tree, folder gallery, 4-pane splits, workspace search, comments, glossary, media vault, and deduplicated backup |
+
+---
+
+## 4. Essential Shortcuts
+
+Every binding can be customized in **Settings → Keybindings** with instant saving and automatic conflict detection:
 
 | Action | macOS | Windows / Linux |
-|---|---|---|
-| Quick Open file / heading | `⌘P` | `Ctrl+P` |
-| Command Palette | `⌘⇧P` | `Ctrl+Shift+P` |
-| Find / Replace in note | `⌘F` / `⌥⌘F` | `Ctrl+F` / `Ctrl+H` |
-| Workspace Search | `⌘⇧F` | `Ctrl+Shift+F` |
-| Toggle Sidebar | `⌘B` | `Ctrl+B` |
-| Format Document (lossless CST) | `⌥⇧F` | `Alt+Shift+F` |
-| Add Non-Intrusive Comment | `⌘⇧M` | `Ctrl+Shift+M` |
-| Undo / Redo | `⌘Z` / `⌘⇧Z` | `Ctrl+Z` / `Ctrl+Shift+Z` |
-| Open Settings | `⌘,` | `Ctrl+,` |
+| --- | --- | --- |
+| **Quick Open (Files / Headings / Full-Text)** | <kbd>⌘</kbd> <kbd>P</kbd> | <kbd>Ctrl</kbd> <kbd>P</kbd> |
+| **Command Palette** | <kbd>⌘</kbd> <kbd>K</kbd> or <kbd>⌘</kbd> <kbd>⇧</kbd> <kbd>P</kbd> | <kbd>Ctrl</kbd> <kbd>K</kbd> or <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>P</kbd> |
+| **Workspace Full-Text & Regex Search** | <kbd>⌘</kbd> <kbd>⇧</kbd> <kbd>F</kbd> | <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>F</kbd> |
+| **Find / Replace (Zero-Shift Top-Right Bar)** | <kbd>⌘</kbd> <kbd>F</kbd> / <kbd>⌥</kbd> <kbd>⌘</kbd> <kbd>F</kbd> | <kbd>Ctrl</kbd> <kbd>F</kbd> / <kbd>Ctrl</kbd> <kbd>H</kbd> |
+| **Add Comment** | <kbd>⇧</kbd> <kbd>⌘</kbd> <kbd>M</kbd> | <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>M</kbd> |
+| **Lossless Format Document** | <kbd>⇧</kbd> <kbd>⌥</kbd> <kbd>F</kbd> | <kbd>Shift</kbd> <kbd>Alt</kbd> <kbd>F</kbd> |
+| **Open / Close Full-Stage Settings** | <kbd>⌘</kbd> <kbd>,</kbd> (<kbd>⌘</kbd> <kbd>W</kbd> / <kbd>Esc</kbd> closes) | <kbd>Ctrl</kbd> <kbd>,</kbd> (<kbd>Ctrl</kbd> <kbd>W</kbd> / <kbd>Esc</kbd> closes) |
+| **Toggle Activity & Notices Center** | <kbd>⌘</kbd> <kbd>⇧</kbd> <kbd>N</kbd> | <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>N</kbd> |
+| **Toggle / Jump Line Bookmarks** | <kbd>⌘</kbd> <kbd>F2</kbd> / <kbd>⌥</kbd> <kbd>F2</kbd> | <kbd>Ctrl</kbd> <kbd>F2</kbd> / <kbd>Alt</kbd> <kbd>F2</kbd> |
+| **Agent Review Navigate / Keep / Revert** | <kbd>⌥</kbd> <kbd>↑</kbd> <kbd>↓</kbd> / <kbd>⌥</kbd> <kbd>↵</kbd> / <kbd>⌥</kbd> <kbd>⌫</kbd> | <kbd>Alt</kbd> <kbd>↑</kbd> <kbd>↓</kbd> / <kbd>Alt</kbd> <kbd>Enter</kbd> / <kbd>Alt</kbd> <kbd>Backspace</kbd> |

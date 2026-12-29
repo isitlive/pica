@@ -1,140 +1,148 @@
 # 安装、更新与快速开始
 
-Pica 为 **macOS（仅 Apple Silicon / M 系列 `arm64`）**、**Windows x64** 与 **Linux x86_64** 提供原生安装包，均自带桌面程序 `pica-desktop`、`pica` 命令行工具以及离线导出运行时（Pandoc、Typst 与配套字体）。
+每个官方安装包都完整包含：**Pica 桌面程序**、**`pica` 命令行工具**，以及**随包离线导出运行时**（Pandoc 3.14 + Typst 0.15.1 + Noto Sans SC）。无需联网补下任何依赖即可使用全部核心能力。
 
 ---
 
-## macOS（零成本一键安装与原地更新）
+## 1. 安装 Pica
 
-Pica 的 macOS 发布包当前使用本地 ad-hoc 签名（未购买 Apple Developer 年费公证）。如果你直接用浏览器下载 `.dmg`，macOS 会给文件打上 `com.apple.quarantine` 标记并弹出「已损坏 / 无法验证开发者」提示。
+### macOS（Apple Silicon M 系列 / `arm64`）
 
-**方式一：Homebrew Cask（推荐，自动同步安装桌面应用与 `pica` CLI）**
+::: info 关于 Intel Mac
+自 `v1.4.0` 起，macOS 官方安装包聚焦 **Apple Silicon（`arm64`）**。Intel Mac 的最后一个官方预编译版本为 `v1.3.0`，可从 [GitHub Releases](https://github.com/isitlive/pica/releases/tag/v1.3.0) 获取或按文末步骤自行源码构建。
+:::
+
+**方式一：Homebrew Cask（推荐，免 Gatekeeper 弹窗，同步链接 `pica` CLI）**
 
 ```bash
-# 安装（首次自动添加 isitlive/homebrew-tap，校验 arm64 SHA-256 并自动清理 quarantine）
 brew install --cask isitlive/tap/pica
 
-# 后续原地升级
+# 后续版本升级
 brew upgrade --cask pica
 ```
 
-**方式二：零依赖终端一键安装脚本（安装与后续升级共用同一条命令）**
+**方式二：零依赖官方安装与原地升级脚本（安装与更新同一条命令）**
 
 ```bash
 curl -fsSL https://isitlive.github.io/pica/install-macos.sh | bash
 ```
 
-脚本源码完全公开于仓库 [scripts/install-macos.sh](https://github.com/isitlive/pica/blob/main/scripts/install-macos.sh)，执行流程严格透明：
+脚本直接从 GitHub Releases 拉取 Apple Silicon DMG，完整核验 `.sha256` 摘要与 `codesign` 后原子替换 `/Applications/Pica.app`，并自动将 `pica` CLI 链接进 `PATH`。由于不经浏览器下载，不会写入 `com.apple.quarantine` 标记，可直接打开。
 
-1. 校验本机为 Apple 芯片（`arm64`；Intel Mac 最终支持版本为 `v1.3.0`）；
-2. 仅通过 HTTPS 请求官方 `isitlive/pica` GitHub Releases 最新稳定版（跳过 draft 与 prerelease），校验下载地址前缀；
-3. 自动检测已安装的 `/Applications/Pica.app` 版本，已是最新则直接跳过；
-4. 下载 `.dmg` 与 `.sha256` 校验文件，**严格比对 SHA-256 摘要与 GitHub API digest**，任一不符立即中止；
-5. 检查 Pica 是否正在运行（避免覆盖未保存文档），只读挂载镜像并校验 `codesign --verify --deep --strict`，随后原子替换 `Pica.app`（失败自动回滚旧版）；
-6. 自动将 `Pica.app/Contents/MacOS/pica` 软链到 `/usr/local/bin/pica`（不可写时回退 `~/.local/bin/pica`）。
-
-### 常用参数
+也支持预览、指定版本与卸载：
 
 ```bash
-# 先预演，只看将要下载的版本、URL 和目标路径，不写磁盘
+# 仅预览操作，不修改磁盘
 curl -fsSL https://isitlive.github.io/pica/install-macos.sh | bash -s -- --dry-run
 
-# 安装指定稳定版本
+# 安装指定版本
 curl -fsSL https://isitlive.github.io/pica/install-macos.sh | bash -s -- --version v1.4.2
 
-# 强制重装当前版本
-curl -fsSL https://isitlive.github.io/pica/install-macos.sh | bash -s -- --force
-
-# 卸载 Pica.app 与 CLI 软链（绝不删除你的笔记与设置）
+# 卸载 Pica.app 与 CLI 符号链接（绝不删除你的笔记与设置）
 curl -fsSL https://isitlive.github.io/pica/install-macos.sh | bash -s -- --uninstall
 ```
 
-### 如果你更习惯手动下载 DMG
+**方式三：手动下载 DMG**
 
-1. 前往 [GitHub Releases](https://github.com/isitlive/pica/releases/latest) 下载对应架构的 `.dmg` 与 `.dmg.sha256`；
-2. 在终端校验哈希：`shasum -a 256 -c Pica-*-arm64.dmg.sha256`；
-3. 将 `Pica.app` 拖入「应用程序」后，若首次打开被 Gatekeeper 拦截，在确认哈希匹配的前提下执行：
-   ```bash
-   xattr -dr com.apple.quarantine /Applications/Pica.app
-   ```
+从 [GitHub Releases](https://github.com/isitlive/pica/releases/latest) 下载 `Pica-1.4.2-arm64.dmg` 与同名 `.sha256` 文件，核验摘要后将 `Pica.app` 拖入「应用程序」：
 
-::: info 应用内检查更新
-在桌面端打开 **设置 → 关于 → 检查更新**，有新版本时可直接点击 **复制终端更新命令**，退出 Pica（`⌘Q`）后粘贴到终端即可原地升级；也可直接在应用内下载经 SHA-256 校验的 DMG（应用内下载不再附加浏览器 quarantine 标记）。
-:::
-
----
-
-## Windows x64
-
-前往 [GitHub Releases](https://github.com/isitlive/pica/releases/latest) 下载以下任一包：
-
-- **MSI 安装包（推荐）**：`Pica-<version>-windows-x86_64.msi`，按当前用户安装，支持直接覆盖升级与系统「已安装的应用」干净卸载，自动注册开始菜单入口和 `.md` 的「打开方式」。
-- **便携 ZIP 包**：`Pica-<version>-windows-x86_64.zip`，解压后直接运行 `pica-desktop.exe`；如需注册开始菜单和 `.md` 打开方式，可在解压目录运行 `./Install-Pica.ps1`（卸载运行 `./Uninstall-Pica.ps1`）。
-
-校验 SHA-256（PowerShell）：
-
-```powershell
-Get-FileHash .\Pica-1.4.2-windows-x86_64.msi -Algorithm SHA256
+```bash
+shasum -a 256 -c Pica-1.4.2-arm64.dmg.sha256
+# 当前安装包使用 ad-hoc 签名；核验 SHA-256 无误后如遇系统拦截可执行：
+xattr -dr com.apple.quarantine /Applications/Pica.app
 ```
 
 ---
 
-## Linux x86_64
+### Windows（x64）
 
-前往 [GitHub Releases](https://github.com/isitlive/pica/releases/latest) 下载：
+从 [GitHub Releases](https://github.com/isitlive/pica/releases/latest) 下载：
 
-- **Debian / Ubuntu（`.deb`）**：
-  ```bash
-  sha256sum -c Pica-1.4.2-linux-amd64.deb.sha256
-  sudo apt install ./Pica-1.4.2-linux-amd64.deb
-  ```
-- **通用发行版（`.tar.gz`）**：
-  ```bash
-  sha256sum -c Pica-1.4.2-linux-x86_64.tar.gz.sha256
-  tar -xzf Pica-1.4.2-linux-x86_64.tar.gz
-  cd Pica-1.4.2-linux-x86_64
-  ./install.sh          # 默认安装到 ~/.local，无需 root；卸载执行 ./uninstall.sh
-  ```
+- **安装版（推荐）**：`Pica-1.4.2-windows-x86_64.msi` — 双击按当前用户安装，自动创建开始菜单入口与 `.md`「打开方式」，后续版本直接覆盖升级。
+- **便携版**：`Pica-1.4.2-windows-x86_64.zip` — 解压即可运行 `pica-desktop.exe`，同目录附带 `pica.exe`。如需创建快捷方式与文件关联，可在目录中运行 `./Install-Pica.ps1`（加 `-SetDefault` 才设为默认程序），`./Uninstall-Pica.ps1` 仅移除入口不删笔记。
+
+校验文件完整性（PowerShell）：
+
+```powershell
+Get-FileHash Pica-1.4.2-windows-x86_64.msi -Algorithm SHA256
+Get-Content Pica-1.4.2-windows-x86_64.msi.sha256
+```
 
 ---
 
-## 从源码构建
+### Linux（x86_64）
 
-需要 Rust **1.99.1** 或更新版本（Linux 需安装 Fontconfig / Freetype / X11 / Wayland / D-Bus 开发包）。
+从 [GitHub Releases](https://github.com/isitlive/pica/releases/latest) 下载：
+
+- **Debian / Ubuntu（DEB）**：
+
+```bash
+sha256sum -c Pica-1.4.2-linux-amd64.deb.sha256
+sudo apt install ./Pica-1.4.2-linux-amd64.deb
+```
+
+- **通用发行版（便携 tar.gz，无需 root）**：
+
+```bash
+sha256sum -c Pica-1.4.2-linux-x86_64.tar.gz.sha256
+tar -xzf Pica-1.4.2-linux-x86_64.tar.gz
+cd Pica-1.4.2-linux-x86_64
+./install.sh            # 默认安装到 ~/.local，失败自动回滚
+# ./uninstall.sh        # 仅卸载程序，不删除笔记与设置
+```
+
+---
+
+### 从源码构建
+
+需要 Rust 工具链（`1.85+`），依赖全为开源纯 Rust 与系统图形接口：
 
 ```bash
 git clone https://github.com/isitlive/pica.git
 cd pica
-cargo build --locked --release -p pica-desktop -p pica-cli
+cargo run --release --locked -p pica-desktop
+# 同时构建 CLI
+cargo build --release --locked -p pica-cli
 ```
 
 ---
 
-## 首次启动与三种窗口模式
+## 2. 安全更新检查
 
-Pica 区分三种轻量工作模式，彼此窗口几何独立、互不覆盖：
+- **桌面端**：打开 **设置 → 关于 → 检查更新**（可按需开启「启动时检查更新」，默认关闭且最多每 24 小时检查一次）。检查只匿名访问公开的 GitHub Releases API，下载过程边传边算 SHA-256，校验通过后由你点击打开安装包，绝不静默替换二进制。
+- **命令行**：
 
-| 启动方式 | 模式 | 适用场景 |
-|---|---|---|
-| 直接打开图标 / 无参启动 | **键盘优先启动器**（`560×500`） | 实时搜索过滤，支持 `↑/↓`、`Enter`、`⌘1–9` 快捷进入随手记或最近工作区 |
-| `pica-desktop /path/to/notes` | **完整工作区模式** | 左侧文件树、画廊/列表、多标签、最多 4 窗格分屏、全量知识库与批注 |
-| `pica-desktop /path/to/note.md` | **单文件模式**（`900×640`） | 像轻量编辑器一样临时打开任意单个 `.md` 文件，不创建工作区文件 |
-| 启动器第 0 项 / 托盘菜单 | **随手记（Quick Note）** | 带收件箱侧栏的独立速记窗口，随时通过「移入工作区」安全归档（含媒体随行） |
+```bash
+pica update --json                       # 匿名查询是否有新版
+pica update --download ~/Downloads --json # 下载并完成 SHA-256 校验
+```
 
 ---
 
-## 常用快捷键速查
+## 3. 四种打开方式，各司其职
 
-所有快捷键均可在 **设置 → 快捷键** 中检索、重绑与冲突检测。
+| 启动方式 | 适用场景 | 窗口与文件边界 |
+| --- | --- | --- |
+| **键盘优先启动台**（`560×500`） | 无参数启动或切回启动台 | `↑/↓`、实时过滤、`⌘1–9` 直达；第 0 项新建随手记，第 1 项打开工作区，下方直列最近工作区与单文件 |
+| **随手记（Quick Note）** | 临时想法、剪贴草稿、会议记录 | 独立 `900×640` 窗口 + 轻量左侧收件箱；支持通过三阶段安全迁移一键移入正式工作区，不覆盖工作台尺寸 |
+| **单文件独立编辑** | 从 Finder / 终端直接打开一篇散落 `.md` | 独立窄框原路径读写，不扫描父目录、不在原地生成任何 `.pica-*` 元目录 |
+| **完整工作区模式** | 长期知识库、论文/书稿、团队文档 | 完整文件树、画廊、多栏分屏、全文检索、批注、词库、媒体库与备份同步 |
 
-| 操作 | macOS | Windows / Linux |
-|---|---|---|
-| 快速打开文件 / 跳转标题 | `⌘P` | `Ctrl+P` |
-| 命令面板 | `⌘⇧P` | `Ctrl+Shift+P` |
-| 文内查找 / 替换 | `⌘F` / `⌥⌘F` | `Ctrl+F` / `Ctrl+H` |
-| 全局工作区搜索 | `⌘⇧F` | `Ctrl+Shift+F` |
-| 切换侧边栏 | `⌘B` | `Ctrl+B` |
-| 格式化当前文档（无损 CST） | `⌥⇧F` | `Alt+Shift+F` |
-| 添加零侵入批注 | `⌘⇧M` | `Ctrl+Shift+M` |
-| 撤销 / 重做 | `⌘Z` / `⌘⇧Z` | `Ctrl+Z` / `Ctrl+Shift+Z` |
-| 打开设置 | `⌘,` | `Ctrl+,` |
+---
+
+## 4. 高频快捷键速查
+
+所有快捷键均可在 **设置 → 快捷键** 中自定义录制（即时落盘、自动检测冲突）：
+
+| 功能 | macOS | Windows / Linux |
+| --- | --- | --- |
+| **快速打开（文件 / 标题 / 全文）** | <kbd>⌘</kbd> <kbd>P</kbd> | <kbd>Ctrl</kbd> <kbd>P</kbd> |
+| **命令面板** | <kbd>⌘</kbd> <kbd>K</kbd> 或 <kbd>⌘</kbd> <kbd>⇧</kbd> <kbd>P</kbd> | <kbd>Ctrl</kbd> <kbd>K</kbd> 或 <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>P</kbd> |
+| **工作区全文与正则搜索** | <kbd>⌘</kbd> <kbd>⇧</kbd> <kbd>F</kbd> | <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>F</kbd> |
+| **文内查找 / 替换（右上零位移悬浮）** | <kbd>⌘</kbd> <kbd>F</kbd> / <kbd>⌥</kbd> <kbd>⌘</kbd> <kbd>F</kbd> | <kbd>Ctrl</kbd> <kbd>F</kbd> / <kbd>Ctrl</kbd> <kbd>H</kbd> |
+| **添加批注** | <kbd>⇧</kbd> <kbd>⌘</kbd> <kbd>M</kbd> | <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>M</kbd> |
+| **无损格式化当前文档** | <kbd>⇧</kbd> <kbd>⌥</kbd> <kbd>F</kbd> | <kbd>Shift</kbd> <kbd>Alt</kbd> <kbd>F</kbd> |
+| **打开/关闭全舞台设置** | <kbd>⌘</kbd> <kbd>,</kbd>（<kbd>⌘</kbd> <kbd>W</kbd> / <kbd>Esc</kbd> 关闭） | <kbd>Ctrl</kbd> <kbd>,</kbd>（<kbd>Ctrl</kbd> <kbd>W</kbd> / <kbd>Esc</kbd> 关闭） |
+| **切换活动与通知中心** | <kbd>⌘</kbd> <kbd>⇧</kbd> <kbd>N</kbd> | <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>N</kbd> |
+| **添加 / 跳转行书签** | <kbd>⌘</kbd> <kbd>F2</kbd> / <kbd>⌥</kbd> <kbd>F2</kbd> | <kbd>Ctrl</kbd> <kbd>F2</kbd> / <kbd>Alt</kbd> <kbd>F2</kbd> |
+| **Agent 审阅导航 / 保留 / 撤销** | <kbd>⌥</kbd> <kbd>↑</kbd> <kbd>↓</kbd> / <kbd>⌥</kbd> <kbd>↵</kbd> / <kbd>⌥</kbd> <kbd>⌫</kbd> | <kbd>Alt</kbd> <kbd>↑</kbd> <kbd>↓</kbd> / <kbd>Alt</kbd> <kbd>Enter</kbd> / <kbd>Alt</kbd> <kbd>Backspace</kbd> |

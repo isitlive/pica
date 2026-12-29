@@ -3,67 +3,87 @@ layout: home
 
 hero:
   name: Pica
-  text: Local Markdown, native GPU speed, reviewable AI collaboration
-  tagline: A native knowledge workbench built with Rust and Rune — zero Electron, zero WebView, zero proprietary database — and a CLI-first control plane for safe AI-agent edits.
-  image:
-    src: /pica.svg
-    alt: Pica
+  text: A quiet, sharp native Markdown knowledge workbench
+  tagline: Pure Rust and Rune GPU rendering—zero Electron, zero WebView. Turn any plain folder into a lossless local knowledge base with five-tier layered motion, bundled offline publishing, and reviewable CLI-first AI collaboration.
   actions:
     - theme: brand
       text: Install & Quick Start
       link: /en/getting-started
     - theme: alt
-      text: Design Philosophy
+      text: Read Philosophy
       link: /en/philosophy
     - theme: alt
-      text: GitHub Releases
-      link: https://github.com/isitlive/pica/releases/latest
+      text: AI Agent Control Plane
+      link: /en/agents/
 
 features:
-  - title: Plain .md files remain the single source of truth
-    details: Open any local folder or standalone file directly without importing into a proprietary vault. Backed by an immutable Copy-on-Write Rope and a lossless incremental Green/Red CST that preserves line endings, BOMs, and untouched bytes.
-  - title: Native GPU rendering & zero-jitter typography
-    details: Drawn directly on GPU via Rust, Rune, and a unified pure typesetting engine with zero browser overhead. 1:1 Live/Reading vertical rhythm, zero-jitter left-margin source line rail, configurable IME/Caps Lock indicator, and T1–T4 anti-ghosting guards.
-  - title: Rich blocks that never crush your prose
-    details: Full CommonMark 652/652, GFM, 2D tables, RaTeX math, and native vector Mermaid. Editing formulas or diagrams opens a smart side/bottom live split with 1-click toggle, drag resize, and rock-solid deep scroll stability.
-  - title: Built for AI agents, confirmed by humans
-    details: The pica CLI pairs version-pinned Skills and pica verify write gates with adaptive inline review (Editorial / Compare / Clean preview), automatic multi-agent 3-way CoW merging, and visual Co-Pilot guidance (pica ui targets / spotlight / act).
+  - title: Pure Rust Native GPU, Zero Browser Baggage
+    details: Built from the ground up on the Rune cross-platform GPU engine. Zero Electron, zero WebView, zero unsafe code, and zero idle redraws at rest—staying fluid even on 40,000-word manuscripts with math and tables.
+  - title: Your Folder Is the Only Source of Truth
+    details: No proprietary database, no cloud account lock-in, no silent rewrites. One lossless incremental Green/Red CST (CommonMark 652/652) preserves original CRLF/LF, BOM, and untouched whitespace byte for byte.
+  - title: Five-Tier Layered Motion & Editorial Restraint
+    details: Rails and drawers glide in critically-damped phase lockstep with the reading column; overlays animate cleanly; full-stage Settings and Syntax Studio cut without flashes; the editor body stays zero-latency—verified at 120Hz.
+  - title: Rich Content Built for Serious Long-Form Work
+    details: Zero-jump switching across Live, Source, and Reading views; built-in RaTeX math, native GPU Mermaid diagrams, 80+ language pure-Rust syntax highlighting, 2D tables, W3C sidecar comments, pure-Rust PDF reader, and a local glossary vault.
+  - title: CLI-First, Reviewable AI Collaboration
+    details: 34 pica CLI commands and a version-locked Skill connect any terminal agent directly to your live workspace. Optimistic revision locking, inline-review by default, a unified status-bar Agent Center, and a bottom floating review dock with Hold for Original.
+  - title: Bundled Offline Publishing & Deduplicated Backup
+    details: Pandoc-free portable Markdown plus bundled offline Pandoc, Typst, and Noto Sans SC exports; content-addressed deduplicated backup (Local / S3 / WebDAV); dormant-first pure-Rust sandboxed plugins; zero telemetry.
 ---
 
-<div class="pica-install-strip">
-  <div class="pica-install-label">Zero-cost macOS install & update (Homebrew Cask or one-line script, SHA-256 verified, no Gatekeeper warning)</div>
-  <pre><code>brew install --cask isitlive/tap/pica   # or: curl -fsSL https://isitlive.github.io/pica/install-macos.sh | bash</code></pre>
+<div class="pica-metrics">
+  <div>
+    <div class="pica-metric-num">19</div>
+    <div class="pica-metric-label">Strict one-way workspace crates, all enforcing <code>unsafe_code = "forbid"</code></div>
+  </div>
+  <div>
+    <div class="pica-metric-num">652 / 652</div>
+    <div class="pica-metric-label">CommonMark conformance via one lossless incremental Green/Red CST</div>
+  </div>
+  <div>
+    <div class="pica-metric-num">5 Tiers</div>
+    <div class="pica-metric-label">Layered motion architecture guarded by a 120Hz automated motion gate</div>
+  </div>
+  <div>
+    <div class="pica-metric-num">34 Cmds</div>
+    <div class="pica-metric-label">Live-first IPC + headless fallback <code>pica</code> CLI with version-locked Skill</div>
+  </div>
 </div>
 
-<div class="vp-doc" style="max-width: 1152px; margin: 0 auto; padding: 0 24px 64px;">
+<div class="pica-install-strip">
+  <div class="pica-install-label">macOS Apple Silicon Quick Install (Gatekeeper-free, installs pica CLI)</div>
+  <pre><code># Option 1: Homebrew Cask (recommended)
+brew install --cask isitlive/tap/pica
+# Option 2: Zero-dependency official installer &amp; in-place upgrader
+curl -fsSL https://isitlive.github.io/pica/install-macos.sh | bash</code></pre>
+  <div class="pica-install-note">
+    Native packages are also available for Windows x64 (MSI / portable ZIP) and Linux x86_64 (DEB / portable tar.gz). See <a href="/pica/en/getting-started">Install &amp; Quick Start</a>.
+  </div>
+</div>
 
 <PicaShot
   light="/images/workbench-light.png"
   dark="/images/workbench-dark.png"
-  alt="Pica light workbench: Live Markdown preview, tables, media, and outline"
-  alt-dark="Pica dark workbench: Live Markdown preview, tables, media, and outline"
+  alt="Pica v1.4.2 light workbench screenshot"
+  alt-dark="Pica v1.4.2 dark workbench screenshot"
+  caption="Real Pica v1.4.2 workbench captures (switches automatically with the site's light/dark toggle): left file tree, live Markdown with SVG vector figure, 2D table & RaTeX math, restrained right outline, and unified zero-shift status bar."
 />
 
-## Why Pica Exists
+## Why Pica
 
-Modern note tools tend to push writers toward two extremes: heavy Electron apps that lock notes behind opaque databases and burn memory on startup, or bare text editors that fall apart when you need math formulas, Mermaid diagrams, wide 2D tables, non-intrusive comments, and structured knowledge search.
-
-At the same time, AI agents are shifting from copy-paste chat boxes to direct local document editing. Without a machine-readable syntax API, revision guards, and an explicit human review loop, letting agents modify notes is either clumsy or dangerous.
-
-Pica solves both problems on a single native engine:
-
-| Dimension | Pica's Approach | Practical Outcome |
-|---|---|---|
-| **Storage model** | Plain local `.md` + non-intrusive `.pica-*` sidecar folders | Works seamlessly with Git, grep, and any external editor without polluting note prose |
-| **Parsing & rendering** | Rust + Rune native GPU + one lossless incremental CST | Zero WebView overhead; Source/Live/Reading, search, export, and CLI share one tree |
-| **UI discipline** | Five UI Design Prohibitions + CI visual/ergonomics guardrails | No card stacking or decorative clutter; column width, split balance, and anti-flash are code-enforced |
-| **AI collaboration** | `pica` CLI-first control plane + adaptive review + Co-Pilot | Any terminal agent pairs `pica skill` and `pica verify` with single-line adaptive review; nothing hits disk until accepted |
+| Dimension | Typical Web / Electron Note Apps | Pica v1.4.2 |
+| --- | --- | --- |
+| **Rendering & Idle Cost** | Bundled browser engine & DOM reflows draining battery at rest | Pure Rust + Rune native GPU rendering with zero idle redraws |
+| **File Sovereignty** | Proprietary databases, hidden IDs, or noisy full-file rewrites | Plain local folders + one lossless CST preserving untouched bytes |
+| **Visuals & Motion** | Nested card stacks, frosted blur glare, or abrupt flashes | Quiet-paper editorial restraint + 5-tier layered motion (120Hz gated) |
+| **Publishing** | Manual toolchain setup or cloud conversion services | Bundled offline Pandoc / Typst / Noto Sans SC + Pandoc-free portable Markdown |
+| **AI Collaboration** | Blind full-file overwrites or copy-pasting inside a sidebar chat | 34 `pica` CLI commands + revision locks + status-bar `AgentCenter` + bottom review dock |
+| **Backup & Plugins** | Locked-in cloud sync and heavy plugin startup tax | Local/S3/WebDAV deduplicated backup + 5 official plugins + dormant-first Rust sandbox |
 
 ## Where to Start
 
-- Understand the architecture choices and the Five UI Prohibitions → [Design Philosophy & Restraint](/en/philosophy)
-- Install or upgrade on macOS, Windows, or Linux → [Install, Update & Quick Start](/en/getting-started)
-- Explore Live Preview, Math/Mermaid split docking, 2D tables, and formatting → [Writing, Rich Blocks & Live Split](/en/guide/writing)
-- Connect Claude Code, Codex, Cursor, OpenCode, or Gemini CLI → [AI Agent Control Plane & Review](/en/agents/)
-
-</div>
+- **Understand the design tradeoffs and visual restraint** → [Design Philosophy, Restraint & Motion](/en/philosophy)
+- **Install in minutes and learn core shortcuts** → [Install, Update & Quick Start](/en/getting-started)
+- **Explore daily writing and workspace workflows** → [Writing, Rich Blocks & Live Layout](/en/guide/writing) and [Workspaces, Comments & Status Bar](/en/guide/workspace)
+- **Connect Claude Code, Codex, or OpenClaw safely** → [AI Agent Control Plane & Review](/en/agents/)
+- **Inspect the 19-crate architecture, 5-layer guardrails & privacy** → [Architecture, 5-Layer Guardrails & Privacy](/en/architecture)

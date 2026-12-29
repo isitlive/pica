@@ -16,7 +16,7 @@ Windows 省略 `-Installer`、Linux 省略 `--deb` 时只构建便携包。每�
 
 ### 维护者发布步骤
 
-1. 运行 `python3 -I scripts/bump-version.py X.Y.Z` 一键同步版本号（`Cargo.toml`、`Cargo.lock`、`apps/pica-desktop/macos/Info.plist`、`README.md` 徽标、`website/package.json`、`website/package-lock.json` 根版本、`website/{,en/}agents/index.md`、`website/{,en/}getting-started.md`、`docs/desktop-release.zh-CN.md` 与重新生成的 `skills/pica/SKILL.md`），并完善其生成的 `docs/releases/vX.Y.Z.md`。随后运行 `python3 -I scripts/check_skill_version.py --cargo-check-cli`、`python3 -I scripts/check_docs_parity.py`、`bash scripts/check.sh` 和 `python3 -I -m unittest discover -s scripts -p 'test_*.py'`；发布流水线在构建三端产物前同样强制运行版本与文档一致性门禁，任一漂移立即阻断发布。
+1. 运行 `python3 -I scripts/bump-version.py X.Y.Z` 一键同步版本号（`Cargo.toml`、`Cargo.lock`、`apps/pica-desktop/macos/Info.plist`、`README.md` 徽标、`website/package.json`、`website/package-lock.json` 根版本、`website/{,en/}agents/index.md`、`website/{,en/}getting-started.md`、`docs/desktop-release.zh-CN.md` 与重新生成的 `skills/pica/SKILL.md`），并完善其生成的 `docs/releases/vX.Y.Z.md`。随后运行 `python3 -I scripts/check_skill_version.py --cargo-check-cli`、`python3 -I scripts/check_docs_parity.py`、`RUST_TEST_THREADS=4 bash scripts/check.sh`、`python3 -I scripts/pica-visual-check.py --build`、`python3 -I scripts/pica-motion-check.py --build` 和 `python3 -I -m unittest discover -s scripts -p 'test_*.py'`；发布流水线在构建三端产物前同样强制运行版本与文档一致性门禁，任一漂移立即阻断发布。
 2. 在主分支运行 `gh workflow run desktop-release.yml --ref main`。手动运行只上传构建产物。检查原生测试、安装验证和五个包的校验结果。
 3. 对验收过的提交推送与工作区版本匹配的 `vX.Y.Z` 标签。工作流优先派发 Apple 芯片（`macos-15`）构建 `arm64` DMG，若排队超时则自动取消并回退至 `macos-15-intel` 交叉编译 `arm64`（详见 `.github/workflows/macos-arm-worker.yml` 与 `scripts/macos_arm_dispatch.py`），与 Linux、Windows 并行校验完整清单（5 个安装包 + 5 个 `.sha256`）后创建草稿。发布前再次比对所有上传文件的 SHA-256 和字节数。公开后检查下载地址。已有版本或草稿不会被覆盖。
 4. 发布后核对 GitHub 的 latest 接口和实际下载。若草稿校验失败，保留草稿供检查。已经公开的包需要修订时递增补丁版本。
@@ -32,7 +32,7 @@ Linux 安装脚本只复制到用户明确选择的绝对路径前缀（默认 `
 - macOS 默认 ad-hoc 签名。设置 `PICA_CODESIGN_IDENTITY` 后可使用 Developer ID；公证还需 hardened runtime、安全 timestamp 和 `xcrun notarytool`，凭据只从 CI secret 或本机钥匙串读取。
 - Windows 设置 `PICA_WINDOWS_CERTIFICATE_SHA1` 且 `signtool.exe` 在 PATH 时，打包脚本会用 SHA-256 和 DigiCert timestamp 对两个 Pica 可执行文件签名；证书来自受保护的 CI secret / 硬件令牌，thumbprint 或私钥不写入仓库。未设置时生成未签名 zip，SmartScreen 提示不能描述成签名验证成功。
 - Linux 包可用维护者 GPG 对 SHA-256 清单做分离签名；密钥不得写入仓库。
-- 所有签名、公证和更新凭据禁止进入 Git、工作区、 fixture 或日志。
+- 所有签名、公证和更新凭据禁止进入 Git、工作区、fixture 或日志。
 
 ## 更新检查
 
