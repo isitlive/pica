@@ -141,6 +141,39 @@ pub(super) fn poll_panels_exports_and_tasks(
     changed |= ctx.window.sub.folder_browser.poll();
     changed |= ctx.window.sub.problems.poll(ctx.workspace);
     changed |= ctx.window.sub.artifacts.poll();
+    changed |= ctx.window.sub.permissions.poll();
+    if ctx.window.settings_panel.is_open()
+        && ctx.window.settings_panel.effective_section()
+            == Some(crate::settings_sections::SettingsSection::Permissions)
+        && !ctx.window.sub.permissions.snapshot.probed_once
+        && !ctx.window.sub.permissions.checking
+    {
+        let mut roots = Vec::new();
+        if ctx.has_workspace && ctx.window.sub.session_mode.is_workspace() {
+            roots.push(ctx.workspace.root().to_path_buf());
+        }
+        for pinned in ctx.window.sub.session_persistence.pinned_workspaces() {
+            if !roots.contains(pinned) {
+                roots.push(pinned.clone());
+            }
+        }
+        for recent in ctx
+            .window
+            .sub
+            .session_persistence
+            .app_state
+            .recent_workspaces()
+        {
+            if !roots.contains(&recent.path) {
+                roots.push(recent.path.clone());
+            }
+        }
+        ctx.window
+            .sub
+            .permissions
+            .refresh_passive(roots, ctx.isolated);
+        changed = true;
+    }
 
     let (sync_changed, sync_actions) = ctx.window.sub.sync_panel.poll();
     changed |= sync_changed;

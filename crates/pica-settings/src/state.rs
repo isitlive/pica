@@ -54,6 +54,10 @@ pub struct AppState {
     /// of the Files sidebar and Quick Open.
     #[serde(default)]
     pinned_notes: BTreeMap<PathBuf, Vec<String>>,
+    /// Build/executable signature (`vX.Y.Z:mtime:size`) for which the user last
+    /// completed or acknowledged the startup OS-permissions check.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    permissions_verified_signature: Option<String>,
 }
 
 impl PartialEq for AppState {
@@ -63,6 +67,7 @@ impl PartialEq for AppState {
             && self.recents == other.recents
             && self.pinned_workspaces == other.pinned_workspaces
             && self.pinned_notes == other.pinned_notes
+            && self.permissions_verified_signature == other.permissions_verified_signature
     }
 }
 
@@ -75,6 +80,7 @@ impl Default for AppState {
             recents: Vec::new(),
             pinned_workspaces: Vec::new(),
             pinned_notes: BTreeMap::new(),
+            permissions_verified_signature: None,
         }
     }
 }
@@ -208,6 +214,17 @@ impl AppState {
     /// Forgets every recent place.
     pub fn clear_recents(&mut self) {
         self.recents.clear();
+    }
+
+    /// Build signature for which startup permissions were last verified or dismissed.
+    #[must_use]
+    pub fn permissions_verified_signature(&self) -> Option<&str> {
+        self.permissions_verified_signature.as_deref()
+    }
+
+    /// Records the verified/dismissed build signature for startup permissions.
+    pub fn set_permissions_verified_signature(&mut self, signature: Option<String>) {
+        self.permissions_verified_signature = signature.filter(|s| !s.trim().is_empty());
     }
 
     /// The most recent place that still exists on disk.

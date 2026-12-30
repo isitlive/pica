@@ -93,6 +93,15 @@ pub(crate) fn view(state: &WorkbenchState, cx: &mut Cx<WorkbenchState>) -> El {
     };
     window_view.window.last_system_dark.set(cx.system_dark());
     let theme = crate::settings_host::applied_theme(&window_view, cx.system_dark());
+    if window_view.window.sub.permissions.onboarding_open {
+        let actions = crate::workbench_chrome::build_permissions_view_actions(&window_key, true);
+        return crate::permissions::permissions_onboarding_view(
+            &window_view.window.sub.permissions,
+            cx,
+            theme,
+            actions,
+        );
+    }
     let active = window_view.active_document();
     let mut overlays: Vec<El> = Vec::new();
 
@@ -360,6 +369,11 @@ pub(crate) fn view(state: &WorkbenchState, cx: &mut Cx<WorkbenchState>) -> El {
     let settings_stage = if settings_open {
         let backup_card =
             crate::workbench_chrome::build_backup_settings_card(&window_view, &window_key, theme);
+        let permissions_card = crate::workbench_chrome::build_permissions_settings_card(
+            &window_view,
+            &window_key,
+            theme,
+        );
         let runtime_errors_card =
             crate::workbench_chrome::build_runtime_errors_settings_card(state, &window_view, theme);
         Some(crate::settings_host::panel_view_with_backup(
@@ -367,6 +381,7 @@ pub(crate) fn view(state: &WorkbenchState, cx: &mut Cx<WorkbenchState>) -> El {
             cx,
             &window_key,
             backup_card,
+            permissions_card,
             runtime_errors_card,
             false,
         ))

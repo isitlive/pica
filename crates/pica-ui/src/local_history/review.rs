@@ -64,66 +64,31 @@ pub(super) fn change_row(
     let hunk = piece.hunk;
     let change = &comparison.hunks[hunk];
     let active = focused == hunk;
-    let detail = if active { detail } else { Detail::Revision };
+    // Holding `按住看原文` flips every visible change card to its original
+    // snapshot in-place for seamless blink-comparison; `Detail::Source` stays
+    // scoped to the focused change.
+    let detail = if detail == Detail::Original {
+        Detail::Original
+    } else if active {
+        detail
+    } else {
+        Detail::Revision
+    };
     let before = &change.before[piece.before.clone()];
     let after = &change.after[piece.after.clone()];
-    let badge = |label: &str, color: Color| text(tr(label)).font(theme.caption_strong).color(color);
     let style = EditorialDiffStyle::rendered(theme);
     let mut content = col().grow(1.).min_w(0.).gap(5.);
-    let act = on_action.clone();
     let original = detail == Detail::Original;
-    if detail != Detail::Source
-        && md
-        && !change.grouped
-        && let Some(rewrite) = revision::rewrite(
-            env,
-            key,
-            before,
-            after,
-            if original {
-                revision::Rewrite::Original
-            } else {
-                revision::Rewrite::Current
-            },
-            move |s: &mut S, tx| {
-                let detail = if original {
-                    Detail::Revision
-                } else {
-                    Detail::Original
-                };
-                act(
-                    s,
-                    HistoryAction::Inspect {
-                        target,
-                        hunk,
-                        detail,
-                    },
-                    tx,
-                )
-            },
-        )
-    {
-        content = content.child(rewrite);
+    if detail == Detail::Source {
+        content = content.child(editorial_inline_diff_el(&source_diff(before, after), style));
+    } else if md && let Some(body) = revision::state_compare(env, key, before, after, original) {
+        content = content.child(body);
     } else if original {
         content = content.child(if before.is_empty() {
             raw_text(&tr("history.no_original"), theme)
         } else {
             read(env, key, before, md)
         });
-    } else if detail == Detail::Revision && md && (before.is_empty() || after.is_empty()) {
-        let (part, label, color) = if before.is_empty() {
-            (after, "history.added", style.ins_color)
-        } else {
-            (before, "history.deleted", style.del_color)
-        };
-        content = content
-            .child(badge(label, color))
-            .child(read(env, key, part, true));
-    } else if detail == Detail::Revision
-        && md
-        && let Some(body) = revision::inline(env, key, before, after, false)
-    {
-        content = content.child(body);
     } else {
         content = content.child(editorial_inline_diff_el(&source_diff(before, after), style));
     }
@@ -132,15 +97,20 @@ pub(super) fn change_row(
     if piece.first {
         mark = mark.child(number(hunk, active, theme));
     }
-    let frame_border = if active {
-        theme.accent.alpha(if theme.dark { 0.85 } else { 0.78 })
+    let accent_color = if original {
+        style.del_color
     } else {
-        theme.accent.alpha(if theme.dark { 0.42 } else { 0.38 })
+        theme.accent
+    };
+    let frame_border = if active {
+        accent_color.alpha(if theme.dark { 0.85 } else { 0.78 })
+    } else {
+        accent_color.alpha(if theme.dark { 0.42 } else { 0.38 })
     };
     let frame_fill = if active {
-        theme.accent.alpha(if theme.dark { 0.08 } else { 0.05 })
+        accent_color.alpha(if theme.dark { 0.08 } else { 0.05 })
     } else {
-        theme.accent.alpha(if theme.dark { 0.03 } else { 0.02 })
+        accent_color.alpha(if theme.dark { 0.03 } else { 0.02 })
     };
     row()
         .key(format!("history-hunk-card-{index}"))
@@ -296,7 +266,13 @@ pub(super) fn review_dock(
                 .a11y_hidden(),
         )
         .child(
-            text(if compact {
+            text(if holding {
+                if compact {
+                    tr("history.original")
+                } else {
+                    tr("history.viewing_original")
+                }
+            } else if compact {
                 tr("history.original")
             } else {
                 hold_label

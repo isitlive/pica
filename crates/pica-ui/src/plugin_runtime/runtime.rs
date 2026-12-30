@@ -368,7 +368,6 @@ impl ExternalPluginRuntime {
     }
 
     /// Number of discovered external plugins (dormant + awake).
-    #[cfg(test)]
     #[must_use]
     pub(crate) fn plugin_count(&self) -> usize {
         self.slots.len()

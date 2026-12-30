@@ -57,15 +57,18 @@ pub struct KeychainStore;
 impl KeychainStore {
     /// Whether the credential store answers. An empty store counts as reachable.
     #[cfg(not(target_os = "macos"))]
-    pub(crate) fn reachable() -> bool {
+    #[must_use]
+    pub fn reachable() -> bool {
         let Ok(entry) = keyring::Entry::new(SERVICE, ACCOUNT) else {
             return false;
         };
         matches!(entry.get_password(), Ok(_) | Err(keyring::Error::NoEntry))
     }
 
+    /// Whether the macOS user keychain answers without prompting.
     #[cfg(target_os = "macos")]
-    pub(crate) fn reachable() -> bool {
+    #[must_use]
+    pub fn reachable() -> bool {
         macos::reachable()
     }
 }

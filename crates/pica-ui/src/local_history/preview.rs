@@ -22,6 +22,7 @@ pub(super) struct Piece {
     pub(super) before: Range<usize>,
     pub(super) after: Range<usize>,
     pub(super) first: bool,
+    pub(super) renderable: bool,
 }
 
 pub(super) enum Row {
@@ -76,6 +77,81 @@ impl Blocks {
     }
 }
 
+/// Maximum byte size of a single unsplit context paragraph rendered as Markdown.
+const MAX_CONTEXT_RENDER_BYTES: usize = 16 * 1024;
+/// Maximum byte size of a single unsplit changed hunk rendered inside one card.
+const MAX_SINGLE_HUNK_RENDER_BYTES: usize = 64 * 1024;
+/// Maximum top-level Markdown blocks inside one unsplit changed hunk card.
+const MAX_SINGLE_HUNK_BLOCKS: usize = 48;
+/// Target top-level Markdown blocks per virtualized piece when splitting huge hunks.
+const BLOCKS_PER_VIRTUAL_PIECE: usize = 8;
+/// Target byte budget per virtualized piece when splitting huge hunks.
+const BYTES_PER_VIRTUAL_PIECE: usize = 12 * 1024;
+
+/// Splits valid Markdown into bounded top-level CST block ranges so large
+/// multi-block hunks stay virtualized while NEVER slicing mid-table, mid-list,
+/// mid-callout, mid-math, or mid-code-fence.
+fn markdown_block_slices(text: &str) -> Vec<(Range<usize>, bool)> {
+    if text.is_empty() {
+        return Vec::new();
+    }
+    let tree =
+        pica_markdown::SyntaxTree::parse(&Rope::from(text), pica_markdown::DialectFlags::pica());
+    let mut blocks: Vec<Range<usize>> = Vec::new();
+    let mut non_blank = 0usize;
+    for (kind, range) in tree.top_level_spans_from(0) {
+        let r = range.start.get()..range.end.get();
+        if kind == pica_markdown::SyntaxKind::BlankLines {
+            if let Some(last) = blocks.last_mut() {
+                last.end = r.end;
+            }
+            continue;
+        }
+        non_blank += 1;
+        blocks.push(r);
+    }
+    if text.len() <= MAX_SINGLE_HUNK_RENDER_BYTES && non_blank <= MAX_SINGLE_HUNK_BLOCKS {
+        return vec![(0..text.len(), true)];
+    }
+    if blocks.is_empty() {
+        return chunks(text).into_iter().map(|r| (r, false)).collect();
+    }
+    let mut out = Vec::new();
+    let mut cur_start: Option<usize> = None;
+    let mut cur_end = 0usize;
+    let mut cur_blocks = 0usize;
+    for blk in blocks {
+        let blk_len = blk.end.saturating_sub(blk.start);
+        if blk_len > MAX_SINGLE_HUNK_RENDER_BYTES {
+            if let Some(s) = cur_start.take() {
+                out.push((s..cur_end, true));
+                cur_blocks = 0;
+            }
+            for sub in chunks(&text[blk.clone()]) {
+                out.push((blk.start + sub.start..blk.start + sub.end, false));
+            }
+            continue;
+        }
+        let would_exceed = cur_start.is_some_and(|s| {
+            cur_blocks >= BLOCKS_PER_VIRTUAL_PIECE
+                || blk.end.saturating_sub(s) > BYTES_PER_VIRTUAL_PIECE
+        });
+        if would_exceed && let Some(s) = cur_start.take() {
+            out.push((s..cur_end, true));
+            cur_blocks = 0;
+        }
+        if cur_start.is_none() {
+            cur_start = Some(blk.start);
+        }
+        cur_end = blk.end;
+        cur_blocks += 1;
+    }
+    if let Some(s) = cur_start {
+        out.push((s..cur_end, true));
+    }
+    out
+}
+
 fn context(
     rows: &mut Vec<Row>,
     source: &str,
@@ -85,10 +161,17 @@ fn context(
 ) {
     for (paragraph, text) in split_paragraphs_with_ranges(&source[range.clone()]) {
         let base = range.start + paragraph.start;
-        let parts = chunks(text);
-        let whole = parts.len() == 1
-            && blocks[0].whole(base, text.len())
+        let is_whole_block = blocks[0].whole(base, text.len())
             && blocks[1].whole(live + paragraph.start, text.len());
+        if is_whole_block && text.len() <= MAX_CONTEXT_RENDER_BYTES {
+            rows.push(Row::Context {
+                source: base..base + text.len(),
+                whole: true,
+            });
+            continue;
+        }
+        let parts = chunks(text);
+        let whole = parts.len() == 1 && is_whole_block;
         rows.extend(parts.into_iter().map(|part| Row::Context {
             source: base + part.start..base + part.end,
             whole,
@@ -133,22 +216,45 @@ impl Prepared {
             // their snapshot offsets once, never another copy of the note.
             let end = old + (hunk.live_range.start - new);
             context(&mut rows, source, old..end, new, &blocks);
-            renderable.push(
-                blocks[0].whole(end, hunk.before.len())
-                    && blocks[1].whole(hunk.live_range.start, hunk.after.len()),
-            );
+            let hunk_renderable = blocks[0].whole(end, hunk.before.len())
+                && blocks[1].whole(hunk.live_range.start, hunk.after.len());
+            renderable.push(hunk_renderable);
             old = end + hunk.before.len();
             new = hunk.live_range.end;
             starts.push(rows.len());
-            let before = chunks(&hunk.before);
-            let after = chunks(&hunk.after);
-            for part in 0..before.len().max(after.len()) {
+            let (before_parts, after_parts) = if hunk_renderable {
+                (
+                    markdown_block_slices(&hunk.before),
+                    markdown_block_slices(&hunk.after),
+                )
+            } else {
+                (
+                    chunks(&hunk.before)
+                        .into_iter()
+                        .map(|r| (r, false))
+                        .collect(),
+                    chunks(&hunk.after)
+                        .into_iter()
+                        .map(|r| (r, false))
+                        .collect(),
+                )
+            };
+            for part in 0..before_parts.len().max(after_parts.len()) {
+                let (b_range, b_ok) = before_parts
+                    .get(part)
+                    .cloned()
+                    .unwrap_or((0..0, hunk_renderable));
+                let (a_range, a_ok) = after_parts
+                    .get(part)
+                    .cloned()
+                    .unwrap_or((0..0, hunk_renderable));
                 rows.push(Row::Change(pieces.len()));
                 pieces.push(Piece {
                     hunk: index,
-                    before: before.get(part).cloned().unwrap_or_default(),
-                    after: after.get(part).cloned().unwrap_or_default(),
+                    before: b_range,
+                    after: a_range,
                     first: part == 0,
+                    renderable: hunk_renderable && b_ok && a_ok,
                 });
             }
         }

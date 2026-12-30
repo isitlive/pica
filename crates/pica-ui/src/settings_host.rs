@@ -202,11 +202,13 @@ pub(crate) fn close_settings(state: &mut WorkbenchState, key: &str, tx: &mut run
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn panel_view_with_backup(
     state: &WindowView<'_>,
     cx: &mut Cx<WorkbenchState>,
     key: &str,
     backup_card: Option<El>,
+    permissions_card: Option<El>,
     runtime_errors_card: Option<El>,
     show_close_button: bool,
 ) -> El {
@@ -249,6 +251,8 @@ pub(crate) fn panel_view_with_backup(
             &state.window.settings_panel,
             cx,
             backup_card,
+            permissions_card,
+            state.window.sub.external_plugins.plugin_count(),
             runtime_errors_card,
             show_close_button,
             move |state, tx| close_settings(state, &close_key, tx),

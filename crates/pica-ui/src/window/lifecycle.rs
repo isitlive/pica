@@ -299,21 +299,30 @@ fn launcher_modifiers(s: &mut WorkbenchState, mods: rune::Mods, tx: &mut Tx) {
 }
 
 fn launcher_focus(s: &mut WorkbenchState, focused: bool, tx: &mut Tx) {
-    let key = WorkbenchState::event_key(tx);
-    if let Some(w) = s.windows.get_mut(key) {
+    let key = WorkbenchState::event_key(tx).to_owned();
+    let mut should_refresh_permissions = false;
+    if let Some(w) = s.windows.get_mut(&key) {
         w.input_modality
             .sync_modifiers(tx.key_modifier_state(), tx.mods());
         w.window_focused = focused;
         if !focused {
             w.ime_indicator_visible_until = None;
             w.release_ime_badge();
+        } else {
+            should_refresh_permissions = w.sub.permissions.onboarding_open
+                || (w.settings_panel.is_open()
+                    && w.settings_panel.effective_section()
+                        == Some(crate::settings_sections::SettingsSection::Permissions));
         }
         let _ = w.input_modality.on_window_focus(focused);
         // Rune's native focus hook precedes the cached preedit flush. By
         // the view's blur callback that flush may already have run.
         if !focused && w.ibus_preedit.is_some() && w.composition_doc().is_some() {
-            s.route(key, |window| window.ime_cancel());
+            s.route(&key, |window| window.ime_cancel());
         }
+    }
+    if should_refresh_permissions {
+        crate::workbench_host::refresh_permissions_for_window(s, &key);
     }
     if !focused {
         launcher_modifiers(s, rune::Mods::default(), tx);

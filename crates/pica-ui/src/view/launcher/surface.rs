@@ -469,6 +469,8 @@ pub(in crate::view) fn welcome_window_view(
 
     let settings_stage = if settings_open {
         let backup = crate::workbench_chrome::build_backup_settings_card(window_view, &wk, theme);
+        let permissions =
+            crate::workbench_chrome::build_permissions_settings_card(window_view, &wk, theme);
         let runtime_errors =
             crate::workbench_chrome::build_runtime_errors_settings_card(state, window_view, theme);
         Some(crate::settings_host::panel_view_with_backup(
@@ -476,6 +478,7 @@ pub(in crate::view) fn welcome_window_view(
             cx,
             &wk,
             backup,
+            permissions,
             runtime_errors,
             true,
         ))

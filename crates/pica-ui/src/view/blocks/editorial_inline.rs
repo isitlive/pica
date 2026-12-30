@@ -743,7 +743,7 @@ fn mark_change(plain: &str, styled: &str, leaf: &Leaf) -> Option<(String, String
     None
 }
 
-fn semantic_note(
+pub(super) fn semantic_note(
     env: &VisualDiffEnv<'_>,
     key: &str,
     plan: &VisualBlockDiffPlan,

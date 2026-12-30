@@ -15,6 +15,7 @@ mod review_media;
 pub(crate) mod revision;
 mod semantic;
 mod staged_proposals;
+mod state_compare;
 mod table_code;
 mod visual_diff;
 mod visual_diff_controls;

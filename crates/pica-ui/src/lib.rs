@@ -63,6 +63,7 @@ mod pending_writes;
 mod perf_monitor;
 #[cfg(test)]
 mod perf_tests;
+mod permissions;
 mod persistence;
 mod plugin_approval_ui;
 mod plugin_runtime;

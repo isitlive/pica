@@ -15,6 +15,7 @@ use crate::diff_ui::EditorialDiffStyle;
 use crate::rich_islands::table::TableModel;
 use crate::theme::CalloutFamily;
 
+pub(crate) use super::state_compare::state_compare;
 use super::table_code::callout_default_title;
 pub(crate) use super::visual_diff_islands::VisualDiffEnv;
 use super::visual_diff_islands::{
@@ -26,13 +27,16 @@ use super::visual_diff_islands::{
 /// A fragment has to fit in a single preview row. In particular do not parse
 /// arbitrary slices of a code block as separate Markdown documents.
 const MAX_FRAGMENT: usize = 4096;
+/// Upper bound for full read-only Markdown clean rendering in Local History.
+const MAX_CLEAN_FRAGMENT: usize = 64 * 1024;
+const MAX_CLEAN_BLOCKS: usize = 64;
 
 pub(crate) fn clean(env: &VisualDiffEnv<'_>, key: &str, md: &str) -> Option<El> {
-    if md.len() > MAX_FRAGMENT || md.trim().is_empty() {
+    if md.len() > MAX_CLEAN_FRAGMENT || md.trim().is_empty() {
         return None;
     }
     let plan = compute_visual_block_diff("", md);
-    if plan.after_blocks.is_empty() || plan.after_blocks.len() > 12 {
+    if plan.after_blocks.is_empty() || plan.after_blocks.len() > MAX_CLEAN_BLOCKS {
         return None;
     }
     let mut out = col().w_full().min_w(0.0).gap(7.0);
@@ -814,7 +818,11 @@ pub(super) fn leaf(rope: &Rope, tree: &SyntaxTree, block: &ParsedReviewBlock) ->
     }
 }
 
-fn table(rope: &Rope, tree: &SyntaxTree, block: &ParsedReviewBlock) -> Option<TableModel> {
+pub(super) fn table(
+    rope: &Rope,
+    tree: &SyntaxTree,
+    block: &ParsedReviewBlock,
+) -> Option<TableModel> {
     let leaf = leaf(rope, tree, block)?;
     let view = TableView::at(tree, leaf.content_range.start)?;
     Some(TableModel::from_table(

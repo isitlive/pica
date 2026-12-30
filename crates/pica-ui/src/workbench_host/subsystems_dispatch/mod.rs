@@ -11,7 +11,10 @@ pub(crate) use self::location_doc::{
     open_location_siblings_popover,
 };
 pub(crate) use self::media_and_startup::{
-    handle_editor_file_drop, on_app_ready, open_disk_comparison_for, open_insert_media_dialog,
+    finish_permissions_onboarding, handle_editor_file_drop, on_app_ready, open_disk_comparison_for,
+    open_insert_media_dialog, open_permissions_onboarding, open_system_settings_pane_for_window,
+    refresh_permissions_for_window, request_all_folder_permissions_for_window,
+    request_folder_permission_for_window, reveal_app_bundle_for_window,
 };
 pub(in crate::workbench_host) use self::media_and_startup::{
     open_export_for_active, open_github_manager, open_publish_wizard,

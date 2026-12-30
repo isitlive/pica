@@ -290,6 +290,8 @@ pub(crate) struct WindowSubsystems {
     pub(crate) last_plugin_panel_doc_sig: Option<(DocumentId, u64)>,
     /// One-shot flag requesting verbatim plain-text paste (`Mod+Shift+V`) on the next clipboard callback.
     pub(crate) pending_plain_paste: bool,
+    /// OS & macOS TCC system permissions checker and standalone startup onboarding page state.
+    pub(crate) permissions: crate::permissions::PermissionsHost,
 }
 
 // ── lifecycle.rs ─────────────────────────────────────────────────────────────────
@@ -513,6 +515,7 @@ impl WindowSubsystems {
             glossary_root: root,
             glossary_global_dir: initial_glossary_global,
             glossary_slot: TaskSlot::with_waker(waker_slot.clone()),
+            permissions: crate::permissions::PermissionsHost::new(waker_slot.clone()),
             waker_slot,
             sidecar,
             table_resize_preview: None,

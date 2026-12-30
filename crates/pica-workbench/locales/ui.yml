@@ -561,6 +561,24 @@ history:
   hold_original:
     en: "Hold for original"
     zh-CN: "按住看原文"
+  viewing_original:
+    en: "Viewing original"
+    zh-CN: "正在看原文"
+  deleted_block_summary:
+    en: "Removed %{kind} · %{summary} (hold to view original)"
+    zh-CN: "已删去%{kind} · %{summary}（按住看原文）"
+  deleted_block_generic:
+    en: "Removed %{kind} (hold to view original)"
+    zh-CN: "已删去%{kind}（按住看原文）"
+  deleted_only_hint:
+    en: "Removed in current version — hold “Hold for original” to inspect"
+    zh-CN: "当前版本已删去此段，按住「按住看原文」查看原文"
+  syntax_only_change:
+    en: "Markdown syntax changed only — click “Source” to inspect"
+    zh-CN: "仅 Markdown 语法符号变化，点击「源码」查看"
+  removed_inline_hint:
+    en: "Text removed here — hold “Hold for original” to compare"
+    zh-CN: "此处有删减，按住「按住看原文」对照"
   rewritten:
     en: "Rewritten"
     zh-CN: "重写"
@@ -2501,6 +2519,9 @@ settings:
   section_about:
     en: "About"
     zh-CN: "关于"
+  section_permissions:
+    en: "Permissions"
+    zh-CN: "权限"
   language_description:
     en: "Language of menus, dialogs and window controls. Applies to every window when you save."
     zh-CN: "菜单、对话框和窗口控件使用的语言。保存后对所有窗口生效。"
@@ -6559,3 +6580,143 @@ bottom_dock:
   meta_readonly:
     en: "Read-only"
     zh-CN: "只读锁定"
+
+permissions:
+  page_title:
+    en: "System Permissions"
+    zh-CN: "系统权限设置"
+  onboarding_title_first:
+    en: "Set up permissions for Pica"
+    zh-CN: "为 Pica 配置必要权限"
+  onboarding_title_updated:
+    en: "Re-authorize permissions after update"
+    zh-CN: "检测到应用更新，请重新确认权限"
+  onboarding_title_lost:
+    en: "Workspace folder access needs attention"
+    zh-CN: "工作区文件夹权限需要重新授权"
+  onboarding_title_manual:
+    en: "System Permissions Checklist"
+    zh-CN: "系统权限检查向导"
+  onboarding_subtitle_macos:
+    en: "Pica uses ad-hoc signing without an Apple Developer certificate, so macOS resets app permissions after each update. Grant folder access below so your workspaces open and save reliably."
+    zh-CN: "由于 Pica 未使用 Apple 开发者证书签名，每次更新后 macOS 会重置系统权限。请在此重新确认目录授权，确保工作区读写与凭据访问正常。"
+  onboarding_subtitle_other:
+    en: "Review folder read/write access and credential store status for this Pica installation."
+    zh-CN: "检查当前系统的工作区读写状态与凭据存储可用性。"
+  settings_subtitle:
+    en: "Manage macOS system permissions (required after unsigned updates) alongside in-app Agent and plugin permissions."
+    zh-CN: "集中管理操作系统权限（无苹果证书更新后可在此一键重新授权）以及应用内的 Agent 与插件权限。"
+  group_system:
+    en: "System Permissions"
+    zh-CN: "系统权限"
+  group_app:
+    en: "App Permissions"
+    zh-CN: "应用内权限"
+  unsigned_notice:
+    en: "Unsigned / ad-hoc build (%{sig}). After installing a new macOS release, toggle Pica off and back on in System Settings or re-request folder access below."
+    zh-CN: "当前为无苹果证书构建（%{sig}）。每次更新 macOS 版本后，可在下方一键重新触发目录弹窗，或在系统设置中关闭再重新勾选 Pica。"
+  folders_title:
+    en: "Files & Folders"
+    zh-CN: "文件和文件夹"
+  folders_desc_macos:
+    en: "Allows Pica to open, watch, and save Markdown workspaces stored in Desktop, Documents, Downloads, and your recent folders."
+    zh-CN: "允许 Pica 打开、监听并保存位于桌面、文稿、下载及最近工作区中的 Markdown 笔记。"
+  folders_desc_other:
+    en: "Checks read/write accessibility for common note directories and your recent workspaces."
+    zh-CN: "检测常用笔记目录与最近工作区的读写访问状态。"
+  folder_desktop:
+    en: "Desktop"
+    zh-CN: "桌面"
+  folder_documents:
+    en: "Documents"
+    zh-CN: "文稿"
+  folder_downloads:
+    en: "Downloads"
+    zh-CN: "下载"
+  folder_recent_tag:
+    en: "Recent workspace"
+    zh-CN: "最近工作区"
+  fda_title:
+    en: "Full Disk Access (Recommended)"
+    zh-CN: "完全磁盘访问权限（推荐）"
+  fda_desc:
+    en: "Optional on macOS: granting Full Disk Access avoids repeated per-folder prompts when opening workspaces across Desktop, Documents, iCloud, or external drives. After each update, toggle Pica off and on again in System Settings."
+    zh-CN: "macOS 可选推荐：开启后打开桌面、文稿、iCloud 或外接磁盘中的任意工作区都不再反复弹窗。每次更新 Pica 后，在系统设置里将 Pica 开关关闭再重新打开即可。"
+  keychain_title:
+    en: "Keychain & Credentials (Optional)"
+    zh-CN: "钥匙串凭据访问（可选）"
+  keychain_desc_macos:
+    en: "Used only when GitHub publishing, Backup & Sync, or Feishu integration stores tokens in macOS Keychain. After an update, choose “Always Allow” if macOS asks to unlock saved credentials."
+    zh-CN: "仅在启用 GitHub 发布、备份同步或飞书凭据时使用。更新后首次读取钥匙串时，请在系统弹窗点击「始终允许」。"
+  keychain_desc_other:
+    en: "Checks whether the OS credential store is reachable for GitHub and Backup & Sync secrets."
+    zh-CN: "检测系统凭据库是否可用（用于安全存储 GitHub 与备份同步密钥）。"
+  status_granted:
+    en: "Granted"
+    zh-CN: "已授权"
+  status_denied:
+    en: "Not granted"
+    zh-CN: "未授权"
+  status_not_checked:
+    en: "Pending"
+    zh-CN: "待授权"
+  status_unavailable:
+    en: "Not present"
+    zh-CN: "目录不存在"
+  status_checking:
+    en: "Checking…"
+    zh-CN: "检测中…"
+  action_request:
+    en: "Request access"
+    zh-CN: "请求授权"
+  action_request_all:
+    en: "Request common folders"
+    zh-CN: "一键请求常用目录"
+  action_open_settings:
+    en: "Open System Settings"
+    zh-CN: "前往系统设置"
+  action_open_keychain:
+    en: "Open Keychain Access"
+    zh-CN: "打开钥匙串访问"
+  action_reveal_app:
+    en: "Show Pica.app in Finder"
+    zh-CN: "在访达中显示应用"
+  action_recheck:
+    en: "Re-check status"
+    zh-CN: "重新检测"
+  action_open_onboarding:
+    en: "Open startup permissions page"
+    zh-CN: "打开启动权限引导页"
+  action_skip:
+    en: "Skip for now"
+    zh-CN: "稍后处理"
+  action_continue:
+    en: "Continue to Pica"
+    zh-CN: "完成并进入 Pica"
+  agent_write_title:
+    en: "AI Agent Write Permission"
+    zh-CN: "AI Agent 写入权限"
+  agent_write_desc:
+    en: "Control whether connected MCP / CLI agents can propose edits to your open notes or are locked to read-only access."
+    zh-CN: "控制通过 MCP 或命令行接入的 AI Agent 是允许以审阅模式修改笔记，还是完全锁定为只读。"
+  agent_mode_writable:
+    en: "Writable (Review)"
+    zh-CN: "可写 · 需审阅"
+  agent_mode_readonly:
+    en: "Read-only lock"
+    zh-CN: "只读锁定"
+  plugins_perm_title:
+    en: "Third-Party Plugin Permissions"
+    zh-CN: "第三方插件权限"
+  plugins_perm_desc:
+    en: "Local plugins require explicit approval before accessing network or secret-vault capabilities."
+    zh-CN: "本地第三方插件访问网络或密钥代理等高风险能力前必须经过显式授权。"
+  plugins_perm_summary:
+    en: "%{count} installed local plugins"
+    zh-CN: "已安装 %{count} 个本地插件"
+  plugins_perm_manage:
+    en: "Manage plugins"
+    zh-CN: "管理插件权限"
+  open_settings_failed:
+    en: "Could not open System Settings: %{error}"
+    zh-CN: "无法打开系统设置：%{error}"

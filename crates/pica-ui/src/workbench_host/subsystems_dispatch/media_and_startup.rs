@@ -457,9 +457,28 @@ pub(crate) fn on_app_ready(state: &mut WorkbenchState, tx: &mut Tx) {
     if !state.isolated && !rune::is_headless() {
         state.with_window_mut(key, |w| w.settings_panel.check_updates_on_startup());
     }
+    let perm_roots = collect_permission_workspace_roots(state, key);
+    let isolated = state.isolated;
+    let opened_permissions = state
+        .with_window_mut(key, |w| {
+            let saved_sig = w
+                .sub
+                .session_persistence
+                .app_state
+                .permissions_verified_signature()
+                .map(str::to_owned);
+            w.sub.permissions.evaluate_and_maybe_open_on_startup(
+                isolated,
+                saved_sig.as_deref(),
+                perm_roots,
+            )
+        })
+        .unwrap_or(false);
     if !state.has_workspace {
         sync_window_title(state, key, tx);
-        tx.focus_when_shown(crate::view::LAUNCHER_FILTER_KEY, false);
+        if !opened_permissions {
+            tx.focus_when_shown(crate::view::LAUNCHER_FILTER_KEY, false);
+        }
         tx.instant();
         return;
     }
@@ -602,4 +621,147 @@ pub(in crate::workbench_host) fn start_async_session_restore(
                 }
             });
     });
+}
+
+/// Collects active, pinned, and recent workspace folder roots for OS permissions checks.
+#[must_use]
+pub(crate) fn collect_permission_workspace_roots(
+    state: &WorkbenchState,
+    window_key: &str,
+) -> Vec<PathBuf> {
+    let mut roots = Vec::new();
+    if state.has_workspace
+        && state
+            .windows
+            .get(window_key)
+            .is_some_and(|w| w.sub.session_mode.is_workspace())
+    {
+        roots.push(state.workspace.root().to_path_buf());
+    }
+    if let Some(window) = state.windows.get(window_key) {
+        for pinned in window.sub.session_persistence.pinned_workspaces() {
+            if !roots.contains(pinned) {
+                roots.push(pinned.clone());
+            }
+        }
+        for recent in window.sub.session_persistence.app_state.recent_workspaces() {
+            if !roots.contains(&recent.path) {
+                roots.push(recent.path.clone());
+            }
+        }
+    }
+    roots
+}
+
+/// Runs a passive (non-prompting) OS permissions refresh for `window_key`.
+pub(crate) fn refresh_permissions_for_window(state: &mut WorkbenchState, window_key: &str) {
+    let roots = collect_permission_workspace_roots(state, window_key);
+    let isolated = state.isolated;
+    state.with_window_mut(window_key, |w| {
+        w.sub.permissions.refresh_passive(roots, isolated);
+    });
+}
+
+/// Requests access to one folder entry (`std::fs::read_dir` on a worker thread,
+/// triggering macOS's native TCC Allow prompt if undetermined).
+pub(crate) fn request_folder_permission_for_window(
+    state: &mut WorkbenchState,
+    window_key: &str,
+    folder_id: String,
+) {
+    let roots = collect_permission_workspace_roots(state, window_key);
+    let isolated = state.isolated;
+    state.with_window_mut(window_key, |w| {
+        w.sub.permissions.request_folder(folder_id, roots, isolated);
+    });
+}
+
+/// Requests access to Desktop, Documents, Downloads, and recent workspaces in sequence.
+pub(crate) fn request_all_folder_permissions_for_window(
+    state: &mut WorkbenchState,
+    window_key: &str,
+) {
+    let roots = collect_permission_workspace_roots(state, window_key);
+    let isolated = state.isolated;
+    state.with_window_mut(window_key, |w| {
+        w.sub.permissions.request_all_folders(roots, isolated);
+    });
+}
+
+/// Opens an allowlisted macOS System Settings privacy pane (or Keychain Access).
+pub(crate) fn open_system_settings_pane_for_window(
+    state: &mut WorkbenchState,
+    window_key: &str,
+    pane: crate::permissions::SystemSettingsPane,
+    tx: &mut Tx,
+) {
+    let err = state
+        .with_window_mut(window_key, |w| {
+            w.sub.permissions.status_notice = None;
+            w.sub.permissions.open_system_settings(pane).err()
+        })
+        .flatten();
+    if let Some(error) = err {
+        let msg = crate::i18n::tr_fmt!("permissions.open_settings_failed", error => error);
+        state.with_window_mut(window_key, |w| {
+            w.sub.permissions.status_notice = Some(msg.clone());
+        });
+        state.toast_warning(window_key, msg, tx);
+    }
+}
+
+/// Reveals the running `Pica.app` bundle (or executable) in Finder / file manager.
+pub(crate) fn reveal_app_bundle_for_window(
+    state: &mut WorkbenchState,
+    window_key: &str,
+    tx: &mut Tx,
+) {
+    let bundle = state
+        .with_window(window_key, |w| w.sub.permissions.app_bundle_path.clone())
+        .flatten();
+    if let Some(path) = bundle {
+        let _ = tx.reveal_path(&path);
+    }
+}
+
+/// Opens the standalone Startup Permissions Page (also callable anytime from Settings).
+pub(crate) fn open_permissions_onboarding(
+    state: &mut WorkbenchState,
+    window_key: &str,
+    reason: crate::permissions::OnboardingReason,
+    tx: &mut Tx,
+) {
+    let roots = collect_permission_workspace_roots(state, window_key);
+    let isolated = state.isolated;
+    tx.instant();
+    state.with_window_mut(window_key, |w| {
+        w.settings_panel.set_open(false);
+        w.sub.permissions.open_onboarding(reason, roots, isolated);
+    });
+}
+
+/// Completes or skips the Startup Permissions Page, persisting the current build
+/// signature into `AppState` so daily launches skip straight into Pica until the
+/// next unsigned update.
+pub(crate) fn finish_permissions_onboarding(
+    state: &mut WorkbenchState,
+    window_key: &str,
+    tx: &mut Tx,
+) {
+    let has_workspace = state.has_workspace;
+    tx.instant();
+    state.with_window_mut(window_key, |w| {
+        let sig = w.sub.permissions.build_signature.clone();
+        w.sub
+            .session_persistence
+            .app_state
+            .set_permissions_verified_signature(Some(sig));
+        w.sub.session_persistence.save_app_state_async();
+        w.sub.permissions.close_onboarding();
+    });
+    if has_workspace {
+        tx.focus(state.active_editor_key(window_key), false);
+    } else {
+        tx.focus_when_shown(crate::view::LAUNCHER_FILTER_KEY, false);
+    }
 }

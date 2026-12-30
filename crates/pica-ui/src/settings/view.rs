@@ -71,10 +71,13 @@ impl SettingsPanel {
 
 /// Builds the Rune settings page with dynamically plugged official plugin cards
 /// (such as Backup & Sync when the `backup_sync` official plugin is enabled).
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn view_with_plugin_cards<S: 'static>(
     panel: &SettingsPanel,
     cx: &mut Cx<S>,
     backup_card: Option<El>,
+    permissions_card: Option<El>,
+    external_plugin_count: usize,
     runtime_errors_card: Option<El>,
     show_close_button: bool,
     close_settings: impl Fn(&mut S, &mut rune::Tx) + 'static,
@@ -230,6 +233,18 @@ pub(crate) fn view_with_plugin_cards<S: 'static>(
                     Rc::clone(&lens),
                 ))
                 .key("settings-card-plugins"),
+            );
+        }
+        Some(SettingsSection::Permissions) => {
+            body = body.child(
+                card(crate::settings_sections::permissions_section(
+                    panel,
+                    permissions_card,
+                    external_plugin_count,
+                    theme,
+                    Rc::clone(&lens),
+                ))
+                .key("settings-card-permissions"),
             );
         }
         Some(SettingsSection::About) => {
@@ -546,6 +561,8 @@ pub(crate) fn view<S: 'static>(
         panel,
         cx,
         None,
+        None,
+        0,
         None,
         true,
         move |host, _| close(host).set_open(false),

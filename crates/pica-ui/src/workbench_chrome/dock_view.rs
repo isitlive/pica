@@ -667,6 +667,77 @@ pub(crate) fn build_backup_settings_card(
     ))
 }
 
+/// Builds host-wired callbacks shared by the Startup Permissions Page and
+/// `Settings -> Permissions`.
+pub(crate) fn build_permissions_view_actions(
+    window_key: &str,
+    for_onboarding: bool,
+) -> crate::permissions::PermissionsViewActions<WorkbenchState> {
+    let wk = WinKey::new(window_key);
+    let wk_req_one = wk.clone();
+    let wk_open_sys = wk.clone();
+    crate::permissions::PermissionsViewActions {
+        on_refresh: Rc::new(wk.on_tx(|s, k, _tx| {
+            crate::workbench_host::refresh_permissions_for_window(s, k);
+        })),
+        on_request_folder: Rc::new(move |s, id, _tx| {
+            crate::workbench_host::request_folder_permission_for_window(s, wk_req_one.as_str(), id);
+        }),
+        on_request_all_folders: Rc::new(wk.on_tx(|s, k, _tx| {
+            crate::workbench_host::request_all_folder_permissions_for_window(s, k);
+        })),
+        on_open_system_settings: Rc::new(move |s, pane, tx| {
+            crate::workbench_host::open_system_settings_pane_for_window(
+                s,
+                wk_open_sys.as_str(),
+                pane,
+                tx,
+            );
+        }),
+        on_reveal_app: Rc::new(wk.on_tx(crate::workbench_host::reveal_app_bundle_for_window)),
+        on_open_onboarding: (!for_onboarding).then(|| {
+            Rc::new(wk.on_tx(|s, k, tx| {
+                crate::workbench_host::open_permissions_onboarding(
+                    s,
+                    k,
+                    crate::permissions::OnboardingReason::ManualReview,
+                    tx,
+                );
+            })) as Rc<dyn Fn(&mut WorkbenchState, &mut Tx)>
+        }),
+        on_skip: for_onboarding.then(|| {
+            Rc::new(wk.on_tx(crate::workbench_host::finish_permissions_onboarding))
+                as Rc<dyn Fn(&mut WorkbenchState, &mut Tx)>
+        }),
+        on_continue: for_onboarding.then(|| {
+            Rc::new(wk.on_tx(crate::workbench_host::finish_permissions_onboarding))
+                as Rc<dyn Fn(&mut WorkbenchState, &mut Tx)>
+        }),
+    }
+}
+
+/// Builds the Settings -> Permissions System Permissions card bound to the
+/// window's [`crate::permissions::PermissionsHost`].
+pub(crate) fn build_permissions_settings_card(
+    window_view: &WindowView<'_>,
+    window_key: &str,
+    theme: WorkbenchTheme,
+) -> Option<El> {
+    if window_view.window.settings_panel.effective_section()
+        != Some(crate::settings_sections::SettingsSection::Permissions)
+    {
+        return None;
+    }
+    let actions = build_permissions_view_actions(window_key, false);
+    Some(
+        crate::settings_sections::system_permissions_settings_card::<WorkbenchState>(
+            &window_view.window.sub.permissions,
+            theme,
+            &actions,
+        ),
+    )
+}
+
 /// Builds the Settings → About Runtime Errors & Diagnostics card from the
 /// process-wide session ring buffer (`state.app.runtime_errors`).
 pub(crate) fn build_runtime_errors_settings_card(

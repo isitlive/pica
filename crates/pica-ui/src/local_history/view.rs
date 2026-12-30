@@ -513,10 +513,7 @@ pub(crate) fn local_history_overlay_view(
                     Some(preview::Row::Change(ix)) => {
                         let piece = &comparison.pieces[*ix];
                         let hunk = &comparison.hunks[piece.hunk];
-                        let whole = comparison.renderable[piece.hunk]
-                            && piece.first
-                            && piece.before.len() == hunk.before.len()
-                            && piece.after.len() == hunk.after.len();
+                        let renderable = piece.renderable;
                         let before = &hunk.before[piece.before.clone()];
                         let after = &hunk.after[piece.after.clone()];
                         if mode != HistoryDiffMode::Inline {
@@ -524,7 +521,7 @@ pub(crate) fn local_history_overlay_view(
                             if side.is_empty() {
                                 return el().h(0.);
                             }
-                            return paper_row(read(&env, &key, side, md && whole));
+                            return paper_row(read(&env, &key, side, md && renderable));
                         }
                         change_row(
                             &env,
@@ -533,7 +530,7 @@ pub(crate) fn local_history_overlay_view(
                             *ix,
                             focused,
                             detail,
-                            md && whole,
+                            md && renderable,
                             on_action.clone(),
                         )
                     }

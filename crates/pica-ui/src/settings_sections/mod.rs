@@ -8,6 +8,7 @@
 mod about;
 mod core_sections;
 mod export_keybindings;
+mod permissions;
 mod plugins;
 mod plugins_doctor_ui;
 mod shortcut_search;
@@ -28,6 +29,7 @@ use crate::theme::WorkbenchTheme;
 pub(crate) use self::about::{about_section, runtime_errors_card_view};
 pub(crate) use self::core_sections::{editor_section, files_section, general_section};
 pub(crate) use self::export_keybindings::keybindings_section;
+pub(crate) use self::permissions::{permissions_section, system_permissions_settings_card};
 pub(crate) use self::plugins::plugins_section;
 
 /// All Settings sections (core sections + plugin-contributed sections such as Backup & Sync).
@@ -47,6 +49,8 @@ pub(crate) enum SettingsSection {
     Keybindings,
     /// Official bundled plugins and third-party local plugins.
     Plugins,
+    /// OS / macOS TCC system permissions and in-app Agent & plugin permissions.
+    Permissions,
     /// App version, control-plane status, and manual release update check.
     About,
 }
@@ -59,7 +63,7 @@ static PLUGIN_ICON: Icon = Icon {
 
 impl SettingsSection {
     /// Keep related destinations together, including when plugins are disabled.
-    pub(crate) const ALL: [Self; 8] = [
+    pub(crate) const ALL: [Self; 9] = [
         Self::General,
         Self::Typography,
         Self::Editor,
@@ -67,6 +71,7 @@ impl SettingsSection {
         Self::Files,
         Self::Backup,
         Self::Plugins,
+        Self::Permissions,
         Self::About,
     ];
 
@@ -80,6 +85,7 @@ impl SettingsSection {
             Self::Files => &glyphs::FOLDER,
             Self::Backup => &crate::status_chrome::ICON_CLOUD_SYNC,
             Self::Plugins => &PLUGIN_ICON,
+            Self::Permissions => &crate::permissions::ICON_PERMISSIONS,
             Self::About => &glyphs::INFO,
         }
     }
@@ -90,7 +96,7 @@ impl SettingsSection {
                 "settings.group_writing"
             }
             Self::Files | Self::Backup => "settings.group_workspace",
-            Self::Plugins | Self::About => "settings.group_app",
+            Self::Plugins | Self::Permissions | Self::About => "settings.group_app",
         }
     }
 
@@ -115,6 +121,7 @@ impl SettingsSection {
             Self::Backup => "settings.section_backup",
             Self::Keybindings => "keybindings.section_title",
             Self::Plugins => "settings.section_plugins",
+            Self::Permissions => "settings.section_permissions",
             Self::About => "settings.section_about",
         })
     }
@@ -130,6 +137,7 @@ impl SettingsSection {
             Self::Backup => "settings-nav-backup",
             Self::Keybindings => "settings-nav-keybindings",
             Self::Plugins => "settings-nav-plugins",
+            Self::Permissions => "settings-nav-permissions",
             Self::About => "settings-nav-about",
         }
     }
@@ -155,6 +163,9 @@ impl SettingsSection {
             }
             Self::Keybindings => "keybindings shortcut hotkey rebind 快捷键 绑定",
             Self::Plugins => "plugins extensions install third party 插件 扩展 安装",
+            Self::Permissions => {
+                "permissions privacy macos tcc folders full disk access keychain agent readonly unsigned certificate 权限 隐私 授权 文件夹 完全磁盘访问 钥匙串 证书 更新 只读"
+            }
             Self::About => {
                 "about version update release github download automatic cli skill pandoc typst export runtime 关于 版本 更新 下载 升级 自动检查 命令行 导出 运行时 健康检查"
             }

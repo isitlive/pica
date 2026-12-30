@@ -169,10 +169,23 @@ impl WorkspaceSession {
     /// other path and I/O errors.
     pub fn delete(&mut self, path: &WorkspacePath) -> Result<(), WorkspaceError> {
         let real = self.deletion_target(path)?;
-        trash::delete(&real).map_err(|error| WorkspaceError::Trash {
-            path: shown(path),
-            reason: error.to_string(),
-        })?;
+        #[cfg(target_os = "macos")]
+        {
+            use trash::macos::{DeleteMethod, TrashContextExtMacos};
+            let mut ctx = trash::TrashContext::default();
+            ctx.set_delete_method(DeleteMethod::NsFileManager);
+            ctx.delete(&real).map_err(|error| WorkspaceError::Trash {
+                path: shown(path),
+                reason: error.to_string(),
+            })?;
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            trash::delete(&real).map_err(|error| WorkspaceError::Trash {
+                path: shown(path),
+                reason: error.to_string(),
+            })?;
+        }
         self.diagnostics_cache.invalidate_path(path);
         Ok(())
     }

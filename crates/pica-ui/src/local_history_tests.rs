@@ -824,7 +824,10 @@ fn rendered_history_keeps_context_explains_invisible_edits_and_restores_one_tabl
     assert!(rt.has_key("history-fragment-3-link"));
     assert!(rt.has_text("南岸.md → 北岸.md"));
     assert!(rt.has_key("history-fragment-4-cell-0-1"));
-    assert!(rt.has_text("06:15 → 06:20"));
+    assert_eq!(
+        rt.element("history-fragment-4-cell-0-1").text.as_deref(),
+        Some("06:20")
+    );
     rt.click_settle("history-previous");
     assert!(rt.has_key("history-restore-hunk-3"));
     assert_eq!(
@@ -835,6 +838,19 @@ fn rendered_history_keeps_context_explains_invisible_edits_and_restores_one_tabl
     assert!(rt.has_key("history-restore-hunk-2"));
     rt.click_settle("history-next");
     assert!(rt.has_key("history-restore-hunk-3"));
+    // Holding `按住看原文` flips the rendered table in-place to the original snapshot cell.
+    rt.pointer_press_hold_release("history-hold-original", 4, |held| {
+        assert_eq!(held.main_win().sub.history_ui.detail, Detail::Original);
+        assert_eq!(
+            held.element("history-fragment-4-cell-0-1").text.as_deref(),
+            Some("06:15")
+        );
+    });
+    rt.settle();
+    assert_eq!(
+        rt.element("history-fragment-4-cell-0-1").text.as_deref(),
+        Some("06:20")
+    );
     rt.click_settle("history-toggle-source");
     assert!(!rt.has_key("history-fragment-4-table"));
     rt.pointer_press_hold_release("history-hold-original", 4, |held| {
@@ -844,7 +860,10 @@ fn rendered_history_keeps_context_explains_invisible_edits_and_restores_one_tabl
     assert_eq!(rt.main_win().sub.history_ui.detail, Detail::Source);
     assert!(!rt.has_key("history-fragment-4-table"));
     rt.click_settle("history-toggle-source");
-    assert!(rt.has_text("06:15 → 06:20"));
+    assert_eq!(
+        rt.element("history-fragment-4-cell-0-1").text.as_deref(),
+        Some("06:20")
+    );
     rt.click_settle("history-mode-snapshot");
     let cell = "history-fragment-4-read-0-cell-0-1";
     assert_eq!(rt.element(cell).text.as_deref(), Some("06:15"));
@@ -887,15 +906,32 @@ fn review_navigation_reaches_distant_changes_and_does_not_lose_the_document_posi
 }
 
 #[test]
-fn review_rejects_ambiguous_grids_and_exposes_invisible_markdown_differences() {
+fn review_renders_tables_and_syntax_only_changes_without_falling_back_to_raw_markdown() {
     let before = "| A | B |\n| --- | --- |\n| 1 | 2 |\n\n**相同文字**\n";
     let after = before
         .replace(" --- | --- ", " :--- | --- ")
         .replace("| 2 |", "| 3 |")
         .replace("**", "__");
     let mut rt = rendered_history(before, &after);
+    // Tables stay rendered even when alignment syntax changes; syntax-only bold
+    // delimiter changes stay rendered with a quiet syntax note instead of raw `**`/`__`.
+    assert!(rt.has_key("history-fragment-0-table"));
+    assert_eq!(
+        rt.element("history-fragment-0-cell-0-1").text.as_deref(),
+        Some("3")
+    );
+    assert!(rt.has_key("history-fragment-1-syntax-note"));
+    let all_texts: Vec<String> = rt.elements().into_iter().filter_map(|e| e.text).collect();
+    assert!(
+        !all_texts.iter().any(|t| t.contains("| :--- |")),
+        "rendered mode must not leak raw table pipe delimiters: {all_texts:?}"
+    );
+    // Explicit Source toggle still reveals exact raw Markdown diff on demand.
+    rt.click_settle("history-toggle-source");
     assert!(!rt.has_key("history-fragment-0-table"));
-    assert!(!rt.has_key("history-fragment-1-inline-wrap"));
+    rt.click_settle("history-toggle-source");
+    assert!(rt.has_key("history-fragment-0-table"));
+
     rt.resize_settled((640., 600.), 1.);
     let [x, y, w, h] = rt.element("local-history-dialog").rect;
     for key in [
@@ -911,6 +947,94 @@ fn review_rejects_ambiguous_grids_and_exposes_invisible_markdown_differences() {
         );
     }
     assert_eq!(rt.active_text(), after);
+}
+
+#[test]
+fn large_multi_block_table_to_list_rewrite_stays_rendered_and_toggles_cleanly_on_hold() {
+    let mut before = String::from(
+        "# qhwiki 总索引\n\n\
+         个人中文知识库，笔记写法标准见 **[知识库写作规范](70-思考杂谈/知识库写作规范.md)**，目录与维护约定见 **[CLAUDE.md](CLAUDE.md)**。\n\n\
+         本索引按五大核心学科列出主要入口。\n\n\
+         ## 目录编号规范\n\n\
+         顶层目录名称前的两位数字用于稳定排序和表达管理层级。\n\n\
+         | 编号范围 | 用途 | 当前目录 |\n\
+         | --- | --- | --- |\n\
+         | `01–89` | 普通资料类别 | `10-计算机/`、`20-人工智能/` |\n\
+         | `90–98` | 管理类目录 | 预留区间 |\n\
+         | `99` | 敏感资料 | `99-敏感杂谈/` |\n\n",
+    );
+    let mut after = String::from(
+        "# qhwiki\n\n\
+         个人中文知识库。这里沉淀的不只是课程结论，而是沿着问题演进、自包含且可反复查验的理解。\n\n\
+         ## 知识版图\n\n\
+         具体目录与篇目请直接通过侧栏或文件系统浏览，不再手工维护易过时的明细索引。顶层只保留七个分区：\n\n\
+         - `10-计算机/` — 硬件与系统软件、编程语言、软件设计、日常开发工具及实验室服务器运维。\n\
+         - `20-人工智能/` — 机器学习、强化学习、大模型系统、类脑交叉、博弈论与工程实践。\n\
+         - `30-心理学/` — 认知、实验、知觉、发展、社会、测量及神经生理基础。\n\
+         - `40-数学/` — 分析、代数、概率统计、优化、信息论与高维数学工具。\n\
+         - `50-经济学/` — 经济原理、宏观框架、经济金融常识、国别经济与量化交易。\n\n",
+    );
+    // Exceed both the old 1536-byte chunk limit and 4096-byte MAX_FRAGMENT ceiling
+    // inside a single multi-block grouped hunk (`old_len != new_len`).
+    for i in 0..40 {
+        before.push_str(&format!(
+            "- 旧条目 {i:02}：保留较长的说明文字以确保单个改动块体积远超四千字节并包含多个段落结构。\n"
+        ));
+        after.push_str(&format!(
+            "- 新条目 {i:02}：更新后的说明文字用于验证大体积多块改动在本地历史里仍保持只读渲染视图。\n"
+        ));
+    }
+    assert!(before.len() > 4500 && after.len() > 4500);
+    assert_eq!(
+        compute_history_hunks(&before, &after).len(),
+        1,
+        "test fixture must exercise a single giant grouped hunk"
+    );
+
+    let mut rt = rendered_history(&before, &after);
+    let released_texts: Vec<String> = rt.elements().into_iter().filter_map(|e| e.text).collect();
+    // Released state shows rendered modified content with zero raw Markdown syntax.
+    assert!(released_texts.iter().any(|t| t.contains("知识版图")));
+    assert!(released_texts.iter().any(|t| t.contains("10-计算机/")));
+    assert!(
+        !released_texts.iter().any(|t| {
+            t.contains("| --- | --- |")
+                || t.contains("## 知识版图")
+                || t.contains("**[知识库写作规范]")
+        }),
+        "released rendered view must not fall back to raw Markdown source: {released_texts:?}"
+    );
+
+    // Holding `按住看原文` flips in-place to the rendered original snapshot
+    // (including the old rendered Markdown table, still with zero raw pipe delimiters).
+    rt.pointer_press_hold_release("history-hold-original", 4, |held| {
+        assert_eq!(held.main_win().sub.history_ui.detail, Detail::Original);
+        let orig_texts: Vec<String> = held.elements().into_iter().filter_map(|e| e.text).collect();
+        assert!(orig_texts.iter().any(|t| t.contains("目录编号规范")));
+        assert!(orig_texts.iter().any(|t| t.contains("编号范围")));
+        assert!(
+            !orig_texts.iter().any(|t| {
+                t.contains("| --- | --- |")
+                    || t.contains("## 目录编号规范")
+                    || t.contains("**[知识库写作规范]")
+            }),
+            "hold-original view must render Markdown rather than raw source: {orig_texts:?}"
+        );
+    });
+    rt.settle();
+    // Releasing returns cleanly to the modified rendered view.
+    let after_release: Vec<String> = rt.elements().into_iter().filter_map(|e| e.text).collect();
+    assert!(after_release.iter().any(|t| t.contains("知识版图")));
+
+    // Explicit `源码` toggle reveals raw Markdown source diff on demand.
+    rt.click_settle("history-toggle-source");
+    let source_texts: Vec<String> = rt.elements().into_iter().filter_map(|e| e.text).collect();
+    assert!(
+        source_texts
+            .iter()
+            .any(|t| t.contains("# qhwiki") && (t.contains("## ") || t.contains("| --- |"))),
+        "explicit Source toggle must reveal raw Markdown source diff: {source_texts:?}"
+    );
 }
 
 #[test]
@@ -952,7 +1076,14 @@ fn snapshot_navigation_in_a_text_file_still_points_to_the_reviewed_paragraph() {
         )
         .unwrap()
     });
-    rt.settle();
+    assert!(
+        rt.settle_until(3_000, 2, |r| {
+            r.state.windows[crate::state::MAIN_WINDOW_KEY]
+                .active_document_id()
+                .is_some()
+        }),
+        "demo.txt should finish classifying into a text document before opening history"
+    );
     let id = rt
         .main_win_mut()
         .sub

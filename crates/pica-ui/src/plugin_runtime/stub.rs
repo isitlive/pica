@@ -87,6 +87,11 @@ impl ExternalPluginRuntime {
     }
 
     #[must_use]
+    pub(crate) fn plugin_count(&self) -> usize {
+        0
+    }
+
+    #[must_use]
     pub(crate) fn has_panel_plugins(&self) -> bool {
         false
     }

@@ -64,6 +64,31 @@ pub(super) fn render_projected_leaf_diff(
     pane_width: f32,
     style: EditorialDiffStyle,
 ) -> El {
+    render_projected_leaf_diff_styled(
+        env,
+        scope_key,
+        rope,
+        leaf,
+        changed_atoms,
+        side,
+        pane_width,
+        style,
+        true,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(super) fn render_projected_leaf_diff_styled(
+    env: &VisualDiffEnv<'_>,
+    scope_key: &str,
+    rope: &Rope,
+    leaf: &Leaf,
+    changed_atoms: Option<&HashSet<usize>>,
+    side: DiffSide,
+    pane_width: f32,
+    style: EditorialDiffStyle,
+    strike_before: bool,
+) -> El {
     let (visible, styled_runs, math_mounts, atoms) = project_leaf_atoms(rope, leaf);
     let is_heading = matches!(leaf.kind, LeafKind::Heading { .. });
     let is_code_block = matches!(leaf.kind, LeafKind::CodeBlock { .. });
@@ -106,7 +131,7 @@ pub(super) fn render_projected_leaf_diff(
     let mut changed_math: HashSet<usize> = HashSet::new();
     if let Some(changed) = changed_atoms {
         let (bg, strike) = match side {
-            DiffSide::Before => (style.del_bg, Some(style.del_color)),
+            DiffSide::Before => (style.del_bg, strike_before.then_some(style.del_color)),
             DiffSide::After => (style.ins_bg, None),
             DiffSide::Neutral => (Color::TRANSPARENT, None),
         };
@@ -352,6 +377,33 @@ pub(super) fn render_single_visual_block(
     pane_width: f32,
     style: EditorialDiffStyle,
 ) -> El {
+    render_single_visual_block_styled(
+        env,
+        scope_key,
+        rope,
+        tree,
+        block,
+        counterpart,
+        side,
+        pane_width,
+        style,
+        true,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(super) fn render_single_visual_block_styled(
+    env: &VisualDiffEnv<'_>,
+    scope_key: &str,
+    rope: &Rope,
+    tree: &SyntaxTree,
+    block: &ParsedReviewBlock,
+    counterpart: Option<(&Rope, &SyntaxTree, &ParsedReviewBlock)>,
+    side: DiffSide,
+    pane_width: f32,
+    style: EditorialDiffStyle,
+    strike_before: bool,
+) -> El {
     let vp = ViewportProjection::new(rope, tree, ProjectionPolicy::Reading, &[], None);
     let leaves = pica_editor::present_block(rope, tree, &vp, block.tree_index)
         .map(|p| p.leaves)
@@ -434,6 +486,7 @@ pub(super) fn render_single_visual_block(
             side,
             pane_width,
             style,
+            strike_before,
         ),
     }
 }
@@ -464,6 +517,59 @@ pub(super) fn wrap_rich_diff_wash(inner: El, side: DiffSide, style: EditorialDif
     }
 }
 
+/// Aligns leaves of the displayed block against `other_leaves` via Myers diff so
+/// inserting or removing a list item / callout paragraph only highlights truly
+/// changed leaves instead of shifting every subsequent leaf off by one.
+fn align_leaves_by_myers(
+    rope: &Rope,
+    leaves: &[Leaf],
+    other_rope: &Rope,
+    other_leaves: &[Leaf],
+) -> Vec<Option<usize>> {
+    let mut paired = vec![None; leaves.len()];
+    if leaves.is_empty() || other_leaves.is_empty() {
+        return paired;
+    }
+    let key_of = |r: &Rope, l: &Leaf| -> String {
+        if matches!(l.kind, LeafKind::Table) {
+            format!("__table__:{}", r.slice(l.range.clone()))
+        } else {
+            project_leaf_atoms(r, l).0
+        }
+    };
+    let my_keys: Vec<String> = leaves.iter().map(|l| key_of(rope, l)).collect();
+    let other_keys: Vec<String> = other_leaves.iter().map(|l| key_of(other_rope, l)).collect();
+    let my_refs: Vec<&str> = my_keys.iter().map(String::as_str).collect();
+    let other_refs: Vec<&str> = other_keys.iter().map(String::as_str).collect();
+
+    for op in similar::capture_diff_slices(similar::Algorithm::Myers, &other_refs, &my_refs) {
+        match op {
+            similar::DiffOp::Equal {
+                old_index,
+                new_index,
+                len,
+            } => {
+                for k in 0..len {
+                    paired[new_index + k] = Some(old_index + k);
+                }
+            }
+            similar::DiffOp::Replace {
+                old_index,
+                old_len,
+                new_index,
+                new_len,
+            } => {
+                let common = old_len.min(new_len);
+                for k in 0..common {
+                    paired[new_index + k] = Some(old_index + k);
+                }
+            }
+            similar::DiffOp::Delete { .. } | similar::DiffOp::Insert { .. } => {}
+        }
+    }
+    paired
+}
+
 #[allow(clippy::too_many_arguments)]
 fn render_visual_prose_block(
     env: &VisualDiffEnv<'_>,
@@ -475,6 +581,7 @@ fn render_visual_prose_block(
     side: DiffSide,
     pane_width: f32,
     style: EditorialDiffStyle,
+    strike_before: bool,
 ) -> El {
     let other_leaves: Vec<Leaf> = counterpart
         .and_then(|(orope, otree, ob)| {
@@ -482,6 +589,8 @@ fn render_visual_prose_block(
             pica_editor::present_block(orope, otree, &vp, ob.tree_index).map(|p| p.leaves)
         })
         .unwrap_or_default();
+    let leaf_alignment =
+        counterpart.map(|(orope, _, _)| align_leaves_by_myers(rope, leaves, orope, &other_leaves));
 
     // Check if the entire block shares one outermost Callout or Quote container so
     // multi-leaf Callouts (including Callouts with embedded tables or multiple
@@ -524,6 +633,10 @@ fn render_visual_prose_block(
                 continue;
             }
         }
+        let matched_other = leaf_alignment
+            .as_ref()
+            .and_then(|m| m.get(idx).copied().flatten())
+            .and_then(|oi| other_leaves.get(oi));
         let leaf_el = if matches!(leaf.kind, LeafKind::Table) {
             render_embedded_table_leaf(
                 env,
@@ -532,8 +645,7 @@ fn render_visual_prose_block(
                 tree,
                 leaf,
                 counterpart.and_then(|(orope, otree, _)| {
-                    other_leaves
-                        .get(idx)
+                    matched_other
                         .filter(|ol| matches!(ol.kind, LeafKind::Table))
                         .map(|ol| (orope, otree, ol))
                 }),
@@ -542,7 +654,7 @@ fn render_visual_prose_block(
                 style,
             )
         } else {
-            let changed = match (counterpart, other_leaves.get(idx)) {
+            let changed = match (counterpart, matched_other) {
                 (Some((orope, _, _)), Some(other_leaf))
                     if !matches!(other_leaf.kind, LeafKind::Table) =>
                 {
@@ -561,7 +673,7 @@ fn render_visual_prose_block(
                 }
                 _ => None,
             };
-            render_projected_leaf_diff_unwrapped(
+            render_projected_leaf_diff_unwrapped_styled(
                 env,
                 &format!("{scope_key}-l{idx}"),
                 rope,
@@ -570,6 +682,7 @@ fn render_visual_prose_block(
                 side,
                 inner_width,
                 style,
+                strike_before,
             )
         };
         let remaining_containers = leaf.containers.get(skip_outer..).unwrap_or(&[]);
@@ -626,8 +739,33 @@ pub(super) fn render_projected_leaf_diff_unwrapped(
     pane_width: f32,
     style: EditorialDiffStyle,
 ) -> El {
+    render_projected_leaf_diff_unwrapped_styled(
+        env,
+        scope_key,
+        rope,
+        leaf,
+        changed_atoms,
+        side,
+        pane_width,
+        style,
+        true,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(super) fn render_projected_leaf_diff_unwrapped_styled(
+    env: &VisualDiffEnv<'_>,
+    scope_key: &str,
+    rope: &Rope,
+    leaf: &Leaf,
+    changed_atoms: Option<&HashSet<usize>>,
+    side: DiffSide,
+    pane_width: f32,
+    style: EditorialDiffStyle,
+    strike_before: bool,
+) -> El {
     if leaf.containers.is_empty() {
-        return render_projected_leaf_diff(
+        return render_projected_leaf_diff_styled(
             env,
             scope_key,
             rope,
@@ -636,11 +774,12 @@ pub(super) fn render_projected_leaf_diff_unwrapped(
             side,
             pane_width,
             style,
+            strike_before,
         );
     }
     let mut bare = leaf.clone();
     bare.containers.clear();
-    render_projected_leaf_diff(
+    render_projected_leaf_diff_styled(
         env,
         scope_key,
         rope,
@@ -649,6 +788,7 @@ pub(super) fn render_projected_leaf_diff_unwrapped(
         side,
         pane_width,
         style,
+        strike_before,
     )
 }
 
@@ -809,15 +949,58 @@ pub(super) fn render_table_grid(
     }
     grid = grid.child(hrow);
 
+    // Align body rows via Myers when row counts differ so inserting/deleting a
+    // row in the middle only highlights the affected row instead of shifting all below it.
+    let row_alignment: Vec<Option<usize>> = if let Some(om) = other_model {
+        if om.body.len() == model.body.len() {
+            (0..model.body.len()).map(Some).collect()
+        } else {
+            let mut paired = vec![None; model.body.len()];
+            let my_keys: Vec<String> = model.body.iter().map(|r| r.join("\x1f")).collect();
+            let other_keys: Vec<String> = om.body.iter().map(|r| r.join("\x1f")).collect();
+            let my_refs: Vec<&str> = my_keys.iter().map(String::as_str).collect();
+            let other_refs: Vec<&str> = other_keys.iter().map(String::as_str).collect();
+            for op in similar::capture_diff_slices(similar::Algorithm::Myers, &other_refs, &my_refs)
+            {
+                match op {
+                    similar::DiffOp::Equal {
+                        old_index,
+                        new_index,
+                        len,
+                    } => {
+                        for k in 0..len {
+                            paired[new_index + k] = Some(old_index + k);
+                        }
+                    }
+                    similar::DiffOp::Replace {
+                        old_index,
+                        old_len,
+                        new_index,
+                        new_len,
+                    } => {
+                        for k in 0..old_len.min(new_len) {
+                            paired[new_index + k] = Some(old_index + k);
+                        }
+                    }
+                    similar::DiffOp::Delete { .. } | similar::DiffOp::Insert { .. } => {}
+                }
+            }
+            paired
+        }
+    } else {
+        vec![None; model.body.len()]
+    };
+
     // Body rows
     for (ri, rcells) in model.body.iter().enumerate() {
+        let matched_other_row = row_alignment.get(ri).copied().flatten();
         let mut brow = row()
             .w_full()
             .border_sides([0.0, 0.0, 1.0, 0.0], env.theme.rule.alpha(0.30));
         for ci in 0..cols {
             let val = rcells.get(ci).map(String::as_str).unwrap_or("");
             let previous = other_model
-                .and_then(|om| om.body.get(ri)?.get(ci))
+                .and_then(|om| om.body.get(matched_other_row?)?.get(ci))
                 .map(String::as_str);
             let changed = side != DiffSide::Neutral && previous != Some(val);
             let value = if inline
