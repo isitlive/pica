@@ -6,14 +6,14 @@ use std::rc::Rc;
 use rune::{Cx, El, Icon, Key, KeyEvent, ScrollSpec, Tx, col, el, icon, row, text};
 use rune_kit::{Badge, BadgeVariant, Button, ButtonVariant, ControlSize, ScrollBar as _, glyphs};
 
-use crate::i18n::{tr, tr_fmt};
+use crate::i18n::tr;
 use crate::setting_item;
 use crate::state::WorkbenchState;
 use crate::theme::WorkbenchTheme;
 
 use super::{
     FolderPermissionItem, FolderTargetKind, OnboardingReason, PermissionStatus, PermissionsHost,
-    SystemSettingsPane,
+    SystemSettingsPane, compact_display_path,
 };
 
 /// Clean 16x16 shield-check stroke icon for Permissions surfaces and Settings nav.
@@ -88,24 +88,40 @@ pub(crate) fn system_permissions_cards_view<S: 'static>(
     let kit = theme.kit();
     let is_macos = cfg!(target_os = "macos");
 
-    // 1. Unsigned / ad-hoc build update note + quick actions row
-    let sig_banner = {
-        let show_banner_actions = actions.on_open_onboarding.is_some();
-        let mut banner = col()
-            .key(format!("{key_prefix}-build-banner"))
+    let mut stack = col()
+        .key(format!("{key_prefix}-system-cards"))
+        .w_full()
+        .min_w(0.0)
+        .gap(12.0);
+
+    // Compact action strip shown in `Settings -> Permissions` only (the
+    // standalone onboarding page already has its own header and footer actions).
+    if let Some(ref open_cb) = actions.on_open_onboarding {
+        let refresh_cb = Rc::clone(&actions.on_refresh);
+        let open_cb = Rc::clone(open_cb);
+        let hint_key = if is_macos {
+            "permissions.settings_hint_macos"
+        } else {
+            "permissions.settings_hint_other"
+        };
+        let bar = row()
+            .key(format!("{key_prefix}-toolbar"))
             .w_full()
             .min_w(0.0)
+            .flex_wrap()
+            .items_center()
+            .justify_between()
             .gap(10.0)
-            .px(14.0)
-            .py(12.0)
+            .px(12.0)
+            .py(9.0)
             .radius(8.0)
             .fill(theme.sunken)
             .border(1.0, theme.rule.alpha(0.55))
             .child(
                 row()
-                    .w_full()
-                    .min_w(0.0)
-                    .items_start()
+                    .grow(1.0)
+                    .min_w(180.0)
+                    .items_center()
                     .gap(8.0)
                     .child(
                         icon(&ICON_PERMISSIONS, 15.0)
@@ -113,72 +129,49 @@ pub(crate) fn system_permissions_cards_view<S: 'static>(
                             .shrink_by(0.0),
                     )
                     .child(
-                        col().grow(1.0).shrink().w(0.0).min_w(0.0).child(
-                            text(tr_fmt!(
-                                "permissions.unsigned_notice",
-                                sig => host.build_signature.as_str()
-                            ))
+                        text(tr(hint_key))
                             .font(theme.detail)
                             .color(theme.muted)
-                            .w_full()
-                            .min_w(0.0)
-                            .wrap_anywhere(),
-                        ),
+                            .truncate()
+                            .min_w(0.0),
+                    ),
+            )
+            .child(
+                row()
+                    .items_center()
+                    .gap(6.0)
+                    .shrink_by(0.0)
+                    .child(
+                        Button::new(tr("permissions.action_recheck"))
+                            .variant(ButtonVariant::Neutral)
+                            .control_size(ControlSize::Small)
+                            .disabled(host.checking)
+                            .on_press(move |s: &mut S, tx: &mut Tx| refresh_cb(s, tx))
+                            .build(&kit)
+                            .key(format!("{key_prefix}-recheck")),
+                    )
+                    .child(
+                        Button::new(tr("permissions.action_open_onboarding"))
+                            .variant(ButtonVariant::Outline)
+                            .control_size(ControlSize::Small)
+                            .on_press(move |s: &mut S, tx: &mut Tx| open_cb(s, tx))
+                            .build(&kit)
+                            .key(format!("{key_prefix}-open-onboarding")),
                     ),
             );
-        if show_banner_actions {
-            let refresh_cb = Rc::clone(&actions.on_refresh);
-            let mut btns = row()
-                .w_full()
-                .min_w(0.0)
-                .flex_wrap()
-                .items_center()
-                .gap(8.0)
-                .child(
-                    Button::new(tr("permissions.action_recheck"))
-                        .variant(ButtonVariant::Neutral)
-                        .control_size(ControlSize::Small)
-                        .disabled(host.checking)
-                        .on_press(move |s: &mut S, tx: &mut Tx| refresh_cb(s, tx))
-                        .build(&kit)
-                        .key(format!("{key_prefix}-recheck")),
-                );
-            if let Some(ref open_cb) = actions.on_open_onboarding {
-                let cb = Rc::clone(open_cb);
-                btns = btns.child(
-                    Button::new(tr("permissions.action_open_onboarding"))
-                        .variant(ButtonVariant::Outline)
-                        .control_size(ControlSize::Small)
-                        .on_press(move |s: &mut S, tx: &mut Tx| cb(s, tx))
-                        .build(&kit)
-                        .key(format!("{key_prefix}-open-onboarding")),
-                );
-            }
-            banner = banner.child(btns);
-        }
-        banner
-    };
-
-    // 2. Files & Folders Card
-    let folders_card = build_folders_card(host, theme, key_prefix, is_macos, actions);
-
-    // 3. Full Disk Access Card (prominent on macOS, informative/hidden on non-macOS)
-    let fda_card = is_macos.then(|| build_fda_card(host, theme, key_prefix, actions));
-
-    // 4. Keychain / Credentials Card
-    let keychain_card = build_keychain_card(host, theme, key_prefix, is_macos, actions);
-
-    let mut stack = col()
-        .key(format!("{key_prefix}-system-cards"))
-        .w_full()
-        .min_w(0.0)
-        .gap(14.0)
-        .child(sig_banner)
-        .child(folders_card);
-    if let Some(fda) = fda_card {
-        stack = stack.child(fda);
+        stack = stack.child(bar);
     }
-    stack = stack.child(keychain_card);
+
+    stack = stack.child(build_folders_card(
+        host, theme, key_prefix, is_macos, actions,
+    ));
+    if is_macos {
+        stack = stack.child(build_fda_card(host, theme, key_prefix, actions));
+    }
+    stack = stack.child(build_keychain_card(
+        host, theme, key_prefix, is_macos, actions,
+    ));
+
     if let Some(ref notice) = host.status_notice {
         stack = stack.child(
             text(notice.clone())
@@ -209,7 +202,6 @@ fn build_folders_card<S: 'static>(
         Button::new(tr("permissions.action_request_all"))
             .variant(ButtonVariant::Submit)
             .control_size(ControlSize::Small)
-            .disabled(host.checking)
             .on_press(move |s: &mut S, tx: &mut Tx| req_all_cb(s, tx))
             .build(&kit)
             .key(format!("{key_prefix}-request-all-folders")),
@@ -289,18 +281,6 @@ fn build_folders_card<S: 'static>(
         .min_w(0.0)
         .gap(10.0)
         .child(header)
-        .child(
-            text(tr(if is_macos {
-                "permissions.folders_desc_macos"
-            } else {
-                "permissions.folders_desc_other"
-            }))
-            .font(theme.detail)
-            .color(theme.muted)
-            .w_full()
-            .min_w(0.0)
-            .wrap_anywhere(),
-        )
         .child(rows);
 
     setting_item::setting_group_card(
@@ -320,19 +300,34 @@ fn build_folder_row<S: 'static>(
     actions: &PermissionsViewActions<S>,
 ) -> El {
     let kit = theme.kit();
-    let mut title_row = row().min_w(0.0).items_center().gap(6.0).flex_wrap().child(
-        text(item.label.clone())
-            .font(theme.ui_strong)
-            .color(theme.ink)
-            .single_line(),
-    );
+    let mut left = row()
+        .grow(1.0)
+        .shrink()
+        .w(0.0)
+        .min_w(160.0)
+        .items_center()
+        .gap(8.0)
+        .child(
+            text(item.label.clone())
+                .font(theme.ui_strong)
+                .color(theme.ink)
+                .single_line()
+                .shrink_by(0.0),
+        );
     if item.kind == FolderTargetKind::RecentWorkspace {
-        title_row = title_row.child(
+        left = left.child(
             Badge::new(tr("permissions.folder_recent_tag"))
                 .variant(BadgeVariant::Subtle)
                 .build(&kit),
         );
     }
+    left = left.child(
+        text(compact_display_path(&item.path))
+            .font(theme.caption)
+            .color(theme.muted)
+            .truncate()
+            .min_w(0.0),
+    );
 
     let mut right = row()
         .items_center()
@@ -347,7 +342,6 @@ fn build_folder_row<S: 'static>(
             Button::new(tr("permissions.action_request"))
                 .variant(ButtonVariant::Neutral)
                 .control_size(ControlSize::Small)
-                .disabled(checking)
                 .on_press(move |s: &mut S, tx: &mut Tx| req_cb(s, id.clone(), tx))
                 .build(&kit)
                 .key(format!("{key_prefix}-req-folder-{}", item.id)),
@@ -358,29 +352,15 @@ fn build_folder_row<S: 'static>(
         .key(format!("{key_prefix}-folder-row-{}", item.id))
         .w_full()
         .min_w(0.0)
-        .flex_wrap()
         .items_center()
         .justify_between()
-        .gap(8.0)
+        .gap(10.0)
         .px(10.0)
-        .py(8.0)
+        .py(7.0)
         .radius(7.0)
         .fill(theme.sunken)
         .border(1.0, theme.rule.alpha(0.45))
-        .child(
-            col()
-                .grow(1.0)
-                .min_w(160.0)
-                .gap(2.0)
-                .child(title_row)
-                .child(
-                    text(item.path.display().to_string())
-                        .font(theme.caption)
-                        .color(theme.muted)
-                        .truncate()
-                        .min_w(0.0),
-                ),
-        )
+        .child(left)
         .child(right)
 }
 
@@ -426,32 +406,26 @@ fn build_fda_card<S: 'static>(
         );
     }
 
-    let body = col()
-        .key(format!("{key_prefix}-fda-body"))
-        .w_full()
-        .min_w(0.0)
-        .gap(8.0)
+    let left = col()
+        .grow(1.0)
+        .min_w(220.0)
+        .gap(3.0)
         .child(
             row()
-                .w_full()
                 .min_w(0.0)
-                .flex_wrap()
                 .items_center()
-                .justify_between()
                 .gap(8.0)
+                .child(icon(&glyphs::LOCK, 15.0).color(theme.accent).shrink_by(0.0))
                 .child(
-                    row()
-                        .min_w(0.0)
-                        .items_center()
-                        .gap(8.0)
-                        .child(icon(&glyphs::LOCK, 15.0).color(theme.accent).shrink_by(0.0))
-                        .child(
-                            text(tr("permissions.fda_title"))
-                                .font(theme.label_sm)
-                                .color(theme.ink),
-                        ),
+                    text(tr("permissions.fda_title"))
+                        .font(theme.label_sm)
+                        .color(theme.ink),
                 )
-                .child(btns),
+                .child(
+                    Badge::new(tr("permissions.tag_recommended"))
+                        .variant(BadgeVariant::Subtle)
+                        .build(&kit),
+                ),
         )
         .child(
             text(tr("permissions.fda_desc"))
@@ -461,6 +435,17 @@ fn build_fda_card<S: 'static>(
                 .min_w(0.0)
                 .wrap_anywhere(),
         );
+
+    let body = row()
+        .key(format!("{key_prefix}-fda-body"))
+        .w_full()
+        .min_w(0.0)
+        .flex_wrap()
+        .items_center()
+        .justify_between()
+        .gap(10.0)
+        .child(left)
+        .child(btns);
 
     setting_item::setting_group_card(format!("{key_prefix}-group-fda"), None, vec![body], theme)
 }
@@ -498,36 +483,30 @@ fn build_keychain_card<S: 'static>(
         );
     }
 
-    let body = col()
-        .key(format!("{key_prefix}-keychain-body"))
-        .w_full()
-        .min_w(0.0)
-        .gap(8.0)
+    let left = col()
+        .grow(1.0)
+        .min_w(220.0)
+        .gap(3.0)
         .child(
             row()
-                .w_full()
                 .min_w(0.0)
-                .flex_wrap()
                 .items_center()
-                .justify_between()
                 .gap(8.0)
                 .child(
-                    row()
-                        .min_w(0.0)
-                        .items_center()
-                        .gap(8.0)
-                        .child(
-                            icon(&ICON_PERMISSIONS, 15.0)
-                                .color(theme.muted)
-                                .shrink_by(0.0),
-                        )
-                        .child(
-                            text(tr("permissions.keychain_title"))
-                                .font(theme.label_sm)
-                                .color(theme.ink),
-                        ),
+                    icon(&ICON_PERMISSIONS, 15.0)
+                        .color(theme.muted)
+                        .shrink_by(0.0),
                 )
-                .child(btns),
+                .child(
+                    text(tr("permissions.keychain_title"))
+                        .font(theme.label_sm)
+                        .color(theme.ink),
+                )
+                .child(
+                    Badge::new(tr("permissions.tag_optional"))
+                        .variant(BadgeVariant::Subtle)
+                        .build(&kit),
+                ),
         )
         .child(
             text(tr(if is_macos {
@@ -541,6 +520,17 @@ fn build_keychain_card<S: 'static>(
             .min_w(0.0)
             .wrap_anywhere(),
         );
+
+    let body = row()
+        .key(format!("{key_prefix}-keychain-body"))
+        .w_full()
+        .min_w(0.0)
+        .flex_wrap()
+        .items_center()
+        .justify_between()
+        .gap(10.0)
+        .child(left)
+        .child(btns);
 
     setting_item::setting_group_card(
         format!("{key_prefix}-group-keychain"),
@@ -586,14 +576,14 @@ pub(crate) fn permissions_onboarding_view(
         "permissions.onboarding_subtitle_other"
     };
 
-    let mut hero = row().w_full().min_w(0.0).items_center().gap(14.0);
+    let mut hero = row().w_full().min_w(0.0).items_center().gap(12.0);
     if let Some(mark) = crate::app_icon::about_icon(theme.dark) {
         hero = hero.child(
             el().key("permissions-hero-icon")
                 .label("Pica")
-                .w(44.0)
-                .h(44.0)
-                .min_w(44.0)
+                .w(36.0)
+                .h(36.0)
+                .min_w(36.0)
                 .pixels(mark),
         );
     }
@@ -601,7 +591,7 @@ pub(crate) fn permissions_onboarding_view(
         col()
             .grow(1.0)
             .min_w(0.0)
-            .gap(4.0)
+            .gap(3.0)
             .child(
                 text(tr(title_key))
                     .key("permissions-onboarding-title")
@@ -658,8 +648,8 @@ pub(crate) fn permissions_onboarding_view(
         .items_center()
         .justify_between()
         .gap(10.0)
-        .px(24.0)
-        .py(14.0)
+        .px(22.0)
+        .py(12.0)
         .border_sides([1.0, 0.0, 0.0, 0.0], theme.rule.alpha(0.55))
         .child(
             Button::new(tr("permissions.action_recheck"))
@@ -678,9 +668,9 @@ pub(crate) fn permissions_onboarding_view(
         .min_w(0.0)
         .grow(1.0)
         .min_h(0.0)
-        .px(24.0)
-        .py(22.0)
-        .gap(18.0)
+        .px(22.0)
+        .py(18.0)
+        .gap(14.0)
         .scroll(ScrollSpec::default())
         .child(hero)
         .child(cards)
@@ -689,10 +679,9 @@ pub(crate) fn permissions_onboarding_view(
     let card = col()
         .key("permissions-onboarding-card")
         .w_full()
-        .max_w(780.0)
+        .max_w(800.0)
         .h_full()
         .min_h(0.0)
-        .max_h(720.0)
         .radius(10.0)
         .clip_rounded(10.0)
         .fill(theme.paper)
@@ -717,8 +706,8 @@ pub(crate) fn permissions_onboarding_view(
                 .w_full()
                 .grow(1.0)
                 .min_h(0.0)
-                .px(24.0)
-                .py(24.0)
+                .px(20.0)
+                .py(18.0)
                 .center()
                 .child(card),
         );

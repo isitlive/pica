@@ -140,6 +140,32 @@ impl PermissionsHost {
         }
     }
 
+    /// Evaluates startup onboarding purely from build signature before the native
+    /// OS window is created so macOS opens directly at the roomy Permissions
+    /// window size (`860×700`) without flashing at the compact `560×500` Launcher size.
+    pub(crate) fn precheck_startup_onboarding_before_window(
+        &mut self,
+        isolated: bool,
+        saved_signature: Option<&str>,
+    ) -> bool {
+        let headless = rune::is_headless() || cfg!(test);
+        let is_macos = cfg!(target_os = "macos");
+        let Some(reason) = evaluate_startup_onboarding(
+            is_macos,
+            isolated,
+            headless,
+            saved_signature,
+            &self.build_signature,
+            false,
+        ) else {
+            return false;
+        };
+        self.onboarding_open = true;
+        self.onboarding_reason = Some(reason);
+        self.status_notice = None;
+        true
+    }
+
     /// Evaluates startup onboarding conditions and opens the standalone startup
     /// permissions page when required (macOS first launch, after app/signature
     /// update, or when an existing workspace lost access).
@@ -205,8 +231,7 @@ impl PermissionsHost {
             self.checking = false;
             return;
         }
-        self.checking = true;
-        let _ = self.probe_slot.spawn("pica-permissions-probe", move || {
+        self.checking = self.probe_slot.spawn("pica-permissions-probe", move || {
             run_probe(workspace_roots, ProbeMode::Passive { probed_ids }, false)
         });
     }
@@ -234,8 +259,7 @@ impl PermissionsHost {
             self.checking = false;
             return;
         }
-        self.checking = true;
-        let _ = self.probe_slot.spawn("pica-permissions-request", move || {
+        self.checking = self.probe_slot.spawn("pica-permissions-request", move || {
             run_probe(
                 workspace_roots,
                 ProbeMode::RequestOne {
@@ -259,8 +283,7 @@ impl PermissionsHost {
             self.checking = false;
             return;
         }
-        self.checking = true;
-        let _ = self
+        self.checking = self
             .probe_slot
             .spawn("pica-permissions-request-all", move || {
                 run_probe(workspace_roots, ProbeMode::RequestAll, false)
@@ -369,6 +392,20 @@ fn user_home_dir() -> Option<PathBuf> {
     {
         std::env::var_os("HOME").map(PathBuf::from)
     }
+}
+
+/// Formats a directory path concisely for the permissions list by abbreviating
+/// the user's home directory prefix as `~`.
+pub(super) fn compact_display_path(path: &Path) -> String {
+    if let Some(home) = user_home_dir()
+        && let Ok(rel) = path.strip_prefix(&home)
+    {
+        if rel.as_os_str().is_empty() {
+            return "~".to_owned();
+        }
+        return format!("~/{}", rel.display());
+    }
+    path.display().to_string()
 }
 
 fn probe_dir_read(path: &Path) -> PermissionStatus {

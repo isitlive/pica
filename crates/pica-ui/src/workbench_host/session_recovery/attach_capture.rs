@@ -487,7 +487,8 @@ pub(crate) fn schedule_window_frame_save(
         return;
     }
     match window.window_size_profile {
-        crate::window::WindowSizeProfile::Launcher => {}
+        crate::window::WindowSizeProfile::Launcher
+        | crate::window::WindowSizeProfile::Permissions => {}
         crate::window::WindowSizeProfile::Notebook => {
             if rounded[0] < crate::window::NOTEBOOK_MIN_SIZE.0
                 || rounded[1] < crate::window::NOTEBOOK_MIN_SIZE.1

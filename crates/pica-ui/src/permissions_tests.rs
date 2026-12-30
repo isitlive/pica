@@ -188,3 +188,57 @@ fn settings_permissions_section_reaches_onboarding_page_and_syncs_agent_lock() {
         Some(expected_sig.as_str())
     );
 }
+
+#[test]
+fn startup_permissions_from_launcher_expands_window_and_restores_on_finish() {
+    let state = crate::state::WorkbenchState::open_welcome_for_tests().unwrap();
+    let mut rt = crate::test_support::TestRuntime::from_state(
+        state,
+        crate::window::LAUNCHER_WINDOW_SIZE,
+        false,
+    );
+    rt.settle();
+    assert_eq!(
+        rt.main_win().window_size_profile,
+        crate::window::WindowSizeProfile::Launcher
+    );
+
+    // Opening the Startup Permissions Page from Launcher expands to the roomy
+    // Permissions window size instead of staying trapped in 560x500.
+    rt.with_tx(|s, tx| {
+        crate::workbench_host::open_permissions_onboarding(
+            s,
+            MAIN_WINDOW_KEY,
+            OnboardingReason::AppUpdated,
+            tx,
+        );
+    });
+    rt.settle();
+    assert!(rt.main_win().sub.permissions.onboarding_open);
+    assert_eq!(
+        rt.main_win().window_size_profile,
+        crate::window::WindowSizeProfile::Permissions
+    );
+    let open_tr = rt
+        .main_win()
+        .last_window_policy_transition
+        .expect("opening permissions from launcher must trigger a window-size transition");
+    assert_eq!(open_tr.from, crate::window::WindowSizeProfile::Launcher);
+    assert_eq!(open_tr.to, crate::window::WindowSizeProfile::Permissions);
+    assert_eq!(open_tr.target_size, crate::window::PERMISSIONS_WINDOW_SIZE);
+
+    // Completing onboarding restores the compact Launcher window cleanly.
+    rt.click_settle("permissions-onboarding-continue");
+    assert!(!rt.main_win().sub.permissions.onboarding_open);
+    assert_eq!(
+        rt.main_win().window_size_profile,
+        crate::window::WindowSizeProfile::Launcher
+    );
+    let close_tr = rt
+        .main_win()
+        .last_window_policy_transition
+        .expect("closing permissions back to launcher must restore launcher size");
+    assert_eq!(close_tr.from, crate::window::WindowSizeProfile::Permissions);
+    assert_eq!(close_tr.to, crate::window::WindowSizeProfile::Launcher);
+    assert_eq!(close_tr.target_size, crate::window::LAUNCHER_WINDOW_SIZE);
+}

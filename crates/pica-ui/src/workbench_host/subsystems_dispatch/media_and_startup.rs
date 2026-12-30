@@ -448,6 +448,24 @@ pub(in crate::workbench_host) fn show_disk_comparison(ctx: &mut WindowCtx<'_>, d
     ctx.window.sub.comparison.open(kind, rel, lister, snap);
 }
 
+/// Pre-opens the Startup Permissions Page before the native OS window is created
+/// when macOS first-launch or unsigned-update onboarding is required, so the
+/// window opens immediately at the larger `PERMISSIONS_WINDOW_SIZE`.
+pub(crate) fn precheck_startup_permissions_before_window(state: &mut WorkbenchState) {
+    let isolated = state.isolated;
+    state.with_window_mut(crate::state::MAIN_WINDOW_KEY, |w| {
+        let saved_sig = w
+            .sub
+            .session_persistence
+            .app_state
+            .permissions_verified_signature()
+            .map(str::to_owned);
+        w.sub
+            .permissions
+            .precheck_startup_onboarding_before_window(isolated, saved_sig.as_deref());
+    });
+}
+
 /// Deferred post-first-frame startup (`App::on_ready`): opens any deferred non-Markdown
 /// CLI file, restores persisted workspace tabs (when no explicit CLI document was opened),
 /// reloads Feishu link metadata off the critical first-frame path, and surfaces any crash
@@ -461,6 +479,10 @@ pub(crate) fn on_app_ready(state: &mut WorkbenchState, tx: &mut Tx) {
     let isolated = state.isolated;
     let opened_permissions = state
         .with_window_mut(key, |w| {
+            if w.sub.permissions.onboarding_open {
+                w.sub.permissions.refresh_passive(perm_roots, isolated);
+                return true;
+            }
             let saved_sig = w
                 .sub
                 .session_persistence
@@ -474,6 +496,9 @@ pub(crate) fn on_app_ready(state: &mut WorkbenchState, tx: &mut Tx) {
             )
         })
         .unwrap_or(false);
+    if opened_permissions {
+        crate::window::sync_launcher_window_size(state, key, tx);
+    }
     if !state.has_workspace {
         sync_window_title(state, key, tx);
         if !opened_permissions {
@@ -738,6 +763,7 @@ pub(crate) fn open_permissions_onboarding(
         w.settings_panel.set_open(false);
         w.sub.permissions.open_onboarding(reason, roots, isolated);
     });
+    crate::window::sync_launcher_window_size(state, window_key, tx);
 }
 
 /// Completes or skips the Startup Permissions Page, persisting the current build
@@ -759,6 +785,7 @@ pub(crate) fn finish_permissions_onboarding(
         w.sub.session_persistence.save_app_state_async();
         w.sub.permissions.close_onboarding();
     });
+    crate::window::sync_launcher_window_size(state, window_key, tx);
     if has_workspace {
         tx.focus(state.active_editor_key(window_key), false);
     } else {

@@ -17,6 +17,11 @@ pub(crate) const NOTEBOOK_MIN_SIZE: (f32, f32) = (560.0, 400.0);
 pub(crate) const LAUNCHER_WINDOW_SIZE: (f32, f32) = (560.0, 500.0);
 /// Minimum compact Launcher window size in logical points.
 pub(crate) const LAUNCHER_MIN_SIZE: (f32, f32) = (460.0, 360.0);
+/// Roomy standalone Startup Permissions window size in logical points so the full
+/// checklist fits cleanly in one view without cramped scrolling.
+pub(crate) const PERMISSIONS_WINDOW_SIZE: (f32, f32) = (860.0, 700.0);
+/// Minimum Startup Permissions window size in logical points.
+pub(super) const PERMISSIONS_MIN_SIZE: (f32, f32) = (680.0, 560.0);
 /// Unified titlebar band height in points (centres macOS traffic lights and
 /// matches Windows/Wayland caption buttons via `App::titlebar` + `WindowTitlebar`).
 pub(crate) const TITLEBAR_HEIGHT: f32 = 40.0;
@@ -26,6 +31,8 @@ pub(crate) const TITLEBAR_HEIGHT: f32 = 40.0;
 pub(crate) enum WindowSizeProfile {
     /// Compact keyboard-first Launcher (`560×500`).
     Launcher,
+    /// Roomy standalone Startup Permissions window (`860×700`) when no workspace is open.
+    Permissions,
     /// Independent normal-sized Notebook window for Quick Note & Single-File (`900×640`).
     Notebook,
     /// Full Workspace Workbench (or Settings / Syntax Studio) (`1200×800` / user frame).
@@ -146,9 +153,18 @@ pub(super) fn desired_window_size_profile(
     let Some(w) = state.windows.get(window_key) else {
         return WindowSizeProfile::Workbench;
     };
+    let permissions_open = w.sub.permissions.onboarding_open;
     let settings_open = w.settings_panel.is_open();
     let studio_open = w.syntax_studio.is_open();
-    if !state.has_workspace && !settings_open && !studio_open {
+    if permissions_open {
+        if !state.has_workspace {
+            WindowSizeProfile::Permissions
+        } else if !w.sub.session_mode.is_workspace() {
+            WindowSizeProfile::Notebook
+        } else {
+            WindowSizeProfile::Workbench
+        }
+    } else if !state.has_workspace && !settings_open && !studio_open {
         WindowSizeProfile::Launcher
     } else if settings_open || studio_open {
         WindowSizeProfile::Workbench
@@ -186,6 +202,28 @@ fn apply_window_size_profile(
             tx.resize_window(target);
             tx.center_window();
             tx.focus_when_shown(crate::view::LAUNCHER_FILTER_KEY, false);
+            #[cfg(test)]
+            if let Some(w) = state.windows.get_mut(window_key) {
+                w.last_window_policy_transition = Some(WindowPolicyTransition {
+                    from,
+                    to,
+                    target_size: target,
+                    exited_full_screen: true,
+                    requested_unmaximize: unmax,
+                });
+            }
+        }
+        WindowSizeProfile::Permissions => {
+            let target =
+                clamp_size_to_work_area(PERMISSIONS_WINDOW_SIZE, PERMISSIONS_MIN_SIZE, work_area);
+            let unmax = tx.window_maximized();
+            tx.set_full_screen(false);
+            if unmax {
+                tx.toggle_maximized();
+            }
+            tx.set_window_size_limits(Some(PERMISSIONS_MIN_SIZE), None);
+            tx.resize_window(target);
+            tx.center_window();
             #[cfg(test)]
             if let Some(w) = state.windows.get_mut(window_key) {
                 w.last_window_policy_transition = Some(WindowPolicyTransition {

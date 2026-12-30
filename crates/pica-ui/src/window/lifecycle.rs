@@ -7,10 +7,11 @@ use pica_workbench::quit::{QuitAttempt, QuitDecision, QuitInput};
 use rune::{App, AppSpec, CloseResponse, QuitReason, QuitResponse, SharedWindowSpec, Tx};
 
 use super::geometry::{
-    LAUNCHER_MIN_SIZE, LAUNCHER_WINDOW_SIZE, NOTEBOOK_MIN_SIZE, TITLEBAR_HEIGHT,
-    WORKBENCH_DEFAULT_SIZE, WORKBENCH_MIN_SIZE, WindowSizeProfile, clamp_size_to_work_area,
-    desired_window_size_profile, primary_display_work_area_logical, restore_normal_notebook_window,
-    saved_notebook_window_size, saved_workbench_window_size,
+    LAUNCHER_MIN_SIZE, LAUNCHER_WINDOW_SIZE, NOTEBOOK_MIN_SIZE, PERMISSIONS_MIN_SIZE,
+    PERMISSIONS_WINDOW_SIZE, TITLEBAR_HEIGHT, WORKBENCH_DEFAULT_SIZE, WORKBENCH_MIN_SIZE,
+    WindowSizeProfile, clamp_size_to_work_area, desired_window_size_profile,
+    primary_display_work_area_logical, restore_normal_notebook_window, saved_notebook_window_size,
+    saved_workbench_window_size,
 };
 use super::key_capture::command_key_capture;
 use crate::state::{MAIN_WINDOW_KEY, WindowHost, WorkbenchState};
@@ -54,7 +55,11 @@ pub(crate) fn app(mut state: WorkbenchState) -> App<WorkbenchState> {
     } else {
         Vec::new()
     };
+    crate::workbench_host::precheck_startup_permissions_before_window(&mut state);
     let initial_profile = desired_window_size_profile(&state, MAIN_WINDOW_KEY);
+    if let Some(window) = state.windows.get_mut(MAIN_WINDOW_KEY) {
+        window.window_size_profile = initial_profile;
+    }
     let (initial_size, initial_min_size) = match initial_profile {
         WindowSizeProfile::Launcher => (
             clamp_size_to_work_area(
@@ -63,6 +68,14 @@ pub(crate) fn app(mut state: WorkbenchState) -> App<WorkbenchState> {
                 primary_display_work_area_logical(),
             ),
             LAUNCHER_MIN_SIZE,
+        ),
+        WindowSizeProfile::Permissions => (
+            clamp_size_to_work_area(
+                PERMISSIONS_WINDOW_SIZE,
+                PERMISSIONS_MIN_SIZE,
+                primary_display_work_area_logical(),
+            ),
+            PERMISSIONS_MIN_SIZE,
         ),
         WindowSizeProfile::Notebook => (saved_notebook_window_size(&state), NOTEBOOK_MIN_SIZE),
         WindowSizeProfile::Workbench => (saved_workbench_window_size(&state), WORKBENCH_MIN_SIZE),
