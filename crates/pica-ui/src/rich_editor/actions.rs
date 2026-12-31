@@ -23,22 +23,21 @@ pub(crate) fn request_dismiss_rich_editor(
     allow_confirm_toggle: bool,
     tx: &mut Tx,
 ) {
-    let Some((dirty, already_confirming, is_image_preview)) =
-        state.windows.get(window_key).map(|w| {
-            (
-                w.sub
-                    .rich_editor
-                    .active
-                    .as_ref()
-                    .is_some_and(RichBlockDraft::is_dirty),
-                w.sub.rich_editor.confirming_discard,
-                w.sub.rich_editor.image_preview.is_some(),
-            )
-        })
-    else {
+    let Some((dirty, already_confirming, is_preview)) = state.windows.get(window_key).map(|w| {
+        (
+            w.sub
+                .rich_editor
+                .active
+                .as_ref()
+                .is_some_and(RichBlockDraft::is_dirty),
+            w.sub.rich_editor.confirming_discard,
+            w.sub.rich_editor.image_preview.is_some()
+                || w.sub.rich_editor.mermaid_preview.is_some(),
+        )
+    }) else {
         return;
     };
-    if is_image_preview || !dirty || (allow_confirm_toggle && already_confirming) {
+    if is_preview || !dirty || (allow_confirm_toggle && already_confirming) {
         force_discard_rich_editor(state, window_key, tx);
         return;
     }

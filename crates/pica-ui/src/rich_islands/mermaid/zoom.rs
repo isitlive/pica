@@ -155,8 +155,16 @@ pub(super) fn attach_edit_press<S: 'static>(
     card: El,
     on_edit: Option<impl Fn(&mut S, &mut Tx) + 'static>,
 ) -> El {
+    attach_edit_press_styled(card, on_edit, Cursor::Pointer)
+}
+
+pub(super) fn attach_edit_press_styled<S: 'static>(
+    card: El,
+    on_edit: Option<impl Fn(&mut S, &mut Tx) + 'static>,
+    cursor: Cursor,
+) -> El {
     if let Some(cb) = on_edit {
-        card.cursor(Cursor::Pointer)
+        card.cursor(cursor)
             .on_press(move |s: &mut S, tx: &mut Tx| cb(s, tx))
     } else {
         card

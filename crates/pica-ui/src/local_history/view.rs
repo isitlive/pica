@@ -635,7 +635,7 @@ pub(crate) fn local_history_overlay_view(
         .child(body);
 
     let label = tr("history.title");
-    let card = crate::theme::frosted_surface(
+    let card = crate::theme::modal_card_surface(
         panel
             .key("local-history-dialog")
             .role("dialog")
@@ -648,10 +648,8 @@ pub(crate) fn local_history_overlay_view(
             })
             .h_full()
             .max_h(if large && rows.is_empty() { 156. } else { 760. })
-            .clip_rounded(10.0)
             .on_press(|_: &mut S| {}),
         theme,
-        10.0,
     )
     .transition(crate::ui_kit::overlay_transition(0.97));
     row()

@@ -44,9 +44,10 @@ pub(super) fn media_body<S: 'static>(
             .max_w(max_w)
             .grow(1.0)
             .min_h(220.0)
-            .radius(6.0)
+            .radius(8.0)
             .fill(theme.sunken)
-            .clip_rounded(6.0);
+            .border(1.0, theme.rule.alpha(if theme.dark { 0.65 } else { 0.85 }))
+            .clip_rounded(8.0);
         if let Some(player) = &state.player {
             frame = frame.child(
                 el().key(format!("{kp}resource-video-surface"))
@@ -80,7 +81,7 @@ pub(super) fn media_body<S: 'static>(
         .gap(16.0)
         .items_center()
         .justify_center()
-        .fill(theme.canvas)
+        .fill(theme.paper)
         .child(surface_section)
         .child(media_controls_bar(
             kp,
@@ -363,7 +364,7 @@ pub(super) fn failure_card<S: 'static>(
         .py(32.0)
         .items_center()
         .justify_center()
-        .fill(theme.canvas)
+        .fill(theme.paper)
         .child(notice)
 }
 

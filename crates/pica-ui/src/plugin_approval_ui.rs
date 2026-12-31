@@ -630,7 +630,7 @@ pub(crate) fn decision_card_modal<S: 'static>(
     .min_w(0.0)
     .max_h(440.0);
 
-    let dialog_card = crate::elevation::apply_elevation(
+    let dialog_card = crate::theme::modal_card_surface(
         col()
             .key(APPROVAL_CARD_KEY)
             .role("dialog")
@@ -641,18 +641,14 @@ pub(crate) fn decision_card_modal<S: 'static>(
             .px(18.0)
             .py(16.0)
             .gap(12.0)
-            .radius(10.0)
-            .clip_rounded(10.0)
-            .fill(theme.raised)
-            .border(1.0, theme.rule.alpha(if theme.dark { 0.65 } else { 0.85 }))
+            .transition(crate::ui_kit::overlay_transition(0.97))
             .on_press(|_s: &mut S, tx: &mut Tx| tx.live_only())
             .child(header)
             .child(el().w_full().h(1.0).fill(theme.rule.alpha(0.65)))
             .child(scroll_body)
             .child(el().w_full().h(1.0).fill(theme.rule.alpha(0.65)))
             .child(footer),
-        crate::elevation::ElevationLevel::Overlay,
-        theme.dark,
+        theme,
     );
 
     let dismiss_cb = on_deny;
@@ -666,6 +662,7 @@ pub(crate) fn decision_card_modal<S: 'static>(
         .px(20.0)
         .py(20.0)
         .fill(theme.kit().c.scrim)
+        .transition(crate::ui_kit::scrim_transition())
         .center()
         .modal(true, |_: &mut S| {})
         .on_press(move |s: &mut S, tx: &mut Tx| dismiss_cb(s, tx))

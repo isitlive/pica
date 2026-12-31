@@ -511,7 +511,7 @@ fn dismiss_move(s: &mut WorkbenchState, k: &str, tx: &mut rune::Tx) {
 }
 
 fn move_card(content: El, compact: bool, wk: &WinKey, theme: WorkbenchTheme) -> El {
-    let card = crate::elevation::apply_elevation(
+    let card = crate::theme::modal_card_surface(
         col()
             .key("move-to-workspace-modal")
             .role("dialog")
@@ -519,15 +519,10 @@ fn move_card(content: El, compact: bool, wk: &WinKey, theme: WorkbenchTheme) -> 
             .w_full()
             .max_w(480.0)
             .padding(if compact { 14.0 } else { 18.0 })
-            .radius(crate::workbench_chrome::FRAME_RADIUS)
-            .clip_rounded(crate::workbench_chrome::FRAME_RADIUS)
-            .fill(theme.paper)
-            .border(1.0, theme.rule.alpha(if theme.dark { 0.65 } else { 0.85 }))
             .transition(crate::ui_kit::overlay_transition(0.97))
             .on_press(|_s: &mut WorkbenchState, tx: &mut rune::Tx| tx.live_only())
             .child(content),
-        crate::elevation::ElevationLevel::Overlay,
-        theme.dark,
+        theme,
     );
     col()
         .key("move-to-workspace-backdrop")

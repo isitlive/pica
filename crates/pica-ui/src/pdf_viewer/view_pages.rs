@@ -9,7 +9,7 @@ use rune::{
 use rune_kit::{Button, ButtonVariant, ControlSize, ScrollBar as _, Spinner};
 
 use crate::i18n::{tr, tr_fmt};
-use crate::theme::{WorkbenchTheme, focus_color, frosted_surface};
+use crate::theme::{WorkbenchTheme, focus_color, modal_card_surface};
 
 use super::layout::{PdfZoomMode, content_width, page_scale, raster_scale};
 use super::state::{PdfAction, PdfTabState};
@@ -462,7 +462,7 @@ pub(super) fn goto_dialog_overlay<S: 'static>(
             ),
     );
 
-    let card = frosted_surface(card_content, theme, 10.0).hit();
+    let card = modal_card_surface(card_content, theme).hit();
 
     col()
         .key(tab.el_key("pdf-goto-overlay"))
@@ -472,7 +472,8 @@ pub(super) fn goto_dialog_overlay<S: 'static>(
         .child(
             el().key(tab.el_key("pdf-goto-scrim"))
                 .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-                .fill(Color::BLACK.alpha(if theme.dark { 0.36 } else { 0.16 }))
+                .fill(kit.c.scrim)
+                .transition(crate::ui_kit::scrim_transition())
                 .on_background_press(move |state: &mut S, tx: &mut Tx| {
                     scrim_mut(state).close_goto(Some(tx));
                 }),

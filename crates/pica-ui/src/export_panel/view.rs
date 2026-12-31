@@ -10,7 +10,7 @@ use rune_kit::{Button, ButtonVariant, ControlSize, IconButton, IconButtonVariant
 
 use crate::i18n;
 use crate::text_bounds::BoundedElExt;
-use crate::theme::{WorkbenchTheme, frosted_surface};
+use crate::theme::{WorkbenchTheme, modal_card_surface};
 
 use super::messages::{check_message, needs_repair_hint, unavailable_message};
 use super::state::{ExportPanel, ExportTarget};
@@ -369,7 +369,7 @@ pub(crate) fn view<S: 'static>(
         .shrink()
         .min_h(0.0);
 
-    let card = frosted_surface(
+    let card = modal_card_surface(
         col()
             .key(EXPORT_PANEL_KEY)
             .role("dialog")
@@ -408,15 +408,9 @@ pub(crate) fn view<S: 'static>(
             .child(el().w_full().h(1.0).fill(theme.rule.alpha(0.5)))
             .child(scrolled_body)
             .child(el().w_full().h(1.0).fill(theme.rule.alpha(0.5)))
-            .child(footer.shrink_by(0.))
-            .clip_rounded(10.0),
+            .child(footer.shrink_by(0.)),
         theme,
-        10.0,
     )
-    .w_full()
-    .max_w(PANEL_WIDTH)
-    .min_h(0.0)
-    .shrink()
     .transition(panel_transition);
 
     Some(

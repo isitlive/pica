@@ -5,13 +5,16 @@
 //! commits (`Apply` / `⌘↵`) with low-frequency debounced previews.
 
 use rune::{Cursor, El, Key, KeyEvent, Phase, ScrollSpec, col, el, icon, row, text};
-use rune_kit::{Button, ButtonVariant, CodeEditor, ControlSize, ScrollBar as _, glyphs};
+use rune_kit::{
+    Button, ButtonVariant, CodeEditor, ControlSize, IconButton, IconButtonVariant, ScrollBar as _,
+    glyphs,
+};
 
 use crate::i18n::tr;
 use crate::rich_islands::math::block_math_preview_immediate;
 use crate::state::{WinKey, WindowView, WorkbenchState};
 use crate::theme::WorkbenchTheme;
-use crate::view::blocks::object_toolbar::{ICON_EDIT_PEN, ICON_EXPORT_FILE, rich_icon_button};
+use crate::view::blocks::object_toolbar::{ICON_EDIT_PEN, ICON_EXPORT_FILE};
 
 use super::{
     DEFAULT_MATH_SPLIT_RATIO, DEFAULT_MERMAID_SPLIT_RATIO, MAX_SPLIT_RATIO, MIN_SPLIT_RATIO,
@@ -35,6 +38,15 @@ pub(crate) fn mount_rich_block_editor_overlay(
     let Some(draft) = window_view.window.sub.rich_editor.active.as_ref() else {
         if let Some(preview) = window_view.window.sub.rich_editor.image_preview.as_ref() {
             super::image_preview::mount_image_preview_overlay(
+                window_view,
+                preview,
+                wk,
+                theme,
+                overlays,
+            );
+        } else if let Some(preview) = window_view.window.sub.rich_editor.mermaid_preview.as_ref() {
+            super::mermaid_preview::mount_mermaid_preview_overlay(
+                state,
                 window_view,
                 preview,
                 wk,
@@ -77,6 +89,7 @@ pub(crate) fn mount_rich_block_editor_overlay(
     let dialog = crate::elevation::apply_elevation(
         col()
             .key("rich-editor-dialog")
+            .data(crate::theme::OpaqueFloatingSurface)
             .role("dialog")
             .label(draft.title())
             .w(sheet_w)
@@ -244,22 +257,28 @@ fn build_header(
         .items_center()
         .gap(6.0)
         .shrink_by(0.0)
-        .child(rich_icon_button(
-            "rich-editor-copy".to_owned(),
-            &glyphs::COPY,
-            copy_tip,
-            false,
-            theme,
-            wk_copy.on_tx(copy_rich_editor_draft),
-        ))
-        .child(rich_icon_button(
-            "rich-editor-export".to_owned(),
-            &ICON_EXPORT_FILE,
-            export_tip,
-            false,
-            theme,
-            wk_export.on_tx(move |s, k, tx| export_rich_editor_draft(s, k, theme, tx)),
-        ))
+        .child(
+            IconButton::new(&glyphs::COPY)
+                .variant(IconButtonVariant::GhostMuted)
+                .control_size(ControlSize::Small)
+                .label(copy_tip.clone())
+                .on_press(wk_copy.on_tx(copy_rich_editor_draft))
+                .build(&kit)
+                .key("rich-editor-copy")
+                .help(copy_tip),
+        )
+        .child(
+            IconButton::new(&ICON_EXPORT_FILE)
+                .variant(IconButtonVariant::GhostMuted)
+                .control_size(ControlSize::Small)
+                .label(export_tip.clone())
+                .on_press(
+                    wk_export.on_tx(move |s, k, tx| export_rich_editor_draft(s, k, theme, tx)),
+                )
+                .build(&kit)
+                .key("rich-editor-export")
+                .help(export_tip),
+        )
         .child(
             Button::new("PNG")
                 .variant(ButtonVariant::GhostMuted)
@@ -380,7 +399,13 @@ fn build_body(
                 .scroll(ScrollSpec {
                     stick_bottom: false,
                 })
-                .child(preview_inner)
+                .child(
+                    col()
+                        .w_full()
+                        .min_h((preview_h - 34.0).max(48.0))
+                        .center()
+                        .child(preview_inner),
+                )
                 .scroll_bar(&kit);
             let preview_pane = el()
                 .key("rich-editor-preview-card")

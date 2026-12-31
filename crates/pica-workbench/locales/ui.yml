@@ -409,6 +409,12 @@ editor:
   image_preview_fit:
     en: "Fit image to card"
     zh-CN: "适应卡片大小"
+  mermaid_preview_hint:
+    en: "Click to preview & zoom"
+    zh-CN: "点击预览与缩放"
+  mermaid_preview_title:
+    en: "Mermaid Diagram"
+    zh-CN: "Mermaid 图"
   export_png_saved:
     en: "Exported: %{path}"
     zh-CN: "已导出：%{path}"

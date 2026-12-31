@@ -1090,3 +1090,217 @@ fn clicking_images_opens_card_preview_with_zoom_browse_copy_and_reading_mode() {
     settle_rich(&mut rt);
     assert!(!rt.has_key("image-preview-dialog"));
 }
+
+#[test]
+fn image_preview_double_click_toggles_zoom_in_and_fit() {
+    let md = "# Double Click Zoom\n\n![高清样图](wide.png)\n";
+    let png_rgba = [0x63_u8, 0x66, 0xf1, 0xff].repeat(320 * 200);
+    let sample_png = rune::ClipboardImage::from_rgba(320, 200, &png_rgba)
+        .expect("320x200 PNG")
+        .png()
+        .to_vec();
+    let mut rt = TestWorkbench::new()
+        .with_file("wide.png", &sample_png)
+        .with_file("zoom.md", md)
+        .enable_all_plugins()
+        .open_markdown("zoom.md")
+        .live()
+        .boot((1280.0, 820.0), true);
+    assert!(
+        rt.settle_until(3_000, 8, |rt| {
+            rt.elements()
+                .iter()
+                .any(|e| !e.exiting && e.key.as_deref().is_some_and(|k| k.ends_with("-image")))
+        }),
+        "image must finish decoding"
+    );
+
+    let img_key = rt
+        .elements()
+        .into_iter()
+        .filter(|e| !e.exiting)
+        .filter_map(|e| e.key)
+        .find(|k| k.ends_with("-image"))
+        .expect("image mounted");
+    rt.click_frame(&img_key);
+    settle_rich(&mut rt);
+    assert!(rt.has_key("image-preview-dialog"));
+
+    let initial_scale = rt
+        .main_win()
+        .sub
+        .rich_editor
+        .image_preview
+        .as_ref()
+        .expect("preview open")
+        .zoom
+        .scale();
+    assert!(
+        rt.main_win()
+            .sub
+            .rich_editor
+            .image_preview
+            .as_ref()
+            .unwrap()
+            .zoom
+            .fitted(),
+        "preview must open in fitted view"
+    );
+
+    let canvas = rt.element("image-preview-canvas").rect;
+    let cx = canvas[0] + canvas[2] * 0.5;
+    let cy = canvas[1] + canvas[3] * 0.5;
+
+    // First double-click zooms in (2x since 320x200 fits at 100%).
+    rt.pointer_move(cx, cy);
+    rt.pointer_down(cx, cy);
+    rt.pointer_up(cx, cy);
+    rt.frame(0.05);
+    rt.pointer_down(cx, cy);
+    rt.pointer_up(cx, cy);
+    settle_rich(&mut rt);
+
+    let zoomed_scale = rt
+        .main_win()
+        .sub
+        .rich_editor
+        .image_preview
+        .as_ref()
+        .unwrap()
+        .zoom
+        .scale();
+    assert!(
+        !rt.main_win()
+            .sub
+            .rich_editor
+            .image_preview
+            .as_ref()
+            .unwrap()
+            .zoom
+            .fitted()
+            && zoomed_scale > initial_scale * 1.5,
+        "double-clicking fitted image must zoom in: initial={initial_scale:.2}, after={zoomed_scale:.2}"
+    );
+
+    // Wait past double-click window, then double-click again to return cleanly to fit.
+    rt.frame(0.6);
+    rt.pointer_down(cx, cy);
+    rt.pointer_up(cx, cy);
+    rt.frame(0.05);
+    rt.pointer_down(cx, cy);
+    rt.pointer_up(cx, cy);
+    settle_rich(&mut rt);
+
+    assert!(
+        rt.main_win()
+            .sub
+            .rich_editor
+            .image_preview
+            .as_ref()
+            .unwrap()
+            .zoom
+            .fitted(),
+        "second double-click must restore fitted view"
+    );
+}
+
+#[test]
+fn reading_mode_mermaid_click_opens_card_preview_with_zoom_and_copy() {
+    let mut rt = boot_four_blocks((1240.0, 860.0), true);
+    let clip = rune::clipboard::memory();
+    rt.use_clipboard(&clip);
+
+    rt.set_projection(ProjectionPolicy::Reading);
+    settle_rich(&mut rt);
+    assert!(
+        rt.settle_until(3_000, 8, |rt| {
+            rt.elements()
+                .iter()
+                .any(|e| !e.exiting && e.key.as_deref().is_some_and(|k| k.ends_with("-capture")))
+        }),
+        "mermaid diagram must render in Reading mode"
+    );
+
+    // Single-clicking the rendered Mermaid diagram in Reading mode opens card preview.
+    let capture_key = rt
+        .elements()
+        .into_iter()
+        .filter(|e| !e.exiting)
+        .filter_map(|e| e.key)
+        .find(|k| k.contains("mermaid-") && k.ends_with("-capture"))
+        .expect("mermaid capture mounted in Reading mode");
+    rt.click_frame(&capture_key);
+    settle_rich(&mut rt);
+
+    assert!(
+        rt.has_key("mermaid-preview-dialog"),
+        "clicking Mermaid diagram in Reading mode must open card-style preview"
+    );
+    assert!(rt.has_key("mermaid-preview-canvas"));
+    assert_eq!(
+        resolve_active_modal(&rt.state, rt.main_win(), MAIN_WINDOW_KEY),
+        Some(ActiveModalLayer::RichBlockEditor)
+    );
+    audit_runtime(&rt).assert_clean("mermaid-reading-preview-open");
+
+    // Zoom-in button enlarges and double-click restores fit.
+    let initial_scale = rt
+        .main_win()
+        .sub
+        .rich_editor
+        .mermaid_preview
+        .as_ref()
+        .expect("mermaid preview open")
+        .zoom
+        .scale();
+    rt.click_frame("mermaid-preview-zoom-in");
+    settle_rich(&mut rt);
+    let zoomed_scale = rt
+        .main_win()
+        .sub
+        .rich_editor
+        .mermaid_preview
+        .as_ref()
+        .unwrap()
+        .zoom
+        .scale();
+    assert!(
+        zoomed_scale > initial_scale * 1.2,
+        "zoom-in must enlarge Mermaid preview: initial={initial_scale:.2}, zoomed={zoomed_scale:.2}"
+    );
+
+    let canvas = rt.element("mermaid-preview-canvas").rect;
+    let cx = canvas[0] + canvas[2] * 0.5;
+    let cy = canvas[1] + canvas[3] * 0.5;
+    rt.frame(0.6);
+    rt.pointer_move(cx, cy);
+    rt.pointer_down(cx, cy);
+    rt.pointer_up(cx, cy);
+    rt.frame(0.05);
+    rt.pointer_down(cx, cy);
+    rt.pointer_up(cx, cy);
+    settle_rich(&mut rt);
+    assert!(
+        rt.main_win()
+            .sub
+            .rich_editor
+            .mermaid_preview
+            .as_ref()
+            .unwrap()
+            .zoom
+            .fitted(),
+        "double-clicking zoomed Mermaid preview must restore fit"
+    );
+
+    // Copy Source copies clean Mermaid source and Escape closes the preview cleanly.
+    rt.click_frame("mermaid-preview-copy");
+    settle_rich(&mut rt);
+    assert_eq!(
+        clip.text().as_deref().map(String::as_str),
+        Some("flowchart LR\n    A[Start] --> B[End]")
+    );
+
+    rt.press_key(Key::Escape);
+    settle_rich(&mut rt);
+    assert!(!rt.has_key("mermaid-preview-dialog"));
+}

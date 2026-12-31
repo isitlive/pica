@@ -16,13 +16,13 @@ use pica_buffer::BufferOffset;
 use pica_media::{Container, MAX_RASTER_DIMENSION, MediaKind, probe_reader};
 use pica_workspace::DocumentId;
 use rune::{
-    El, Image, ImageCache, ImageLimits, Key, KeyEvent, Latest, Pixels, Tx, Waker, col, el, icon,
-    row, text,
+    Cursor, El, Image, ImageCache, ImageLimits, Key, KeyEvent, Latest, Phase, Pixels, Tx, Waker,
+    col, el, icon, row, text,
 };
-use rune_kit::zoom_pan::ZOOM_STEP;
+use rune_kit::zoom_pan::{CanvasBounds, ZOOM_STEP, ZoomPanEvent, ZoomPanGeom};
 use rune_kit::{
-    Button, ButtonVariant, Canvas, ControlSize, IconButton, IconButtonVariant, Spinner, WheelMode,
-    ZoomPan, glyphs,
+    Button, ButtonVariant, ControlSize, IconButton, IconButtonVariant, Spinner, WheelMode, ZoomPan,
+    glyphs,
 };
 
 use crate::i18n::tr;
@@ -30,7 +30,7 @@ use crate::rich_islands::svg_raster::{MAX_RASTER_SIDE as SVG_MAX_RASTER_SIDE, ra
 use crate::rich_islands::{MediaSlot, detect_for_projection, local_destination};
 use crate::state::{WinKey, WindowState, WindowView, WorkbenchState};
 use crate::theme::{TNUM, WorkbenchTheme};
-use crate::view::blocks::object_toolbar::{ICON_COPY_IMAGE, ICON_EXPORT_FILE, rich_icon_button};
+use crate::view::blocks::object_toolbar::{ICON_COPY_IMAGE, ICON_EXPORT_FILE};
 
 use super::actions::copy_image_to_clipboard;
 
@@ -169,6 +169,23 @@ impl ImagePreviewState {
     pub(crate) fn actual_size(&mut self, tx: &mut Tx) {
         let cur = self.zoom.scale().max(0.01);
         self.zoom.zoom_by(cur.recip(), tx);
+        self.request_resolution();
+    }
+
+    /// Toggles between fitted view and detailed zoom around `at` on double-click:
+    /// fitted -> `100%` (or `2×` current scale if already `>= 95%`), zoomed -> fit.
+    pub(crate) fn toggle_double_click_zoom(&mut self, at: [f32; 2], tx: &mut Tx) {
+        if self.zoom.fitted() {
+            let cur = self.zoom.scale().max(0.01);
+            let target = if cur < 0.95 {
+                1.0
+            } else {
+                (cur * 2.0).min(PREVIEW_MAX_ZOOM)
+            };
+            self.zoom.zoom_at(target, at, tx);
+        } else {
+            self.zoom.fit(tx);
+        }
         self.request_resolution();
     }
 
@@ -620,6 +637,7 @@ pub(crate) fn open_image_preview_in_window(
         crate::ui_layers::ActiveModalLayer::RichBlockEditor,
     ));
     window.sub.rich_editor.active = None;
+    window.sub.rich_editor.mermaid_preview = None;
     window.sub.rich_editor.confirming_discard = false;
 
     let vp_w = window.sub.viewport_width.max(640.0);
@@ -756,38 +774,124 @@ pub(crate) fn mount_image_preview_overlay(
     let doc_id = preview.doc_id;
     let is_svg = preview.is_svg;
 
-    // Build the Canvas FIRST so `preview.zoom.measure(...)` updates the resolved
+    // Measure ZoomPan FIRST so `preview.zoom.measure(...)` updates the resolved
     // fit scale before the header renders the live zoom percentage readout.
     let stage_inner = if let Some((pixels_ref, natural)) = preview.display_pixels() {
-        let fit_w = (canvas_w - 48.0).max(1.0) / natural[0].max(1.0);
-        let fit_h = (canvas_h - 48.0).max(1.0) / natural[1].max(1.0);
+        let cw = natural[0].max(1.0);
+        let ch = natural[1].max(1.0);
+        let fit_w = (canvas_w - 48.0).max(1.0) / cw;
+        let fit_h = (canvas_h - 48.0).max(1.0) / ch;
         let fit_scale = fit_w.min(fit_h).min(1.0);
         let min_scale = 0.1_f32.min(fit_scale * 0.5).max(0.02);
 
-        let zoom_lens = wk.lens(|w| {
-            &mut w
-                .sub
-                .rich_editor
-                .image_preview
-                .as_mut()
-                .unwrap_or_else(|| unreachable!("image preview open"))
-                .zoom
+        let (scale, [ox, oy]) = preview.zoom.measure(ZoomPanGeom {
+            content: [cw, ch],
+            viewport: [canvas_w, canvas_h],
+            padding: 24.0,
+            min_scale,
+            max_scale: PREVIEW_MAX_ZOOM.max(min_scale),
+            grows: is_svg,
+            bounds: CanvasBounds::Bounded,
         });
+        let cursor = match (preview.zoom.panning(), preview.zoom.overflows()) {
+            (true, _) => Cursor::Grabbing,
+            (false, true) => Cursor::Grab,
+            _ => Cursor::ZoomIn,
+        };
         let pixels_el = el()
             .key("image-preview-pixels")
             .role("img")
             .label(title.clone())
             .border(1.0, theme.rule.alpha(if theme.dark { 0.45 } else { 0.55 }))
-            .pixels(pixels_ref);
-        Canvas::new(zoom_lens, natural, pixels_el)
-            .key(IMAGE_PREVIEW_CANVAS_KEY)
+            .pixels(pixels_ref)
+            .absolute(ox, oy)
+            .size(cw, ch)
+            .origin(0.0, 0.0)
+            .scale(scale)
+            .live_offset(preview.zoom.pan_live_binding());
+
+        let wk_drag = wk.clone();
+        let wk_wheel = wk.clone();
+        let wk_mag = wk.clone();
+        let wk_canvas_key = wk.clone();
+        el().key(IMAGE_PREVIEW_CANVAS_KEY)
+            .role("group")
             .label(title.clone())
-            .padding(24.0)
-            .grows(is_svg)
-            .min_scale(min_scale)
-            .max_scale(PREVIEW_MAX_ZOOM)
-            .wheel_mode(WheelMode::Zoom)
-            .build(&preview.zoom, [canvas_w, canvas_h])
+            .w_full()
+            .grow(1.0)
+            .min_h(0.0)
+            .clip_soft(0.0)
+            .focusable(true)
+            .cursor(cursor)
+            .on_drag(move |s: &mut WorkbenchState, drag, tx| {
+                let Some(p) = s
+                    .windows
+                    .get_mut(wk_drag.as_str())
+                    .and_then(|w| w.sub.rich_editor.image_preview.as_mut())
+                else {
+                    return;
+                };
+                match drag.phase {
+                    Phase::Down => {
+                        tx.focus(IMAGE_PREVIEW_CANVAS_KEY, false);
+                        p.zoom.handle_drag(drag, tx);
+                    }
+                    Phase::Move => p.zoom.handle_drag(drag, tx),
+                    Phase::Up if drag.cancelled() => p.zoom.handle_drag(drag, tx),
+                    Phase::Up => {
+                        let was_panning = p.zoom.panning();
+                        if !was_panning && drag.clicks == 2 {
+                            p.zoom.step_event(ZoomPanEvent::Up { clicks: 1 }, tx);
+                            p.toggle_double_click_zoom([drag.x, drag.y], tx);
+                        } else {
+                            p.zoom.handle_drag(drag, tx);
+                        }
+                    }
+                }
+            })
+            .on_wheel(move |s: &mut WorkbenchState, ev, tx| {
+                let Some(p) = s
+                    .windows
+                    .get_mut(wk_wheel.as_str())
+                    .and_then(|w| w.sub.rich_editor.image_preview.as_mut())
+                else {
+                    return false;
+                };
+                let handled = p.zoom.handle_wheel_with_mode(ev, WheelMode::Zoom, tx);
+                if handled {
+                    p.request_resolution();
+                }
+                handled
+            })
+            .on_magnify(move |s: &mut WorkbenchState, ev, tx| {
+                let Some(p) = s
+                    .windows
+                    .get_mut(wk_mag.as_str())
+                    .and_then(|w| w.sub.rich_editor.image_preview.as_mut())
+                else {
+                    return false;
+                };
+                let handled = p.zoom.handle_magnify_with_mode(ev, WheelMode::Zoom, tx);
+                if handled {
+                    p.request_resolution();
+                }
+                handled
+            })
+            .on_key(move |s: &mut WorkbenchState, ev, tx| {
+                let Some(p) = s
+                    .windows
+                    .get_mut(wk_canvas_key.as_str())
+                    .and_then(|w| w.sub.rich_editor.image_preview.as_mut())
+                else {
+                    return false;
+                };
+                let handled = p.zoom.handle_key(ev, tx);
+                if handled {
+                    p.request_resolution();
+                }
+                handled
+            })
+            .child(pixels_el)
     } else if let Some(err) = &preview.error {
         col()
             .key("image-preview-error")
@@ -854,6 +958,7 @@ pub(crate) fn mount_image_preview_overlay(
     let dialog = crate::elevation::apply_elevation(
         col()
             .key(IMAGE_PREVIEW_DIALOG_KEY)
+            .data(crate::theme::OpaqueFloatingSurface)
             .role("dialog")
             .label(title)
             .w(card_w)
@@ -1063,16 +1168,18 @@ fn build_preview_header(
 
     let wk_copy = wk.clone();
     let dest_copy = destination.to_owned();
-    right = right.child(rich_icon_button(
-        "image-preview-copy".to_owned(),
-        &ICON_COPY_IMAGE,
-        tr("editor.copy_image"),
-        false,
-        theme,
-        wk_copy.on_tx(move |s, k, tx| {
-            let _ = copy_image_to_clipboard(s, k, doc_id, &dest_copy, tx);
-        }),
-    ));
+    right = right.child(
+        IconButton::new(&ICON_COPY_IMAGE)
+            .variant(IconButtonVariant::GhostMuted)
+            .control_size(ControlSize::Small)
+            .label(tr("editor.copy_image"))
+            .on_press(wk_copy.on_tx(move |s, k, tx| {
+                let _ = copy_image_to_clipboard(s, k, doc_id, &dest_copy, tx);
+            }))
+            .build(&kit)
+            .key("image-preview-copy")
+            .help(tr("editor.copy_image")),
+    );
 
     if let Some(abs) = abs_path {
         let wk_export = wk.clone();
@@ -1081,22 +1188,24 @@ fn build_preview_header(
             .and_then(|n| n.to_str())
             .unwrap_or("image.png")
             .to_owned();
-        right = right.child(rich_icon_button(
-            "image-preview-export".to_owned(),
-            &ICON_EXPORT_FILE,
-            tr("editor.export_image"),
-            false,
-            theme,
-            wk_export.on_tx(move |s, k, tx| {
-                crate::native_export::export_local_file_copy(
-                    s,
-                    abs.clone(),
-                    name.clone(),
-                    k.to_owned(),
-                    tx,
-                );
-            }),
-        ));
+        right = right.child(
+            IconButton::new(&ICON_EXPORT_FILE)
+                .variant(IconButtonVariant::GhostMuted)
+                .control_size(ControlSize::Small)
+                .label(tr("editor.export_image"))
+                .on_press(wk_export.on_tx(move |s, k, tx| {
+                    crate::native_export::export_local_file_copy(
+                        s,
+                        abs.clone(),
+                        name.clone(),
+                        k.to_owned(),
+                        tx,
+                    );
+                }))
+                .build(&kit)
+                .key("image-preview-export")
+                .help(tr("editor.export_image")),
+        );
     }
 
     let wk_close = wk.clone();

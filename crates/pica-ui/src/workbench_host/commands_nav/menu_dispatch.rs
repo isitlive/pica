@@ -38,30 +38,30 @@ pub(crate) fn dispatch_menu_command(
                 crate::rich_editor::apply_and_save_rich_editor(state, window_key, tx);
             }
             MenuCommand::ZoomIn => {
-                if let Some(p) = state
-                    .windows
-                    .get_mut(window_key)
-                    .and_then(|w| w.sub.rich_editor.image_preview.as_mut())
-                {
-                    p.zoom_in(tx);
+                if let Some(w) = state.windows.get_mut(window_key) {
+                    if let Some(p) = w.sub.rich_editor.image_preview.as_mut() {
+                        p.zoom_in(tx);
+                    } else if let Some(p) = w.sub.rich_editor.mermaid_preview.as_mut() {
+                        p.zoom_in(tx);
+                    }
                 }
             }
             MenuCommand::ZoomOut => {
-                if let Some(p) = state
-                    .windows
-                    .get_mut(window_key)
-                    .and_then(|w| w.sub.rich_editor.image_preview.as_mut())
-                {
-                    p.zoom_out(tx);
+                if let Some(w) = state.windows.get_mut(window_key) {
+                    if let Some(p) = w.sub.rich_editor.image_preview.as_mut() {
+                        p.zoom_out(tx);
+                    } else if let Some(p) = w.sub.rich_editor.mermaid_preview.as_mut() {
+                        p.zoom_out(tx);
+                    }
                 }
             }
             MenuCommand::ZoomReset => {
-                if let Some(p) = state
-                    .windows
-                    .get_mut(window_key)
-                    .and_then(|w| w.sub.rich_editor.image_preview.as_mut())
-                {
-                    p.fit(tx);
+                if let Some(w) = state.windows.get_mut(window_key) {
+                    if let Some(p) = w.sub.rich_editor.image_preview.as_mut() {
+                        p.fit(tx);
+                    } else if let Some(p) = w.sub.rich_editor.mermaid_preview.as_mut() {
+                        p.fit(tx);
+                    }
                 }
             }
             MenuCommand::Copy => {
@@ -74,6 +74,12 @@ pub(crate) fn dispatch_menu_command(
                     let _ = crate::rich_editor::copy_image_to_clipboard(
                         state, window_key, doc_id, &dest, tx,
                     );
+                } else if state
+                    .windows
+                    .get(window_key)
+                    .is_some_and(|w| w.sub.rich_editor.mermaid_preview.is_some())
+                {
+                    crate::rich_editor::copy_mermaid_preview_source(state, window_key, tx);
                 }
             }
             MenuCommand::Command(Cmd::Quit) => {

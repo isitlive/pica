@@ -13,6 +13,7 @@ pub(crate) mod actions;
 pub(crate) mod guard;
 pub(crate) mod image_preview;
 mod markdown;
+pub(crate) mod mermaid_preview;
 pub(crate) mod view;
 
 use std::ops::Range;
@@ -36,6 +37,9 @@ pub(crate) use self::image_preview::{
 use self::markdown::{build_draft_at, find_atomic_node_at, format_prefixed_fenced, min_fence_len};
 pub(crate) use self::markdown::{
     effective_image_size, has_closing_code_fence, has_closing_math_fence, rewrite_html_img,
+};
+pub(crate) use self::mermaid_preview::{
+    MermaidPreviewState, copy_mermaid_preview_source, open_mermaid_preview_at,
 };
 
 /// Idle delay (seconds) before re-rendering the Math / Mermaid preview inside
@@ -165,6 +169,7 @@ pub(crate) const MAX_SPLIT_RATIO: f32 = 0.78;
 pub(crate) struct RichBlockEditorState {
     pub(crate) active: Option<RichBlockDraft>,
     pub(crate) image_preview: Option<ImagePreviewState>,
+    pub(crate) mermaid_preview: Option<MermaidPreviewState>,
     pub(crate) mermaid_zoom: rune_kit::ZoomPan,
     pub(crate) mermaid_split_ratio: f32,
     pub(crate) math_split_ratio: f32,
@@ -177,6 +182,7 @@ impl Default for RichBlockEditorState {
         Self {
             active: None,
             image_preview: None,
+            mermaid_preview: None,
             mermaid_zoom: rune_kit::ZoomPan::new(),
             mermaid_split_ratio: DEFAULT_MERMAID_SPLIT_RATIO,
             math_split_ratio: DEFAULT_MATH_SPLIT_RATIO,
@@ -188,7 +194,7 @@ impl Default for RichBlockEditorState {
 impl RichBlockEditorState {
     #[must_use]
     pub(crate) fn is_open(&self) -> bool {
-        self.active.is_some() || self.image_preview.is_some()
+        self.active.is_some() || self.image_preview.is_some() || self.mermaid_preview.is_some()
     }
 
     #[must_use]
@@ -202,6 +208,7 @@ impl RichBlockEditorState {
     pub(crate) fn cancel(&mut self) {
         self.active = None;
         self.image_preview = None;
+        self.mermaid_preview = None;
         self.confirming_discard = false;
     }
 
@@ -363,6 +370,7 @@ pub(crate) fn open_rich_editor_in_window(
     ));
     window.cancel_composition_in(workspace);
     window.sub.rich_editor.image_preview = None;
+    window.sub.rich_editor.mermaid_preview = None;
     window.sub.rich_editor.mermaid_zoom = rune_kit::ZoomPan::new();
     window.sub.rich_editor.confirming_discard = false;
     window.sub.rich_editor.active = Some(draft);
