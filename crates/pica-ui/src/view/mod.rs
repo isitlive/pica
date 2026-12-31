@@ -39,7 +39,7 @@ use crate::rich_islands::media::{
 };
 use crate::rich_islands::mermaid::is_mermaid_language;
 use crate::rich_islands::table::{
-    ActiveCellDisplay, TableCallbacks, TableModel, TablePresentationContext, apply_table_op_at,
+    ActiveCellDisplay, TableCallbacks, TableModel, apply_table_op_at, clean_table_delete_range,
     enter_table_cell, mount_active_table_menu_overlay, table_island_view_with_edit,
 };
 use crate::state::{
@@ -519,7 +519,6 @@ pub(crate) fn view(state: &WorkbenchState, cx: &mut Cx<WorkbenchState>) -> El {
                     w.clear_pointer_gesture();
                     w.sub.dragging_tab = None;
                     w.image_resize_preview = None;
-                    w.sub.table_resize_preview = None;
                     w.sub.close_transient_popovers();
                 }
             });

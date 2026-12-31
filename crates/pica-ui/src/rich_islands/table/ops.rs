@@ -2,11 +2,10 @@
 
 use std::ops::Range;
 
-use pica_buffer::{BufferOffset, SelectionSet, TextSource, UndoPolicy};
+use pica_buffer::{BufferOffset, Rope, SelectionSet, TextSource, UndoPolicy};
 use pica_editor::{
-    ColumnAlignment, DocumentChange, DocumentSession, PaneId, PaneState, ProjectionPolicy,
-    SessionError, TableError, TableMove, TableNavPolicy, TableNavigation, TableOp, TableView,
-    table_rewrite,
+    DocumentChange, DocumentSession, PaneId, PaneState, ProjectionPolicy, SessionError, TableError,
+    TableMove, TableNavPolicy, TableNavigation, TableOp, TableView, table_rewrite,
 };
 
 use crate::i18n::tr;
@@ -164,10 +163,10 @@ impl TableMenuState {
     }
 }
 
-/// One action entry in the 10-item table operations menu.
+/// One action entry in the 6-item structural table operations menu.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct TableActionItem {
-    /// Optional section header preceding this item (`Rows`, `Columns`, `Column Alignment`).
+    /// Optional section header preceding this item (`Rows`, `Columns`).
     pub section: Option<String>,
     /// Localized label (including disabled explanation when guarded).
     pub label: String,
@@ -175,34 +174,19 @@ pub(crate) struct TableActionItem {
     pub op: TableOp,
     /// Whether the operation is valid for the reference cell.
     pub enabled: bool,
-    /// Whether this alignment item matches the current column alignment.
-    pub checked: bool,
     /// Whether this item is destructive (`Delete Row` / `Delete Column`).
     pub danger: bool,
 }
 
-/// Builds all 10 [`TableOp`] menu entries for `(row, column)` with header and
-/// last-column disable guards.
+/// Builds all 6 structural [`TableOp`] menu entries for `(row, column)` with
+/// header and last-column disable guards.
 #[must_use]
 pub(crate) fn table_action_items(
     row: usize,
     column: usize,
     schema_columns: usize,
-    alignment: ColumnAlignment,
-) -> [TableActionItem; 10] {
+) -> [TableActionItem; 6] {
     let valid_col = column < schema_columns;
-    let align_item =
-        |target: ColumnAlignment, key: &str, section: Option<String>| TableActionItem {
-            section,
-            label: tr(key),
-            op: TableOp::SetAlignment {
-                column,
-                alignment: target,
-            },
-            enabled: valid_col,
-            checked: valid_col && alignment == target,
-            danger: false,
-        };
 
     [
         TableActionItem {
@@ -214,7 +198,6 @@ pub(crate) fn table_action_items(
             }),
             op: TableOp::InsertRow { at: row },
             enabled: row != 0,
-            checked: false,
             danger: false,
         },
         TableActionItem {
@@ -222,7 +205,6 @@ pub(crate) fn table_action_items(
             label: tr("table.insert_row"),
             op: TableOp::InsertRow { at: row + 1 },
             enabled: true,
-            checked: false,
             danger: false,
         },
         TableActionItem {
@@ -234,7 +216,6 @@ pub(crate) fn table_action_items(
             }),
             op: TableOp::DeleteRow { row },
             enabled: row != 0,
-            checked: false,
             danger: true,
         },
         TableActionItem {
@@ -242,7 +223,6 @@ pub(crate) fn table_action_items(
             label: tr("table.insert_column_left"),
             op: TableOp::InsertColumn { at: column },
             enabled: valid_col,
-            checked: false,
             danger: false,
         },
         TableActionItem {
@@ -250,7 +230,6 @@ pub(crate) fn table_action_items(
             label: tr("table.insert_column"),
             op: TableOp::InsertColumn { at: column + 1 },
             enabled: valid_col,
-            checked: false,
             danger: false,
         },
         TableActionItem {
@@ -262,18 +241,80 @@ pub(crate) fn table_action_items(
             }),
             op: TableOp::DeleteColumn { column },
             enabled: valid_col && schema_columns > 1,
-            checked: false,
             danger: true,
         },
-        align_item(
-            ColumnAlignment::None,
-            "table.align_default",
-            Some(tr("table.alignment")),
-        ),
-        align_item(ColumnAlignment::Left, "table.align_left", None),
-        align_item(ColumnAlignment::Center, "table.align_center", None),
-        align_item(ColumnAlignment::Right, "table.align_right", None),
     ]
+}
+
+/// Expands a table block byte range to consume paired separator blank lines
+/// cleanly so deleting a table never leaves triple newlines or dangling empty
+/// lines at the start/end of the document.
+#[must_use]
+pub(crate) fn clean_table_delete_range(
+    rope: &Rope,
+    range: Range<BufferOffset>,
+) -> Range<BufferOffset> {
+    let len = rope.len();
+    let mut start = range.start.get().min(len);
+    let mut end = range.end.get().min(len).max(start);
+
+    // Ensure the table's own trailing line break is consumed if not already included.
+    if end < len
+        && (end == start
+            || !rope
+                .slice(BufferOffset::new(start)..BufferOffset::new(end))
+                .ends_with('\n'))
+    {
+        if rope
+            .slice(BufferOffset::new(end)..BufferOffset::new((end + 2).min(len)))
+            .starts_with("\r\n")
+        {
+            end += 2;
+        } else if rope
+            .slice(BufferOffset::new(end)..BufferOffset::new((end + 1).min(len)))
+            .starts_with('\n')
+        {
+            end += 1;
+        }
+    }
+
+    let trailing_blank_len = |pos: usize| -> usize {
+        if pos >= len {
+            return 0;
+        }
+        let rem = rope.slice(BufferOffset::new(pos)..BufferOffset::new((pos + 2).min(len)));
+        if rem.starts_with("\r\n") {
+            2
+        } else if rem.starts_with('\n') {
+            1
+        } else {
+            0
+        }
+    };
+    let leading_blank_len = |pos: usize| -> usize {
+        if pos == 0 {
+            return 0;
+        }
+        let look_start = pos.saturating_sub(4);
+        let pre = rope.slice(BufferOffset::new(look_start)..BufferOffset::new(pos));
+        if pre.ends_with("\r\n\r\n") {
+            2
+        } else if pre.ends_with("\n\n") {
+            1
+        } else {
+            0
+        }
+    };
+
+    let after_blank = trailing_blank_len(end);
+    let before_blank = leading_blank_len(start);
+    if (start == 0 || before_blank > 0) && after_blank > 0 {
+        end += after_blank;
+    } else if end == len && before_blank > 0 {
+        start -= before_blank;
+    }
+
+    BufferOffset::new(start)..BufferOffset::new(end)
 }
 
 /// Applies `op` to the table containing `pane`'s primary caret as a single undoable
@@ -367,16 +408,47 @@ pub(crate) fn navigate_table(
     if pane_state.selections().selections().len() != 1 || primary.anchor != primary.head {
         return Ok(false);
     }
-    let Some(target) =
+    if let Some(target) =
         TableNavPolicy::resolve(document.text(), document.syntax(), primary.head, direction)
-    else {
-        return Ok(false);
-    };
-    if matches!(target, TableMove::Caret(dest) if dest == primary.head) {
-        return Ok(false);
+    {
+        if matches!(target, TableMove::Caret(dest) if dest == primary.head) {
+            return Ok(false);
+        }
+        apply_table_move(document, pane, target)?;
+        return Ok(true);
     }
-    apply_table_move(document, pane, target)?;
-    Ok(true)
+    // If a Live caret landed on the delimiter row (`cell_at == None`), guide it
+    // cleanly into the adjacent header/body cell instead of stalling.
+    if projection == ProjectionPolicy::LiveWysiwyg
+        && let Some(table) = TableView::at(document.syntax(), primary.head)
+        && table.cell_at(primary.head).is_none()
+    {
+        let table_start = table.range().start;
+        let dest = match direction {
+            TableNavigation::Previous | TableNavigation::Above => {
+                let last_col = table.column_count().saturating_sub(1);
+                table
+                    .cell_range(0, last_col)
+                    .map(|r| r.end)
+                    .unwrap_or(table_start)
+            }
+            TableNavigation::Next | TableNavigation::Below => {
+                if table.body_row_count() > 0 {
+                    table
+                        .cell_range(1, 0)
+                        .map(|r| r.start)
+                        .unwrap_or_else(|| table.range().end)
+                } else {
+                    table.range().end
+                }
+            }
+        };
+        if dest != primary.head {
+            apply_table_move(document, pane, TableMove::Caret(dest))?;
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }
 
 /// Tactile `Tab` / `Shift+Tab` inside a Live 2D table: pressing `Tab` in the
@@ -441,6 +513,18 @@ pub(crate) fn table_enter_row(
         return Ok(false);
     };
     let Some((row, col)) = table.cell_at(head) else {
+        if pane_state.projection() == ProjectionPolicy::LiveWysiwyg {
+            let dest = if table.body_row_count() > 0 {
+                table
+                    .cell_range(1, 0)
+                    .map(|r| r.start)
+                    .unwrap_or_else(|| table.range().end)
+            } else {
+                table.range().end
+            };
+            apply_table_move(document, pane, TableMove::Caret(dest))?;
+            return Ok(true);
+        }
         return Ok(false);
     };
     let total_rows = table.body_row_count() + 1;

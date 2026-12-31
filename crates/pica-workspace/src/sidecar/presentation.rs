@@ -1,4 +1,4 @@
-//! Display-only table and block presentation sidecar overlays stored in
+//! Display-only block presentation and bookmark sidecar overlays stored in
 //! 64-shard `.pica-meta/<device-id>/<00..3f>.json` files and guarded by CST
 //! fingerprints.
 
@@ -7,88 +7,12 @@ use std::collections::{BTreeMap, BTreeSet};
 use pica_buffer::{BufferOffset, Rope, TextSource as _};
 use serde::{Deserialize, Serialize};
 
-use crate::sidecar::fingerprint::{DocumentFingerprints, FoldFingerprint, TableFingerprint};
+use crate::sidecar::fingerprint::{DocumentFingerprints, FoldFingerprint};
 use crate::sidecar::hlc::LwwEntry;
 use crate::sidecar::selector::{AnchorMatch, TextQuoteSelector, relocate_selector};
 
 /// Schema version for `.pica-meta/<device-id>/<00..3f>.json` shard files.
 pub const META_SHARD_VERSION: u32 = 1;
-
-/// Display-only cell merge span inside a GFM table.
-///
-/// Pure presentation metadata: never mutates the underlying `.md` source bytes.
-#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-pub struct CellMerge {
-    /// Zero-based row index (`0` = header row, `1..` = body rows).
-    pub row: usize,
-    /// Zero-based column index.
-    pub col: usize,
-    /// Number of rows spanned (must be `>= 1`).
-    pub row_span: usize,
-    /// Number of columns spanned (must be `>= 1`).
-    pub col_span: usize,
-}
-
-impl CellMerge {
-    /// Returns `true` when this merge has positive span and fits within `column_count`.
-    #[must_use]
-    pub fn fits_columns(&self, column_count: usize) -> bool {
-        self.row_span >= 1
-            && self.col_span >= 1
-            && self
-                .col
-                .checked_add(self.col_span)
-                .is_some_and(|end| end <= column_count)
-    }
-}
-
-/// Display-only presentation overlay for one GFM pipe table.
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
-pub struct TablePresentation {
-    /// Optional per-column widths in logical pixels (indexed by column).
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub widths: Vec<Option<f32>>,
-    /// Per-column no-wrap flags (indexed by column).
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub nowrap: Vec<bool>,
-    /// Optional display-only merged cell spans.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub merges: Vec<CellMerge>,
-}
-
-impl TablePresentation {
-    /// Returns `true` when no custom width, no-wrap toggle, or merge is set.
-    #[must_use]
-    pub fn is_empty(&self) -> bool {
-        self.widths.iter().all(Option::is_none)
-            && self.nowrap.iter().all(|flag| !*flag)
-            && self.merges.is_empty()
-    }
-
-    /// Clamps and validates this overlay against `column_count` so corrupt or
-    /// mismatched metadata can never trigger out-of-bounds layout errors.
-    #[must_use]
-    pub fn sanitized_for_columns(&self, column_count: usize) -> Self {
-        let widths = self
-            .widths
-            .iter()
-            .take(column_count)
-            .map(|width| width.filter(|w| w.is_finite() && *w > 0.0))
-            .collect();
-        let nowrap = self.nowrap.iter().copied().take(column_count).collect();
-        let merges = self
-            .merges
-            .iter()
-            .filter(|merge| merge.fits_columns(column_count))
-            .cloned()
-            .collect();
-        Self {
-            widths,
-            nowrap,
-            merges,
-        }
-    }
-}
 
 /// Display-only presentation overlay for one foldable/wrappable block.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -273,11 +197,11 @@ fn nearest_preceding_heading(source: &Rope, row_idx: usize) -> Option<String> {
 }
 
 /// Per-document HLC/LWW presentation overlays stored inside a `.pica-meta` shard.
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+///
+/// Legacy shard files that still contain a `"tables"` field deserialize cleanly
+/// because unknown JSON fields are ignored; tables use stateless adaptive layout.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DocumentPresentationRecord {
-    /// Table overlays keyed by deterministic [`TableFingerprint::table_key`].
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub tables: BTreeMap<String, LwwEntry<TablePresentation>>,
     /// Block overlays keyed by deterministic [`FoldFingerprint::fold_key`].
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub blocks: BTreeMap<String, LwwEntry<BlockPresentation>>,
@@ -290,17 +214,11 @@ impl DocumentPresentationRecord {
     /// Returns `true` when neither live nor tombstoned entries are stored.
     #[must_use]
     pub fn is_empty(&self) -> bool {
-        self.tables.is_empty() && self.blocks.is_empty() && self.bookmarks.is_empty()
+        self.blocks.is_empty() && self.bookmarks.is_empty()
     }
 
     /// Deterministically merges `other` into `self` using per-key HLC LWW rules.
     pub fn merge_in_place(&mut self, other: Self) {
-        for (key, entry) in other.tables {
-            self.tables
-                .entry(key)
-                .and_modify(|existing| existing.merge_in_place(entry.clone()))
-                .or_insert(entry);
-        }
         for (key, entry) in other.blocks {
             self.blocks
                 .entry(key)
@@ -320,12 +238,6 @@ impl DocumentPresentationRecord {
     pub fn merge(mut self, other: Self) -> Self {
         self.merge_in_place(other);
         self
-    }
-
-    /// Returns the live [`TablePresentation`] for `table_key`, if any.
-    #[must_use]
-    pub fn live_table(&self, table_key: &str) -> Option<&TablePresentation> {
-        self.tables.get(table_key).and_then(LwwEntry::as_live)
     }
 
     /// Returns the live [`BlockPresentation`] for `fold_key`, if any.
@@ -377,15 +289,6 @@ impl MetaShardFile {
     }
 }
 
-/// One matched table fingerprint paired with its sanitized presentation overlay.
-#[derive(Clone, Debug, PartialEq)]
-pub struct ResolvedTablePresentation {
-    /// Current CST fingerprint of the table in the document.
-    pub fingerprint: TableFingerprint,
-    /// Matched and column-validated presentation overlay.
-    pub presentation: TablePresentation,
-}
-
 /// One matched foldable/wrappable block fingerprint paired with its overlay.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ResolvedBlockPresentation {
@@ -396,27 +299,15 @@ pub struct ResolvedBlockPresentation {
 }
 
 /// Fingerprint-guarded presentation resolution result for one document.
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ResolvedDocumentPresentation {
-    /// Tables with matched overlays in document order.
-    pub tables: Vec<ResolvedTablePresentation>,
     /// Blocks with matched overlays in document order.
     pub blocks: Vec<ResolvedBlockPresentation>,
-    /// Stored live `table_key`s that no longer match any table in the document.
-    pub stale_table_keys: Vec<String>,
     /// Stored live `fold_key`s that no longer match any block in the document.
     pub stale_fold_keys: Vec<String>,
 }
 
 impl ResolvedDocumentPresentation {
-    /// Looks up a resolved table overlay by `table_key`.
-    #[must_use]
-    pub fn table(&self, table_key: &str) -> Option<&ResolvedTablePresentation> {
-        self.tables
-            .iter()
-            .find(|item| item.fingerprint.table_key == table_key)
-    }
-
     /// Looks up a resolved block overlay by `fold_key`.
     #[must_use]
     pub fn block(&self, fold_key: &str) -> Option<&ResolvedBlockPresentation> {
@@ -425,18 +316,16 @@ impl ResolvedDocumentPresentation {
             .find(|item| item.fingerprint.fold_key == fold_key)
     }
 
-    /// Returns `true` when any stale table or fold keys were detected.
+    /// Returns `true` when any stale fold keys were detected.
     #[must_use]
     pub fn has_stale_keys(&self) -> bool {
-        !self.stale_table_keys.is_empty() || !self.stale_fold_keys.is_empty()
+        !self.stale_fold_keys.is_empty()
     }
 }
 
-/// Summary returned after pruning stale table/fold overlays from a document's sidecar.
+/// Summary returned after pruning stale fold overlays from a document's sidecar.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PruneStalePresentationReport {
-    /// Tombstoned stale `table_key`s.
-    pub pruned_table_keys: Vec<String>,
     /// Tombstoned stale `fold_key`s.
     pub pruned_fold_keys: Vec<String>,
 }
@@ -445,44 +334,25 @@ impl PruneStalePresentationReport {
     /// Returns `true` when no stale keys needed pruning.
     #[must_use]
     pub fn is_empty(&self) -> bool {
-        self.pruned_table_keys.is_empty() && self.pruned_fold_keys.is_empty()
+        self.pruned_fold_keys.is_empty()
     }
 }
 
 /// Resolves `record` against the document's live CST `fingerprints`.
 ///
-/// Only exact fingerprint matches are returned; structurally changed tables or
-/// edited foldable blocks automatically fall back to defaults and their old
-/// keys are reported in [`ResolvedDocumentPresentation::stale_table_keys`] /
+/// Only exact fingerprint matches are returned; edited foldable blocks
+/// automatically fall back to defaults and their old keys are reported in
 /// [`ResolvedDocumentPresentation::stale_fold_keys`].
 #[must_use]
 pub fn resolve_presentation(
     record: &DocumentPresentationRecord,
     fingerprints: &DocumentFingerprints,
 ) -> ResolvedDocumentPresentation {
-    let live_table_keys: BTreeSet<&str> = fingerprints
-        .tables
-        .iter()
-        .map(|fp| fp.table_key.as_str())
-        .collect();
     let live_fold_keys: BTreeSet<&str> = fingerprints
         .folds
         .iter()
         .map(|fp| fp.fold_key.as_str())
         .collect();
-
-    let mut tables = Vec::new();
-    for fp in &fingerprints.tables {
-        if let Some(pres) = record.live_table(&fp.table_key) {
-            let sanitized = pres.sanitized_for_columns(fp.column_count);
-            if !sanitized.is_empty() {
-                tables.push(ResolvedTablePresentation {
-                    fingerprint: fp.clone(),
-                    presentation: sanitized,
-                });
-            }
-        }
-    }
 
     let mut blocks = Vec::new();
     for fp in &fingerprints.folds {
@@ -496,13 +366,6 @@ pub fn resolve_presentation(
         }
     }
 
-    let stale_table_keys = record
-        .tables
-        .iter()
-        .filter(|(key, entry)| !entry.is_deleted() && !live_table_keys.contains(key.as_str()))
-        .map(|(key, _)| key.clone())
-        .collect();
-
     let stale_fold_keys = record
         .blocks
         .iter()
@@ -511,9 +374,7 @@ pub fn resolve_presentation(
         .collect();
 
     ResolvedDocumentPresentation {
-        tables,
         blocks,
-        stale_table_keys,
         stale_fold_keys,
     }
 }
@@ -527,51 +388,40 @@ mod tests {
     use crate::sidecar::hlc::HlcStamp;
 
     #[test]
-    fn resolves_matched_tables_and_drops_mismatched_keys_without_misapplying() {
-        let original = "| ColA | ColB |\n| --- | --- |\n| 1 | 2 |\n";
+    fn resolves_matched_blocks_and_ignores_legacy_tables_json_field() {
+        let original = "```rust\nfn demo() {}\n```\n";
         let fp_orig = compute_document_fingerprints(original);
-        let key = fp_orig.tables[0].table_key.clone();
+        let key = fp_orig.folds[0].fold_key.clone();
 
-        let mut rec = DocumentPresentationRecord::default();
-        rec.tables.insert(
-            key.clone(),
-            LwwEntry::live(
-                TablePresentation {
-                    widths: vec![Some(180.0), Some(240.0), Some(999.0)],
-                    nowrap: vec![true, false, true],
-                    merges: vec![
-                        CellMerge {
-                            row: 1,
-                            col: 0,
-                            row_span: 1,
-                            col_span: 2,
-                        },
-                        CellMerge {
-                            row: 1,
-                            col: 1,
-                            row_span: 1,
-                            col_span: 3, // out of bounds for 2-column table
-                        },
-                    ],
-                },
-                HlcStamp::new(100, 0, "dev-a"),
-            ),
+        // Legacy shard JSON containing a `"tables"` section deserializes cleanly.
+        let legacy_json = format!(
+            r#"{{
+                "tables": {{
+                    "tbl:deadbeef#0": {{
+                        "stamp": {{ "hlc_ms": 100, "counter": 0, "device_id": "dev-a" }},
+                        "value": {{ "widths": [180.0, null], "nowrap": [true, false], "merges": [] }}
+                    }}
+                }},
+                "blocks": {{
+                    "{key}": {{
+                        "stamp": {{ "hlc_ms": 100, "counter": 0, "device_id": "dev-a" }},
+                        "value": {{ "code_wrap": true, "folded": false }}
+                    }}
+                }}
+            }}"#
         );
-
+        let rec: DocumentPresentationRecord =
+            serde_json::from_str(&legacy_json).expect("legacy sidecar json loads");
         let matched = resolve_presentation(&rec, &fp_orig);
-        assert_eq!(matched.tables.len(), 1);
-        assert_eq!(
-            matched.tables[0].presentation.widths,
-            vec![Some(180.0), Some(240.0)]
-        );
-        assert_eq!(matched.tables[0].presentation.merges.len(), 1);
+        assert_eq!(matched.blocks.len(), 1);
+        assert_eq!(matched.blocks[0].presentation.code_wrap, Some(true));
         assert!(!matched.has_stale_keys());
 
-        // Structurally altered table drops overlay cleanly and flags stale key.
-        let altered = "| ColA | ColB | ColC |\n| --- | --- | --- |\n| 1 | 2 | 3 |\n";
+        let altered = "```rust\nfn renamed() {}\n```\n";
         let fp_altered = compute_document_fingerprints(altered);
         let fallback = resolve_presentation(&rec, &fp_altered);
-        assert!(fallback.tables.is_empty());
-        assert_eq!(fallback.stale_table_keys, vec![key]);
+        assert!(fallback.blocks.is_empty());
+        assert_eq!(fallback.stale_fold_keys, vec![key]);
+        let _ = HlcStamp::new(100, 0, "dev-a");
     }
 }

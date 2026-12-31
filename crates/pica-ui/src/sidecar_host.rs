@@ -10,9 +10,9 @@ use crate::workbench_host::WindowSessionMode;
 use pica_buffer::{BufferOffset, Revision};
 use pica_editor::DocumentSession;
 use pica_workspace::{
-    BlockPresentation, BookmarkRecord, CellMerge, DocumentId, DocumentPresentationRecord,
-    FoldBlockKind, PresentationIndex, PruneStalePresentationReport, ResolvedDocumentPresentation,
-    SidecarError, SidecarStore, SidecarWorkspaceMode, TablePresentation, sha1_hex,
+    BlockPresentation, BookmarkRecord, DocumentId, DocumentPresentationRecord, FoldBlockKind,
+    PresentationIndex, PruneStalePresentationReport, ResolvedDocumentPresentation, SidecarError,
+    SidecarStore, SidecarWorkspaceMode, sha1_hex,
 };
 use rune::Waker;
 use std::collections::hash_map::DefaultHasher;
@@ -20,29 +20,11 @@ use std::hash::{Hash as _, Hasher as _};
 use std::ops::Range;
 use std::path::Path;
 
-pub(crate) const TABLE_COL_WIDTH_MIN: f32 = 64.0;
-pub(crate) const TABLE_COL_WIDTH_MAX: f32 = 720.0;
-
 #[derive(Clone, Copy)]
 pub(crate) struct SidecarDocRef<'a> {
     pub doc_id: DocumentId,
     pub doc_rel: &'a str,
     pub doc: &'a DocumentSession,
-}
-
-#[derive(Clone, Debug, PartialEq)]
-pub(crate) enum TableOverlayOp {
-    SetWidth { col: usize, width: Option<f32> },
-    ToggleNowrap { col: usize },
-    AddMerge(CellMerge),
-    UnmergeCell { row: usize, col: usize },
-    Reset,
-}
-
-#[derive(Clone, Copy, Debug)]
-pub(crate) struct TableOverlayLookup<'a> {
-    pub table_key: &'a str,
-    pub presentation: Option<&'a TablePresentation>,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -64,7 +46,6 @@ pub(crate) struct ActiveDocSidecar {
     raw_presentation: DocumentPresentationRecord,
     index: PresentationIndex,
     pub resolved: ResolvedOverlays,
-    pub tables_sig: u64,
     pub blocks_sig: u64,
     pub bookmarks: Vec<pica_workspace::ResolvedBookmark>,
     pub bookmarks_sig: u64,
@@ -72,22 +53,6 @@ pub(crate) struct ActiveDocSidecar {
 }
 
 impl ActiveDocSidecar {
-    #[must_use]
-    pub(crate) fn table_for_range(
-        &self,
-        r: &Range<BufferOffset>,
-    ) -> Option<TableOverlayLookup<'_>> {
-        let table_key = self.index.table_key(r.start.get()..r.end.get())?;
-        Some(TableOverlayLookup {
-            table_key,
-            presentation: self
-                .resolved
-                .presentation
-                .table(table_key)
-                .map(|x| &x.presentation),
-        })
-    }
-
     #[must_use]
     pub(crate) fn fold_for_range(
         &self,
@@ -111,7 +76,7 @@ impl ActiveDocSidecar {
         self.bookmarks =
             pica_workspace::resolve_bookmarks(&self.raw_presentation.live_bookmarks(), doc.text());
         self.bookmarks_sig = crate::bookmarks::bookmarks_signature(&self.bookmarks);
-        (self.tables_sig, self.blocks_sig) = hash_sidecar_sigs(&self.resolved.presentation);
+        self.blocks_sig = hash_blocks_sig(&self.resolved.presentation);
         self.revision = doc.revision();
     }
 }
@@ -252,7 +217,7 @@ impl SidecarHost {
         Ok(())
     }
 
-    /// Prunes mismatched table/fold sidecar keys after an external disk `.md` reload.
+    /// Prunes mismatched fold sidecar keys after an external disk `.md` reload.
     pub(crate) fn on_external_md_reloaded(
         &mut self,
         target: SidecarDocRef<'_>,
@@ -267,70 +232,6 @@ impl SidecarHost {
             .ok();
         let _ = self.reload_now(target);
         report
-    }
-
-    /// Applies one display-only table presentation overlay mutation without mutating `.md`.
-    pub(crate) fn apply_table_op(
-        &mut self,
-        target: SidecarDocRef<'_>,
-        table_key: &str,
-        column_count: usize,
-        row_count: usize,
-        op: TableOverlayOp,
-    ) -> Result<(), SidecarError> {
-        if matches!(op, TableOverlayOp::Reset) {
-            return self.write_and_reload(target, |s| {
-                s.delete_table_presentation(target.doc_rel, table_key)
-                    .map(|_| ())
-            });
-        }
-        self.write_and_reload(target, |s| {
-            let mut p = s
-                .get_table_presentation(target.doc_rel, table_key)?
-                .unwrap_or_default();
-            match op {
-                TableOverlayOp::SetWidth { col, width } if col < column_count => {
-                    if p.widths.len() < column_count {
-                        p.widths.resize(column_count, None);
-                    }
-                    p.widths[col] = width
-                        .filter(|w| w.is_finite() && *w > 0.0)
-                        .map(|w| w.clamp(TABLE_COL_WIDTH_MIN, TABLE_COL_WIDTH_MAX).round());
-                }
-                TableOverlayOp::ToggleNowrap { col } if col < column_count => {
-                    if p.nowrap.len() < column_count {
-                        p.nowrap.resize(column_count, false);
-                    }
-                    p.nowrap[col] = !p.nowrap[col];
-                }
-                TableOverlayOp::AddMerge(m)
-                    if m.row_span > 0
-                        && m.col_span > 0
-                        && (m.row_span > 1 || m.col_span > 1)
-                        && m.row
-                            .checked_add(m.row_span)
-                            .is_some_and(|end| end <= row_count)
-                        && m.col
-                            .checked_add(m.col_span)
-                            .is_some_and(|end| end <= column_count) =>
-                {
-                    p.merges.retain(|e| !merges_overlap(e, &m));
-                    p.merges.push(m);
-                }
-                TableOverlayOp::UnmergeCell { row, col } => {
-                    p.merges.retain(|m| !merge_covers(m, row, col));
-                }
-                _ => return Ok(()),
-            }
-            let sanitized = p.sanitized_for_columns(column_count);
-            if sanitized.is_empty() {
-                s.delete_table_presentation(target.doc_rel, table_key)
-                    .map(|_| ())
-            } else {
-                s.set_table_presentation(target.doc_rel, table_key, sanitized)
-                    .map(|_| ())
-            }
-        })
     }
 
     /// Persists code-wrap and/or fold overlay flags for `fold_key` without mutating `.md`.
@@ -391,7 +292,6 @@ impl SidecarHost {
                 resolved: ResolvedOverlays {
                     presentation: ResolvedDocumentPresentation::default(),
                 },
-                tables_sig: 0,
                 blocks_sig: 0,
                 bookmarks: Vec::new(),
                 bookmarks_sig: 0,
@@ -407,14 +307,6 @@ impl SidecarHost {
         current.refresh(target.doc);
         self.active = Some(current);
     }
-}
-
-#[must_use]
-pub(crate) fn merge_covers(merge: &CellMerge, row: usize, col: usize) -> bool {
-    row >= merge.row
-        && row < merge.row.saturating_add(merge.row_span)
-        && col >= merge.col
-        && col < merge.col.saturating_add(merge.col_span)
 }
 
 fn load_disk_sidecar(store: &SidecarStore, doc_rel: &str) -> DiskDocSidecar {
@@ -455,25 +347,8 @@ fn desktop_device_id(root: &Path, isolated: bool) -> String {
     )
 }
 
-fn merges_overlap(a: &CellMerge, b: &CellMerge) -> bool {
-    a.row < b.row.saturating_add(b.row_span)
-        && b.row < a.row.saturating_add(a.row_span)
-        && a.col < b.col.saturating_add(b.col_span)
-        && b.col < a.col.saturating_add(a.col_span)
-}
-
-fn hash_sidecar_sigs(pres: &pica_workspace::ResolvedDocumentPresentation) -> (u64, u64) {
-    let (mut th, mut bh) = (DefaultHasher::new(), DefaultHasher::new());
-    for t in &pres.tables {
-        t.fingerprint.table_key.hash(&mut th);
-        for w in &t.presentation.widths {
-            w.map(f32::to_bits).hash(&mut th);
-        }
-        t.presentation.nowrap.hash(&mut th);
-        for m in &t.presentation.merges {
-            (m.row, m.col, m.row_span, m.col_span).hash(&mut th);
-        }
-    }
+fn hash_blocks_sig(pres: &pica_workspace::ResolvedDocumentPresentation) -> u64 {
+    let mut bh = DefaultHasher::new();
     for b in &pres.blocks {
         (
             &b.fingerprint.fold_key,
@@ -482,7 +357,7 @@ fn hash_sidecar_sigs(pres: &pica_workspace::ResolvedDocumentPresentation) -> (u6
         )
             .hash(&mut bh);
     }
-    (th.finish(), bh.finish())
+    bh.finish()
 }
 
 // ── bookmarks.rs ─────────────────────────────────────────────────────────────────

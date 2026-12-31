@@ -11,9 +11,7 @@ use std::path::Path;
 
 use pica_settings::{Language, ThemeSetting};
 use pica_sync::sha256_hex;
-use pica_workspace::{
-    BlockPresentation, CellMerge, SidecarStore, TablePresentation, compute_document_fingerprints,
-};
+use pica_workspace::{BlockPresentation, SidecarStore, compute_document_fingerprints};
 
 use crate::layout_audit::{audit_runtime, settle_math_and_layout};
 use crate::state::{MAIN_WINDOW_KEY, RightInspectorTab, WorkbenchState};
@@ -64,9 +62,8 @@ fn set_language(rt: &mut TestRuntime, lang: Language) {
     rt.step();
 }
 
-fn seed_rich_sidecar(root: &Path, doc_rel: &str, text: &str) -> (String, String) {
+fn seed_rich_sidecar(root: &Path, doc_rel: &str, text: &str) -> String {
     let fps = compute_document_fingerprints(text);
-    let table_key = fps.tables[0].table_key.clone();
     let code_key = fps
         .folds
         .iter()
@@ -77,22 +74,6 @@ fn seed_rich_sidecar(root: &Path, doc_rel: &str, text: &str) -> (String, String)
 
     let mut store = SidecarStore::open(root, "pica-cli").unwrap();
     store
-        .set_table_presentation(
-            doc_rel,
-            &table_key,
-            TablePresentation {
-                widths: vec![Some(190.0), None, None],
-                nowrap: vec![false, true, false],
-                merges: vec![CellMerge {
-                    row: 1,
-                    col: 0,
-                    row_span: 1,
-                    col_span: 2,
-                }],
-            },
-        )
-        .unwrap();
-    store
         .set_block_presentation(
             doc_rel,
             &code_key,
@@ -102,7 +83,7 @@ fn seed_rich_sidecar(root: &Path, doc_rel: &str, text: &str) -> (String, String)
             },
         )
         .unwrap();
-    (table_key, code_key)
+    code_key
 }
 
 #[test]
@@ -145,22 +126,6 @@ fn damaged_display_settings_do_not_pretend_to_save_or_replace_the_file() {
             .all(|e| e.ephemeral_code_wrap.is_empty())
     );
     assert!(!rt.has_key_prefix(&wrap_btn.replace("-btn-", "-")));
-
-    let table = rt.find_key_prefix("rich-table-r").unwrap();
-    rt.click_frame(&format!("{table}-r0-c0"));
-    rt.click_frame(&format!("{table}-actions-trigger"));
-    rt.click_frame(&format!("{table}-actions-pres-widen"));
-    assert!(
-        rt.main_win()
-            .sub
-            .sidecar
-            .active()
-            .unwrap()
-            .resolved
-            .presentation
-            .tables
-            .is_empty()
-    );
     assert_eq!(fs::read_to_string(&path).unwrap(), "{damaged");
     assert_eq!(
         fs::read_to_string(root.join("note.md")).unwrap(),
@@ -174,7 +139,7 @@ fn damaged_display_settings_do_not_pretend_to_save_or_replace_the_file() {
 }
 
 #[test]
-fn md_sha256_zero_mutation_across_table_block_and_comment_ui_actions() {
+fn md_sha256_zero_mutation_across_block_and_comment_ui_actions() {
     let wb = TestWorkbench::new()
         .with_file("note.md", SAMPLE_DOC)
         .enable_all_plugins()
@@ -185,38 +150,15 @@ fn md_sha256_zero_mutation_across_table_block_and_comment_ui_actions() {
     let mut rt = wb.boot_strict((1280.0, 820.0), false);
     poll_workbench(&mut rt);
 
-    // 1. Apply table width, nowrap, and display-only horizontal merge via desktop menu actions.
+    // 1. Table menu exposes zero `.pica-meta` display-overlay items (tables use stateless adaptive layout).
     let table_key = rt
         .find_key_prefix("rich-table-r")
         .expect("rendered 2D table");
     let actions_btn = format!("{table_key}-actions-trigger");
     rt.click_frame(&format!("{table_key}-r0-c0"));
     rt.click_frame(&actions_btn);
-    let widen_key = format!("{table_key}-actions-pres-widen");
-    assert!(rt.has_key(&widen_key), "Display Overlay widen menu item");
-    rt.click_frame(&widen_key);
-
-    rt.click_frame(&actions_btn);
-    rt.click_frame(&format!("{table_key}-actions-pres-nowrap"));
-
-    rt.click_frame(&format!("{table_key}-r1-c0"));
-    rt.click_frame(&actions_btn);
-    rt.click_frame(&format!("{table_key}-actions-pres-merge-right"));
-
-    let active_sc = rt.main_win().sub.sidecar.active().expect("sidecar loaded");
-    assert_eq!(active_sc.resolved.presentation.tables.len(), 1);
-    let tbl_pres = &active_sc.resolved.presentation.tables[0].presentation;
-    assert!(tbl_pres.widths.first().and_then(|w| *w).is_some());
-    assert_eq!(tbl_pres.nowrap.first().copied(), Some(true));
-    assert_eq!(
-        tbl_pres.merges,
-        vec![CellMerge {
-            row: 1,
-            col: 0,
-            row_span: 1,
-            col_span: 2
-        }]
-    );
+    assert!(!rt.has_key(&format!("{table_key}-actions-pres-widen")));
+    rt.press_key(rune::Key::Escape);
 
     // 2. Toggle code block soft-wrap & fold + callout fold via desktop buttons.
     rt.place_caret_at("compute_layout");
@@ -258,7 +200,7 @@ fn md_sha256_zero_mutation_across_table_block_and_comment_ui_actions() {
 }
 
 #[test]
-fn external_md_edit_safely_prunes_broken_table_presentation() {
+fn external_md_edit_safely_prunes_broken_block_presentation() {
     let wb = TestWorkbench::new()
         .with_file("note.md", SAMPLE_DOC)
         .enable_all_plugins()
@@ -266,11 +208,11 @@ fn external_md_edit_safely_prunes_broken_table_presentation() {
         .live();
     let root = wb.root().to_path_buf();
     let md_path = root.join("note.md");
-    let (table_key, _code_key) = seed_rich_sidecar(&root, "note.md", SAMPLE_DOC);
+    let code_key = seed_rich_sidecar(&root, "note.md", SAMPLE_DOC);
     let mut rt = wb.boot_strict((1280.0, 820.0), false);
     poll_workbench(&mut rt);
 
-    // Phase A: Minor external edit shifts byte offsets while preserving table.
+    // Phase A: Minor external edit shifts byte offsets while preserving code block.
     let minor_edited = format!("> External header note prepended.\n\n{SAMPLE_DOC}");
     fs::write(&md_path, &minor_edited).unwrap();
     rt.update(|s, tx| {
@@ -280,24 +222,21 @@ fn external_md_edit_safely_prunes_broken_table_presentation() {
     rt.step();
 
     let after_minor = rt.main_win().sub.sidecar.active().unwrap();
-    assert_eq!(after_minor.resolved.presentation.tables.len(), 1);
-    assert_eq!(
-        after_minor.resolved.presentation.tables[0]
-            .presentation
-            .widths[0],
-        Some(190.0)
-    );
     assert_eq!(after_minor.resolved.presentation.blocks.len(), 1);
+    assert_eq!(
+        after_minor.resolved.presentation.blocks[0]
+            .presentation
+            .code_wrap,
+        Some(true)
+    );
 
-    // Phase B: External edit rewrites table schema (3 cols -> 2 cols).
+    // Phase B: External edit rewrites code block body.
     let broken_doc = "\
 # Rewritten Specification
 
-Completely different prose without the old quote sentence.
-
-| Metric | Score |
-| --- | --- |
-| Latency | 4ms |
+```rust
+fn rewritten() -> bool { false }
+```
 ";
     fs::write(&md_path, broken_doc).unwrap();
     rt.update(|s, tx| {
@@ -308,17 +247,17 @@ Completely different prose without the old quote sentence.
 
     let after_break = rt.main_win().sub.sidecar.active().unwrap();
     assert!(
-        after_break.resolved.presentation.tables.is_empty(),
-        "stale 3-col table overlay must never misapply to rewritten 2-col table"
+        after_break.resolved.presentation.blocks.is_empty(),
+        "stale code overlay must never misapply to rewritten code block"
     );
 
     let disk_store = SidecarStore::open(&root, "verifier").unwrap();
     assert!(
         disk_store
-            .get_table_presentation("note.md", &table_key)
+            .get_block_presentation("note.md", &code_key)
             .unwrap()
             .is_none(),
-        "stale table key must be tombstoned after structural breakage"
+        "stale block key must be tombstoned after structural breakage"
     );
 }
 

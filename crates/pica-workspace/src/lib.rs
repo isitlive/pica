@@ -126,13 +126,12 @@ pub use session::{
     WorkspaceSession,
 };
 pub use sidecar::{
-    AnchorMatch, BlockPresentation, BookmarkRecord, CellMerge, DocumentFingerprints,
+    AnchorMatch, BlockPresentation, BookmarkRecord, DocumentFingerprints,
     DocumentPresentationRecord, FoldBlockKind, FoldFingerprint, HlcClock, HlcStamp, LwwEntry,
     LwwValue, META_SHARD_VERSION, MetaShardFile, PresentationIndex, PruneStalePresentationReport,
     ResolvedBlockPresentation, ResolvedBookmark, ResolvedDocumentPresentation,
-    ResolvedDocumentSidecar, ResolvedTablePresentation, SELECTOR_CONTEXT_CHARS, SHARD_COUNT,
-    SIDECAR_META_DIR, SidecarError, SidecarStore, SidecarWorkspaceMode, TableFingerprint,
-    TablePresentation, TextQuoteSelector, build_line_bookmark_record,
+    ResolvedDocumentSidecar, SELECTOR_CONTEXT_CHARS, SHARD_COUNT, SIDECAR_META_DIR, SidecarError,
+    SidecarStore, SidecarWorkspaceMode, TextQuoteSelector, build_line_bookmark_record,
     compute_document_fingerprints, compute_document_fingerprints_from_tree,
     compute_document_fingerprints_with_rules, fnv1a_64, fnv1a_64_hex, is_sidecar_rel,
     relocate_selector, resolve_bookmarks, resolve_presentation, sha1_digest, sha1_hex,

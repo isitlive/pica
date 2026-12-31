@@ -6,8 +6,7 @@ use std::rc::Rc;
 use pica_buffer::BufferOffset;
 use pica_editor::{RunStyle, TableOp};
 use rune::{
-    Align, Cursor, El, InlineBox, PointerButton, Span, TextHighlight, TextStyle, Tx, col, el, row,
-    text,
+    Align, Cursor, El, InlineBox, PointerButton, Span, TextHighlight, TextStyle, Tx, col, row, text,
 };
 
 use crate::layout_engine::DocumentStyleSheet;
@@ -15,7 +14,6 @@ use crate::theme::{WorkbenchTheme, focus_color};
 use crate::view::apply_safe_html_style;
 
 use super::INSERT_PREVIEW_BAR_PT;
-use super::menu::*;
 use super::model::*;
 use super::view::*;
 use super::view_rows::*;
@@ -31,16 +29,10 @@ pub(super) fn build_cell<S: 'static>(
     cell_math: &[CellMathSpan],
     cell_images: &[CellImageSpan],
     cell_safe_html: &[CellSafeHtmlSpan],
-    align: Align,
     font: TextStyle,
     is_active: bool,
     cell_edit: Option<&ActiveCellDisplay>,
     preview_op: Option<&TableOp>,
-    reserve_right_pad: bool,
-    col_nowrap: bool,
-    is_merged_anchor: bool,
-    current_col_width: f32,
-    pres_ctx: Option<&TablePresentationContext<'_>>,
     theme: WorkbenchTheme,
     sheet: &DocumentStyleSheet,
     math_ctx: Option<TableMathContext<'_>>,
@@ -81,13 +73,6 @@ pub(super) fn build_cell<S: 'static>(
                 if theme.dark { 0.12 } else { 0.15 },
             ))
         }
-        Some(TableOp::SetAlignment { column, .. }) if *column == col_idx => {
-            Some(crate::theme::mix_surface(
-                theme.paper,
-                theme.accent,
-                if theme.dark { 0.11 } else { 0.13 },
-            ))
-        }
         _ => inactive_sel.map(|_| theme.selection.alpha(if theme.dark { 0.32 } else { 0.24 })),
     };
 
@@ -121,12 +106,7 @@ pub(super) fn build_cell<S: 'static>(
         .label(label)
         .min_w(0.0)
         .min_h((font.line_px() + cell_py * 2.0).max(32.0))
-        .pl(cell_px)
-        .pr(if reserve_right_pad {
-            cell_px.max(34.0)
-        } else {
-            cell_px
-        })
+        .px(cell_px)
         .py(cell_py)
         .clip_soft(0.0)
         .hover(theme.hover)
@@ -162,16 +142,22 @@ pub(super) fn build_cell<S: 'static>(
 
     if let Some(tint) = col_tint {
         cell = cell.fill(tint);
-    } else if is_merged_anchor {
-        cell = cell.fill(theme.accent.alpha(if theme.dark { 0.06 } else { 0.04 }));
     }
 
     if insert_left {
         cell = cell.border_sides([0.0, 0.0, 0.0, INSERT_PREVIEW_BAR_PT], theme.accent);
     } else if insert_right {
         cell = cell.border_sides([0.0, INSERT_PREVIEW_BAR_PT, 0.0, 0.0], theme.accent);
-    } else if is_active {
-        cell = cell.outline(1.5, -1.5, focus_color(theme));
+    } else {
+        if col_idx > 0 {
+            cell = cell.border_sides(
+                [0.0, 0.0, 0.0, 1.0],
+                theme.rule.alpha(if theme.dark { 0.22 } else { 0.24 }),
+            );
+        }
+        if is_active {
+            cell = cell.outline(1.5, -1.5, focus_color(theme));
+        }
     }
 
     if let Some(edit) = cell_edit {
@@ -180,7 +166,7 @@ pub(super) fn build_cell<S: 'static>(
             .key(edit.leaf_key.clone())
             .font(font)
             .color(theme.ink)
-            .align(align)
+            .align(Align::Start)
             .w_full()
             .wrap_anywhere()
             .spans(edit.spans.clone())
@@ -437,12 +423,12 @@ pub(super) fn build_cell<S: 'static>(
         if display_text.is_empty() && !inline_boxes.is_empty() {
             // Standalone image/math/widget cell with no text (e.g. empty-alt `![](img.png)`):
             // mount directly so the cell is crisp, non-blank, and never relies on dummy chars.
-            let mut widget_row = row().w_full().min_w(0.0).gap(4.0).items_center();
-            widget_row = match align {
-                Align::Center => widget_row.justify_center(),
-                Align::End => widget_row.justify_end(),
-                Align::Start => widget_row.justify_start(),
-            };
+            let mut widget_row = row()
+                .w_full()
+                .min_w(0.0)
+                .gap(4.0)
+                .items_center()
+                .justify_start();
             for (_, _, widget) in inline_boxes {
                 widget_row = widget_row.child(widget);
             }
@@ -454,13 +440,9 @@ pub(super) fn build_cell<S: 'static>(
                 .key(cell_text_key)
                 .font(font)
                 .color(sheet.table.color)
-                .align(align)
-                .w_full();
-            t = if col_nowrap {
-                t.min_w(0.0).truncate()
-            } else {
-                t.wrap_anywhere()
-            };
+                .align(Align::Start)
+                .w_full()
+                .wrap_anywhere();
             if inline_boxes.is_empty() {
                 t = t.a11y_hidden();
             }
@@ -500,26 +482,6 @@ pub(super) fn build_cell<S: 'static>(
             }
             cell = cell.child(t);
         }
-    }
-    if is_header
-        && let Some(pres) = pres_ctx.filter(|p| p.can_persist)
-        && let Some(on_pres) = &callbacks.on_presentation
-    {
-        let grip = build_col_resize_grip(
-            model,
-            pres.table_key,
-            col_idx,
-            current_col_width,
-            theme,
-            on_pres,
-            callbacks.on_live_resize.as_ref(),
-        );
-        cell = cell.child(
-            el().key(format!("{}-col-resize-slot-{col_idx}", model.element_key()))
-                .pin(None, Some(0.0), Some(0.0), Some(0.0))
-                .w(6.0)
-                .child(grip),
-        );
     }
     cell
 }

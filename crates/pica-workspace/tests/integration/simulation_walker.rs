@@ -14,10 +14,9 @@ use std::path::Path;
 
 use pica_buffer::{BufferOffset, TextEdit, Timestamp, Transaction};
 use pica_workspace::{
-    BlockPresentation, CellMerge, DiskState, DocumentId, RecoveryDraft, RecoveryError,
-    RecoveryStore, SaveOutcome, SidecarError, SidecarStore, SidecarWorkspaceMode,
-    TablePresentation, WorkspaceConfig, WorkspaceError, WorkspaceSession,
-    compute_document_fingerprints, is_sidecar_rel, scan_orphaned_sidecars,
+    BlockPresentation, DiskState, DocumentId, RecoveryDraft, RecoveryError, RecoveryStore,
+    SaveOutcome, SidecarError, SidecarStore, SidecarWorkspaceMode, WorkspaceConfig, WorkspaceError,
+    WorkspaceSession, compute_document_fingerprints, is_sidecar_rel, scan_orphaned_sidecars,
 };
 
 const ACTIVE_DOC_REL: &str = "notes/主文档.md";
@@ -374,21 +373,6 @@ impl WorkspaceSim {
                 } else {
                     &mut self.dev_b
                 };
-                if let Some(table) = fps.tables.first() {
-                    let pres = TablePresentation {
-                        widths: vec![Some(140.0), Some(180.0)],
-                        nowrap: vec![false, true],
-                        merges: vec![CellMerge {
-                            row: 0,
-                            col: 0,
-                            row_span: 1,
-                            col_span: 1,
-                        }],
-                    };
-                    store
-                        .set_table_presentation(ACTIVE_DOC_REL, table.table_key.clone(), pres)
-                        .map_err(|e| format!("set_table_presentation failed: {e}"))?;
-                }
                 if let Some(fold) = fps.folds.first() {
                     store
                         .set_block_presentation(

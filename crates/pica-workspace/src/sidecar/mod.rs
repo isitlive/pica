@@ -1,6 +1,6 @@
 //! Zero-intrusion, fingerprint-guarded workspace sidecar storage engine.
 //!
-//! Stores display-only table/block presentation overlays and bookmarks in
+//! Stores display-only block presentation overlays and bookmarks in
 //! 64-shard `.pica-meta/<device-id>/<00..3f>.json` files without ever
 //! modifying a single byte of any `.md` document.
 //!
@@ -12,7 +12,7 @@
 //! - **Multi-device convergence**: Each device writes only inside its own
 //!   `<device-id>` directory; reads deterministically merge every device's
 //!   shards using HLC LWW stamps and tombstones.
-//! - **Fingerprint guard**: Table and fold overlays are matched against live
+//! - **Fingerprint guard**: Fold overlays are matched against live
 //!   `pica-markdown` CST fingerprints and safely fall back on structural drift.
 
 mod cleanup;
@@ -32,7 +32,7 @@ pub use cleanup::{
     OrphanedSidecarPlan, OrphanedSidecarReport, clean_orphaned_sidecars, scan_orphaned_sidecars,
 };
 pub use fingerprint::{
-    DocumentFingerprints, FoldBlockKind, FoldFingerprint, PresentationIndex, TableFingerprint,
+    DocumentFingerprints, FoldBlockKind, FoldFingerprint, PresentationIndex,
     compute_document_fingerprints, compute_document_fingerprints_from_tree,
     compute_document_fingerprints_with_rules,
 };
@@ -41,10 +41,10 @@ pub use hlc::{
     sha1_digest, sha1_hex, shard_file_name, shard_index,
 };
 pub use presentation::{
-    BlockPresentation, BookmarkRecord, CellMerge, DocumentPresentationRecord, META_SHARD_VERSION,
+    BlockPresentation, BookmarkRecord, DocumentPresentationRecord, META_SHARD_VERSION,
     MetaShardFile, PruneStalePresentationReport, ResolvedBlockPresentation, ResolvedBookmark,
-    ResolvedDocumentPresentation, ResolvedTablePresentation, TablePresentation,
-    build_line_bookmark_record, resolve_bookmarks, resolve_presentation,
+    ResolvedDocumentPresentation, build_line_bookmark_record, resolve_bookmarks,
+    resolve_presentation,
 };
 pub use selector::{AnchorMatch, SELECTOR_CONTEXT_CHARS, TextQuoteSelector, relocate_selector};
 pub use store::{ResolvedDocumentSidecar, SidecarStore};
