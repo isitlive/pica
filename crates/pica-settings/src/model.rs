@@ -716,8 +716,24 @@ impl SettingsSectionModel for FeishuSettings {
 pub struct McpSettings {
     /// The write policy shared by every Live client of the desktop.
     pub write_mode: McpWriteMode,
+    /// Prevent Live CLI clients from escalating beyond the desktop's review policy.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub limit_cli_mode: bool,
     /// Whether registered Reviewers may decide proposals in review-required mode.
     pub allow_agent_review: bool,
+}
+
+impl McpSettings {
+    /// Whether the desktop enforces a ceiling on CLI writes and reserves
+    /// review decisions for the local UI. Read-only is always a hard lock.
+    #[must_use]
+    pub fn cli_mode_limited(&self) -> bool {
+        match self.write_mode {
+            McpWriteMode::ReadOnly => true,
+            McpWriteMode::ReviewRequired | McpWriteMode::InlineReview => self.limit_cli_mode,
+            McpWriteMode::AutoApply => false,
+        }
+    }
 }
 
 impl SettingsSectionModel for McpSettings {

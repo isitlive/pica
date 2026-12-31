@@ -686,6 +686,10 @@ pub fn run_status(args: &StatusArgs, output: &mut dyn Write) -> Result<Outcome, 
                     .map_err(|e| CliError::io("writing output", e))?;
                 writeln!(output, "write_mode: {mode}")
                     .map_err(|e| CliError::io("writing output", e))?;
+                if let Some(limit) = data.get("cli_mode_limit").and_then(Value::as_str) {
+                    writeln!(output, "cli_mode_limit: {limit}")
+                        .map_err(|e| CliError::io("writing output", e))?;
+                }
                 writeln!(output, "pending_proposals: {proposals}")
                     .map_err(|e| CliError::io("writing output", e))?;
                 if runtime_errors > 0 {

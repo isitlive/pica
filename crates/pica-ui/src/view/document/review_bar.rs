@@ -6,7 +6,7 @@
 //!   diff mode switching (`修订 | 对照 | 终稿`), and global Discard / Accept.
 //! - The unified Agent Center popover (`AGENT_POPOVER_KEY`) serves both the
 //!   status bar's `Agent` trigger and the review dock's change-list trigger,
-//!   combining write-permission control (`可写` / `🔒 只读锁定`) with pending
+//!   combining write-permission control (current mode / read-only) with pending
 //!   file changes, structural proposals, and CoW branches in one surface.
 
 #[allow(unused_imports)]
@@ -560,7 +560,7 @@ pub(in crate::view) fn build_inline_review_dock(
 }
 
 /// Builds the single unified Agent Center popover combining Agent write-permission
-/// control (`可写` / `🔒 只读锁定`) and all pending review changes (modified files,
+/// control (current mode / read-only) and all pending review changes (modified files,
 /// structural proposals, and unmerged CoW branches).
 pub(crate) fn build_agent_center_popover(
     host: &WorkbenchState,
@@ -653,95 +653,6 @@ pub(crate) fn build_agent_center_popover(
                 .key("agent-center-close"),
         );
 
-    // 2. Permission Switcher (`可写 · 审阅` | `🔒 只读锁定`)
-    let perm_writable = row()
-        .key("agent-perm-writable")
-        .role("radio")
-        .label(crate::i18n::tr("agent_center.writable"))
-        .checked(!locked)
-        .focusable(true)
-        .preserve_focus_on_press(true)
-        .h(24.0)
-        .px(8.0)
-        .gap(4.0)
-        .center()
-        .radius(4.0)
-        .cursor(Cursor::Pointer)
-        .fill(if !locked {
-            theme.paper
-        } else {
-            Color::TRANSPARENT
-        })
-        .hover(if !locked { theme.paper } else { theme.hover })
-        .on_press(wk.on_tx(|s, k, tx| {
-            crate::workbench_host::dispatch_status_action(
-                s,
-                k,
-                StatusAction::SetAgentReadOnly(false),
-                tx,
-            );
-        }))
-        .child(
-            text(crate::i18n::tr("agent_center.writable"))
-                .font(if !locked {
-                    theme.caption_strong
-                } else {
-                    theme.caption
-                })
-                .color(if !locked { theme.ink } else { theme.muted })
-                .single_line()
-                .a11y_hidden(),
-        );
-
-    let perm_readonly = row()
-        .key("agent-perm-readonly")
-        .role("radio")
-        .label(crate::i18n::tr("agent_center.read_only"))
-        .checked(locked)
-        .focusable(true)
-        .preserve_focus_on_press(true)
-        .h(24.0)
-        .px(8.0)
-        .gap(4.0)
-        .center()
-        .radius(4.0)
-        .cursor(Cursor::Pointer)
-        .fill(if locked {
-            theme.warning.alpha(if theme.dark { 0.22 } else { 0.16 })
-        } else {
-            Color::TRANSPARENT
-        })
-        .hover(if locked {
-            theme.warning.alpha(if theme.dark { 0.26 } else { 0.20 })
-        } else {
-            theme.hover
-        })
-        .on_press(wk.on_tx(|s, k, tx| {
-            crate::workbench_host::dispatch_status_action(
-                s,
-                k,
-                StatusAction::SetAgentReadOnly(true),
-                tx,
-            );
-        }))
-        .child(
-            rune::icon(&rune_kit::glyphs::LOCK, 11.0)
-                .color(if locked { theme.warning } else { theme.muted })
-                .shrink_by(0.0)
-                .a11y_hidden(),
-        )
-        .child(
-            text(crate::i18n::tr("agent_center.read_only"))
-                .font(if locked {
-                    theme.caption_strong
-                } else {
-                    theme.caption
-                })
-                .color(if locked { theme.warning } else { theme.muted })
-                .single_line()
-                .a11y_hidden(),
-        );
-
     let perm_row = row()
         .key("agent-center-permission")
         .w_full()
@@ -759,20 +670,12 @@ pub(crate) fn build_agent_center_popover(
                 .single_line()
                 .shrink_by(0.0),
         )
-        .child(
-            row()
-                .key("agent-perm-group")
-                .role("radiogroup")
-                .label(crate::i18n::tr("agent_center.permission_label"))
-                .items_center()
-                .padding(2.0)
-                .gap(2.0)
-                .radius(6.0)
-                .fill(theme.canvas)
-                .shrink_by(0.0)
-                .child(perm_writable)
-                .child(perm_readonly),
-        );
+        .child(crate::status_chrome::agent_access_toggle(
+            host,
+            &wk,
+            theme,
+            "agent-popover-perm",
+        ));
 
     // 3. Pending Changes List or Calm Empty Status
     let mut panel = col()
@@ -829,11 +732,9 @@ pub(crate) fn build_agent_center_popover(
                 .py(12.0)
                 .gap(8.0)
                 .child(
-                    text(crate::i18n::tr(if locked {
-                        "agent_center.empty_locked"
-                    } else {
-                        "agent_center.empty_writable"
-                    }))
+                    text(crate::status_chrome::agent_access_hint(
+                        &host.applied_settings(window_key).mcp,
+                    ))
                     .font(theme.caption)
                     .color(theme.muted)
                     .wrap_anywhere(),

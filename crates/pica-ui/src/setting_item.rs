@@ -340,7 +340,15 @@ pub(crate) fn segmented_item<S: 'static>(
     theme: WorkbenchTheme,
     on_pick: impl Fn(&mut S, usize, &mut Tx) + Clone + 'static,
 ) -> El {
-    let kit = theme.kit();
+    let mut kit = theme.kit();
+    // Keep full four-way labels (including Read-only and Auto-save) legible
+    // in a minimum-width settings pane, without shrinking the hit targets.
+    if labels.len() == 4 {
+        kit.metrics.segmented = Some(rune_kit::SegmentedMetrics {
+            padding_x: 4.0,
+            ..rune_kit::SegmentedMetrics::kit(&kit)
+        });
+    }
     let mut seg = SegmentedControl::new(labels, selected)
         .label(meta.title.clone())
         .width(None);

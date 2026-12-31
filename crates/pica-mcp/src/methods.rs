@@ -54,6 +54,16 @@ struct RollbackStep {
 }
 
 impl McpServer {
+    /// Whether a registered command can change a document, artifact or review
+    /// branch. Live hosts use the same tool classification as execution to
+    /// preflight a whole batch before allowing any operation to run.
+    #[must_use]
+    pub fn command_can_write(&self, name: &str) -> bool {
+        self.tools.iter().any(|tool| {
+            tool.name() == name && (self.live || !tool.live_only()) && tool.kind() != ToolKind::Read
+        })
+    }
+
     /// Executes a registered control-plane command directly in-process for the
     /// `pica` CLI, daemon, and Live desktop control plane.
     ///

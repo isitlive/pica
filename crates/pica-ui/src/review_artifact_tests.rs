@@ -488,6 +488,108 @@ fn artifact_panel_lists_diffs_restores_and_queues_rereview() {
 }
 
 #[test]
+fn connected_cli_limit_checks_each_batch_member_and_reserves_local_decisions() {
+    for (mode, slug) in [
+        (McpWriteMode::ReviewRequired, "review-required"),
+        (McpWriteMode::InlineReview, "inline-review"),
+    ] {
+        let mut rt = TestWorkbench::new()
+            .with_settings(move |s| {
+                s.mcp.write_mode = mode;
+                s.mcp.limit_cli_mode = true;
+            })
+            .with_file("doc.md", "Alpha beta.\n")
+            .open_markdown("doc.md")
+            .boot_strict((1200., 800.), false);
+        let _en = enter_locale(&mut rt, Language::English);
+        let status = cli_cmd(&mut rt, "ui_status", json!({}), None, None).unwrap();
+        assert_eq!(status["cli_mode_limit"], slug);
+        run_effect(&mut rt, CommandEffect::ToggleAgentReadOnly);
+        run_effect(&mut rt, CommandEffect::ToggleAgentReadOnly);
+        assert_eq!(
+            rt.state.applied_settings(MAIN_WINDOW_KEY).mcp.write_mode,
+            mode
+        );
+
+        let rev = doc_rev(&mut rt, "doc.md", "Agent");
+        let args = json!({"path":"doc.md", "expected_revision":rev, "edits":[{"range":{"start":0, "end":5},"replacement":"Delta"}]});
+        for requested in ["auto-apply", "auto", "read_only"] {
+            let err = cli_cmd(
+                &mut rt,
+                "doc_apply_edits",
+                args.clone(),
+                Some("Agent"),
+                Some(requested),
+            )
+            .unwrap_err();
+            assert_eq!(err.0, "write_forbidden");
+        }
+        if mode == McpWriteMode::ReviewRequired {
+            let err = cli_cmd(
+                &mut rt,
+                "doc_apply_edits",
+                args.clone(),
+                Some("Agent"),
+                Some("inline_review"),
+            )
+            .unwrap_err();
+            assert_eq!(err.0, "write_forbidden");
+        } else {
+            let err = cli_cmd(
+                &mut rt,
+                "doc_create",
+                json!({"path":"new.md","content":"new"}),
+                None,
+                None,
+            )
+            .unwrap_err();
+            assert_eq!(err.0, "write_forbidden");
+        }
+        let batch = json!({"atomic":false,"operations":[
+            {"command":"doc_apply_edits","args":args},
+            {"command":"doc_export","args":{}}
+        ]});
+        let err = cli_cmd(&mut rt, "pica_batch", batch, Some("Agent"), None).unwrap_err();
+        assert_eq!(err.0, "write_forbidden");
+        assert_eq!(doc_rev(&mut rt, "doc.md", "Agent"), rev);
+        assert_eq!(rt.state.workspace.mcp().proposals().count(), 0);
+        let dry = json!({"dry_run":true,"operations":[{"command":"doc_apply_edits","args":args}]});
+        assert!(
+            cli_cmd(
+                &mut rt,
+                "pica_batch",
+                dry,
+                Some("Agent"),
+                Some("auto-apply")
+            )
+            .is_ok()
+        );
+        assert_eq!(doc_rev(&mut rt, "doc.md", "Agent"), rev);
+
+        let proposal = cli_cmd(
+            &mut rt,
+            "doc_apply_edits",
+            args,
+            Some("Agent"),
+            Some("review-required"),
+        )
+        .unwrap();
+        let id = proposal["proposal_id"].as_u64().unwrap();
+        for action in ["ui_proposal_accept", "ui_proposal_reject", "ui_save"] {
+            let err = cli_cmd(&mut rt, action, json!({"id":id}), None, None).unwrap_err();
+            assert_eq!(err.0, "write_forbidden");
+        }
+        assert_eq!(rt.state.workspace.mcp().proposals().count(), 1);
+        assert_eq!(
+            fs::read_to_string(rt.state.workspace.root().join("doc.md")).unwrap(),
+            "Alpha beta.\n"
+        );
+        assert!(cli_cmd(&mut rt, "ui_proposal_show", json!({"id":id}), None, None).is_ok());
+        assert!(!rt.state.workspace.root().join("new.md").exists());
+    }
+}
+
+#[test]
 fn agent_read_only_safety_lock_blocks_writes_and_allows_reads() {
     let mut rt = TestWorkbench::new()
         .with_file("doc.md", "# Title\n\nOriginal body.\n")
@@ -516,6 +618,32 @@ fn agent_read_only_safety_lock_blocks_writes_and_allows_reads() {
     let status = cli_cmd(&mut rt, "ui_status", json!({}), Some("claude-code"), None).unwrap();
     assert_eq!(status["write_mode"], json!("read-only"));
     assert_eq!(status["agent_read_only"], json!(true));
+    assert_eq!(status["cli_mode_limit"], "read-only");
+    for action in [
+        "ui_save",
+        "ui_changes_keep",
+        "ui_changes_revert",
+        "ui_conflict_resolve",
+        "ui_proposal_accept",
+        "ui_proposal_reject",
+        "ui_cow_merge",
+        "ui_cow_discard",
+        "cow_begin",
+        "cow_merge",
+        "cow_discard",
+        "ui_close_tab",
+    ] {
+        let err = cli_cmd(
+            &mut rt,
+            action,
+            json!({"force":true}),
+            None,
+            Some("auto-apply"),
+        )
+        .unwrap_err();
+        assert_eq!(err.0, "write_forbidden", "{action}");
+    }
+    assert!(cli_cmd(&mut rt, "ui_changes_list", json!({}), None, None).is_ok());
 
     // Read-only queries succeed while locked.
     let rev = doc_rev(&mut rt, "doc.md", "claude-code");

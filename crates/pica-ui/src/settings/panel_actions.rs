@@ -144,6 +144,12 @@ impl SettingsPanel {
         self.preview_draft()
     }
 
+    /// Restrict connected CLI commands to the desktop review mode.
+    pub(crate) fn set_limit_cli_mode(&mut self, limit: bool) -> bool {
+        Rc::make_mut(&mut self.draft).mcp.limit_cli_mode = limit;
+        self.preview_draft()
+    }
+
     /// Body proportional font family chrome input.
     pub(crate) fn font_family_text(&self) -> &TextEdit {
         &self.typography_form.font_family

@@ -19,7 +19,7 @@ use crate::agent_inline_review::InlineDiffViewMode;
 use crate::i18n::{tr, tr_fmt};
 use crate::problems::{ProblemFilter, ProblemsCommand};
 use crate::state::{WinKey, WindowView, WorkbenchState};
-use crate::status_chrome::{ICON_BOT, StatusAction};
+use crate::status_chrome::{ICON_BOT, agent_access_toggle};
 use crate::theme::{TNUM, WorkbenchTheme};
 use crate::ui_kit::{button_base, vertical_resize_handle};
 use crate::workbench_host::BottomDockTab;
@@ -444,9 +444,7 @@ fn build_content_top_bar(
 
     let (left_controls, right_actions) = match active_tab {
         BottomDockTab::Problems => build_problems_bar(window, wk, compact, theme, &kit),
-        BottomDockTab::AgentReview => {
-            build_review_bar(state, window_view, wk, review_pending, theme, &kit)
-        }
+        BottomDockTab::AgentReview => build_review_bar(state, wk, review_pending, theme, &kit),
     };
 
     let k_exp = wk.clone();
@@ -685,120 +683,12 @@ fn build_problems_bar(
 
 fn build_review_bar(
     state: &WorkbenchState,
-    window_view: &WindowView<'_>,
     wk: &WinKey,
     review_pending: usize,
     theme: WorkbenchTheme,
     _kit: &rune_kit::Kit,
 ) -> (El, Option<El>) {
-    let locked = window_view
-        .window
-        .settings_panel
-        .applied_settings()
-        .mcp
-        .write_mode
-        == pica_settings::McpWriteMode::ReadOnly;
-
-    let perm_writable = row()
-        .key("agent-perm-writable")
-        .role("radio")
-        .label(tr("agent_center.writable"))
-        .checked(!locked)
-        .focusable(true)
-        .preserve_focus_on_press(true)
-        .h(22.0)
-        .px(7.0)
-        .center()
-        .radius(4.0)
-        .cursor(Cursor::Pointer)
-        .fill(if !locked {
-            theme.paper
-        } else {
-            Color::TRANSPARENT
-        })
-        .hover(if !locked { theme.paper } else { theme.hover })
-        .on_press(wk.on_tx(|s, k, tx| {
-            crate::workbench_host::dispatch_status_action(
-                s,
-                k,
-                StatusAction::SetAgentReadOnly(false),
-                tx,
-            );
-        }))
-        .child(
-            text(tr("agent_center.writable"))
-                .font(if !locked {
-                    theme.caption_strong
-                } else {
-                    theme.caption
-                })
-                .color(if !locked { theme.ink } else { theme.muted })
-                .single_line()
-                .a11y_hidden(),
-        );
-
-    let perm_readonly = row()
-        .key("agent-perm-readonly")
-        .role("radio")
-        .label(tr("agent_center.read_only"))
-        .checked(locked)
-        .focusable(true)
-        .preserve_focus_on_press(true)
-        .h(22.0)
-        .px(7.0)
-        .gap(4.0)
-        .center()
-        .radius(4.0)
-        .cursor(Cursor::Pointer)
-        .fill(if locked {
-            theme.warning.alpha(if theme.dark { 0.22 } else { 0.16 })
-        } else {
-            Color::TRANSPARENT
-        })
-        .hover(if locked {
-            theme.warning.alpha(if theme.dark { 0.26 } else { 0.20 })
-        } else {
-            theme.hover
-        })
-        .on_press(wk.on_tx(|s, k, tx| {
-            crate::workbench_host::dispatch_status_action(
-                s,
-                k,
-                StatusAction::SetAgentReadOnly(true),
-                tx,
-            );
-        }))
-        .child(
-            icon(&glyphs::LOCK, 10.5)
-                .color(if locked { theme.warning } else { theme.muted })
-                .shrink_by(0.0)
-                .a11y_hidden(),
-        )
-        .child(
-            text(tr("agent_center.read_only"))
-                .font(if locked {
-                    theme.caption_strong
-                } else {
-                    theme.caption
-                })
-                .color(if locked { theme.warning } else { theme.muted })
-                .single_line()
-                .a11y_hidden(),
-        );
-
-    let perm_group = row()
-        .key("agent-perm-group")
-        .role("radiogroup")
-        .label(tr("agent_center.permission_label"))
-        .items_center()
-        .padding(2.0)
-        .gap(2.0)
-        .radius(6.0)
-        .fill(theme.canvas)
-        .shrink_by(0.0)
-        .child(perm_writable)
-        .child(perm_readonly);
-
+    let perm_group = agent_access_toggle(state, wk, theme, "agent-perm");
     let mut left = row()
         .key("bottom-dock-review-controls")
         .items_center()
