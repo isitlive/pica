@@ -7,7 +7,7 @@ headless GPU snapshots with `--snap`, `--chrome macos`, `--frames`, and
 
   1. Showcase (dark, en)
   2. Showcase (light, en)
-  3. Quick Note Inbox card & return-to-workspace button (dark, zh-CN)
+  3. Type and save in an isolated Quick Note Inbox (dark, zh-CN)
   4. Chinese Settings -> Plugins (light, zh-CN)
   5. Side-by-side Split Pane (dark, en)
   6. Math + 2D Table + Outline + Bold Color (dark, zh-CN)
@@ -43,6 +43,8 @@ import sys
 import tempfile
 import zlib
 
+
+QUICK_NOTE_TEXT = "记下今天的第一件事"
 
 SHOWCASE_MD = """---
 title: Pica Visual Check
@@ -376,6 +378,9 @@ def run_capture(
     env["PICA_CONFIG_DIR"] = str(config_dir / "pica")
     env["PICA_DATA_DIR"] = str(data_dir / out_png.stem)
     env["PICA_IPC_DIR"] = str(data_dir / "ipc")
+    # Quick Notes use a separate global Inbox even with a temporary profile.
+    inbox = data_dir / out_png.stem / "inbox"
+    env["PICA_INBOX_DIR"] = str(inbox)
     env.pop("PICA_ALLOW_USER_DATA", None)
     env["PICA_THEME"] = theme
     env["RUNE_PAINT_KEEP_STRICT"] = "1"
@@ -387,6 +392,10 @@ def run_capture(
     combined = (proc.stdout + "\n" + proc.stderr).strip()
     if proc.returncode != 0:
         return False, f"exit {proc.returncode}:\n{combined}", None
+    if out_png.name == "03-quick-note-dark-zh.png":
+        notes = list(inbox.glob("*.md"))
+        if len(notes) != 1 or notes[0].read_text(encoding="utf-8") != QUICK_NOTE_TEXT:
+            return False, "Quick Note did not save the typed text in its isolated Inbox", None
     if not out_png.exists() or out_png.stat().st_size == 0:
         return False, f"missing or empty PNG {out_png}:\n{combined}", None
     if not re.search(r"\b0 overlapping elements\b", combined):
@@ -516,8 +525,10 @@ def main() -> int:
                 "dark",
                 [
                     {"t": 0.12, "type": "click", "key": "activity-quick-note"},
+                    {"t": 0.32, "type": "type", "text": QUICK_NOTE_TEXT, "every": 0.03},
+                    {"t": 0.72, "type": "key", "name": "s", "cmd": True, "ctrl": True},
                 ],
-                55,
+                90,
             ),
             (
                 "04-settings-plugins-light-zh.png",
