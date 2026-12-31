@@ -8,7 +8,7 @@ use rune::Tx;
 use crate::dock::{NavPlace, PaneTab};
 use crate::folders::FolderViewMode;
 use crate::resource_viewer::ResourceTabState;
-use crate::state::{WorkbenchError, WorkbenchState};
+use crate::state::{WindowHost as _, WorkbenchError, WorkbenchState};
 use crate::workbench_host::{
     ActiveSurface, CodeLanguagePopover, SidebarTab, capture_outgoing_doc_scroll,
     mark_session_dirty, preview, source_text,
@@ -362,6 +362,86 @@ pub(crate) fn open_folder_browser_mode(
         } else if let Some((scroll_key, y)) = pending_scroll {
             tx.scroll_to_instant(scroll_key, 0.0, y);
         }
+    }
+}
+
+/// Toggles Folder Gallery for `folder`: when Gallery is already active on the
+/// exact same folder (matching the sidebar button's highlighted state), closes
+/// `PaneTab::Folders` to return cleanly to the previous document/tab and
+/// restores focus; otherwise opens Gallery for `folder` (#728).
+pub(crate) fn toggle_folder_gallery(
+    state: &mut WorkbenchState,
+    window_key: &str,
+    folder: Option<&str>,
+    tx: &mut Tx,
+) {
+    let target_str = folder.unwrap_or("");
+    let active_slot = state.windows.get(window_key).and_then(|w| {
+        let is_same_gallery = !crate::workbench_chrome::is_primary_overlay_open(w)
+            && crate::workbench_chrome::effective_surface(w) == ActiveSurface::FolderBrowser
+            && w.sub.folder_browser.mode == FolderViewMode::Gallery
+            && w.sub.folder_browser.folder == target_str;
+        is_same_gallery.then(|| {
+            w.sub
+                .dock
+                .pane_containing(&PaneTab::Folders)
+                .unwrap_or(w.sub.dock.active_pane)
+        })
+    });
+
+    if let Some(slot) = active_slot {
+        crate::workbench_host::close_pane_tab_guarded(
+            state,
+            window_key,
+            slot,
+            &PaneTab::Folders,
+            tx,
+        );
+        let revealed = state
+            .windows
+            .get(window_key)
+            .and_then(|w| Some((w.sub.dock.active_pane, w.sub.dock.active_tab()?.clone())));
+        match revealed {
+            Some((_, PaneTab::Document(id))) => {
+                state.route(window_key, |view| view.activate(id));
+                tx.focus(state.active_editor_key(window_key), false);
+            }
+            Some((active_slot, PaneTab::Pdf(path))) => {
+                if let Some(pdf_key) = state
+                    .windows
+                    .get(window_key)
+                    .and_then(|w| w.sub.pdf_tab(active_slot, &path))
+                    .map(crate::pdf_viewer::PdfTabState::root_key)
+                {
+                    tx.focus(pdf_key, false);
+                }
+            }
+            Some((active_slot, PaneTab::Resource(_))) => {
+                let res_key = state
+                    .windows
+                    .get(window_key)
+                    .map(|w| {
+                        format!(
+                            "{}{}",
+                            w.pane_key_prefix(Some(active_slot)),
+                            crate::resource_viewer::RESOURCE_VIEWER_KEY
+                        )
+                    })
+                    .unwrap_or_else(|| crate::resource_viewer::RESOURCE_VIEWER_KEY.to_owned());
+                tx.focus(res_key, false);
+            }
+            _ => {}
+        }
+    } else {
+        open_folder_browser_mode(
+            state,
+            window_key,
+            folder,
+            Some(FolderViewMode::Gallery),
+            None,
+            false,
+            tx,
+        );
     }
 }
 

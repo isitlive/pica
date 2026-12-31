@@ -76,54 +76,54 @@ pub(super) fn titlebar(
                         } else {
                             format!("← {return_label}")
                         };
-                        lead = lead
-                            .child(
-                                button_base(
-                                    "quick-note-return-workspace",
-                                    return_label.clone(),
-                                    theme,
-                                )
-                                .help(return_label)
-                                .h(26.0)
-                                .px(8.0)
-                                .items_center()
-                                .radius(6.0)
-                                .on_press(window_key.on_tx(move |s, k, tx| {
-                                    if folder.is_dir() {
-                                        let _ =
-                                            crate::workbench_host::request_dirty_guarded_action(
-                                                s,
-                                                k,
-                                                crate::workbench_host::PendingDirtyAction::SwitchWorkspace {
-                                                    folder: folder.clone(),
-                                                    open_file: None,
-                                                },
-                                                tx,
-                                            );
-                                    } else {
-                                        s.previous_workspace = None;
-                                        let msg = crate::i18n::tr_fmt!(
-                                            "documents.cannot_open",
-                                            path => folder.display(),
-                                            error => crate::i18n::tr("links.reason_missing")
-                                        );
-                                        s.toast_warning(k, msg, tx);
-                                        crate::workbench_host::show_workspace_launcher(s, k, tx);
-                                    }
-                                }))
-                                .child(
-                                    text(button_text)
-                                        .font(theme.detail)
-                                        .color(theme.ink)
-                                        .max_w(180.0)
-                                        .truncate()
-                                        .a11y_hidden(),
-                                ),
+                        lead = lead.child(
+                            button_base(
+                                "quick-note-return-workspace",
+                                return_label.clone(),
+                                theme,
                             )
-                            .child(crate::window::open_launcher_button(window_key, theme));
-                    } else if compact_titlebar {
-                        lead = lead.child(crate::window::open_launcher_button(window_key, theme));
+                            .help(return_label)
+                            .h(26.0)
+                            .px(8.0)
+                            .items_center()
+                            .radius(6.0)
+                            .on_press(window_key.on_tx(move |s, k, tx| {
+                                if folder.is_dir() {
+                                    let _ = crate::workbench_host::request_dirty_guarded_action(
+                                        s,
+                                        k,
+                                        crate::workbench_host::PendingDirtyAction::SwitchWorkspace {
+                                            folder: folder.clone(),
+                                            open_file: None,
+                                        },
+                                        tx,
+                                    );
+                                } else {
+                                    s.previous_workspace = None;
+                                    let msg = crate::i18n::tr_fmt!(
+                                        "documents.cannot_open",
+                                        path => folder.display(),
+                                        error => crate::i18n::tr("links.reason_missing")
+                                    );
+                                    s.toast_warning(k, msg, tx);
+                                    crate::workbench_host::show_workspace_launcher(s, k, tx);
+                                }
+                            }))
+                            .child(
+                                text(button_text)
+                                    .font(theme.detail)
+                                    .color(theme.ink)
+                                    .max_w(180.0)
+                                    .truncate()
+                                    .a11y_hidden(),
+                            ),
+                        );
                     } else {
+                        let btn_text = if compact_titlebar {
+                            "←".to_owned()
+                        } else {
+                            format!("← {launcher_label}")
+                        };
                         lead = lead.child(
                             button_base(
                                 crate::window::TITLEBAR_OPEN_LAUNCHER_KEY,
@@ -138,7 +138,7 @@ pub(super) fn titlebar(
                                 window_key.on_tx(crate::workbench_host::show_workspace_launcher),
                             )
                             .child(
-                                text(format!("← {launcher_label}"))
+                                text(btn_text)
                                     .font(theme.detail)
                                     .color(theme.muted)
                                     .a11y_hidden(),
@@ -152,7 +152,6 @@ pub(super) fn titlebar(
                         .items_center()
                         .gap(6.0)
                         .child(crate::window::sidebar_toggle_button(sidebar_open, theme))
-                        .child(crate::window::open_launcher_button(window_key, theme))
                         .child(el().w(1.0).h(15.0).fill(theme.rule.alpha(0.75)))
                 }
             }

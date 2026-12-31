@@ -3175,23 +3175,41 @@ fn issue_441_titlebar_launcher_button_exposes_clear_bilingual_semantics_and_open
             .open_markdown("note.md")
             .boot((920.0, 640.0), false);
 
-        // 1. Workspace mode: folder icon button has explicit Launcher / Switch Workspace semantics.
+        // 1. Workspace mode (#728): the titlebar omits the redundant 2x2 Launcher icon
+        //    so it never visually collides with the Files sidebar Gallery button below it.
         rt.open_navigation();
-        let btn = rt.element(crate::window::TITLEBAR_OPEN_LAUNCHER_KEY);
-        assert_eq!(btn.role, "button");
-        assert!(btn.focusable);
-        assert_eq!(btn.label.as_deref(), Some(expected_label));
-        assert_eq!(btn.help.as_deref(), Some(expected_help));
+        assert!(
+            !rt.has_key(crate::window::TITLEBAR_OPEN_LAUNCHER_KEY),
+            "workspace titlebar must not render a duplicate launcher icon ({locale})"
+        );
 
-        // 2. Quick Note (`hide_ws_chrome`) mode: text button preserves key, label, and hover help.
+        // 2. Quick Note launched from a workspace keeps its explicit Return-to-Workspace
+        //    text button without an extra 2x2 launcher icon beside it.
         rt.with_tx(|s, tx| crate::workbench_host::start_quick_note(s, MAIN_WINDOW_KEY, tx));
+        rt.frame(FRAME_DT);
+        assert!(rt.has_key("quick-note-return-workspace"));
+        assert!(!rt.has_key(crate::window::TITLEBAR_OPEN_LAUNCHER_KEY));
+
+        // 3. Standalone Quick Note (`previous_workspace = None`) exposes the explicit
+        //    bilingual text button at both regular and compact widths, and returns to Launcher.
+        rt.with_tx(|s, _| s.previous_workspace = None);
         rt.frame(FRAME_DT);
         let qn_btn = rt.element(crate::window::TITLEBAR_OPEN_LAUNCHER_KEY);
         assert_eq!(qn_btn.role, "button");
+        assert!(qn_btn.focusable);
         assert_eq!(qn_btn.label.as_deref(), Some(expected_label));
         assert_eq!(qn_btn.help.as_deref(), Some(expected_help));
 
-        // 3. Clicking the button returns directly to the Workspace Launcher.
+        rt.with_tx(|s, _| {
+            s.with_window_mut(MAIN_WINDOW_KEY, |w| w.sub.viewport_width = 520.0);
+        });
+        rt.frame(FRAME_DT);
+        let compact_btn = rt.element(crate::window::TITLEBAR_OPEN_LAUNCHER_KEY);
+        assert_eq!(compact_btn.role, "button");
+        assert_eq!(compact_btn.label.as_deref(), Some(expected_label));
+        assert_eq!(compact_btn.help.as_deref(), Some(expected_help));
+
+        // 4. Clicking the standalone text button returns directly to the Workspace Launcher.
         rt.click_frame(crate::window::TITLEBAR_OPEN_LAUNCHER_KEY);
         assert!(
             !rt.state.has_workspace,

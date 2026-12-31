@@ -13,14 +13,6 @@ pub(crate) const TITLEBAR_SIDEBAR_KEY: &str = "titlebar-toggle-sidebar";
 pub(crate) const TITLEBAR_OPEN_LAUNCHER_KEY: &str = "titlebar-open-launcher";
 pub(crate) const INSPECTOR_TOGGLE_KEY: &str = "toggle-outline-inspector";
 
-/// Distinct 2x2 workspace-switcher grid glyph so the titlebar Launcher button
-/// never visually collides with the File Explorer folder icon below it.
-static ICON_WORKSPACE_SWITCHER: rune::Icon = rune::Icon {
-    name: "pica-titlebar-workspace-switcher",
-    view: 16.0,
-    body: r#"<rect x="2.2" y="2.2" width="4.8" height="4.8" rx="1.2" fill="none" stroke="currentColor" stroke-width="1.35"/><rect x="9.0" y="2.2" width="4.8" height="4.8" rx="1.2" fill="none" stroke="currentColor" stroke-width="1.35"/><rect x="2.2" y="9.0" width="4.8" height="4.8" rx="1.2" fill="none" stroke="currentColor" stroke-width="1.35"/><rect x="9.0" y="9.0" width="4.8" height="4.8" rx="1.2" fill="none" stroke="currentColor" stroke-width="1.35"/>"#,
-};
-
 fn titlebar_icon_btn(
     key: &'static str,
     glyph: &'static rune::Icon,
@@ -79,25 +71,6 @@ pub(crate) fn sidebar_toggle_button(open: bool, theme: WorkbenchTheme) -> El {
         },
     )
     .preserve_focus_on_press(true)
-}
-
-/// Titlebar Workspace Launcher / workspace-switcher icon button.
-///
-/// Shares the same `GhostMuted` hover/press chrome as sibling titlebar controls
-/// while exposing explicit Launcher / Switch Workspace label and hover help so
-/// it is never confused with the sidebar file tree or a file-info button.
-pub(crate) fn open_launcher_button(window_key: &crate::state::WinKey, theme: WorkbenchTheme) -> El {
-    let label = crate::i18n::tr("shell.open_launcher");
-    let help = crate::i18n::tr("shell.open_launcher_help");
-    titlebar_icon_btn(
-        TITLEBAR_OPEN_LAUNCHER_KEY,
-        &ICON_WORKSPACE_SWITCHER,
-        label,
-        help,
-        false,
-        theme,
-        window_key.on_tx(crate::workbench_host::show_workspace_launcher),
-    )
 }
 
 pub(crate) fn outline_inspector_button(open: bool, theme: WorkbenchTheme) -> El {

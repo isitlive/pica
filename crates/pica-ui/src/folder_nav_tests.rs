@@ -242,13 +242,22 @@ fn issue_543_sidebar_and_location_gallery_entries_always_visible_and_force_galle
         FolderViewMode::Gallery,
         "Explicit Gallery button must force Gallery even when folder remembered List"
     );
-    // Repeated explicit Gallery click does not add duplicate tabs or history entries.
+    // Clicking the highlighted Gallery button a second time toggles off cleanly
+    // by closing the Folders tab and returning to the active document (#728).
     let tabs_after_first = rt.main_win().sub.dock.active().unwrap().tab_count();
     assert!(tabs_after_first <= tabs_before + 1);
     rt.click_settle(FILES_SIDEBAR_GALLERY_KEY);
+    assert_eq!(rt.main_win().sub.active_surface, ActiveSurface::Document);
     assert_eq!(
         rt.main_win().sub.dock.active().unwrap().tab_count(),
-        tabs_after_first
+        tabs_after_first - 1
+    );
+    assert!(
+        rt.main_win()
+            .sub
+            .dock
+            .pane_containing(&crate::dock::PaneTab::Folders)
+            .is_none()
     );
 
     // 3. Empty folder keeps Gallery entry & New Note control.
@@ -530,4 +539,151 @@ fn issue_544_unified_navigation_roundtrip_sidebar_isolation_and_renames() {
     });
     rt.settle();
     assert_eq!(rt.main_win().sub.active_surface, ActiveSurface::Document);
+}
+
+#[test]
+fn issue_728_sidebar_gallery_button_toggles_off_back_to_document_and_handles_empty_workspace() {
+    let _guard = crate::i18n::with_test_locale("zh-CN");
+    let mut rt = TestWorkbench::new()
+        .unwatched()
+        .with_file("课程/第一讲.md", "# 第一讲\n\n正文")
+        .with_file("资料/参考.md", "# 参考\n\n内容。\n")
+        .open_markdown("课程/第一讲.md")
+        .live()
+        .boot_strict((1180., 760.), false);
+    rt.with_tx(|s, _| {
+        s.with_window_ctx(MAIN_WINDOW_KEY, |ctx| {
+            ctx.window.sub.sidebar_collapsed = false;
+            ctx.window.sub.files_panel.refresh(ctx.workspace);
+            let course = ctx.workspace.resolve("课程").expect("course");
+            ctx.window
+                .sub
+                .files_panel
+                .sync_active_folder(Some(&course), ctx.workspace);
+        });
+    });
+    rt.settle();
+
+    // Titlebar has no duplicate 2x2 Launcher button; sidebar owns the single Gallery toggle.
+    assert!(!rt.has_key(crate::window::TITLEBAR_OPEN_LAUNCHER_KEY));
+    let doc_id = rt.active_doc();
+    let end_offset = rt.doc_text(doc_id).len();
+    rt.with_tx(|_, tx| tx.focus(EDITOR_KEY, false));
+    rt.settle();
+    rt.select_range(end_offset..end_offset);
+
+    let idle_btn = rt.element(FILES_SIDEBAR_GALLERY_KEY);
+    assert_eq!(idle_btn.label.as_deref(), Some("在画廊中浏览「课程」"));
+
+    // 1st click opens Gallery for `课程` and updates button label to Close.
+    rt.click_settle(FILES_SIDEBAR_GALLERY_KEY);
+    assert_eq!(
+        rt.main_win().sub.active_surface,
+        ActiveSurface::FolderBrowser
+    );
+    assert_eq!(rt.main_win().sub.folder_browser.folder, "课程");
+    let active_btn = rt.element(FILES_SIDEBAR_GALLERY_KEY);
+    assert_eq!(active_btn.label.as_deref(), Some("关闭「课程」画廊"));
+
+    // Explicit context-menu OpenFolderGallery remains non-toggling when already active.
+    rt.with_tx(|s, tx| {
+        crate::workbench_host::dispatch_files_action(
+            s,
+            MAIN_WINDOW_KEY,
+            crate::files_panel::FilesAction::OpenFolderGallery(Some("课程".to_owned())),
+            tx,
+        );
+    });
+    rt.settle();
+    assert_eq!(
+        rt.main_win().sub.active_surface,
+        ActiveSurface::FolderBrowser
+    );
+
+    // 2nd click on the highlighted sidebar toggle closes Gallery, returns to `课程/第一讲.md`,
+    // and restores editor focus so typing immediately modifies the document.
+    rt.click_settle(FILES_SIDEBAR_GALLERY_KEY);
+    assert_eq!(rt.main_win().sub.active_surface, ActiveSurface::Document);
+    assert_eq!(rt.active_doc(), doc_id);
+    assert_eq!(
+        rt.element(FILES_SIDEBAR_GALLERY_KEY).label.as_deref(),
+        Some("在画廊中浏览「课程」")
+    );
+    rt.press_key(Key::Text("！".into()));
+    assert!(
+        rt.doc_text(doc_id).ends_with("正文！"),
+        "toggling off gallery must restore editor focus, got: {:?}",
+        rt.doc_text(doc_id)
+    );
+
+    // Switching sidebar folder while Gallery is active navigates to the new folder first,
+    // and only closes Gallery when clicked again on the active folder.
+    rt.click_settle(FILES_SIDEBAR_GALLERY_KEY);
+    assert_eq!(rt.main_win().sub.folder_browser.folder, "课程");
+    let materials_dir = rt.state.workspace.resolve("资料").expect("materials");
+    rt.with_tx(|s, _| {
+        s.with_window_ctx(MAIN_WINDOW_KEY, |ctx| {
+            ctx.window
+                .sub
+                .files_panel
+                .sync_active_folder(Some(&materials_dir), ctx.workspace);
+        });
+    });
+    rt.settle();
+    assert_eq!(
+        rt.element(FILES_SIDEBAR_GALLERY_KEY).label.as_deref(),
+        Some("在画廊中浏览「资料」")
+    );
+    rt.click_settle(FILES_SIDEBAR_GALLERY_KEY);
+    assert_eq!(
+        rt.main_win().sub.active_surface,
+        ActiveSurface::FolderBrowser
+    );
+    assert_eq!(rt.main_win().sub.folder_browser.folder, "资料");
+    assert_eq!(
+        rt.element(FILES_SIDEBAR_GALLERY_KEY).label.as_deref(),
+        Some("关闭「资料」画廊")
+    );
+    rt.click_settle(FILES_SIDEBAR_GALLERY_KEY);
+    assert_eq!(rt.main_win().sub.active_surface, ActiveSurface::Document);
+    assert_eq!(rt.active_doc(), doc_id);
+
+    // Empty workspace (no open document): toggle opens Gallery, then cleanly returns to empty stage.
+    let mut empty_rt = TestWorkbench::new()
+        .unwatched()
+        .with_file("课程/第一讲.md", "# 第一讲\n")
+        .boot_strict((1040., 700.), false);
+    empty_rt.with_tx(|s, _| {
+        s.with_window_ctx(MAIN_WINDOW_KEY, |ctx| {
+            ctx.window.sub.sidebar_collapsed = false;
+            ctx.window.sub.files_panel.refresh(ctx.workspace);
+        });
+    });
+    empty_rt.settle();
+    assert!(!empty_rt.has_key(crate::window::TITLEBAR_OPEN_LAUNCHER_KEY));
+    assert_eq!(
+        empty_rt.main_win().sub.dock.active().unwrap().tab_count(),
+        0
+    );
+
+    empty_rt.click_settle(FILES_SIDEBAR_GALLERY_KEY);
+    assert_eq!(
+        empty_rt.main_win().sub.active_surface,
+        ActiveSurface::FolderBrowser
+    );
+    assert_eq!(
+        empty_rt.main_win().sub.dock.active().unwrap().tab_count(),
+        1
+    );
+
+    empty_rt.click_settle(FILES_SIDEBAR_GALLERY_KEY);
+    assert!(empty_rt.state.has_workspace);
+    assert_eq!(
+        empty_rt.main_win().sub.active_surface,
+        ActiveSurface::Document
+    );
+    assert_eq!(
+        empty_rt.main_win().sub.dock.active().unwrap().tab_count(),
+        0
+    );
 }

@@ -770,6 +770,9 @@ files:
   open_folder_gallery_target:
     en: "Browse %{name} in gallery"
     zh-CN: "在画廊中浏览「%{name}」"
+  close_folder_gallery_target:
+    en: "Close %{name} gallery"
+    zh-CN: "关闭「%{name}」画廊"
   move_to_folder:
     en: "Move to Folder…"
     zh-CN: "移动到文件夹…"

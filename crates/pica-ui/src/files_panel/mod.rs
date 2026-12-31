@@ -120,6 +120,9 @@ pub(crate) enum FilesAction {
     /// Open Folder Browser (remembered view) or explicitly in Gallery mode (#543).
     OpenFolderBrowser(Option<String>),
     OpenFolderGallery(Option<String>),
+    /// Toggle Gallery for a folder: opens Gallery if not already active on it,
+    /// or closes the Folders tab to return to the active document when active (#728).
+    ToggleFolderGallery(Option<String>),
     /// Prune empty directories (including `.DS_Store`-only folders) inside the workspace.
     CleanEmptyFolders,
     /// Export the chosen Markdown file.
