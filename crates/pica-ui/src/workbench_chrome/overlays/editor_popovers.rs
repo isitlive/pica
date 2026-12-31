@@ -447,10 +447,19 @@ pub(super) fn mount_floating_find_bar(
             || window.menu_expanded);
     let menubar_h = if menubar_mounted { 28.0 } else { 0.0 };
     let (_, stage_inset_r, _, _) = width::document_stage_insets(window);
-    let top = crate::window::titlebar_band_height(cx.chrome_insets()) + menubar_h + 8.0;
-    let right = crate::workbench_chrome::right_inspector_width(window) + stage_inset_r + 14.0;
-    let w = (width::dock_width(window) - 28.0).clamp(280.0, 560.0);
-    overlays.push(crate::view::find_view(window_view, cx).w(w).pin(
+    // Use the document header and the existing margin above the first
+    // line. Give the fields a little more room on narrow sheets.
+    let top = crate::window::titlebar_band_height(cx.chrome_insets()) + menubar_h;
+    let width = width::dock_width(window);
+    let inset = ((width - 312.) * 0.5).clamp(4., 14.);
+    let right = crate::workbench_chrome::right_inspector_width(window) + stage_inset_r + inset;
+    let max_width = if crate::workbench_chrome::actions::focused(window) {
+        760.
+    } else {
+        560.
+    };
+    let w = (width - inset * 2.0).clamp(280.0, max_width);
+    overlays.push(crate::view::find_view(window_view, cx, w).w(w).pin(
         None,
         Some(top),
         Some(right),

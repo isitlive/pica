@@ -530,6 +530,8 @@ fn app_view(app: &FindApp, cx: &mut Cx<FindApp>) -> El {
     view(
         &app.panel,
         false,
+        560.,
+        false,
         theme,
         |app: &mut FindApp| &mut app.panel,
         FindActions::new(
@@ -601,8 +603,9 @@ fn view_renders_native_query_counts_and_status() {
     assert_eq!(runtime.state.panel.query(), "🙂");
     assert_eq!(runtime.state.panel.total(), 2);
     assert_eq!(runtime.state.panel.active(), Some(1));
+    assert_eq!(element(&runtime, STATUS_KEY).text.as_deref(), Some("1/2"));
     assert_eq!(
-        element(&runtime, STATUS_KEY).text.as_deref(),
+        element(&runtime, STATUS_KEY).label.as_deref(),
         Some("1 of 2")
     );
     assert_eq!(element(&runtime, STATUS_KEY).role, "status");

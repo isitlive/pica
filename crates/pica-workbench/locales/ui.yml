@@ -1015,6 +1015,9 @@ find:
   hide_replace:
     en: "Hide replacement field"
     zh-CN: "收起替换"
+  collapse:
+    en: "Hide"
+    zh-CN: "收起"
   scanning:
     en: "Searching…"
     zh-CN: "查找中…"
@@ -1067,8 +1070,8 @@ find:
     en: "Find in document"
     zh-CN: "在文档中查找"
   placeholder_replace_with:
-    en: "Replace with"
-    zh-CN: "替换为"
+    en: "With…"
+    zh-CN: "新文字"
   replace_all_label:
     en: "Replace all"
     zh-CN: "全部替换"

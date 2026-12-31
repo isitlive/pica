@@ -589,3 +589,64 @@ fn identical_replacements_advance_one_or_report_no_changes_without_dirtying_the_
         );
     }
 }
+
+#[test]
+fn typing_and_expanding_find_leave_the_first_heading_and_close_button_in_place() {
+    use pica_settings::Language::{English, SimplifiedChinese};
+    for (width, toggle, language) in [
+        (500., None, SimplifiedChinese),
+        (680., None, SimplifiedChinese),
+        (1440., None, SimplifiedChinese),
+        (640., Some("titlebar-toggle-sidebar"), SimplifiedChinese),
+        (768., Some("titlebar-toggle-sidebar"), SimplifiedChinese),
+        (640., Some("activity-focus"), SimplifiedChinese),
+        (640., Some("activity-focus"), English),
+    ] {
+        let locale = crate::i18n::resolve(language, &[]);
+        let _locale = crate::i18n::with_test_locale(locale);
+        let mut rt = TestWorkbench::new()
+            .unwatched()
+            .with_file("note.md", "# 写作时怎样保持专注\n\n下一段。\n")
+            .with_settings(move |s| s.general.language = language)
+            .open_markdown("note.md")
+            .boot_strict((width, 760.), false);
+        rt.focus_editor();
+        rt.settle();
+        if let Some(toggle) = toggle {
+            rt.click_settle(toggle);
+        }
+        let before = rt.element_rect(crate::view::EDITOR_KEY)[1];
+        rt.press_cmd('f');
+        rt.settle();
+        let close = rt.element_rect(CLOSE_KEY);
+        let toggle_rect = rt.element_rect(REPLACE_TOGGLE_KEY);
+        let query = rt.element_rect(QUERY_KEY);
+        rt.press_key(Key::Text("写作".into()));
+        rt.settle();
+        assert_eq!(rt.element_rect(CLOSE_KEY), close);
+        assert_eq!(rt.element_rect(QUERY_KEY), query);
+        rt.click_settle(REPLACE_TOGGLE_KEY);
+        let [_, top, _, height] = rt.element_rect(FIND_PANEL_KEY);
+        let [_, first_line, _, _] = rt.element_rect(crate::view::SELECTION_MARK);
+        assert!(
+            top + height <= first_line,
+            "width {width}, bar {top}+{height}, hit {first_line}"
+        );
+        assert_eq!(rt.element_rect(CLOSE_KEY), close);
+        assert_eq!(rt.element_rect(REPLACE_TOGGLE_KEY), toggle_rect);
+        assert_eq!(rt.element_rect(crate::view::EDITOR_KEY)[1], before);
+        assert!(rt.element(REPLACEMENT_KEY).focused);
+        let replace_w = rt.element_rect(REPLACEMENT_KEY)[2];
+        let query_w = rt.element_rect(QUERY_KEY)[2];
+        if toggle == Some("activity-focus") {
+            assert!((query_w - replace_w).abs() < 1.);
+        }
+        assert!(
+            replace_w.min(query_w) >= 44.,
+            "{language:?} {query_w} {replace_w}"
+        );
+        rt.press_key(Key::Escape);
+        rt.settle();
+        assert!(rt.element(crate::view::EDITOR_KEY).focused);
+    }
+}
