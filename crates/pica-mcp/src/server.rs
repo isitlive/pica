@@ -351,6 +351,25 @@ impl McpServer {
         self.proposals.iter()
     }
 
+    /// Whether a queued text edit has lost its exact document revision.
+    /// The UI can check this without changing the ledger during rendering.
+    #[must_use]
+    pub fn is_stale_text_proposal(&self, proposal: &PendingAgentProposal) -> bool {
+        let ProposalAction::Edits {
+            path,
+            base_revision,
+            ..
+        } = &proposal.action
+        else {
+            return false;
+        };
+        let current = self.workspace.find_open(path).and_then(|id| {
+            let doc = self.workspace.document(id)?;
+            self.ledger.known_token(id, doc.revision())
+        });
+        current != Some(*base_revision)
+    }
+
     /// Changes whenever a proposal is created, resolved, or has a new failure.
     pub fn review_generation(&self) -> u64 {
         self.proposals.generation()
@@ -496,55 +515,37 @@ impl McpServer {
         edit_index: usize,
         updated_replacement: Option<String>,
     ) -> Result<bool, McpError> {
-        let mut drop_whole = false;
-        let updated_action = {
-            let proposal = self
-                .proposals
-                .get_mut(id)
-                .ok_or(McpError::ProposalNotFound(id))?;
-            let ProposalAction::Edits { edits, .. } = &mut proposal.action else {
-                return self.reject_proposal(id).map(|()| true);
-            };
-            if edit_index >= edits.len() {
-                return Err(McpError::ProposalNotFound(id));
-            }
-            if let Some(new_rep) = updated_replacement {
-                let is_noop = match &proposal.review.base {
-                    crate::proposal::ReviewBase::Edits(base_rope) => {
-                        let r = edits[edit_index].range.clone();
-                        r.end <= base_rope.end() && base_rope.slice(r) == new_rep
-                    }
-                    crate::proposal::ReviewBase::FileOperation => false,
-                };
-                if is_noop {
-                    edits.remove(edit_index);
-                } else {
-                    edits[edit_index].replacement = new_rep;
-                }
-            } else {
-                edits.remove(edit_index);
-            }
-            if edits.is_empty() {
-                drop_whole = true;
-                None
-            } else {
-                Some(proposal.action.clone())
-            }
+        let proposal = self
+            .proposals
+            .get_mut(id)
+            .ok_or(McpError::ProposalNotFound(id))?;
+        // Rejection changes the plan, never its base. Validate the remaining
+        // edits against the captured text before publishing the new plan. The
+        // user may have continued typing since this proposal was submitted.
+        let mut action = proposal.action.clone();
+        let ProposalAction::Edits { edits, .. } = &mut action else {
+            return self.reject_proposal(id).map(|()| true);
         };
-        if drop_whole {
-            self.reject_proposal(id)?;
-            return Ok(true);
+        let edit = edits
+            .get_mut(edit_index)
+            .ok_or(McpError::ProposalNotFound(id))?;
+        let keep_replacement = updated_replacement.filter(|replacement| {
+            !matches!(&proposal.review.base,
+                crate::proposal::ReviewBase::Edits(base)
+                    if edit.range.end <= base.end() && base.slice(edit.range.clone()) == replacement.as_str())
+        });
+        if let Some(replacement) = keep_replacement {
+            edit.replacement = replacement;
+        } else {
+            edits.remove(edit_index);
         }
-        if let Some(action) = updated_action {
-            let review = {
-                let mut gate = self.doc_gate();
-                crate::proposal::ProposalReview::capture(&mut gate, &action)?
-            };
-            if let Some(proposal) = self.proposals.get_mut(id) {
-                proposal.review = review;
-            }
-            self.proposals.bump_generation();
+        if edits.is_empty() {
+            return self.reject_proposal(id).map(|()| true);
         }
+        let hash = crate::preview::hash_plan(&action, &proposal.review.base)?;
+        proposal.action = action;
+        proposal.review.plan_hash = hash;
+        self.proposals.bump_generation();
         self.tidy();
         Ok(false)
     }

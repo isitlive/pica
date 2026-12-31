@@ -522,7 +522,7 @@ fn string_prefix(text: &str, offset: usize, budget: usize) -> String {
         .to_owned()
 }
 
-fn hash_plan(action: &ProposalAction, base: &ReviewBase) -> Result<String, ToolFailure> {
+pub(crate) fn hash_plan(action: &ProposalAction, base: &ReviewBase) -> Result<String, ToolFailure> {
     let mut hash = Sha256::new();
     hash.update(b"pica/agent-review-plan/v2\0");
     match action {

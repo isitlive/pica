@@ -251,6 +251,71 @@ fn accepting_after_the_document_changed_conflicts_and_keeps_the_proposal() {
 }
 
 #[test]
+fn declining_one_stale_edit_keeps_the_exact_base_and_status_of_its_sibling() {
+    let mut f = fixture(WriteMode::ReviewRequired, &[("a.md", b"abc")]);
+    f.ok(
+        "doc_apply_edits",
+        json!({
+            "path":"a.md", "expected_revision":1,
+            "edits":[
+                {"range":{"start":0,"end":1},"replacement":"One"},
+                {"range":{"start":2,"end":3},"replacement":"Three"}
+            ]
+        }),
+    );
+    let pending = f.server.proposals().next().unwrap();
+    let id = pending.id;
+    let hash = pending.plan_hash().to_owned();
+    assert!(!f.server.is_stale_text_proposal(pending));
+    let doc = f
+        .server
+        .workspace()
+        .find_open(&f.server.workspace().resolve("a.md").unwrap())
+        .unwrap();
+    let typing = Transaction::new(vec![TextEdit::insert(BufferOffset::ZERO, "手写")]);
+    f.server
+        .workspace_mut()
+        .document_mut(doc)
+        .unwrap()
+        .commit(None, &typing, None, pica_buffer::Timestamp::from_millis(1))
+        .unwrap();
+    assert!(
+        f.server
+            .is_stale_text_proposal(f.server.proposals().next().unwrap())
+    );
+    assert!(!f.server.reject_proposal_edit(id, 0, None).unwrap());
+    let remaining = f.server.proposals().next().unwrap();
+    assert_ne!(remaining.plan_hash(), hash);
+    assert!(f.server.is_stale_text_proposal(remaining));
+    let ProposalAction::Edits {
+        edits,
+        base_revision,
+        ..
+    } = &remaining.action
+    else {
+        panic!("expected an edit proposal")
+    };
+    assert_eq!(base_revision.get(), 1);
+    assert_eq!(edits.len(), 1);
+    assert_eq!(edits[0].replacement, "Three");
+    assert!(
+        matches!(f.accept(id),Err(McpError::Apply(e)) if e.code == ErrorCode::RevisionConflict)
+    );
+    assert!(f.server.reject_proposal_edit(id, 0, None).unwrap());
+    assert_eq!(f.server.proposals().count(), 0);
+    assert_eq!(
+        f.server
+            .workspace()
+            .document(doc)
+            .unwrap()
+            .text()
+            .to_string(),
+        "手写abc"
+    );
+    assert_eq!(f.read("a.md"), b"abc");
+}
+
+#[test]
 fn rejecting_discards_the_proposal() {
     let mut f = fixture(WriteMode::ReviewRequired, &[("a.md", b"abc")]);
     f.ok("doc_create", write_calls()[1].1.clone());
