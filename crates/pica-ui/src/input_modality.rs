@@ -299,20 +299,22 @@ impl CaretModality {
         matches!(self.case, CaseState::ShiftUpper) || (self.composing && self.preedit_uppercase)
     }
 
-    /// An unreported mode belongs in the status bar. A bare question mark
-    /// above the insertion point gives no guidance about the next keystroke.
-    #[must_use]
-    pub(crate) const fn has_caret_hint(self) -> bool {
-        self.composing
-            || !matches!(self.language, InputLanguage::Unknown)
-            || !matches!(self.case, CaseState::Lower)
+    const fn has_reported_language(self) -> bool {
+        !self.inferred && !matches!(self.language, InputLanguage::Unknown)
     }
 
-    /// At the caret, language comes first. A modifier must never replace it.
-    /// A live inline preedit already occupies the line, so keep its slim cap.
+    /// Last input describes the previous keystroke. Keep that history in
+    /// the status bar so the floating hint cannot obscure the preceding line.
+    #[must_use]
+    pub(crate) const fn has_caret_hint(self) -> bool {
+        self.composing || self.has_reported_language() || !matches!(self.case, CaseState::Lower)
+    }
+
+    /// Pair modifiers with a reported language. During preedit or when
+    /// the OS provides only the modifier, show just that modifier.
     #[must_use]
     pub(crate) fn tag_label(self) -> Option<String> {
-        if self.composing {
+        if self.composing || (!self.has_reported_language() && self.case != CaseState::Lower) {
             return match self.case {
                 CaseState::CapsLock => Some("⇪".into()),
                 CaseState::ShiftUpper => Some("⇧".into()),
@@ -447,7 +449,7 @@ impl CaretModality {
     /// The key floats above the caret. Its paint scale never changes line metrics.
     #[must_use]
     pub(crate) fn above_badge_size(self) -> (f32, f32) {
-        if self.composing {
+        if self.composing || !self.has_reported_language() {
             return if self.is_caps_lock() || self.is_shift_or_upper_preedit() {
                 (22.0, 16.0)
             } else {
@@ -459,7 +461,7 @@ impl CaretModality {
         } else {
             34.0
         };
-        (if self.inferred { width + 7.0 } else { width }, 16.0)
+        (width, 16.0)
     }
 
     /// Caret vertical bar color calibrated to Pica's monochrome-ink + single-accent

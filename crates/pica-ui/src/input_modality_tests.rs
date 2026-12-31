@@ -549,6 +549,16 @@ fn ime_indicator_preferences_control_off_on_switch_always_caret_corner_and_blur(
         rt.element("status-input-modality").text.as_deref(),
         Some("?")
     );
+    for (input, status) in [("海", "中?"), ("a", "EN?")] {
+        rt.press_key(Key::Text(input.into()));
+        rt.settle();
+        assert!(rt.has_key(EDITOR_CARET));
+        assert!(!rt.has_key(EDITOR_CARET_MODALITY));
+        assert_eq!(
+            rt.element("status-input-modality").text.as_deref(),
+            Some(status)
+        );
+    }
     rt.set_input_source(InputSource::new().with_source_id("keyboard-us"));
     rt.settle();
     assert!(rt.has_key(EDITOR_CARET_MODALITY));
@@ -846,6 +856,13 @@ fn unreported_modes_do_not_latch_or_guess_a_pinyin_engine() {
     );
     assert!(tracker.on_text_input("新"));
     assert_eq!(tracker.modality(None).tag_label().as_deref(), Some("中?"));
+    assert!(!tracker.modality(None).has_caret_hint());
+    tracker.sync_shift(true);
+    let shift = tracker.modality(None);
+    assert!(shift.has_caret_hint());
+    assert_eq!(shift.tag_label().as_deref(), Some("⇧"));
+    assert_eq!(shift.above_badge_size(), (22.0, 16.0));
+    tracker.sync_shift(false);
     assert!(tracker.on_text_input("q"));
     assert_eq!(tracker.modality(None).tag_label().as_deref(), Some("A?"));
     assert_eq!(
@@ -951,6 +968,7 @@ fn ibus_candidates_are_not_a_committed_language_on_cancel() {
         rt.element("status-input-modality").label.as_deref(),
         Some("上次输入中文 · 拼音")
     );
+    assert!(!rt.has_key(EDITOR_CARET_MODALITY));
     let id = rt.state.active_document().unwrap();
     assert_eq!(rt.state.document_text(id).as_deref(), Some("abb你好"));
 }
