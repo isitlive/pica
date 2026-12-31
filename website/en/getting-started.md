@@ -36,7 +36,7 @@ Preview, pin a version, or uninstall cleanly:
 curl -fsSL https://isitlive.github.io/pica/install-macos.sh | bash -s -- --dry-run
 
 # Install a specific release
-curl -fsSL https://isitlive.github.io/pica/install-macos.sh | bash -s -- --version v1.7.0
+curl -fsSL https://isitlive.github.io/pica/install-macos.sh | bash -s -- --version v1.8.0
 
 # Remove Pica.app and CLI symlink (never touches your notes or settings)
 curl -fsSL https://isitlive.github.io/pica/install-macos.sh | bash -s -- --uninstall
@@ -44,10 +44,10 @@ curl -fsSL https://isitlive.github.io/pica/install-macos.sh | bash -s -- --unins
 
 **Option 3: Manual DMG Download**
 
-Download `Pica-1.7.0-arm64.dmg` and its `.sha256` file from [GitHub Releases](https://github.com/isitlive/pica/releases/latest), verify the checksum, and drag `Pica.app` into `/Applications`:
+Download `Pica-1.8.0-arm64.dmg` and its `.sha256` file from [GitHub Releases](https://github.com/isitlive/pica/releases/latest), verify the checksum, and drag `Pica.app` into `/Applications`:
 
 ```bash
-shasum -a 256 -c Pica-1.7.0-arm64.dmg.sha256
+shasum -a 256 -c Pica-1.8.0-arm64.dmg.sha256
 # Releases currently use ad-hoc signing; after verifying SHA-256, clear quarantine if prompted:
 xattr -dr com.apple.quarantine /Applications/Pica.app
 ```
@@ -58,14 +58,14 @@ xattr -dr com.apple.quarantine /Applications/Pica.app
 
 Download from [GitHub Releases](https://github.com/isitlive/pica/releases/latest):
 
-- **Installer (recommended)**: `Pica-1.7.0-windows-x86_64.msi` — per-user install with Start Menu shortcut and `.md` "Open with" registration; subsequent versions upgrade cleanly in place.
-- **Portable ZIP**: `Pica-1.7.0-windows-x86_64.zip` — unzip and launch `pica-desktop.exe` (`pica.exe` sits alongside it). Optionally run `./Install-Pica.ps1` (pass `-SetDefault` only if you want Pica as default for `.md`); `./Uninstall-Pica.ps1` removes shortcuts without touching notes.
+- **Installer (recommended)**: `Pica-1.8.0-windows-x86_64.msi` — per-user install with Start Menu shortcut and `.md` "Open with" registration; subsequent versions upgrade cleanly in place.
+- **Portable ZIP**: `Pica-1.8.0-windows-x86_64.zip` — unzip and launch `pica-desktop.exe` (`pica.exe` sits alongside it). Optionally run `./Install-Pica.ps1` (pass `-SetDefault` only if you want Pica as default for `.md`); `./Uninstall-Pica.ps1` removes shortcuts without touching notes.
 
 Verify integrity in PowerShell:
 
 ```powershell
-Get-FileHash Pica-1.7.0-windows-x86_64.msi -Algorithm SHA256
-Get-Content Pica-1.7.0-windows-x86_64.msi.sha256
+Get-FileHash Pica-1.8.0-windows-x86_64.msi -Algorithm SHA256
+Get-Content Pica-1.8.0-windows-x86_64.msi.sha256
 ```
 
 ---
@@ -77,16 +77,16 @@ Download from [GitHub Releases](https://github.com/isitlive/pica/releases/latest
 - **Debian / Ubuntu (DEB)**:
 
 ```bash
-sha256sum -c Pica-1.7.0-linux-amd64.deb.sha256
-sudo apt install ./Pica-1.7.0-linux-amd64.deb
+sha256sum -c Pica-1.8.0-linux-amd64.deb.sha256
+sudo apt install ./Pica-1.8.0-linux-amd64.deb
 ```
 
 - **Universal Portable Tarball (no root required)**:
 
 ```bash
-sha256sum -c Pica-1.7.0-linux-x86_64.tar.gz.sha256
-tar -xzf Pica-1.7.0-linux-x86_64.tar.gz
-cd Pica-1.7.0-linux-x86_64
+sha256sum -c Pica-1.8.0-linux-x86_64.tar.gz.sha256
+tar -xzf Pica-1.8.0-linux-x86_64.tar.gz
+cd Pica-1.8.0-linux-x86_64
 ./install.sh            # Installs into ~/.local with automatic rollback on failure
 # ./uninstall.sh        # Removes installed binaries/desktop entry only; notes stay untouched
 ```
