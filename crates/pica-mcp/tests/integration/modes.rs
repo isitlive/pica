@@ -149,6 +149,40 @@ fn review_required_stores_proposals_and_changes_nothing() {
 }
 
 #[test]
+fn review_notes_require_an_explicit_proposal_and_stay_out_of_the_document() {
+    let mut f = fixture(WriteMode::ReviewRequired, &[("a.md", b"abc")]);
+    let (cmd, mut args) = write_calls().remove(0);
+    args["review_note"] = json!("  Confirm the meeting date?  ");
+    for mode in [WriteMode::InlineReview, WriteMode::AutoApply] {
+        let err = f
+            .server
+            .execute_command("agent", cmd, args.clone(), Some(mode))
+            .unwrap_err();
+        assert_eq!(err.code, ErrorCode::InvalidArgument);
+    }
+    for key in ["dry_run", "cow"] {
+        let mut preview = args.clone();
+        preview[key] = json!(true);
+        assert!(
+            f.server
+                .execute_command("agent", cmd, preview, None)
+                .is_err()
+        );
+    }
+    assert_eq!(f.server.proposals().count(), 0);
+    assert_eq!(f.server.cow_branch_count(), 0);
+    f.ok(cmd, args);
+    let manifest = f.server.review_manifests().remove(0);
+    assert_eq!(
+        manifest.review_note.as_deref(),
+        Some("Confirm the meeting date?")
+    );
+    assert_eq!(f.read("a.md"), b"abc");
+    f.accept(manifest.id).unwrap();
+    assert_eq!(f.read("a.md"), b"Xbc");
+}
+
+#[test]
 fn accepting_applies_exactly_like_auto_apply_and_removes_the_proposal() {
     let mut f = fixture(WriteMode::ReviewRequired, &[("a.md", b"abc")]);
     let calls = write_calls();

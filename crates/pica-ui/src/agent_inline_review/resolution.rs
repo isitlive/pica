@@ -278,6 +278,34 @@ impl InlineReviewStore {
                 || self.active_proposal_target.is_some())
     }
 
+    /// Show the first question's controls instead of expanding a routine edit.
+    /// Preserve a review already in progress, the caret and scroll position.
+    pub(crate) fn prefer_question(
+        &mut self,
+        workspace: &crate::ipc_mcp_host::LiveWorkspace,
+        active_doc: DocumentId,
+    ) {
+        if self.has_active_nav_focus() || self.active_conflict_id.is_some() {
+            return;
+        }
+        let Some(path) = workspace.document_path(active_doc) else {
+            return;
+        };
+        let question = workspace.mcp().proposals().find(|p| {
+            p.review_note.is_some()
+                && matches!(&p.action,
+                pica_mcp::ProposalAction::Edits { path: candidate, edits, .. }
+                    if candidate == path && !edits.is_empty())
+        });
+        if let Some(proposal) = question {
+            self.focus_target(ReviewNavTarget::ProposalEdit {
+                proposal_id: proposal.id.get(),
+                edit_index: 0,
+            });
+            self.nav_cursor_visited = false;
+        }
+    }
+
     /// Explicitly focuses one review target (e.g. clicking a pending block or
     /// selecting a file from the Change List dropdown).
     pub(crate) fn focus_target(&mut self, target: ReviewNavTarget) {
@@ -351,6 +379,11 @@ impl InlineReviewStore {
         workspace: &crate::ipc_mcp_host::LiveWorkspace,
     ) -> Vec<UnifiedFileChangeEntry> {
         let mut by_path: BTreeMap<WorkspacePath, UnifiedFileChangeEntry> = BTreeMap::new();
+        let questions: BTreeMap<_, _> = workspace
+            .mcp()
+            .proposals()
+            .filter_map(|p| p.review_note.as_deref().map(|note| (p.id.get(), note)))
+            .collect();
         for entry in self.collect_nav_entries(workspace, None) {
             if matches!(entry.target, ReviewNavTarget::ProposalFile(_)) {
                 continue;
@@ -365,6 +398,7 @@ impl InlineReviewStore {
                         hunk_count: 0,
                         conflict_count: 0,
                         proposal_ids: Vec::new(),
+                        questions: Vec::new(),
                         first_target: entry.target,
                         first_range: entry.range.clone(),
                     });
@@ -378,6 +412,13 @@ impl InlineReviewStore {
                 ReviewNavTarget::ProposalEdit { proposal_id, .. } => {
                     if !item.proposal_ids.contains(&proposal_id) {
                         item.proposal_ids.push(proposal_id);
+                        if let Some(&note) = questions.get(&proposal_id) {
+                            if item.questions.is_empty() {
+                                item.first_target = entry.target;
+                                item.first_range = entry.range.clone();
+                            }
+                            item.questions.push((note.to_owned(), entry));
+                        }
                     }
                 }
                 ReviewNavTarget::ProposalFile(_) => {}

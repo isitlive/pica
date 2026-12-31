@@ -809,14 +809,15 @@ fn build_review_bar(
                 .a11y_hidden(),
         );
 
-    let actions = row()
-        .items_center()
-        .gap(3.0)
-        .child(hold_btn)
+    let actions = row().items_center().gap(3.0).child(hold_btn);
+    let Some((undo, keep)) = crate::status_chrome::review_batch_labels(state, review_pending) else {
+        return (left, Some(actions));
+    };
+    let actions = actions
         .child(dock_icon_action(
-            "agent-center-revert-all",
+            "bottom-dock-revert-all",
             &glyphs::CLOSE,
-            tr("review.inline_revert_all"),
+            undo,
             theme.error,
             theme.error.alpha(if theme.dark { 0.18 } else { 0.12 }),
             theme,
@@ -825,9 +826,9 @@ fn build_review_bar(
             }),
         ))
         .child(dock_icon_action(
-            "agent-center-keep-all",
+            "bottom-dock-keep-all",
             &ICON_DOCK_CHECK_ALL,
-            tr("review.inline_keep_all"),
+            keep,
             theme.accent,
             theme.accent.alpha(if theme.dark { 0.18 } else { 0.12 }),
             theme,

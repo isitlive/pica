@@ -58,7 +58,10 @@ pub(in crate::view) fn build_inline_review_dock(
     };
     let single = single_inline_change(host) && storage.is_some();
     let has_preview = nav.current.is_some();
-    let show_current = single || (nav.total > 1 && has_preview);
+    let show_current = single
+        || (nav.total > 1
+            && has_preview
+            && !crate::agent_inline_review::has_review_questions(&host.workspace));
     // Batch decisions involving different kinds of changes belong in the
     // change list, where the user can see exactly which files they affect.
     let show_all = (cow_branches > 0 && nav.total == 0)
@@ -760,8 +763,13 @@ pub(crate) fn build_agent_center_popover(
         for (idx, entry) in file_changes.into_iter().enumerate() {
             let is_current = active_doc.is_some() && entry.document == active_doc;
             let file_name = entry.path.file_name().to_owned();
-            let count_text =
-                crate::i18n::tr_fmt!("review.changes_file_count", count => entry.change_count);
+            let count_text = if entry.questions.is_empty() {
+                crate::i18n::tr_fmt!("review.changes_file_count", count => entry.change_count)
+            } else {
+                crate::i18n::tr_fmt!("review.question_count", count => entry.questions.len())
+            };
+            let show_file_actions =
+                entry.questions.is_empty() && total_pending > entry.change_count;
             let jump_path = entry.path.clone();
             let jump_doc = entry.document;
             let jump_target = entry.first_target;
@@ -825,51 +833,56 @@ pub(crate) fn build_agent_center_popover(
                 .px(8.0)
                 .items_center()
                 .gap(4.0)
-                .child(file_btn)
-                .child(
-                    action_chip_tx(
-                        format!("agent-review-change-file-discard-{idx}"),
-                        crate::i18n::tr("review.inline_undo"),
-                        Tone::Danger,
-                        false,
-                        false,
-                        theme,
-                        wk.on_tx(move |s, k, tx| {
-                            crate::workbench_host::inline_review_decide_file_unified(
-                                s,
-                                k,
-                                dec_doc,
-                                &dec_props_rej,
-                                false,
-                                tx,
-                            );
-                        }),
+                .child(file_btn);
+            let file_row = if show_file_actions {
+                file_row
+                    .child(
+                        action_chip_tx(
+                            format!("agent-review-change-file-discard-{idx}"),
+                            crate::i18n::tr("review.inline_undo"),
+                            Tone::Danger,
+                            false,
+                            false,
+                            theme,
+                            wk.on_tx(move |s, k, tx| {
+                                crate::workbench_host::inline_review_decide_file_unified(
+                                    s,
+                                    k,
+                                    dec_doc,
+                                    &dec_props_rej,
+                                    false,
+                                    tx,
+                                );
+                            }),
+                        )
+                        .h(22.0)
+                        .preserve_focus_on_press(true),
                     )
-                    .h(22.0)
-                    .preserve_focus_on_press(true),
-                )
-                .child(
-                    action_chip_tx(
-                        format!("agent-review-change-file-accept-{idx}"),
-                        crate::i18n::tr("review.inline_keep"),
-                        Tone::Subtle,
-                        true,
-                        false,
-                        theme,
-                        wk.on_tx(move |s, k, tx| {
-                            crate::workbench_host::inline_review_decide_file_unified(
-                                s,
-                                k,
-                                dec_doc,
-                                &dec_props_acc,
-                                true,
-                                tx,
-                            );
-                        }),
+                    .child(
+                        action_chip_tx(
+                            format!("agent-review-change-file-accept-{idx}"),
+                            crate::i18n::tr("review.inline_keep"),
+                            Tone::Subtle,
+                            true,
+                            false,
+                            theme,
+                            wk.on_tx(move |s, k, tx| {
+                                crate::workbench_host::inline_review_decide_file_unified(
+                                    s,
+                                    k,
+                                    dec_doc,
+                                    &dec_props_acc,
+                                    true,
+                                    tx,
+                                );
+                            }),
+                        )
+                        .h(22.0)
+                        .preserve_focus_on_press(true),
                     )
-                    .h(22.0)
-                    .preserve_focus_on_press(true),
-                );
+            } else {
+                file_row
+            };
             list = list.child(file_row);
         }
 
@@ -1011,46 +1024,48 @@ pub(crate) fn build_agent_center_popover(
             .border_sides([1.0, 0.0, 0.0, 0.0], theme.rule.alpha(0.45))
             .child(open_dock_btn("agent-center-open-dock"))
             .children(
-                (total_pending > 1 || host.workspace.mcp().cow_branch_count() > 0).then(|| {
-                    row()
-                        .shrink_by(0.0)
-                        .items_center()
-                        .gap(5.0)
-                        .child(
-                            action_chip_tx(
-                                "agent-center-revert-all",
-                                crate::i18n::tr("review.inline_revert_all"),
-                                Tone::Danger,
-                                false,
-                                false,
-                                theme,
-                                wk.on_tx(|s, k, tx| {
-                                    crate::workbench_host::inline_review_decide_all_unified(
-                                        s, k, false, tx,
-                                    );
-                                }),
+                crate::status_chrome::review_batch_labels(host, total_pending).map(
+                    |(undo, keep)| {
+                        row()
+                            .shrink_by(0.0)
+                            .items_center()
+                            .gap(5.0)
+                            .child(
+                                action_chip_tx(
+                                    "agent-center-revert-all",
+                                    undo,
+                                    Tone::Danger,
+                                    false,
+                                    false,
+                                    theme,
+                                    wk.on_tx(|s, k, tx| {
+                                        crate::workbench_host::inline_review_decide_all_unified(
+                                            s, k, false, tx,
+                                        );
+                                    }),
+                                )
+                                .h(22.0)
+                                .preserve_focus_on_press(true),
                             )
-                            .h(22.0)
-                            .preserve_focus_on_press(true),
-                        )
-                        .child(
-                            action_chip_tx(
-                                "agent-center-keep-all",
-                                crate::i18n::tr("review.inline_keep_all"),
-                                Tone::Primary,
-                                true,
-                                false,
-                                theme,
-                                wk.on_tx(|s, k, tx| {
-                                    crate::workbench_host::inline_review_decide_all_unified(
-                                        s, k, true, tx,
-                                    );
-                                }),
+                            .child(
+                                action_chip_tx(
+                                    "agent-center-keep-all",
+                                    keep,
+                                    Tone::Primary,
+                                    true,
+                                    false,
+                                    theme,
+                                    wk.on_tx(|s, k, tx| {
+                                        crate::workbench_host::inline_review_decide_all_unified(
+                                            s, k, true, tx,
+                                        );
+                                    }),
+                                )
+                                .h(22.0)
+                                .preserve_focus_on_press(true),
                             )
-                            .h(22.0)
-                            .preserve_focus_on_press(true),
-                        )
-                }),
+                    },
+                ),
             );
 
         panel = panel.child(list.scroll_bar(&kit)).child(footer);

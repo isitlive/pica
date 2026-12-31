@@ -1890,7 +1890,7 @@ fn floating_review_dock_causes_zero_top_shift_and_hold_original_peeks_pre_agent_
     assert!(rt.has_key("problems-drawer"));
     assert!(rt.has_key("agent-perm-writable"));
     assert!(rt.has_key("agent-perm-readonly"));
-    assert!(rt.has_key("agent-review-change-file-0"));
+    assert!(rt.has_key("bottom-dock-review-change-file-0"));
     audit_runtime(&rt).assert_clean("unified-agent-center-bottom-dock");
 }
 

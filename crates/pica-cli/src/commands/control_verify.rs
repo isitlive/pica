@@ -199,6 +199,10 @@ pub fn run_proposal(args: &ProposalArgs, output: &mut dyn Write) -> Result<Outco
                         .unwrap_or("ready");
                     writeln!(output, "#{id} [{status}] ({client}) {kind}: {paths}")
                         .map_err(|e| CliError::io("writing output", e))?;
+                    if let Some(note) = p["review_note"].as_str() {
+                        writeln!(output, "    {note}")
+                            .map_err(|e| CliError::io("writing output", e))?;
+                    }
                 }
             }
         }

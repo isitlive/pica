@@ -50,13 +50,33 @@ pub(super) fn cli_ui_proposal_show(
     }))
 }
 
+fn cli_decision_id(
+    state: &WorkbenchState,
+    args: &serde_json::Value,
+    command: &str,
+) -> Result<u64, (String, String)> {
+    let id = req_u64(args, "id", command)?;
+    if state
+        .workspace
+        .mcp()
+        .proposals()
+        .any(|p| p.id.get() == id && p.review_note.is_some())
+    {
+        return Err(cli_err(
+            "write_forbidden",
+            "This proposal asks for a human decision. Review it in the document.",
+        ));
+    }
+    Ok(id)
+}
+
 pub(super) fn cli_ui_proposal_accept(
     state: &mut WorkbenchState,
     window_key: &str,
     args: &serde_json::Value,
     tx: &mut Tx,
 ) -> CliResult {
-    let id = req_u64(args, "id", "ui_proposal_accept")?;
+    let id = cli_decision_id(state, args, "ui_proposal_accept")?;
     let proposal_id = ProposalId::new(id);
     let plan_hash = match opt_str(args, "plan_hash") {
         Some(h) => h.to_owned(),
@@ -95,7 +115,7 @@ pub(super) fn cli_ui_proposal_reject(
     args: &serde_json::Value,
     tx: &mut Tx,
 ) -> CliResult {
-    let id = req_u64(args, "id", "ui_proposal_reject")?;
+    let id = cli_decision_id(state, args, "ui_proposal_reject")?;
     state
         .workspace
         .mcp_mut()
@@ -275,6 +295,12 @@ pub(super) fn cli_mcp_command_tracked(
             .app
             .inline_review
             .sync_proposal_tracks(&mut state.workspace);
+        if let Some(doc) = state.active_doc_id(window_key) {
+            state
+                .app
+                .inline_review
+                .prefer_question(&state.workspace, doc);
+        }
     }
     if proposals_changed || cow_changed {
         state.publish_host_event(

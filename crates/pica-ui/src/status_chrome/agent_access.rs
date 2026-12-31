@@ -46,6 +46,20 @@ pub(crate) fn agent_access_hint(policy: &McpSettings) -> String {
     detail
 }
 
+/// Both change lists must describe exactly what a bulk decision can affect.
+pub(crate) fn review_batch_labels(
+    state: &WorkbenchState,
+    pending: usize,
+) -> Option<(String, String)> {
+    if crate::agent_inline_review::has_review_questions(&state.workspace) {
+        (!state.app.inline_review.is_empty())
+            .then(|| (tr("review.revert_edits"), tr("review.keep_edits")))
+    } else {
+        (pending > 1 || state.workspace.mcp().cow_branch_count() > 0)
+            .then(|| (tr("review.inline_revert_all"), tr("review.inline_keep_all")))
+    }
+}
+
 pub(crate) fn agent_access_toggle(
     state: &WorkbenchState,
     wk: &WinKey,

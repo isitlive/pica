@@ -229,6 +229,7 @@ fn current_proposal_decision_advances_only_one_edit_and_reanchors_its_sibling() 
             Some("review-required"),
         )
         .unwrap();
+        assert_eq!(rt.state.unified_review_pending_count(rt.main_win()), 2);
         rt.click_settle("agent-inline-next");
         if accept_first {
             rt.click_settle("agent-inline-keep-current");
@@ -249,6 +250,206 @@ fn current_proposal_decision_advances_only_one_edit_and_reanchors_its_sibling() 
         assert!(!rt.state.app.inline_review.has_any_pending());
         review_key(&mut rt, rune::Key::Enter);
         assert_eq!(rt.active_text(), format!("{first}\n\n第二版"));
+        assert_eq!(rt.state.workspace.mcp().proposals().count(), 0);
+        assert!(!rt.has_key("agent-inline-review-bar"));
+    }
+}
+
+fn ask_about_date(rt: &mut TestRuntime, note: &str) -> u64 {
+    let rev = doc_rev(rt, "plan.md", "Editor");
+    let result = cli_cmd(
+        rt,
+        "doc_apply_edits",
+        json!({
+            "path":"plan.md","expected_revision":rev, "review_note":note,
+            "edits":[{"range":{"start":0,"end":3},"replacement":"Fri"}]
+        }),
+        Some("Editor"),
+        Some("review-required"),
+    )
+    .unwrap();
+    rt.settle();
+    assert!(
+        has_text(rt, note),
+        "missing note: {:?} / {:?}",
+        all_texts(rt),
+        rt.keys_with_prefix("agent-proposal-")
+    );
+    result["proposal_id"].as_u64().unwrap()
+}
+
+#[test]
+fn a_review_question_stays_in_the_document_and_preserves_a_handwritten_draft() {
+    for dirty in [false, true] {
+        let mut rt = TestWorkbench::new()
+            .with_file("plan.md", "Wed\n\nDraft.")
+            .open_markdown("plan.md")
+            .live()
+            .boot_strict((800., 700.), dirty);
+        let _en = enter_locale(&mut rt, Language::English);
+        if dirty {
+            rt.place_caret(rt.active_text().len());
+            rt.press_key(rune::Key::Text("…".into()));
+            rt.settle();
+        }
+        let note = "The notes say Friday. Which date should we use?";
+        let id = ask_about_date(&mut rt, note);
+        assert!(has_text(&rt, note));
+        assert!(has_text(
+            &rt,
+            if dirty {
+                "Accept in draft"
+            } else {
+                "Accept and save"
+            }
+        ));
+        assert!(has_text(&rt, "Keep original"));
+        assert!(!rt.has_key("agent-inline-keep-current"));
+        let list = cli_cmd(&mut rt, "ui_proposal_list", json!({}), None, None).unwrap();
+        assert_eq!(list["proposals"][0]["review_note"], note);
+        for command in ["ui_proposal_accept", "ui_proposal_reject"] {
+            let err = cli_cmd(&mut rt, command, json!({"id":id}), None, None).unwrap_err();
+            assert_eq!(err.0, "write_forbidden");
+        }
+        let hold = rt.element("agent-inline-hold-original");
+        let (x, y) = (
+            hold.target[0] + hold.target[2] * 0.5,
+            hold.target[1] + hold.target[3] * 0.5,
+        );
+        rt.pointer_down(x, y);
+        rt.settle();
+        assert!(!has_text(&rt, note));
+        rt.pointer_up(x, y);
+        rt.settle();
+        assert!(has_text(&rt, note));
+        rt.click_settle(&format!("agent-proposal-accept-{id}-0"));
+        assert_eq!(
+            rt.active_text(),
+            if dirty {
+                "Fri\n\nDraft.…"
+            } else {
+                "Fri\n\nDraft."
+            }
+        );
+        assert_eq!(rt.state.workspace.mcp().proposals().count(), 0);
+        assert!(!has_text(&rt, note));
+        assert_eq!(
+            fs::read_to_string(rt.root().join("plan.md")).unwrap(),
+            if dirty {
+                "Wed\n\nDraft."
+            } else {
+                "Fri\n\nDraft."
+            }
+        );
+        assert_eq!(
+            rt.state
+                .workspace
+                .document(rt.active_doc())
+                .unwrap()
+                .is_dirty(),
+            dirty
+        );
+    }
+}
+
+#[test]
+fn mixed_questions_keep_actions_in_reach_at_the_minimum_window_size() {
+    for (lang, dark) in [
+        (Language::SimplifiedChinese, false),
+        (Language::English, true),
+    ] {
+        let mut rt = TestWorkbench::new()
+            .with_file("plan.md", "Wed\n\nDraft.")
+            .open_markdown("plan.md")
+            .live()
+            .boot_strict((640., 420.), dark);
+        let _locale = enter_locale(&mut rt, lang);
+        edit_doc(
+            &mut rt,
+            "plan.md",
+            "Editor",
+            Some("inline-review"),
+            (5, 10),
+            "Plan",
+        )
+        .unwrap();
+        let id = ask_about_date(&mut rt, &"日期有歧义，请确认。".repeat(10));
+        rt.settle();
+        audit_runtime(&rt).assert_clean("mixed-question-min-width");
+        let accept = format!("agent-proposal-accept-{id}-0");
+        let reject = format!("agent-proposal-reject-{id}-0");
+        for key in [
+            accept.as_str(),
+            reject.as_str(),
+            "agent-review-changes-trigger",
+            "agent-inline-next",
+            "agent-inline-hold-original",
+        ] {
+            let [x, y, w, h] = rt.element(key).rect;
+            assert!(
+                x >= 0. && x + w <= 641. && y >= 0. && y + h <= 421.,
+                "{key} {x},{y} {w}x{h}"
+            );
+        }
+        rt.click_settle("agent-review-changes-trigger");
+        audit_runtime(&rt).assert_clean("mixed-question-min-width-popover");
+        rt.press_key(rune::Key::Escape);
+        rt.settle();
+        rt.click_settle(STATUS_BOTTOM_DOCK_KEY);
+        audit_runtime(&rt).assert_clean("mixed-question-min-width-dock");
+        assert!(rt.has_key(&format!("bottom-dock-question-{id}")));
+    }
+}
+
+#[test]
+fn routine_batch_actions_keep_explicit_questions_pending() {
+    for keep in [true, false] {
+        let mut rt = TestWorkbench::new()
+            .with_file("plan.md", "Wed\n\nDraft.")
+            .open_markdown("plan.md")
+            .live()
+            .boot_strict((1120., 790.), !keep);
+        let _en = enter_locale(&mut rt, Language::English);
+        edit_doc(
+            &mut rt,
+            "plan.md",
+            "Editor",
+            Some("inline-review"),
+            (5, 10),
+            "Plan",
+        )
+        .unwrap();
+        let note = "正文写周三，会议记录写周五。请确认日期。";
+        let id = ask_about_date(&mut rt, note);
+        assert!(rt.has_key(&format!("agent-proposal-accept-{id}-0")));
+        assert!(!rt.has_key_prefix("agent-hunk-actions-"));
+        assert!(!rt.has_key("agent-inline-keep-current"));
+        rt.click_settle(STATUS_BOTTOM_DOCK_KEY);
+        assert!(rt.has_key(&format!("bottom-dock-question-{id}")));
+        assert!(!rt.has_key("bottom-dock-review-file-keep-0"));
+        rt.click_settle("agent-review-changes-trigger");
+        assert!(!rt.has_key("agent-review-change-file-accept-0"));
+        assert!(has_text(&rt, "Keep edits"));
+        audit_runtime(&rt).assert_clean("mixed-question-popover-dock");
+        rt.click_settle(if keep {
+            "agent-center-keep-all"
+        } else {
+            "agent-center-revert-all"
+        });
+        assert_eq!(rt.state.app.inline_review.total_count(), 0);
+        assert_eq!(rt.state.workspace.mcp().proposals().count(), 1);
+        assert_eq!(
+            rt.active_text(),
+            if keep {
+                "Wed\n\nPlan."
+            } else {
+                "Wed\n\nDraft."
+            }
+        );
+        assert!(!rt.has_key("bottom-dock-keep-all"));
+        assert!(has_text(&rt, note));
+        rt.click_settle(&format!("bottom-dock-question-{id}"));
+        rt.click_settle(&format!("agent-proposal-reject-{id}-0"));
         assert_eq!(rt.state.workspace.mcp().proposals().count(), 0);
         assert!(!rt.has_key("agent-inline-review-bar"));
     }

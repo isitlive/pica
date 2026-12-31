@@ -315,6 +315,7 @@ impl McpServer {
             pending_reveal: &mut self.pending_reveal,
             dry_run: dry_run_override,
             cow_requested: false,
+            review_note: None,
             defer_auto_apply_save: self.config.defer_auto_apply_save,
         };
         let res = crate::tools::run(&*self.tools[tool_index], &mut context, arguments);

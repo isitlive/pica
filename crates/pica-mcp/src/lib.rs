@@ -71,6 +71,7 @@ pub use proposal::{
 pub use revision::RevisionToken;
 pub use sections::{Section, sections};
 pub use server::{DEFAULT_MAX_RESPONSE_CHARS, McpServer, ServerConfig, WriteMode};
+pub use tools::validate_review_note;
 pub use tools::workspace_search_structured::{ParsedSearchDoc, search_structured_in_memory};
 pub use warm_workspace::{
     MAX_WARM_BYTES, MAX_WARM_DOCS, WarmWorkspace, WarmWorkspaceEvent, is_write_command,

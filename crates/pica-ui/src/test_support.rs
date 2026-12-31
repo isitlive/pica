@@ -433,7 +433,8 @@ fn apply_workbench_settings(
                 w.settings_panel.set_mcp_write_mode(custom.mcp.write_mode);
             }
             if custom.mcp.limit_cli_mode != before.mcp.limit_cli_mode {
-                w.settings_panel.set_limit_cli_mode(custom.mcp.limit_cli_mode);
+                w.settings_panel
+                    .set_limit_cli_mode(custom.mcp.limit_cli_mode);
             }
             for plugin in pica_workbench::plugins::OFFICIAL_PLUGINS {
                 if custom.plugins.enabled(plugin.id) != before.plugins.enabled(plugin.id) {

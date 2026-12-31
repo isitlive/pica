@@ -70,6 +70,11 @@ pub(crate) enum HunkStorage {
     SaveOnKeep,
 }
 
+/// Questions stay pending until explicitly decided in the document.
+pub(crate) fn has_review_questions(workspace: &crate::ipc_mcp_host::LiveWorkspace) -> bool {
+    workspace.mcp().proposals().any(|p| p.review_note.is_some())
+}
+
 /// Aggregated multi-file summary shown in the compact top Inline Review Bar.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct InlineReviewSummary {

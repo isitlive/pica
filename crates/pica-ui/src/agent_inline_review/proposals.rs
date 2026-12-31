@@ -22,6 +22,7 @@ pub(crate) struct InlineProposalHunkSnapshot {
     pub proposal_id: u64,
     pub edit_index: usize,
     pub client: String,
+    pub review_note: Option<String>,
     pub path: WorkspacePath,
     /// Clamped live UTF-8 byte range in the open document.
     pub range: Range<BufferOffset>,
@@ -113,6 +114,7 @@ pub(super) fn proposal_hunks_for_doc_with_tracks(
                 proposal_id: pid,
                 edit_index,
                 client: client.clone(),
+                review_note: proposal.review_note.clone(),
                 path: path.clone(),
                 range: clamped,
                 before_text,

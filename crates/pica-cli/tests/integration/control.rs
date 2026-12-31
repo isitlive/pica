@@ -265,6 +265,53 @@ fn offline_review_edits_cannot_disappear_with_the_process() {
 }
 
 #[test]
+fn review_note_requires_a_live_proposal_and_never_falls_back_to_disk() {
+    let dir = workspace(&[("a.md", b"# A\n\nOriginal.\n")]);
+    let ipc = tempfile::tempdir().unwrap();
+    let long = "问".repeat(161);
+    for (question, extra) in [
+        ("Which day?", &[][..]),
+        ("Which day?", &["--headless"]),
+        ("Which day?", &["--mode", "auto-apply"]),
+        ("Which day?", &["--mode", "inline-review"]),
+        ("Which day?", &["--dry-run"]),
+        ("   ", &[]),
+        ("line one\nline two", &[]),
+        (long.as_str(), &[]),
+    ] {
+        let mut cmd = vec![
+            "doc",
+            "edit-section",
+            "a.md",
+            "--workspace",
+            s(dir.path()),
+            "--ipc-dir",
+            s(ipc.path()),
+            "--section",
+            "a",
+            "--revision",
+            "1",
+            "--op",
+            "replace",
+            "--markdown",
+            "Friday.",
+            "--review-note",
+            question,
+        ];
+        cmd.extend_from_slice(extra);
+        let err = run(&cmd).result.unwrap_err().to_string();
+        assert!(
+            err.contains("live") || err.contains("review note") || err.contains("desktop"),
+            "{err}"
+        );
+        assert_eq!(
+            fs::read(dir.path().join("a.md")).unwrap(),
+            b"# A\n\nOriginal.\n"
+        );
+    }
+}
+
+#[test]
 fn one_shot_batch_review_refuses_writes_before_the_first_step_but_keeps_dry_runs() {
     let dir = workspace(&[]);
     let batch = serde_json::json!({

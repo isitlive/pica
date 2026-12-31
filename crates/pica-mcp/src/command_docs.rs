@@ -53,7 +53,7 @@ pub(crate) fn command_doc(name: &str) -> CommandDoc {
             supports_block_ref: false,
         },
         "doc_read" => CommandDoc {
-            summary: "Read document text (whole, line_range, section_slug, or block_ref) with revision and block fingerprints.",
+            summary: "Read document text (whole, line_range, section_slug, or block_ref) with revision, dirty state and block fingerprints.",
             args: "{ path: string, section_slug?: string, block_ref?: string, line_range?: {start,end}, byte_offset?: int }",
             example: r##"{"path":"guide.md","block_ref":"#2~k7f2"}"##,
             supports_dry_run: false,
@@ -82,14 +82,14 @@ pub(crate) fn command_doc(name: &str) -> CommandDoc {
         },
         "doc_apply_edits" => CommandDoc {
             summary: "Apply one or more byte/line-range or block_ref edits atomically, with optional touched-block formatting and write-time verification gate.",
-            args: "{ path: string, expected_revision?: int, edits: [{ range?: ..., block_ref?: string, position?: replace|before|after|delete, replacement?: string }], format_touched?: bool, format_level?: 1|2, verify?: bool, dry_run?: bool }",
+            args: "{ path: string, expected_revision?: int, edits: [{ range?: ..., block_ref?: string, position?: replace|before|after|delete, replacement?: string }], format_touched?: bool, format_level?: 1|2, verify?: bool, dry_run?: bool, review_note?: string (review-required) }",
             example: r##"{"path":"guide.md","edits":[{"block_ref":"#2~k7f2","replacement":"Updated text."}],"format_touched":true,"verify":true}"##,
             supports_dry_run: true,
             supports_block_ref: true,
         },
         "doc_edit_section" => CommandDoc {
             summary: "Replace, append, prepend, or insert after a heading section by section_slug or heading block_ref.",
-            args: "{ path: string, expected_revision?: int, section_slug?: string, block_ref?: string, mode: replace|append|prepend|insert_after, markdown: string, dry_run?: bool }",
+            args: "{ path: string, expected_revision?: int, section_slug?: string, block_ref?: string, mode: replace|append|prepend|insert_after, markdown: string, dry_run?: bool, review_note?: string (review-required) }",
             example: r##"{"path":"guide.md","block_ref":"#1~k7f2","mode":"append","markdown":"More details."}"##,
             supports_dry_run: true,
             supports_block_ref: true,
@@ -138,7 +138,7 @@ pub(crate) fn command_doc(name: &str) -> CommandDoc {
         },
         "doc_update_frontmatter" => CommandDoc {
             summary: "Patch or remove YAML/TOML frontmatter keys atomically.",
-            args: "{ path: string, expected_revision: int, patch?: object, remove_keys?: [string], dry_run?: bool }",
+            args: "{ path: string, expected_revision: int, patch?: object, remove_keys?: [string], dry_run?: bool, review_note?: string (review-required) }",
             example: r#"{"path":"guide.md","expected_revision":1,"patch":{"status":"published"}}"#,
             supports_dry_run: true,
             supports_block_ref: false,

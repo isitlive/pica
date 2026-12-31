@@ -261,6 +261,7 @@ pub(in crate::workbench_host) fn serialize_manifest(
     serde_json::json!({
         "id": manifest.id.get(),
         "client": manifest.client,
+        "review_note": manifest.review_note,
         "kind": manifest.kind,
         "paths": manifest.paths,
         "skipped": manifest.skipped,
@@ -278,12 +279,13 @@ pub(in crate::workbench_host) fn serialize_proposal_outcome(
         ProposalOutcome::Edited {
             path,
             revision,
+            saved,
             save_error,
         } => serde_json::json!({
             "kind": "edited",
             "path": path.as_str(),
             "revision": revision.get(),
-            "saved": save_error.is_none(),
+            "saved": saved,
             "save_error": save_error.as_ref().map(|e| e.message.clone()),
         }),
         ProposalOutcome::Created { path } => serde_json::json!({

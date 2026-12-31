@@ -1198,6 +1198,24 @@ review:
   inline_next:
     en: "Next change"
     zh-CN: "下一处改动"
+  question:
+    en: "Please confirm · %{note}"
+    zh-CN: "待你确认 · %{note}"
+  question_count:
+    en: "%{count} to confirm"
+    zh-CN: "%{count} 处待确认"
+  keep_original:
+    en: "Keep original"
+    zh-CN: "保留原文"
+  accept_draft:
+    en: "Accept in draft"
+    zh-CN: "采纳到草稿"
+  keep_edits:
+    en: "Keep edits"
+    zh-CN: "保留已改内容"
+  revert_edits:
+    en: "Undo edits"
+    zh-CN: "撤销已改内容"
   inline_keep:
     en: "Accept"
     zh-CN: "采纳"

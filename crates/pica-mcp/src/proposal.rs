@@ -183,6 +183,8 @@ pub struct PendingAgentProposal {
     pub id: ProposalId,
     /// The agent client that made it.
     pub client: String,
+    /// Agent-supplied reason the user should review this decision.
+    pub review_note: Option<String>,
     /// What it would do.
     pub action: ProposalAction,
     pub(crate) owner: ProposalOwner,
@@ -193,6 +195,7 @@ impl PartialEq for PendingAgentProposal {
     fn eq(&self, other: &Self) -> bool {
         self.id == other.id
             && self.client == other.client
+            && self.review_note == other.review_note
             && self.owner == other.owner
             && self.action == other.action
             && self.review.plan_hash == other.review.plan_hash
@@ -220,7 +223,10 @@ pub enum ProposalOutcome {
         path: WorkspacePath,
         /// The revision token after the commit.
         revision: RevisionToken,
-        /// Why the save failed, or `None` when the document was saved.
+        /// Whether the edit reached disk. A draft or deferred save returns false
+        /// without a save error.
+        saved: bool,
+        /// Why a save attempt failed, when applicable.
         save_error: Option<ToolFailure>,
     },
     /// The file was created.
@@ -330,13 +336,14 @@ impl ProposalOutcome {
             Self::Edited {
                 path,
                 revision,
+                saved,
                 save_error,
             } => {
                 let mut value = json!({
                     "status": "applied",
                     "path": path.as_str(),
                     "revision": revision.get(),
-                    "saved": save_error.is_none(),
+                    "saved": saved,
                 });
                 if let (Some(error), Some(object)) = (save_error, value.as_object_mut()) {
                     object.insert(
@@ -432,6 +439,7 @@ impl ProposalStore {
         owner: ProposalOwner,
         action: ProposalAction,
         review: ProposalReview,
+        review_note: Option<String>,
     ) -> Result<ProposalId, ToolFailure> {
         if self.pending.len() >= self.limit {
             return Err(ToolFailure::new(
@@ -447,6 +455,7 @@ impl ProposalStore {
         let proposal = PendingAgentProposal {
             id,
             client: client.to_owned(),
+            review_note,
             owner,
             action,
             review,
@@ -536,7 +545,7 @@ impl ProposalStore {
         };
         *retry = ProposalReview::capture(gate, &action)
             .ok()
-            .and_then(|review| self.add(client, owner, action, review).ok());
+            .and_then(|review| self.add(client, owner, action, review, None).ok());
     }
 
     pub(crate) fn reject(

@@ -85,6 +85,8 @@ pub(crate) struct ToolContext<'a> {
     pub(crate) dry_run: bool,
     /// When `true`, write tools stage into the caller's isolated CoW branch.
     pub(crate) cow_requested: bool,
+    /// Optional plain-text question for a pending text edit.
+    pub(crate) review_note: Option<String>,
     /// When `true`, `WriteMode::AutoApply` defers disk persistence to the host's
     /// async save pipeline instead of blocking on synchronous `fsync`.
     pub(crate) defer_auto_apply_save: bool,
@@ -175,6 +177,23 @@ pub(crate) fn run(
         return Err(policy::write_forbidden().into());
     }
     validate_payload(&args, ctx.max_payload_bytes)?;
+    if let Some(note) = args
+        .as_object_mut()
+        .and_then(|obj| obj.remove("review_note"))
+    {
+        if dry_run
+            || cow_requested
+            || ctx.mode != WriteMode::ReviewRequired
+            || ctx.cow.active_branch_for(ctx.client).is_some()
+        {
+            return Err(ToolError::InvalidParams(
+                "review_note requires a review-required text proposal outside a CoW branch or dry run".into()
+            ));
+        }
+        let note = validate_review_note(tool.name(), note.as_str().unwrap_or_default())
+            .map_err(|msg| ToolError::InvalidParams(msg.to_owned()))?;
+        ctx.review_note = Some(note.to_owned());
+    }
     let previous_dry_run = ctx.dry_run;
     let previous_cow = ctx.cow_requested;
     ctx.dry_run = dry_run;
@@ -183,6 +202,26 @@ pub(crate) fn run(
     ctx.dry_run = previous_dry_run;
     ctx.cow_requested = previous_cow;
     outcome
+}
+
+/// Validate a short, single-line explanation of what needs human judgement.
+/// The note is display metadata and never becomes part of the document.
+///
+/// # Errors
+///
+/// Returns a usage hint for unsupported operations or invalid messages.
+pub fn validate_review_note<'a>(command: &str, raw: &'a str) -> Result<&'a str, &'static str> {
+    if !matches!(
+        command,
+        "doc_apply_edits" | "doc_edit_section" | "doc_update_frontmatter"
+    ) {
+        return Err("review notes are only supported for text, section and frontmatter edits");
+    }
+    let note = raw.trim();
+    if note.is_empty() || note.chars().count() > 160 || raw.chars().any(char::is_control) {
+        return Err("provide a single-line review note of 1 to 160 characters");
+    }
+    Ok(note)
 }
 
 fn validate_payload(args: &Value, max_payload_bytes: usize) -> Result<(), ToolError> {
@@ -317,6 +356,7 @@ mod tests {
             pending_reveal: &mut None,
             dry_run: false,
             cow_requested: false,
+            review_note: None,
             defer_auto_apply_save: false,
         };
         run(tool, &mut ctx, valid_args(tool.name()))

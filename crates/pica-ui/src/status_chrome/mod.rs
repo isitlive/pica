@@ -15,7 +15,7 @@ use crate::theme::WorkbenchTheme;
 use crate::ui_kit::button_base;
 
 pub(crate) use agent_access::{
-    agent_access_hint, agent_access_toggle, agent_mode_detail, agent_mode_label,
+    agent_access_hint, agent_access_toggle, agent_mode_detail, agent_mode_label, review_batch_labels,
 };
 
 #[cfg(test)]

@@ -138,8 +138,8 @@ pub(in crate::view) fn wrap_block_with_staged_proposals(
                     .child(
                         crate::ui_kit::action_chip_tx(
                             format!("{key_prefix}agent-proposal-reject-{pid}-{edit_idx}"),
-                            crate::i18n::tr("review.inline_undo"),
-                            crate::ui_kit::Tone::Danger,
+                            crate::i18n::tr("review.keep_original"),
+                            crate::ui_kit::Tone::Subtle,
                             false,
                             false,
                             theme,
@@ -157,7 +157,11 @@ pub(in crate::view) fn wrap_block_with_staged_proposals(
                     .child(
                         crate::ui_kit::action_chip_tx(
                             format!("{key_prefix}agent-proposal-accept-{pid}-{edit_idx}"),
-                            crate::i18n::tr("review.inline_keep"),
+                            crate::i18n::tr(if ctx.document.is_dirty() {
+                                "review.accept_draft"
+                            } else {
+                                "review.save_on_keep"
+                            }),
                             crate::ui_kit::Tone::Primary,
                             true,
                             false,
@@ -213,6 +217,16 @@ pub(in crate::view) fn wrap_block_with_staged_proposals(
                     tx.instant();
                     crate::workbench_host::inline_review_focus_target(s, nav_target);
                 });
+        }
+        if let Some(note) = &prop.review_note {
+            card = card.child(
+                text(crate::i18n::tr_fmt!("review.question", note => note))
+                    .key(format!("{key_prefix}agent-proposal-note-{pid}-{edit_idx}"))
+                    .font(theme.label_sm)
+                    .color(theme.ink)
+                    .min_w(0.0)
+                    .wrap_anywhere(),
+            );
         }
         if mode == crate::agent_inline_review::InlineDiffViewMode::Clean {
             // Clean final-draft mode frames the proposed prose cleanly without diff clutter.
