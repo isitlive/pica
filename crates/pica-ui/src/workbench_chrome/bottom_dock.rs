@@ -810,7 +810,8 @@ fn build_review_bar(
         );
 
     let actions = row().items_center().gap(3.0).child(hold_btn);
-    let Some((undo, keep)) = crate::status_chrome::review_batch_labels(state, review_pending) else {
+    let Some((undo, keep)) = crate::status_chrome::review_batch_labels(state, review_pending)
+    else {
         return (left, Some(actions));
     };
     let actions = actions
