@@ -180,6 +180,31 @@ pub(crate) fn inline_review_decide_proposal_and_advance(
     ok
 }
 
+/// Decide exactly one text edit from a proposal, then reveal what remains.
+pub(crate) fn inline_review_decide_edit_and_advance(
+    state: &mut WorkbenchState,
+    window_key: &str,
+    proposal_id: u64,
+    edit_index: usize,
+    accept: bool,
+    tx: &mut Tx,
+) -> bool {
+    let ok = super::inline_review::inline_review_decide_proposal_edit(
+        state,
+        window_key,
+        proposal_id,
+        edit_index,
+        accept,
+        None,
+        None,
+        tx,
+    );
+    if ok {
+        let _ = inline_review_advance_after_decision(state, window_key, tx);
+    }
+    ok
+}
+
 /// Keyboard shortcut handler (`Alt+Enter` = accept, `Alt+Backspace` = discard):
 /// decides the currently active review target (or the first pending target in
 /// the active document if none is explicitly focused yet) and auto-advances (#585 §5.2).
@@ -189,15 +214,15 @@ pub(crate) fn inline_review_decide_active_and_advance(
     accept: bool,
     tx: &mut Tx,
 ) -> bool {
-    let target = state.app.inline_review.active_target().or_else(|| {
-        let active_doc = state.active_doc_id(window_key);
-        state
-            .app
-            .inline_review
-            .advance_to_next_remaining(&state.workspace, active_doc)
-            .map(|d| d.target)
-    });
-    let Some(target) = target else {
+    let Some(doc) = state.active_doc_id(window_key) else {
+        return false;
+    };
+    let Some(target) = state
+        .app
+        .inline_review
+        .navigation(&state.workspace, doc)
+        .current
+    else {
         return false;
     };
     match target {
@@ -209,28 +234,19 @@ pub(crate) fn inline_review_decide_active_and_advance(
                     > 0
             }
         }
-        ReviewNavTarget::Conflict(cid) => {
-            let choice = if accept {
-                state
-                    .app
-                    .inline_review
-                    .all_conflict_snapshots(&state.workspace)
-                    .into_iter()
-                    .find(|c| c.id == cid)
-                    .and_then(|c| c.variants.first().map(|v| v.branch_id))
-                    .map_or(pica_mcp::MergeChoice::KeepOurs, |branch_id| {
-                        pica_mcp::MergeChoice::TakeVariant { branch_id }
-                    })
-            } else {
-                pica_mcp::MergeChoice::KeepOurs
-            };
-            inline_review_resolve_conflict_and_advance(state, window_key, cid, choice, tx)
-                .unwrap_or(false)
-        }
-        ReviewNavTarget::ProposalEdit { proposal_id, .. }
-        | ReviewNavTarget::ProposalFile(proposal_id) => {
-            inline_review_decide_proposal_and_advance(state, window_key, proposal_id, accept, tx)
-        }
+        ReviewNavTarget::ProposalEdit {
+            proposal_id,
+            edit_index,
+        } => inline_review_decide_edit_and_advance(
+            state,
+            window_key,
+            proposal_id,
+            edit_index,
+            accept,
+            tx,
+        ),
+        // Never guess which author's version the user meant to choose.
+        ReviewNavTarget::Conflict(_) | ReviewNavTarget::ProposalFile(_) => false,
     }
 }
 

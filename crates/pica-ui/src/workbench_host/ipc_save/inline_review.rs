@@ -314,14 +314,17 @@ pub(crate) fn inline_review_decide_proposal_edit(
     match outcome {
         Ok(fully_resolved) => {
             tx.instant();
-            if fully_resolved {
-                state
-                    .app
-                    .inline_review
-                    .note_proposal_resolved(Some(proposal_id));
-            } else {
-                state.app.inline_review.note_proposal_resolved(None);
+            if !fully_resolved {
+                state.app.inline_review.reindex_proposal_tracks(
+                    &mut state.workspace,
+                    proposal_id,
+                    edit_index,
+                );
             }
+            state
+                .app
+                .inline_review
+                .note_proposal_resolved(Some(proposal_id));
             if let Some(doc_id) = state.active_doc_id(window_key) {
                 for window in state.windows.values_mut() {
                     let doc = state.workspace.document_mut(doc_id);

@@ -1228,6 +1228,30 @@ review:
   mode_clean_short:
     en: "Clean"
     zh-CN: "终稿"
+  single_draft:
+    en: "1 unsaved change"
+    zh-CN: "1 处未保存"
+  single_saved:
+    en: "1 saved change"
+    zh-CN: "1 处已保存"
+  single_decision:
+    en: "Review proposal"
+    zh-CN: "1 处待确认"
+  mixed_decisions:
+    en: "%{edits} edited · %{pending} to review"
+    zh-CN: "已改 %{edits} 处 · 待确认 %{pending} 处"
+  locate:
+    en: "Show change"
+    zh-CN: "定位"
+  save_on_keep:
+    en: "Accept and save"
+    zh-CN: "采纳并保存"
+  mark_reviewed:
+    en: "Mark reviewed"
+    zh-CN: "标为已阅"
+  undo_saved:
+    en: "Undo change"
+    zh-CN: "撤销改动"
   changes_trigger_singular:
     en: "1 change"
     zh-CN: "1 处改动"

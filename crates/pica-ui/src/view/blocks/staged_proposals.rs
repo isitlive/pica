@@ -96,6 +96,9 @@ pub(in crate::view) fn wrap_block_with_staged_proposals(
             "review.view_source"
         });
         let header = row()
+            .key(format!(
+                "{key_prefix}agent-proposal-header-{pid}-{edit_idx}"
+            ))
             .w_full()
             .min_w(0.0)
             .flex_wrap()
@@ -143,8 +146,8 @@ pub(in crate::view) fn wrap_block_with_staged_proposals(
                             wk_rej.on_tx(move |s, k, tx| {
                                 tx.instant();
                                 let _ =
-                                    crate::workbench_host::inline_review_decide_proposal_and_advance(
-                                        s, k, pid, false, tx,
+                                    crate::workbench_host::inline_review_decide_edit_and_advance(
+                                        s, k, pid, edit_idx, false, tx,
                                     );
                             }),
                         )
@@ -162,8 +165,8 @@ pub(in crate::view) fn wrap_block_with_staged_proposals(
                             wk_acc.on_tx(move |s, k, tx| {
                                 tx.instant();
                                 let _ =
-                                    crate::workbench_host::inline_review_decide_proposal_and_advance(
-                                        s, k, pid, true, tx,
+                                    crate::workbench_host::inline_review_decide_edit_and_advance(
+                                        s, k, pid, edit_idx, true, tx,
                                     );
                             }),
                         )

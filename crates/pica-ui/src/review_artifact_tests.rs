@@ -138,6 +138,212 @@ fn seed_two_rev_artifact(root: &Path) {
     }
 }
 
+fn review_key(rt: &mut TestRuntime, key: rune::Key) {
+    rt.press(rune::KeyEvent {
+        key,
+        mods: rune::Mods {
+            alt: true,
+            ..rune::Mods::default()
+        },
+    });
+    rt.settle();
+}
+
+#[test]
+fn current_decision_uses_the_active_document_and_leaves_other_files_untouched() {
+    let mut rt = TestWorkbench::new()
+        .with_file("draft.md", "First")
+        .with_file("notes.md", "Other")
+        .open_markdown("draft.md")
+        .open_markdown("notes.md")
+        .live()
+        .boot_strict((1000., 720.), true);
+    edit_doc(
+        &mut rt,
+        "notes.md",
+        "Agent",
+        Some("inline-review"),
+        (0, 5),
+        "Changed",
+    )
+    .unwrap();
+    rt.click_settle("agent-inline-next");
+    rt.press_cmd('1');
+    rt.settle();
+    assert_eq!(rt.active_text(), "First");
+    review_key(&mut rt, rune::Key::Backspace);
+    assert_eq!(rt.state.app.inline_review.total_count(), 1);
+    assert_eq!(rt.active_text(), "First");
+    assert!(!rt.has_key("agent-inline-revert-current"));
+    assert!(!rt.has_key("agent-inline-keep-all"));
+
+    edit_doc(
+        &mut rt,
+        "draft.md",
+        "Agent",
+        Some("inline-review"),
+        (0, 5),
+        "Draft",
+    )
+    .unwrap();
+    rt.focus_editor();
+    rt.press_cmd('f');
+    rt.settle();
+    review_key(&mut rt, rune::Key::Backspace);
+    assert_eq!(rt.state.app.inline_review.total_count(), 2);
+    rt.press_key(rune::Key::Escape);
+    rt.settle();
+    review_key(&mut rt, rune::Key::Enter);
+    assert_eq!(rt.state.app.inline_review.total_count(), 1);
+    assert_eq!(
+        fs::read_to_string(rt.root().join("draft.md")).unwrap(),
+        "Draft"
+    );
+    assert_eq!(
+        fs::read_to_string(rt.root().join("notes.md")).unwrap(),
+        "Other"
+    );
+    assert_eq!(rt.active_text(), "Changed");
+}
+
+#[test]
+fn current_proposal_decision_advances_only_one_edit_and_reanchors_its_sibling() {
+    for accept_first in [true, false] {
+        let mut rt = TestWorkbench::new()
+            .with_file("plan.md", "one\n\ntwo")
+            .open_markdown("plan.md")
+            .live()
+            .boot_strict((1040., 720.), false);
+        let revision = doc_rev(&mut rt, "plan.md", "Agent");
+        cli_cmd(
+            &mut rt,
+            "doc_apply_edits",
+            json!({
+                "path": "plan.md", "expected_revision": revision,
+                "edits": [
+                    {"range": {"start": 0, "end": 3}, "replacement": "第一版"},
+                    {"range": {"start": 5, "end": 8}, "replacement": "第二版"}
+                ]
+            }),
+            Some("Agent"),
+            Some("review-required"),
+        )
+        .unwrap();
+        rt.click_settle("agent-inline-next");
+        if accept_first {
+            rt.click_settle("agent-inline-keep-current");
+        } else {
+            review_key(&mut rt, rune::Key::Backspace);
+        }
+        let first = if accept_first { "第一版" } else { "one" };
+        assert_eq!(rt.active_text(), format!("{first}\n\ntwo"));
+        assert_eq!(rt.state.workspace.mcp().proposals().count(), 1);
+        let file = rt
+            .state
+            .app
+            .inline_review
+            .unified_file_changes(&rt.state.workspace);
+        assert_eq!(file.len(), 1);
+        assert_eq!(file[0].first_range.start.get(), first.len() + 2);
+        assert_eq!(file[0].change_count, 1);
+        assert!(!rt.state.app.inline_review.has_any_pending());
+        review_key(&mut rt, rune::Key::Enter);
+        assert_eq!(rt.active_text(), format!("{first}\n\n第二版"));
+        assert_eq!(rt.state.workspace.mcp().proposals().count(), 0);
+        assert!(!rt.has_key("agent-inline-review-bar"));
+    }
+}
+
+#[test]
+fn single_change_actions_match_the_saved_revision_even_after_a_manual_save() {
+    for mode in ["inline-review", "auto-apply"] {
+        let mut rt = TestWorkbench::new()
+            .with_file("note.md", "one\n\ntwo")
+            .open_markdown("note.md")
+            .live()
+            .boot_strict((1120., 720.), false);
+        let _en = enter_locale(&mut rt, Language::English);
+        let path = rt.root().join("note.md");
+        edit_doc(&mut rt, "note.md", "Agent", Some(mode), (0, 3), "first").unwrap();
+        rt.settle();
+        assert!(rt.has_key("agent-inline-keep-current"), "{mode}");
+        assert!(!rt.has_key("agent-inline-keep-all"));
+        assert!(!rt.has_key_prefix("agent-hunk-keep-"));
+        assert!(!rt.has_key("agent-inline-nav-counter"));
+        if mode == "inline-review" {
+            assert!(has_text(&rt, "1 unsaved change"));
+            assert!(has_text(&rt, "Accept and save"));
+            assert_eq!(fs::read_to_string(&path).unwrap(), "one\n\ntwo");
+            rt.press_cmd('s');
+        }
+        assert!(rt.settle_until(3_000, 2, |rt| {
+            rt.elements()
+                .iter()
+                .any(|e| e.text.as_deref() == Some("1 saved change"))
+        }));
+        assert_eq!(fs::read_to_string(&path).unwrap(), "first\n\ntwo");
+        assert!(has_text(&rt, "Mark reviewed"));
+        assert!(!has_text(&rt, "Accept and save"));
+        assert!(
+            !rt.state
+                .app
+                .inline_review
+                .all_snapshots(&rt.state.workspace)[0]
+                .unsaved_in_memory
+        );
+        rt.click_settle("agent-inline-keep-current");
+        assert!(!rt.has_key("agent-inline-review-bar"));
+        assert_eq!(fs::read_to_string(path).unwrap(), "first\n\ntwo");
+    }
+}
+
+#[test]
+fn deciding_one_agent_edit_never_saves_a_separate_handwritten_draft() {
+    for (mode, keep) in [("inline-review", true), ("auto-apply", false)] {
+        let mut rt = TestWorkbench::new()
+            .with_file("note.md", "one\n\ntwo")
+            .open_markdown("note.md")
+            .live()
+            .boot_strict((960., 660.), true);
+        let _en = enter_locale(&mut rt, Language::English);
+        let path = rt.root().join("note.md");
+        edit_doc(&mut rt, "note.md", "Agent", Some(mode), (0, 3), "first").unwrap();
+        if !keep {
+            assert!(rt.settle_until(3_000, 2, |rt| {
+                rt.elements()
+                    .iter()
+                    .any(|e| e.text.as_deref() == Some("1 saved change"))
+            }));
+        }
+        let saved = fs::read_to_string(&path).unwrap();
+        rt.place_caret(rt.active_text().len());
+        rt.press_key(rune::Key::Text("…".into()));
+        rt.settle();
+        assert!(!has_text(&rt, "Accept and save"));
+        rt.click_settle(if keep {
+            "agent-inline-keep-current"
+        } else {
+            "agent-inline-revert-current"
+        });
+        assert_eq!(
+            rt.active_text(),
+            if keep {
+                "first\n\ntwo…"
+            } else {
+                "one\n\ntwo…"
+            }
+        );
+        assert_eq!(fs::read_to_string(path).unwrap(), saved);
+        assert!(
+            rt.state
+                .workspace
+                .document(rt.active_doc())
+                .unwrap()
+                .is_dirty()
+        );
+    }
+}
+
 #[test]
 fn named_agent_attribution_inline_review_task_center_and_collision_banner() {
     let mut rt = TestWorkbench::new()
@@ -166,7 +372,8 @@ fn named_agent_attribution_inline_review_task_center_and_collision_banner() {
     // Routine inline Agent edits must NOT spam Task Center history.
     assert!(rt.has_key("agent-inline-review-bar"));
     assert!(rt.has_key("agent-review-changes-trigger"));
-    assert!(has_text(&rt, "1 change"));
+    assert!(has_text(&rt, "1 unsaved change"));
+    assert!(has_text(&rt, "Accept and save"));
     assert!(has_text(&rt, "Claude Code"));
     assert!(rt.state.app.runtime_errors.is_empty());
     assert!(!rt.has_key("agent-collision-banner"));
@@ -425,11 +632,16 @@ fn bilingual_theme_and_narrow_layout_audit_zero_violations() {
         assert!(
             rt.has_key("agent-inline-review-bar")
                 && rt.has_key("agent-review-changes-trigger")
-                && rt.has_key("agent-inline-keep-all")
-                && rt.has_key("agent-inline-revert-all")
+                && !rt.has_key("agent-inline-keep-all")
+                && !rt.has_key("agent-inline-revert-all")
                 && !rt.has_key("agent-collision-banner")
         );
         audit_runtime(&rt).assert_clean(&format!("{label}-inline-collision-locked"));
+        rt.click_settle("agent-review-changes-trigger");
+        assert!(rt.has_key("agent-center-keep-all"));
+        assert!(rt.has_key("agent-center-revert-all"));
+        rt.press_key(rune::Key::Escape);
+        rt.settle();
         // Unified review: while inline hunks OR staged proposals exist, OpenReview
         // stays inside the live editor and navigates directly to the target card.
         run_effect(&mut rt, CommandEffect::OpenReview);
@@ -449,9 +661,9 @@ fn bilingual_theme_and_narrow_layout_audit_zero_violations() {
         run_effect(&mut rt, CommandEffect::OpenReview);
         assert_eq!(rt.main_win().sub.active_surface, ActiveSurface::Document);
         audit_runtime(&rt).assert_clean(&format!("{label}-unified-inline-proposal"));
-        // Once every pending proposal is resolved via unified Discard All, OpenReview stays on
-        // the live document and surfaces an info toast instead of opening a separate Review page.
-        rt.click_settle("agent-inline-revert-all");
+        // The remaining proposal has one decision pair beside the text.
+        let reject = rt.find_key_prefix("agent-proposal-reject-").unwrap();
+        rt.click_settle(&reject);
         settle_math_and_layout(&mut rt);
         run_effect(&mut rt, CommandEffect::OpenReview);
         assert_eq!(rt.main_win().sub.active_surface, ActiveSurface::Document);

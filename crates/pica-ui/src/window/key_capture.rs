@@ -336,7 +336,13 @@ pub(super) fn command_key_capture(
             .windows
             .get(&key)
             .is_some_and(|w| crate::ui_layers::resolve_active_modal(state, w, &key).is_none());
-        if no_blocking_modal && crate::view::should_show_unified_review_bar(state) {
+        if no_blocking_modal
+            && !tx.text_focused()
+            && crate::view::should_show_unified_review_bar(state)
+            && state
+                .route(&key, |w| w.editor_accepts_input(tx))
+                .unwrap_or(false)
+        {
             if event.mods.alt && !event.mods.shift {
                 match event.key {
                     Key::Down => {

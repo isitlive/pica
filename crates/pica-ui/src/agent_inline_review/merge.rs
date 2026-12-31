@@ -21,7 +21,7 @@ struct WorkingHunk {
     client: String,
     range: Range<BufferOffset>,
     before_text: String,
-    unsaved_in_memory: bool,
+    revision: pica_buffer::Revision,
 }
 
 fn ranges_overlap_for_merge(hunk: &Range<BufferOffset>, edit: &Range<BufferOffset>) -> bool {
@@ -120,7 +120,7 @@ pub(super) fn record_change_coalesced(
                     client: h.client,
                     range,
                     before_text: h.before_text,
-                    unsaved_in_memory: h.unsaved_in_memory,
+                    revision: h.revision,
                 });
             } else if *active_hunk_id == Some(h.id) {
                 *active_hunk_id = None;
@@ -190,7 +190,6 @@ pub(super) fn record_change_coalesced(
         }
 
         let reused_id = overlapping.first().map(|h| h.id);
-        let was_unsaved = overlapping.iter().any(|h| h.unsaved_in_memory);
         // Split multi-block insertions AND multi-block replacements (such as
         // `edit-section --op replace`) along top-level Markdown block boundaries
         // (outside fenced code and `$$` display math), matching unchanged blocks
@@ -225,7 +224,7 @@ pub(super) fn record_change_coalesced(
                     client: client.to_owned(),
                     range: sub_start..sub_end,
                     before_text: sub_before,
-                    unsaved_in_memory: was_unsaved || change.in_memory_only,
+                    revision: change.revision,
                 });
             }
             if overlapping
@@ -254,7 +253,7 @@ pub(super) fn record_change_coalesced(
                 client: client.to_owned(),
                 range: union_after,
                 before_text: combined_before,
-                unsaved_in_memory: was_unsaved || change.in_memory_only,
+                revision: change.revision,
             });
         }
         disjoint.sort_by_key(|h| (h.range.start, h.range.end, h.id));
@@ -268,7 +267,7 @@ pub(super) fn record_change_coalesced(
             {
                 prev.range.end = h.range.end;
                 prev.before_text.push_str(&h.before_text);
-                prev.unsaved_in_memory |= h.unsaved_in_memory;
+                prev.revision = prev.revision.max(h.revision);
                 if *active_hunk_id == Some(h.id) {
                     *active_hunk_id = Some(prev.id);
                 }
@@ -310,7 +309,7 @@ pub(super) fn record_change_coalesced(
             last_range: clamped,
             before_text: wh.before_text,
             after_text: live_after,
-            unsaved_in_memory: wh.unsaved_in_memory,
+            revision: wh.revision,
         });
     }
     true

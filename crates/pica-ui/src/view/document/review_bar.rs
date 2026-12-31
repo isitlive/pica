@@ -11,6 +11,7 @@
 
 #[allow(unused_imports)]
 use super::super::{blocks::*, chrome_tabs::*, launcher::*, leaves::*, *};
+use crate::agent_inline_review::{HunkStorage, ReviewNavTarget};
 use crate::status_chrome::{AGENT_POPOVER_KEY, ICON_BOT, StatusAction};
 use crate::theme::frosted_surface;
 use crate::ui_kit::{Tone, action_chip_tx, button_base};
@@ -27,6 +28,15 @@ pub(crate) fn should_show_unified_review_bar(host: &WorkbenchState) -> bool {
         || host.workspace.mcp().proposals().next().is_some()
 }
 
+/// The single-change dock owns the decision, including when its block
+/// is outside the viewport. A pending change in a second file is a batch.
+pub(crate) fn single_inline_change(host: &WorkbenchState) -> bool {
+    host.app.inline_review.total_count() == 1
+        && host.app.inline_review.total_conflicts() == 0
+        && host.workspace.mcp().proposals().next().is_none()
+        && host.workspace.mcp().cow_branch_count() == 0
+}
+
 /// Renders the bottom-centered floating Agent Review pill anchored inside
 /// `doc_col`, returning `(dock_el, bottom_clearance)`.
 pub(in crate::view) fn build_inline_review_dock(
@@ -38,34 +48,41 @@ pub(in crate::view) fn build_inline_review_dock(
     theme: WorkbenchTheme,
 ) -> (El, f32) {
     let wk = WinKey::new(window_key);
-    let file_changes = host.app.inline_review.unified_file_changes(&host.workspace);
-    let file_proposals = crate::agent_inline_review::staged_file_proposals(&host.workspace);
+    let review = &host.app.inline_review;
+    let nav = review.navigation(&host.workspace, active_doc);
     let cow_branches = host.workspace.mcp().cow_branch_count();
-
-    let total_items: usize = file_changes.iter().map(|f| f.change_count).sum::<usize>()
-        + file_proposals.len()
-        + if file_changes.is_empty() && file_proposals.is_empty() {
-            cow_branches
-        } else {
-            0
-        };
-    let total_files = {
-        let mut names = std::collections::BTreeSet::new();
-        for f in &file_changes {
-            names.insert(f.path.as_str().to_owned());
-        }
-        for p in &file_proposals {
-            if let Some(ref jp) = p.jump_path {
-                names.insert(jp.as_str().to_owned());
-            } else {
-                names.insert(format!("proposal:{}", p.proposal_id));
-            }
-        }
-        names.len().max(usize::from(total_items > 0))
+    let count = nav.total + cow_branches;
+    let storage = match nav.current {
+        Some(ReviewNavTarget::Hunk(id)) => review.hunk_storage(&host.workspace, id),
+        _ => None,
     };
-
-    let count = total_items.max(1);
-    let trigger_label = if total_files <= 1 {
+    let single = single_inline_change(host) && storage.is_some();
+    let has_preview = nav.current.is_some();
+    let show_current = single || (nav.total > 1 && has_preview);
+    // Batch decisions involving different kinds of changes belong in the
+    // change list, where the user can see exactly which files they affect.
+    let show_all = (cow_branches > 0 && nav.total == 0)
+        || (nav.total > 1
+            && has_preview
+            && nav.proposals == 0
+            && review.total_conflicts() == 0
+            && cow_branches == 0);
+    let trigger_label = if single {
+        crate::i18n::tr(if storage == Some(HunkStorage::Saved) {
+            "review.single_saved"
+        } else {
+            "review.single_draft"
+        })
+    } else if count == 1 && nav.proposals == 1 {
+        crate::i18n::tr("review.single_decision")
+    } else if nav.files == 1
+        && nav.proposals > 0
+        && review.total_count() > 0
+        && review.total_conflicts() == 0
+        && cow_branches == 0
+    {
+        crate::i18n::tr_fmt!("review.mixed_decisions", edits => review.total_count(), pending => nav.proposals)
+    } else if nav.files <= 1 {
         if count == 1 {
             crate::i18n::tr("review.changes_trigger_singular")
         } else {
@@ -74,7 +91,7 @@ pub(in crate::view) fn build_inline_review_dock(
     } else {
         crate::i18n::tr_fmt!(
             "review.changes_trigger_multi",
-            files => total_files,
+            files => nav.files,
             count => count
         )
     };
@@ -149,13 +166,28 @@ pub(in crate::view) fn build_inline_review_dock(
         view: 16.0,
         body: r#"<path d="M8 3.4V12.4M4.2 8.6L8 12.4L11.8 8.6" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" fill="none"/>"#,
     };
-    let nav_pos = host
-        .app
-        .inline_review
-        .nav_position(&host.workspace, Some(active_doc));
-    let mut nav_group = row().shrink_by(0.0).items_center().gap(4.0);
-    if let Some((cur, total)) = nav_pos {
-        let counter_label = format!("{cur}/{total}");
+    let mut nav_group = row()
+        .key("agent-inline-navigation")
+        .shrink_by(0.0)
+        .items_center()
+        .gap(4.0);
+    if nav.total == 1 {
+        nav_group = nav_group.child(
+            action_chip_tx(
+                "agent-inline-next",
+                crate::i18n::tr("review.locate"),
+                Tone::Subtle,
+                false,
+                false,
+                theme,
+                wk.on_tx(|s, k, tx| {
+                    tx.instant();
+                    crate::workbench_host::inline_review_navigate(s, k, true, tx);
+                }),
+            )
+            .preserve_focus_on_press(true),
+        );
+    } else if nav.total > 1 {
         nav_group = nav_group
             .child(
                 button_base(
@@ -182,11 +214,16 @@ pub(in crate::view) fn build_inline_review_dock(
                 ),
             )
             .child(
-                text(counter_label)
-                    .key("agent-inline-nav-counter")
-                    .font(theme.caption_strong.features(crate::theme::TNUM))
-                    .color(theme.ink)
-                    .px(3.0),
+                text(nav.position.map_or_else(
+                    || format!("–/{}", nav.total),
+                    |current| format!("{current}/{}", nav.total),
+                ))
+                .key("agent-inline-nav-counter")
+                .font(theme.caption_strong.features(crate::theme::TNUM))
+                .color(theme.ink)
+                .w(28.0 + 14.0 * nav.total.ilog10() as f32)
+                .center()
+                .single_line(),
             )
             .child(
                 button_base(
@@ -211,11 +248,24 @@ pub(in crate::view) fn build_inline_review_dock(
                         .color(theme.ink)
                         .a11y_hidden(),
                 ),
-            )
+            );
+    }
+    let current_actions = show_current.then(|| {
+        let (undo, keep) = match (single, storage) {
+            (_, Some(HunkStorage::Saved)) => ("review.undo_saved", "review.mark_reviewed"),
+            (true, Some(HunkStorage::SaveOnKeep)) => ("review.inline_undo", "review.save_on_keep"),
+            (true, _) => ("review.inline_undo", "review.inline_keep"),
+            _ => ("review.inline_undo_current", "review.inline_keep_current"),
+        };
+        row()
+            .key("agent-inline-current-actions")
+            .shrink_by(0.0)
+            .items_center()
+            .gap(4.0)
             .child(
                 action_chip_tx(
                     "agent-inline-revert-current",
-                    crate::i18n::tr("review.inline_undo_current"),
+                    crate::i18n::tr(undo),
                     Tone::Danger,
                     false,
                     false,
@@ -233,8 +283,12 @@ pub(in crate::view) fn build_inline_review_dock(
             .child(
                 action_chip_tx(
                     "agent-inline-keep-current",
-                    crate::i18n::tr("review.inline_keep_current"),
-                    Tone::Subtle,
+                    crate::i18n::tr(keep),
+                    if single && storage != Some(HunkStorage::Saved) {
+                        Tone::Primary
+                    } else {
+                        Tone::Subtle
+                    },
                     true,
                     false,
                     theme,
@@ -247,8 +301,8 @@ pub(in crate::view) fn build_inline_review_dock(
                 .h(24.0)
                 .radius(5.0)
                 .preserve_focus_on_press(true),
-            );
-    }
+            )
+    });
 
     // Group 3: Hold-to-peek original (`按住看原文`) with clear button affordance.
     static HOLD_EYE_ICON: rune::Icon = rune::Icon {
@@ -399,43 +453,51 @@ pub(in crate::view) fn build_inline_review_dock(
     }
 
     // Group 5: Unified global Discard All / Accept All.
-    let global_actions = row()
-        .shrink_by(0.0)
-        .items_center()
-        .gap(4.0)
-        .child(
-            action_chip_tx(
-                "agent-inline-revert-all",
-                crate::i18n::tr("review.inline_revert_all"),
-                Tone::Danger,
-                false,
-                false,
-                theme,
-                wk.on_tx(|s, k, tx| {
-                    crate::workbench_host::inline_review_decide_all_unified(s, k, false, tx);
-                }),
+    let global_actions = show_all.then(|| {
+        row()
+            .key("agent-inline-batch-actions")
+            .shrink_by(0.0)
+            .items_center()
+            .gap(4.0)
+            .child(
+                action_chip_tx(
+                    "agent-inline-revert-all",
+                    crate::i18n::tr("review.inline_revert_all"),
+                    Tone::Danger,
+                    false,
+                    false,
+                    theme,
+                    wk.on_tx(|s, k, tx| {
+                        crate::workbench_host::inline_review_decide_all_unified(s, k, false, tx);
+                    }),
+                )
+                .h(24.0)
+                .radius(5.0)
+                .preserve_focus_on_press(true),
             )
-            .h(24.0)
-            .radius(5.0)
-            .preserve_focus_on_press(true),
-        )
-        .child(
-            action_chip_tx(
-                "agent-inline-keep-all",
-                crate::i18n::tr("review.inline_keep_all"),
-                Tone::Primary,
-                true,
-                false,
-                theme,
-                wk.on_tx(|s, k, tx| {
-                    crate::workbench_host::inline_review_decide_all_unified(s, k, true, tx);
-                }),
+            .child(
+                action_chip_tx(
+                    "agent-inline-keep-all",
+                    crate::i18n::tr("review.inline_keep_all"),
+                    Tone::Primary,
+                    true,
+                    false,
+                    theme,
+                    wk.on_tx(|s, k, tx| {
+                        crate::workbench_host::inline_review_decide_all_unified(s, k, true, tx);
+                    }),
+                )
+                .h(24.0)
+                .radius(5.0)
+                .preserve_focus_on_press(true),
             )
-            .h(24.0)
-            .radius(5.0)
-            .preserve_focus_on_press(true),
-        );
+    });
 
+    let (before_preview, after_preview) = if single {
+        (None, current_actions)
+    } else {
+        (current_actions, global_actions)
+    };
     let bar_content = row()
         .key("agent-inline-review-bar")
         .frame_motion(rune::Anim::INSTANT)
@@ -452,12 +514,13 @@ pub(in crate::view) fn build_inline_review_dock(
         .gap(4.0)
         .on_press(|_s: &mut WorkbenchState, tx: &mut rune::Tx| tx.live_only())
         .child(trigger)
-        .child(nav_group)
-        .children((!ultra_compact).then(divider))
-        .child(hold_btn)
-        .child(mode_switcher)
-        .children((!ultra_compact).then(divider))
-        .child(global_actions);
+        .children((nav.total > 0).then_some(nav_group))
+        .children(before_preview)
+        .children((!ultra_compact && has_preview).then(divider))
+        .children(has_preview.then_some(hold_btn))
+        .children(has_preview.then_some(mode_switcher))
+        .children((!ultra_compact && (show_all || single)).then(divider))
+        .children(after_preview);
 
     let mut card = frosted_surface(bar_content, theme, 10.0);
     if theme.dark {
@@ -1046,45 +1109,47 @@ pub(crate) fn build_agent_center_popover(
             .gap(8.0)
             .border_sides([1.0, 0.0, 0.0, 0.0], theme.rule.alpha(0.45))
             .child(open_dock_btn("agent-center-open-dock"))
-            .child(
-                row()
-                    .shrink_by(0.0)
-                    .items_center()
-                    .gap(5.0)
-                    .child(
-                        action_chip_tx(
-                            "agent-center-revert-all",
-                            crate::i18n::tr("review.inline_revert_all"),
-                            Tone::Danger,
-                            false,
-                            false,
-                            theme,
-                            wk.on_tx(|s, k, tx| {
-                                crate::workbench_host::inline_review_decide_all_unified(
-                                    s, k, false, tx,
-                                );
-                            }),
+            .children(
+                (total_pending > 1 || host.workspace.mcp().cow_branch_count() > 0).then(|| {
+                    row()
+                        .shrink_by(0.0)
+                        .items_center()
+                        .gap(5.0)
+                        .child(
+                            action_chip_tx(
+                                "agent-center-revert-all",
+                                crate::i18n::tr("review.inline_revert_all"),
+                                Tone::Danger,
+                                false,
+                                false,
+                                theme,
+                                wk.on_tx(|s, k, tx| {
+                                    crate::workbench_host::inline_review_decide_all_unified(
+                                        s, k, false, tx,
+                                    );
+                                }),
+                            )
+                            .h(22.0)
+                            .preserve_focus_on_press(true),
                         )
-                        .h(22.0)
-                        .preserve_focus_on_press(true),
-                    )
-                    .child(
-                        action_chip_tx(
-                            "agent-center-keep-all",
-                            crate::i18n::tr("review.inline_keep_all"),
-                            Tone::Primary,
-                            true,
-                            false,
-                            theme,
-                            wk.on_tx(|s, k, tx| {
-                                crate::workbench_host::inline_review_decide_all_unified(
-                                    s, k, true, tx,
-                                );
-                            }),
+                        .child(
+                            action_chip_tx(
+                                "agent-center-keep-all",
+                                crate::i18n::tr("review.inline_keep_all"),
+                                Tone::Primary,
+                                true,
+                                false,
+                                theme,
+                                wk.on_tx(|s, k, tx| {
+                                    crate::workbench_host::inline_review_decide_all_unified(
+                                        s, k, true, tx,
+                                    );
+                                }),
+                            )
+                            .h(22.0)
+                            .preserve_focus_on_press(true),
                         )
-                        .h(22.0)
-                        .preserve_focus_on_press(true),
-                    ),
+                }),
             );
 
         panel = panel.child(list.scroll_bar(&kit)).child(footer);

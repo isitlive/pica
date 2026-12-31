@@ -173,6 +173,7 @@ pub(in crate::workbench_host::ipc_save) fn drain_live_workspace_effects_with_rev
                     window.sub.toasts.push_error(msg, now_clock, Some(tx));
                 });
             } else if !change.in_memory_only
+                && state.active_doc_id(window_key) != Some(change.document)
                 && let TransactionOrigin::Agent { client } = &change.origin
             {
                 state.with_window_mut(window_key, |window| {

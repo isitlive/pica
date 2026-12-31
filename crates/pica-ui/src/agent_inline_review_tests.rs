@@ -706,7 +706,7 @@ fn review_prev_next_scrolls_and_centers_offscreen_hunks_and_conflicts_even_when_
     assert_eq!(rt.state.app.inline_review.total_conflicts(), 1);
     assert_eq!(
         rt.element("agent-inline-nav-counter").text.as_deref(),
-        Some("0/2")
+        Some("–/2")
     );
 
     let scroll_rect = rt.element_rect("document-scroll");
@@ -962,15 +962,14 @@ fn staged_review_required_proposal_renders_inline_and_jumps_in_virtualized_docum
     });
     rt.settle();
 
-    // Must stay unified inside the live editor with working `0/1` nav controls.
+    // A single proposal has one jump and one in-context decision pair.
     assert_eq!(rt.main_win().sub.active_surface, ActiveSurface::Document);
     assert!(rt.has_key("agent-inline-review-bar"));
-    assert_eq!(
-        rt.element("agent-inline-nav-counter").text.as_deref(),
-        Some("0/1")
-    );
+    assert!(!rt.has_key("agent-inline-nav-counter"));
+    assert!(!rt.has_key("agent-inline-revert-current"));
+    assert!(!rt.has_key("agent-inline-keep-all"));
 
-    // Clicking `↓` must jump straight down into the offscreen virtualized block and
+    // Show change jumps straight down into the offscreen virtualized block and
     // mount the inline proposal card visible inside `document-scroll`.
     let scroll_rect = rt.element_rect("document-scroll");
     rt.click("agent-inline-next");
@@ -984,10 +983,9 @@ fn staged_review_required_proposal_renders_inline_and_jumps_in_virtualized_docum
         y > 400.0,
         "clicking ↓ on a staged proposal must scroll deep into virtualized doc, got scroll_y={y}"
     );
-    assert_eq!(
-        rt.element("agent-inline-nav-counter").text.as_deref(),
-        Some("1/1")
-    );
+    assert!(!rt.has_key("agent-inline-nav-counter"));
+    assert!(!rt.has_key("agent-inline-revert-current"));
+    assert!(!rt.has_key("agent-inline-keep-all"));
     let card = rt
         .elements()
         .into_iter()
@@ -1788,7 +1786,7 @@ fn a_five_byte_time_edit_keeps_the_table_in_both_review_paths() {
         rt.click_settle(&toggle);
         assert!(rt.has_text("06:15 → 06:20"));
         let accept = rt.keys_with_prefix(if inline {
-            "agent-hunk-keep-"
+            "agent-inline-keep-current"
         } else {
             "agent-proposal-accept-"
         })[0]

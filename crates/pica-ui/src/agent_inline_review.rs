@@ -39,7 +39,9 @@ struct InlineChangeHunk {
     last_range: Range<BufferOffset>,
     before_text: String,
     after_text: String,
-    unsaved_in_memory: bool,
+    /// Last Agent transaction contributing to this hunk. A pending disk
+    /// write is not evidence that the user can already see it on disk.
+    revision: pica_buffer::Revision,
 }
 
 /// Immutable per-frame snapshot of one pending inline Agent hunk for rendering,
@@ -56,8 +58,16 @@ pub(crate) struct InlineHunkSnapshot {
     pub before_text: String,
     /// Post-Agent UTF-8 text currently in the document.
     pub after_text: String,
-    /// Whether this edit has not yet been written to disk (`InlineReview` mode).
+    /// Whether this edit is newer than the last successful save.
     pub unsaved_in_memory: bool,
+}
+
+/// Storage and effect of keeping a single tracked edit.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum HunkStorage {
+    Saved,
+    Draft,
+    SaveOnKeep,
 }
 
 /// Aggregated multi-file summary shown in the compact top Inline Review Bar.
@@ -196,6 +206,37 @@ impl InlineReviewStore {
             InlineDiffViewMode::Clean => 2,
         };
         base | if self.peek_original { 0x80 } else { 0 }
+    }
+
+    /// After deciding one edit, later siblings shift down in the proposal
+    /// array. Keep their live document tracks in step, including any intervening
+    /// human edits. A partial block decision may leave the array length intact.
+    pub(crate) fn reindex_proposal_tracks(
+        &mut self,
+        workspace: &mut crate::ipc_mcp_host::LiveWorkspace,
+        id: u64,
+        removed: usize,
+    ) {
+        let remaining = workspace.mcp().proposals().find_map(|proposal| {
+            let pica_mcp::ProposalAction::Edits { edits, .. } = &proposal.action else {
+                return None;
+            };
+            (proposal.id.get() == id).then_some(edits.len())
+        });
+        let Some(len) = remaining else { return };
+        if !self.tracked_proposals.contains_key(&(id, len)) {
+            return;
+        }
+        if let Some((doc_id, tid)) = self.tracked_proposals.remove(&(id, removed))
+            && let Some(doc) = workspace.document_mut(doc_id)
+        {
+            doc.untrack(tid);
+        }
+        for i in removed..len {
+            if let Some(track) = self.tracked_proposals.remove(&(id, i + 1)) {
+                self.tracked_proposals.insert((id, i), track);
+            }
+        }
     }
 
     /// Synchronizes dynamic `DocumentSession::track` anchors for staged `ProposalAction::Edits`
@@ -342,6 +383,29 @@ impl InlineReviewStore {
 
     pub(crate) fn has_pending_for(&self, id: DocumentId) -> bool {
         self.docs_pending_save.contains(&id) || self.hunks.iter().any(|h| h.document == id)
+    }
+
+    /// Only an otherwise clean document can be persisted by the last decision.
+    pub(crate) fn hunk_storage(
+        &self,
+        workspace: &WorkspaceSession,
+        id: u64,
+    ) -> Option<HunkStorage> {
+        let hunk = self.hunks.iter().find(|h| h.id == id)?;
+        let doc = workspace.document(hunk.document)?;
+        Some(if doc.saved_revision() >= hunk.revision {
+            HunkStorage::Saved
+        } else if self.docs_pending_save.contains(&hunk.document)
+            && !self.docs_had_user_draft.contains(&hunk.document)
+            && !self
+                .hunks
+                .iter()
+                .any(|h| h.document == hunk.document && h.id != id)
+        {
+            HunkStorage::SaveOnKeep
+        } else {
+            HunkStorage::Draft
+        })
     }
 
     /// Total number of pending hunks across all files.
@@ -589,7 +653,7 @@ impl InlineReviewStore {
                     range,
                     before_text: h.before_text.clone(),
                     after_text,
-                    unsaved_in_memory: h.unsaved_in_memory,
+                    unsaved_in_memory: document.saved_revision() < h.revision,
                 })
             })
             .collect();
@@ -618,7 +682,7 @@ impl InlineReviewStore {
                     range,
                     before_text: h.before_text.clone(),
                     after_text,
-                    unsaved_in_memory: h.unsaved_in_memory,
+                    unsaved_in_memory: doc.saved_revision() < h.revision,
                 })
             })
             .collect();
