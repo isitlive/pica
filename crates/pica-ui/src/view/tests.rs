@@ -438,6 +438,95 @@ fn selection_actions_share_shortcuts_and_respect_read_only_mode() {
 }
 
 #[test]
+fn a_preopened_note_accepts_typing_and_yields_the_caret_to_transient_fields() {
+    let mut rt = TestWorkbench::new()
+        .with_file("note.md", "清晨")
+        .open_markdown("note.md")
+        .live()
+        .boot_strict((820., 660.), false);
+    rt.settle();
+    rt.press_key(Key::Text("在".into()));
+    assert_eq!(rt.active_text(), "在清晨");
+    for command in ['f', 'p'] {
+        rt.press_cmd(command);
+        rt.settle();
+        assert!(!rt.has_key(EDITOR_CARET));
+        assert!(!rt.has_key("editor-caret-modality"));
+        rt.press_key(Key::Escape);
+        rt.settle();
+        assert!(rt.has_key(EDITOR_CARET));
+    }
+    rt.press_key(Key::Text("这".into()));
+    assert_eq!(rt.active_text(), "在这清晨");
+}
+
+#[test]
+fn escape_folds_headings_then_collapses_the_selection_at_its_moving_end() {
+    let mut rt = TestWorkbench::new()
+        .with_file("note.md", "清晨出发")
+        .open_markdown("note.md")
+        .live()
+        .boot_strict((820., 660.), false);
+    let id = rt.active_doc();
+    rt.focus_editor();
+    rt.press_cmd('a');
+    rt.settle();
+    rt.pointer_click("selection-headings-toggle");
+    rt.settle();
+    assert!(rt.has_key("format-h6"));
+    rt.press_key(Key::Escape);
+    rt.settle();
+    assert!(!rt.has_key("format-h6"));
+    assert_eq!(rt.selection(id), (0, "清晨出发".len()));
+    rt.press_key(Key::Escape);
+    rt.settle();
+    assert!(!rt.has_key("selection-formatting-bar"));
+    rt.press_key(Key::Text("。".into()));
+    assert_eq!(rt.doc_text(id), "清晨出发。");
+    rt.press(shift_key(Key::Left));
+    rt.press_key(Key::Escape);
+    rt.press_key(Key::Text("吧".into()));
+    assert_eq!(rt.doc_text(id), "清晨出发吧。");
+}
+
+#[test]
+fn selection_tools_do_not_reopen_after_navigation_or_another_input() {
+    let mut rt = TestWorkbench::new()
+        .with_file("one.md", "码头")
+        .with_file("two.md", "渡船")
+        .open_markdown("one.md")
+        .open_markdown("two.md")
+        .live()
+        .boot_strict((900., 640.), true);
+    rt.focus_editor();
+    let initial = rt.active_doc();
+    for step in 0..3 {
+        rt.press_cmd('a');
+        rt.settle();
+        assert!(!rt.has_key("format-h6"));
+        rt.pointer_click("selection-headings-toggle");
+        rt.settle();
+        assert!(rt.has_key("format-h6"));
+        match step {
+            0 => rt.press_key(Key::Home),
+            1 => {
+                rt.press_cmd('p');
+                rt.settle();
+                rt.press_key(Key::Escape);
+            }
+            _ => rt.press_cmd('1'),
+        }
+        rt.settle();
+        assert!(!rt.has_key("format-h6"));
+    }
+    assert_ne!(rt.active_doc(), initial);
+    rt.press_cmd('a');
+    rt.settle();
+    assert!(rt.has_key("selection-bold"));
+    assert!(!rt.has_key("format-h6"));
+}
+
+#[test]
 fn selection_bar_stays_inside_the_active_pane_when_selection_or_width_changes() {
     let mut rt = TestWorkbench::new()
         .with_file(

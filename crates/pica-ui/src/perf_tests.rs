@@ -306,6 +306,8 @@ fn sidebar_and_outline_drag_resize_uses_zero_view_rebuilds() {
     rt.step();
     assert!((rt.main_win().outline_inspector_width - (init_outline + 60.0)).abs() <= 1.0);
     audit_runtime(&rt).assert_clean("after-outline-live-drag");
+    assert!(rt.main_win().editor_focused);
+    assert!(rt.element(&rt.main_win().active_editor_key()).focused);
 
     // 3. Strict live_only correctness check produces zero stale-view warnings.
     rt.check_live_only(true);

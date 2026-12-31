@@ -813,13 +813,14 @@ fn typing_wrap_and_enter_land_in_one_frame_with_zero_spring_jitter() {
         .measured_count(doc_id);
     assert!(measured_before >= 8);
 
-    // Press Enter twice (creates new BlankLines + Paragraph) -> must land in 1 single frame
+    // Press Enter twice (extends a blank-line run) -> must land in 1 single frame
     // with ZERO multi-frame spring oscillation and WITHOUT wiping VirtualHeightTable!
     rt.key(KeyEvent::from(Key::Enter));
     rt.key(KeyEvent::from(Key::Enter));
     rt.step();
     let caret_y_frame1 = rt.element_rect(crate::view::EDITOR_CARET)[1];
     let scroll_y_frame1 = rt.main_win().editor_scroll_y.get();
+    assert_eq!(rt.active_text().len(), md.len() + 2);
     let measured_after = rt
         .main_win()
         .virtual_height_table

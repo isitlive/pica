@@ -117,7 +117,7 @@ pub(super) fn selection_bar(
     let full_width = if is_workspace { 360. } else { 296. };
     let compact = !is_read_only && pane_width < full_width;
     let button = if compact { 27. } else { 30. };
-    let headings_open = !is_read_only && window.selection_format_open;
+    let headings_open = !is_read_only && window.sub.selection_format_open;
 
     let cmd_btn = |key: &'static str, glyph: &'static Icon, label: String, cmd: Cmd| {
         let wk_c = wk.clone();
@@ -129,7 +129,7 @@ pub(super) fn selection_bar(
             .radius(5.0)
             .hover(theme.hover)
             .on_press(wk_c.on_tx(move |s, k, tx| {
-                s.with_window_mut(k, |w| w.selection_format_open = false);
+                s.with_window_mut(k, |w| w.sub.selection_format_open = false);
                 actions::run(s, k, cmd, tx);
             }))
             .child(icon(glyph, 16.).color(theme.ink).a11y_hidden())
@@ -155,7 +155,7 @@ pub(super) fn selection_bar(
         })
         .hover(theme.hover)
         .on_press(wk_h.on_win(|w| {
-            w.selection_format_open = !w.selection_format_open;
+            w.sub.selection_format_open = !w.sub.selection_format_open;
         }))
         .child(
             text(if compact {
@@ -310,7 +310,7 @@ pub(super) fn selection_bar(
                     .radius(4.0)
                     .hover(theme.hover)
                     .on_press(wk_l.on_tx(move |s, k, tx| {
-                        s.with_window_mut(k, |w| w.selection_format_open = false);
+                        s.with_window_mut(k, |w| w.sub.selection_format_open = false);
                         actions::run(s, k, cmd, tx);
                     }))
                     .child(

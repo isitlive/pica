@@ -402,7 +402,7 @@ pub(super) fn apply_resolved_hit(
                 window.window.pointer_anchor = Some(hit);
             }
             let prefix = window.window.active_pane_key_prefix();
-            window.window.selection_format_open = false;
+            window.window.sub.selection_format_open = false;
             if *clicks >= 3 {
                 window.select_block_at(hit);
                 if armed && let Some(range) = window.block_range_at(hit) {

@@ -273,7 +273,18 @@ impl VirtualHeightTable {
             let old_end = delta.old.end;
             let new_end = delta.new.end;
             if delta.old.len() == delta.new.len() {
+                // The parser includes leading context in its reparse. A
+                // complete row strictly before the byte edit did not move.
+                // Rune will not report its height again if layout is unchanged.
+                let edit = syntax.changed_bytes_since(prev_id);
                 for idx in old_start..old_end {
+                    if let Some(edit) = &edit
+                        && syntax
+                            .top_level_range(idx)
+                            .is_some_and(|r| r.end < edit.start)
+                    {
+                        continue;
+                    }
                     entry.heights.remove(&idx);
                 }
             } else {

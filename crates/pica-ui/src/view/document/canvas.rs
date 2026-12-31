@@ -423,6 +423,7 @@ fn document_view_inner(
                     // Only clear focus & cancel in-flight pointer hits when blur was NOT caused
                     // by clicking directly into a sibling split pane (#549).
                     w.window.editor_focused = false;
+                    w.window.sub.selection_format_open = false;
                     w.window.cancel_pending_pointer_hits();
                     w.ime_cancel();
                     w.autosave_on_focus_loss();
@@ -456,7 +457,17 @@ fn document_view_inner(
                 || crate::workbench_host::comparison::editor_escape(s, event, tx)
         });
     if is_focused_pane {
-        editor = editor.autofocus();
+        // The editor is outside a modal, so Rune's modal autofocus does not
+        // give a preloaded note ownership of the first keystroke.
+        editor = editor.on_mount(wk.on_tx(|s, k, tx| {
+            if tx.focused().is_none() {
+                s.route(k, |w| {
+                    if w.editor_accepts_input(tx) && !w.window.find.is_open() {
+                        tx.focus(w.window.active_editor_key(), false);
+                    }
+                });
+            }
+        }));
     }
     let corner = crate::view::editor_ime_corner_badge(
         is_focused_pane && !projection.is_read_only(),
