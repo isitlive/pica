@@ -227,6 +227,10 @@ pub(crate) struct WindowSubsystems {
     pub(crate) pending_notebook_size_save: Option<(Instant, (f32, f32))>,
     /// Currently dragged tab (`(source_slot, tab)`), if a tab drag is in progress.
     pub(crate) dragging_tab: Option<(PaneSlotId, PaneTab)>,
+    /// Tab that was active right before opening Folder Gallery so toggling the
+    /// sidebar Gallery button off returns to that exact tab instead of an
+    /// arbitrary neighbor (#728).
+    pub(crate) gallery_return_tab: Option<(PaneSlotId, PaneTab)>,
     /// True while replaying a `GoBack` / `GoForward` navigation so `open_workspace_path`
     /// does not overwrite or truncate the forward history stack.
     pub(crate) navigating_history: bool,
@@ -464,6 +468,7 @@ impl WindowSubsystems {
             pending_frame_save: None,
             pending_notebook_size_save: None,
             dragging_tab: None,
+            gallery_return_tab: None,
             navigating_history: false,
             session_mode,
             move_to_workspace_modal: None,

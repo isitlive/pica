@@ -770,6 +770,9 @@ files:
   open_folder_gallery_target:
     en: "Browse %{name} in gallery"
     zh-CN: "在画廊中浏览「%{name}」"
+  close_folder_gallery_target:
+    en: "Close %{name} gallery"
+    zh-CN: "关闭「%{name}」画廊"
   move_to_folder:
     en: "Move to Folder…"
     zh-CN: "移动到文件夹…"
@@ -1822,9 +1825,6 @@ shell:
   load_disk_failed:
     en: "Cannot load the disk version: %{error}"
     zh-CN: "无法加载磁盘版本：%{error}"
-  new_window_btn:
-    en: "New window"
-    zh-CN: "新建窗口"
   unsaved_changes:
     en: "Unsaved changes"
     zh-CN: "有未保存更改"

@@ -91,7 +91,11 @@ pub(in crate::files_panel) fn build_toolbar<S: 'static, E: EditHook<S>, A: Actio
     );
     let target_key = target_rel.as_deref().unwrap_or("");
     let gallery_active = config.gallery_active_folder.as_deref() == Some(target_key);
-    let gallery_a11y = tr_fmt!("files.open_folder_gallery_target", name => target_name);
+    let gallery_a11y = if gallery_active {
+        tr_fmt!("files.close_folder_gallery_target", name => target_name)
+    } else {
+        tr_fmt!("files.open_folder_gallery_target", name => target_name)
+    };
     let act_gallery = hooks.on_action.clone();
     let gallery_btn = IconButton::new(&ICON_GALLERY_GRID)
         .variant(IconButtonVariant::GhostMuted)
@@ -100,7 +104,7 @@ pub(in crate::files_panel) fn build_toolbar<S: 'static, E: EditHook<S>, A: Actio
         .help(gallery_a11y)
         .pressed(gallery_active)
         .on_press(move |s: &mut S, tx: &mut rune::Tx| {
-            act_gallery(s, FilesAction::OpenFolderGallery(target_rel.clone()), tx);
+            act_gallery(s, FilesAction::ToggleFolderGallery(target_rel.clone()), tx);
         })
         .build(kit)
         .key(FILES_SIDEBAR_GALLERY_KEY);

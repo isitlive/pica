@@ -938,6 +938,12 @@ impl FilesPanel {
         self.note_titles.is_settled()
     }
 
+    /// Display name of the workspace root folder shown in the Files sidebar header.
+    #[must_use]
+    pub(crate) fn workspace_label(&self) -> &str {
+        &self.workspace_label
+    }
+
     /// Cached extracted H1/frontmatter title for a workspace-relative Markdown path.
     #[must_use]
     pub(crate) fn cached_note_title(&self, rel: &str) -> Option<&str> {

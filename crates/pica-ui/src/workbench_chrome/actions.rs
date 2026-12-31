@@ -60,12 +60,6 @@ pub(crate) fn leading(w: &WindowState, wk: &WinKey, sidebar_open: bool, t: Workb
         sidebar_open && !focused(w),
         t,
     ));
-    if !focused(w) {
-        lead = lead.child(crate::window::open_launcher_button(wk, t));
-        if w.sub.session_mode.is_workspace() {
-            lead = lead.child(crate::window::new_window_button(t));
-        }
-    }
     lead
 }
 

@@ -6,7 +6,7 @@ use rune::Tx;
 use super::menu_dispatch::dispatch_menu_command;
 use super::navigation::{
     open_folder_browser_mode, open_workspace_path, open_workspace_path_inner,
-    open_workspace_path_interactive, record_current_nav_place,
+    open_workspace_path_interactive, record_current_nav_place, toggle_folder_gallery,
 };
 use crate::dock::ReturnOrigin;
 use crate::feishu_panel::FeishuCommand;
@@ -104,6 +104,9 @@ pub(crate) fn dispatch_files_action(
                 false,
                 tx,
             );
+        }
+        FilesAction::ToggleFolderGallery(folder) => {
+            toggle_folder_gallery(state, window_key, folder.as_deref(), tx);
         }
         FilesAction::ExportFile(path) => {
             let _ = open_document_then(state, window_key, &path, true, tx, |state, key, _| {

@@ -114,7 +114,19 @@ pub(crate) fn pane_tab_title(window_view: &WindowView<'_>, tab: &crate::dock::Pa
         crate::dock::PaneTab::Pdf(p) | crate::dock::PaneTab::Resource(p) => {
             p.file_name().to_owned()
         }
-        crate::dock::PaneTab::Folders => tr("folders.title"),
+        crate::dock::PaneTab::Folders => {
+            let folder = window_view.window.sub.folder_browser.folder.as_str();
+            if folder.is_empty() {
+                window_view
+                    .window
+                    .sub
+                    .files_panel
+                    .workspace_label()
+                    .to_owned()
+            } else {
+                folder.rsplit('/').next().unwrap_or(folder).to_owned()
+            }
+        }
     }
 }
 

@@ -8,7 +8,7 @@ use rune::Tx;
 use crate::dock::{NavPlace, PaneTab};
 use crate::folders::FolderViewMode;
 use crate::resource_viewer::ResourceTabState;
-use crate::state::{WorkbenchError, WorkbenchState};
+use crate::state::{WindowHost as _, WorkbenchError, WorkbenchState};
 use crate::workbench_host::{
     ActiveSurface, CodeLanguagePopover, SidebarTab, capture_outgoing_doc_scroll,
     mark_session_dirty, preview, source_text,
@@ -297,21 +297,22 @@ pub(crate) fn open_folder_browser_mode(
     if !navigating_history {
         record_current_nav_place(state, window_key);
     }
-    let outgoing = state.windows.get(window_key).and_then(|w| {
+    let outgoing_tab = state.windows.get(window_key).and_then(|w| {
         let slot = w
             .sub
             .dock
             .pane_containing(&PaneTab::Folders)
             .unwrap_or(w.sub.dock.active_pane);
-        match w.sub.dock.panes.get(&slot).and_then(|p| p.active_tab()) {
-            Some(PaneTab::Document(id)) => Some((slot, *id)),
-            _ => None,
-        }
+        let tab = w.sub.dock.panes.get(&slot)?.active_tab()?.clone();
+        (tab != PaneTab::Folders).then_some((slot, tab))
     });
-    if let Some((slot, doc_id)) = outgoing {
+    if let Some((slot, PaneTab::Document(doc_id))) = outgoing_tab {
         capture_outgoing_doc_scroll(state, window_key, slot, doc_id, tx);
     }
     let scroll_restore = state.with_window_ctx(window_key, |ctx| {
+        if let Some(ret) = outgoing_tab.clone() {
+            ctx.window.sub.gallery_return_tab = Some(ret);
+        }
         ctx.window.settings_panel.set_open(false);
         ctx.window.sub.folder_browser.open_folder_with_mode(
             ctx.workspace,
@@ -362,6 +363,156 @@ pub(crate) fn open_folder_browser_mode(
         } else if let Some((scroll_key, y)) = pending_scroll {
             tx.scroll_to_instant(scroll_key, 0.0, y);
         }
+    }
+}
+
+/// Toggles Folder Gallery for `folder`: when Gallery is already active on the
+/// exact same folder (matching the sidebar button's highlighted state), closes
+/// `PaneTab::Folders` to return cleanly to the previous document/tab and
+/// restores focus; otherwise opens Gallery for `folder` (#728).
+pub(crate) fn toggle_folder_gallery(
+    state: &mut WorkbenchState,
+    window_key: &str,
+    folder: Option<&str>,
+    tx: &mut Tx,
+) {
+    let target_str = folder.unwrap_or("");
+    let active_slot = state.windows.get(window_key).and_then(|w| {
+        let is_same_gallery = !crate::workbench_chrome::is_primary_overlay_open(w)
+            && crate::workbench_chrome::effective_surface(w) == ActiveSurface::FolderBrowser
+            && w.sub.folder_browser.mode == FolderViewMode::Gallery
+            && w.sub.folder_browser.folder == target_str;
+        is_same_gallery.then(|| {
+            w.sub
+                .dock
+                .pane_containing(&PaneTab::Folders)
+                .unwrap_or(w.sub.dock.active_pane)
+        })
+    });
+
+    if let Some(slot) = active_slot {
+        let return_tab = state
+            .with_window_mut(window_key, |w| w.sub.gallery_return_tab.take())
+            .flatten();
+        crate::workbench_host::close_pane_tab_guarded(
+            state,
+            window_key,
+            slot,
+            &PaneTab::Folders,
+            tx,
+        );
+        // Restore the exact tab that was active before Gallery opened (rather
+        // than whichever neighbor TabStrip happened to pick after closing).
+        if let Some((preferred_slot, ret_tab)) = return_tab {
+            let restore_doc = state
+                .with_window_ctx(window_key, |ctx| {
+                    let target_slot = ctx
+                        .window
+                        .sub
+                        .dock
+                        .panes
+                        .get(&preferred_slot)
+                        .is_some_and(|p| p.contains(&ret_tab))
+                        .then_some(preferred_slot)
+                        .or_else(|| ctx.window.sub.dock.pane_containing(&ret_tab))?;
+                    let already_active = ctx.window.sub.dock.active_pane == target_slot
+                        && ctx.window.sub.dock.active_tab() == Some(&ret_tab);
+                    if already_active {
+                        return None;
+                    }
+                    ctx.window.sub.dock.active_pane = target_slot;
+                    if let Some(pane) = ctx.window.sub.dock.panes.get_mut(&target_slot)
+                        && let Some(handle) = pane.handle_of(&ret_tab)
+                    {
+                        pane.strip.activate(handle);
+                    }
+                    crate::workbench_host::sync_active_surface_from_dock(ctx.window);
+                    ctx.window.sub.sync_visibility(ctx.workspace);
+                    match ret_tab {
+                        PaneTab::Document(id) => Some((target_slot, id)),
+                        _ => None,
+                    }
+                })
+                .flatten();
+            if let Some((doc_slot, id)) = restore_doc {
+                crate::workbench_host::restore_incoming_doc_scroll(
+                    state, window_key, doc_slot, id, tx,
+                );
+            }
+        }
+        let revealed = state
+            .windows
+            .get(window_key)
+            .and_then(|w| Some((w.sub.dock.active_pane, w.sub.dock.active_tab()?.clone())));
+        // If closing the gallery returned straight to the place it was opened
+        // from, unwind the gallery entry from history so the document location
+        // bar does not show a spurious `← Back` button (#728).
+        let revealed_matches_prev = |prev: &NavPlace| match (&revealed, prev) {
+            (Some((_, PaneTab::Document(id))), NavPlace::Document { path, .. }) => state
+                .workspace
+                .document_path(*id)
+                .is_some_and(|p| p.as_str() == path),
+            (Some((_, PaneTab::Pdf(p))), NavPlace::Pdf { path, .. }) => p.as_str() == path,
+            (Some((_, PaneTab::Resource(p))), NavPlace::Resource { path }) => p.as_str() == path,
+            _ => false,
+        };
+        let should_unwind = state.windows.get(window_key).is_some_and(|w| {
+            matches!(
+                w.sub.dock.history.current(),
+                Some(NavPlace::Folder { folder }) if folder == target_str
+            ) && w
+                .sub
+                .dock
+                .history
+                .previous()
+                .is_some_and(revealed_matches_prev)
+        });
+        if should_unwind {
+            state.with_window_mut(window_key, |w| {
+                w.sub.dock.history.discard_tail();
+            });
+        }
+        match revealed {
+            Some((_, PaneTab::Document(id))) => {
+                state.route(window_key, |view| view.activate(id));
+                tx.focus(state.active_editor_key(window_key), false);
+            }
+            Some((active_slot, PaneTab::Pdf(path))) => {
+                if let Some(pdf_key) = state
+                    .windows
+                    .get(window_key)
+                    .and_then(|w| w.sub.pdf_tab(active_slot, &path))
+                    .map(crate::pdf_viewer::PdfTabState::root_key)
+                {
+                    tx.focus(pdf_key, false);
+                }
+            }
+            Some((active_slot, PaneTab::Resource(_))) => {
+                let res_key = state
+                    .windows
+                    .get(window_key)
+                    .map(|w| {
+                        format!(
+                            "{}{}",
+                            w.pane_key_prefix(Some(active_slot)),
+                            crate::resource_viewer::RESOURCE_VIEWER_KEY
+                        )
+                    })
+                    .unwrap_or_else(|| crate::resource_viewer::RESOURCE_VIEWER_KEY.to_owned());
+                tx.focus(res_key, false);
+            }
+            _ => {}
+        }
+    } else {
+        open_folder_browser_mode(
+            state,
+            window_key,
+            folder,
+            Some(FolderViewMode::Gallery),
+            None,
+            false,
+            tx,
+        );
     }
 }
 

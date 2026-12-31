@@ -112,6 +112,19 @@ impl<L: Place> History<L> {
         self.entries.iter_mut().for_each(edit);
     }
 
+    /// Discards the current entry when it sits at the tail of history and an
+    /// earlier entry exists, stepping back to that earlier entry. Used when a
+    /// toggleable surface (such as Folder Gallery) is dismissed directly back
+    /// to the place it was opened from (#728).
+    pub fn discard_tail(&mut self) -> bool {
+        if self.cursor == 0 || self.cursor + 1 != self.entries.len() {
+            return false;
+        }
+        self.entries.pop();
+        self.cursor -= 1;
+        true
+    }
+
     #[cfg(test)]
     fn places(&self) -> &[L] {
         &self.entries
@@ -269,6 +282,27 @@ mod tests {
         assert_eq!(history.places(), [At("a", 11), At("b", 12), At("c", 13)]);
         assert_eq!(history.current(), Some(&At("b", 12)));
         assert_eq!(history.forward(any), Some(At("c", 13)));
+    }
+
+    #[test]
+    fn discarding_tail_steps_back_only_at_the_end_of_history() {
+        let mut empty = History::<At>::new(HISTORY_CAP);
+        assert!(!empty.discard_tail());
+
+        let mut single = history(&[At("a", 1)]);
+        assert!(!single.discard_tail());
+        assert_eq!(single.places(), [At("a", 1)]);
+
+        let mut two = history(&[At("a", 1), At("b", 1)]);
+        assert!(two.discard_tail());
+        assert_eq!(two.places(), [At("a", 1)]);
+        assert_eq!(two.current(), Some(&At("a", 1)));
+        assert!(!two.has_previous());
+
+        let mut mid = history(&[At("a", 1), At("b", 1), At("c", 1)]);
+        mid.back(any);
+        assert!(!mid.discard_tail());
+        assert_eq!(mid.places(), [At("a", 1), At("b", 1), At("c", 1)]);
     }
 
     #[test]

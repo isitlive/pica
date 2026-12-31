@@ -31,11 +31,14 @@ fn runtime(state: WorkbenchState) -> Runtime<WorkbenchState> {
 }
 
 fn open_second(runtime: &mut Runtime<WorkbenchState>) -> String {
-    if runtime.find(NEW_WINDOW_KEY).is_none() {
-        runtime.click(TITLEBAR_SIDEBAR_KEY);
-        runtime.frame(1.0 / 60.0);
-    }
-    runtime.click(NEW_WINDOW_KEY);
+    runtime.update(|state, tx| {
+        crate::workbench_host::dispatch_menu_command(
+            state,
+            MAIN_WINDOW_KEY,
+            crate::menus::MenuCommand::Action(pica_workbench::actions::NEW_WINDOW_ID),
+            tx,
+        );
+    });
     runtime.frame(1.0 / 60.0);
     assert_eq!(runtime.shared_window_keys(), ["workspace-1"]);
     "workspace-1".to_owned()
