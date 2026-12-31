@@ -2715,7 +2715,7 @@ dependencies = [
 
 [[package]]
 name = "pica-buffer"
-version = "1.7.0"
+version = "1.8.0"
 dependencies = [
  "criterion",
  "proptest",
@@ -2726,7 +2726,7 @@ dependencies = [
 
 [[package]]
 name = "pica-cli"
-version = "1.7.0"
+version = "1.8.0"
 dependencies = [
  "clap",
  "pica-buffer",
@@ -2750,7 +2750,7 @@ dependencies = [
 
 [[package]]
 name = "pica-desktop"
-version = "1.7.0"
+version = "1.8.0"
 dependencies = [
  "pica-cli",
  "pica-ui",
@@ -2759,7 +2759,7 @@ dependencies = [
 
 [[package]]
 name = "pica-editor"
-version = "1.7.0"
+version = "1.8.0"
 dependencies = [
  "bitflags 2.13.2",
  "criterion",
@@ -2781,7 +2781,7 @@ dependencies = [
 
 [[package]]
 name = "pica-export"
-version = "1.7.0"
+version = "1.8.0"
 dependencies = [
  "mermaid-rs-renderer",
  "pica-buffer",
@@ -2804,7 +2804,7 @@ dependencies = [
 
 [[package]]
 name = "pica-git"
-version = "1.7.0"
+version = "1.8.0"
 dependencies = [
  "pica-git",
  "rustix",
@@ -2815,7 +2815,7 @@ dependencies = [
 
 [[package]]
 name = "pica-github"
-version = "1.7.0"
+version = "1.8.0"
 dependencies = [
  "base64 0.23.1",
  "keyring",
@@ -2833,7 +2833,7 @@ dependencies = [
 
 [[package]]
 name = "pica-ipc"
-version = "1.7.0"
+version = "1.8.0"
 dependencies = [
  "ring",
  "rustix",
@@ -2845,7 +2845,7 @@ dependencies = [
 
 [[package]]
 name = "pica-lark"
-version = "1.7.0"
+version = "1.8.0"
 dependencies = [
  "pica-buffer",
  "pica-editor",
@@ -2863,7 +2863,7 @@ dependencies = [
 
 [[package]]
 name = "pica-markdown"
-version = "1.7.0"
+version = "1.8.0"
 dependencies = [
  "aho-corasick",
  "bitflags 2.13.2",
@@ -2882,7 +2882,7 @@ dependencies = [
 
 [[package]]
 name = "pica-mcp"
-version = "1.7.0"
+version = "1.8.0"
 dependencies = [
  "base64 0.23.1",
  "hex",
@@ -2901,7 +2901,7 @@ dependencies = [
 
 [[package]]
 name = "pica-media"
-version = "1.7.0"
+version = "1.8.0"
 dependencies = [
  "image",
  "imagesize 0.15.0",
@@ -2912,7 +2912,7 @@ dependencies = [
 
 [[package]]
 name = "pica-pdf"
-version = "1.7.0"
+version = "1.8.0"
 dependencies = [
  "hayro",
  "tempfile",
@@ -2921,7 +2921,7 @@ dependencies = [
 
 [[package]]
 name = "pica-publish"
-version = "1.7.0"
+version = "1.8.0"
 dependencies = [
  "pica-export",
  "pica-git",
@@ -2937,7 +2937,7 @@ dependencies = [
 
 [[package]]
 name = "pica-settings"
-version = "1.7.0"
+version = "1.8.0"
 dependencies = [
  "pica-markdown",
  "serde",
@@ -2949,7 +2949,7 @@ dependencies = [
 
 [[package]]
 name = "pica-sync"
-version = "1.7.0"
+version = "1.8.0"
 dependencies = [
  "base64 0.23.1",
  "chrono",
@@ -2973,7 +2973,7 @@ dependencies = [
 
 [[package]]
 name = "pica-ui"
-version = "1.7.0"
+version = "1.8.0"
 dependencies = [
  "ab_glyph",
  "chrono",
@@ -3021,7 +3021,7 @@ dependencies = [
 
 [[package]]
 name = "pica-workbench"
-version = "1.7.0"
+version = "1.8.0"
 dependencies = [
  "pica-buffer",
  "pica-editor",
@@ -3041,7 +3041,7 @@ dependencies = [
 
 [[package]]
 name = "pica-workspace"
-version = "1.7.0"
+version = "1.8.0"
 dependencies = [
  "chrono",
  "criterion",
