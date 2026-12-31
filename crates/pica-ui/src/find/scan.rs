@@ -1,5 +1,5 @@
-//! One cancellable search per window. Only explicit navigation may move
-//! the selection. Repainting, edits and switching tabs merely update counts.
+//! One cancellable search per window. Query edits preview a match until
+//! the user navigates. Repainting and document edits only update counts.
 
 use super::*;
 use crate::async_slot::TaskSlot;
@@ -24,6 +24,15 @@ struct Target {
     rev: Revision,
 }
 
+/// Incremental typing previews a hit. Keep its origin only while the user
+/// has not moved the selection or edited the underlying document.
+struct Preview {
+    target: Target,
+    original: SelectionSet,
+    selected: SelectionSet,
+    scroll_y: f32,
+}
+
 struct Query {
     target: Target,
     text: String,
@@ -46,6 +55,7 @@ impl Drop for Pending {
 #[derive(Default)]
 pub(super) struct Search {
     current: Option<Query>,
+    preview: Option<Preview>,
     pending: Option<Pending>,
     worker: TaskSlot<Result<FindState, String>>,
     replace: Replacement,
@@ -53,6 +63,11 @@ pub(super) struct Search {
 
 impl Search {
     pub(super) fn reset(&mut self) {
+        self.preview = None;
+        self.reset_query();
+    }
+
+    fn reset_query(&mut self) {
         if self.pending.take().is_some() {
             self.worker.cancel();
         }
@@ -142,15 +157,23 @@ impl FindPanel {
         text: &Rope,
         mut step: Option<FindStep>,
         composing: bool,
+        scroll_y: f32,
     ) -> (bool, Option<Range<BufferOffset>>) {
         if step.is_some() {
             self.scan.replacement_changed();
         }
         let selection = pane.selections().primary();
+        if self.scan.preview.as_ref().is_some_and(|preview| {
+            preview.target != target
+                || &preview.selected != pane.selections()
+                || pane.projection().is_read_only()
+        }) {
+            self.scan.preview = None;
+        }
         let mut changed = false;
         let mut extra = 0;
         if !self.current(target) {
-            self.scan.reset();
+            self.scan.reset_query();
             self.scan.current = Some(Query {
                 target,
                 text: self.query.text.clone(),
@@ -227,6 +250,24 @@ impl FindPanel {
                 .and_then(|hit| find.select_next(hit.start));
             self.sync_counts(find);
         }
+        if let Some(hit) = &range {
+            if step == FindStep::Search && extra == 0 && !pane.projection().is_read_only() {
+                let selected = SelectionSet::single(Selection::new(hit.start, hit.end));
+                if let Some(preview) = &mut self.scan.preview {
+                    preview.selected = selected;
+                } else if &selected != pane.selections() {
+                    self.scan.preview = Some(Preview {
+                        target,
+                        original: pane.selections().clone(),
+                        selected,
+                        scroll_y,
+                    });
+                }
+            } else {
+                // An explicit jump makes the selected hit the new destination.
+                self.scan.preview = None;
+            }
+        }
         (true, range)
     }
 }
@@ -294,18 +335,48 @@ pub(crate) fn open(state: &mut WorkbenchState, key: &str, replace: bool, tx: &mu
 }
 
 impl WindowViewMut<'_> {
-    fn release_find(&mut self) {
-        if let Some(query) = self.window.find.scan.current.as_ref()
-            && let Some(doc) = self.workspace.document_mut(query.target.doc)
-            && let Some(pane) = doc.pane_mut(query.target.pane)
+    fn release_find(&mut self, tx: Option<&mut rune::Tx>) {
+        let scan = &mut self.window.find.scan;
+        let preview = scan.preview.take();
+        let Some(query) = scan.current.take() else {
+            return;
+        };
+        let target = query.target;
+        let Some(doc) = self.workspace.document_mut(target.doc) else {
+            return;
+        };
+        let rev = doc.revision();
+        let Some(pane) = doc.pane_mut(target.pane) else {
+            return;
+        };
+        *pane.find_mut() = FindState::new();
+        if let Some(preview) = preview
+            && preview.target == target
+            && rev == target.rev
+            && !pane.projection().is_read_only()
+            && pane.selections() == &preview.selected
         {
-            *pane.find_mut() = FindState::new();
+            pane.set_selections(preview.original);
+            if self.window.active_document_id() == Some(target.doc)
+                && self.window.active_pane_id(target.doc) == Some(target.pane)
+            {
+                self.window.caret_affinity = None;
+                self.clear_vertical_goal();
+                self.sync_table_menu(target.doc);
+                if let Some(tx) = tx {
+                    tx.scroll_to_y(self.window.active_scroll_key(), preview.scroll_y);
+                }
+            }
         }
-        self.window.find.scan.reset();
     }
 
     pub(crate) fn close_find(&mut self) {
-        self.release_find();
+        self.release_find(None);
+        self.window.find.close();
+    }
+
+    pub(crate) fn dismiss_find(&mut self, tx: &mut rune::Tx) {
+        self.release_find(Some(tx));
         self.window.find.close();
     }
 
@@ -352,7 +423,8 @@ impl WindowViewMut<'_> {
             .as_ref()
             .is_some_and(|old| old.target.doc != target.doc || old.target.pane != target.pane)
         {
-            self.release_find();
+            self.release_find(None);
+            self.window.find.scan.reset();
             self.window.find.expanded = false;
         }
         let mut replacement_changed = false;
@@ -376,6 +448,7 @@ impl WindowViewMut<'_> {
             &text,
             step,
             self.window.composition_doc().is_some(),
+            self.window.editor_scroll_y.get(),
         );
         let reveal = range.is_some_and(|r| self.select_buffer_range(r, false));
         (replacement_changed || changed || reveal, reveal)
@@ -603,7 +676,7 @@ impl WindowViewMut<'_> {
             Ok(None) => {
                 // Replacing one identical hit should still advance the caret.
                 if !guard.all && self.window.find.total > 1 {
-                    return self.find(FindStep::Next);
+                    return self.preview_after_replace(target);
                 }
                 self.window.find.scan.replace.completed = Some(0);
                 return false;
@@ -626,9 +699,25 @@ impl WindowViewMut<'_> {
             return self.replacement_error("find.replace_failed", tx);
         }
         self.note_document_mutated(target.doc);
-        let reveal = self.find(FindStep::Next);
+        let reveal = self.preview_after_replace(target);
         self.window.find.scan.replace.completed = Some(guard.count);
         reveal
+    }
+
+    // Keep the next hit ready for another replacement. If the user closes
+    // the panel instead, typing resumes just after the replacement.
+    fn preview_after_replace(&mut self, target: Target) -> bool {
+        if self.window.find.active.is_some()
+            && let Some(pane) = self
+                .workspace
+                .document(target.doc)
+                .and_then(|doc| doc.pane(target.pane))
+            && let [selection] = pane.selections().selections()
+        {
+            let end = selection.end();
+            self.select_buffer_range(end..end, false);
+        }
+        self.find(FindStep::Search)
     }
 
     fn replacement_error(&mut self, key: &str, tx: Option<&mut rune::Tx>) -> bool {

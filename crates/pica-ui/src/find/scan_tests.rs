@@ -278,6 +278,121 @@ fn a_refined_query_keeps_the_first_hit_and_escape_releases_matches() {
 }
 
 #[test]
+fn cancelling_an_incremental_preview_resumes_typing_at_the_original_caret() {
+    for click_close in [true, false] {
+        let mut rt = runtime("one two one tail");
+        let id = rt.active_doc();
+        rt.place_caret(4);
+        rt.press_cmd('f');
+        for part in ["o", "ne"] {
+            rt.press_key(Key::Text(part.into()));
+            rt.settle();
+        }
+        assert_eq!(rt.selection(id), (8, 11));
+        if click_close {
+            rt.click_settle(CLOSE_KEY);
+        } else {
+            rt.press_key(Key::Text("z".into()));
+            rt.settle();
+            assert_eq!(rt.main_win().find.total(), 0);
+            rt.press_key(Key::Escape);
+            rt.settle();
+        }
+        assert_eq!(rt.selection(id), (4, 4));
+        rt.press_key(Key::Text("继续".into()));
+        assert_eq!(rt.doc_text(id), "one 继续two one tail");
+    }
+}
+
+#[test]
+fn an_explicit_find_step_or_manual_caret_wins_over_the_original_selection() {
+    for (action, expected) in [("preview", (4, 7)), ("jump", (0, 3)), ("click", (12, 12))] {
+        let mut rt = runtime("one two one tail");
+        let id = rt.active_doc();
+        rt.select_range(4..7);
+        rt.press_cmd('f');
+        rt.settle();
+        rt.press_key(Key::Text("one".into()));
+        rt.settle();
+        assert_eq!(rt.selection(id), (8, 11));
+        match action {
+            "jump" => rt.press_key(Key::Enter),
+            "click" => rt.place_caret(12),
+            _ => {}
+        }
+        rt.settle();
+        rt.click_settle(CLOSE_KEY);
+        assert_eq!(rt.selection(id), expected, "{action}");
+    }
+}
+
+#[test]
+fn dismissing_a_long_find_preview_restores_scroll_only_in_editing_mode() {
+    let lead = "中间段落。\n\n".repeat(900);
+    for reading in [false, true] {
+        let mut rt = runtime(&format!("写到这里\n\n{lead}需要核对\n\n尾声\n"));
+        let id = rt.active_doc();
+        if reading {
+            rt.with_tx(|s, _| {
+                s.set_projection(pica_editor::ProjectionPolicy::Reading);
+            });
+        }
+        rt.focus_editor();
+        rt.press_cmd('f');
+        rt.press_key(Key::Text("需要核对".into()));
+        rt.settle_frames(36);
+        assert!(rt.main_win().editor_scroll_y.get() > 100.);
+        rt.press_key(Key::Escape);
+        rt.settle_frames(36);
+        if reading {
+            assert!(rt.main_win().editor_scroll_y.get() > 100.);
+        } else {
+            assert_eq!(rt.selection(id), (0, 0));
+            assert!(rt.main_win().editor_scroll_y.get() < 2.);
+        }
+    }
+}
+
+#[test]
+fn closing_after_replace_never_overwrites_the_next_hit_or_the_replacement() {
+    for (replace_all, replacement, expected) in [
+        (false, "小猫", "小猫! cat"),
+        (true, "小猫", "小猫! 小猫"),
+        (false, "cat", "cat! cat"),
+        (false, "", "! cat"),
+    ] {
+        let mut rt = runtime("cat cat");
+        let id = rt.active_doc();
+        rt.select_range(0..3);
+        rt.press(replace_key());
+        rt.settle();
+        if !replacement.is_empty() {
+            rt.press_key(Key::Text(replacement.into()));
+            rt.settle();
+        }
+        rt.state
+            .route(MAIN_WINDOW_KEY, |v| v.replace_match(replace_all));
+        rt.settle();
+        if !replace_all {
+            let start = replacement.len() + 1;
+            assert_eq!(rt.selection(id), (start, start + 3));
+        }
+        rt.press_key(Key::Escape);
+        rt.settle();
+        let end = replacement.len();
+        assert_eq!(rt.selection(id), (end, end));
+        rt.press_key(Key::Text("!".into()));
+        assert_eq!(rt.doc_text(id), expected);
+        rt.press_cmd('z');
+        assert_eq!(rt.doc_text(id), expected.replace('!', ""));
+        if replacement != "cat" {
+            rt.press_cmd('z');
+            assert_eq!(rt.doc_text(id), "cat cat");
+        }
+    }
+}
+
+#[test]
 fn short_query_prefill_rebinding_and_moving_away_from_a_hit_are_safe() {
     let mut rt = runtime("cat cat\ncat");
     let id = rt.active_doc();
@@ -349,6 +464,7 @@ fn long_note_results_follow_the_query_and_revision_and_never_move_a_different_ta
     assert_eq!(rt.main_win().find.active(), Some(3));
     let row = "湖泊 实验记录，继续观测。\n\n".len();
     assert_eq!(rt.selection(first), (row * 2, row * 2 + 6));
+    assert!(rt.main_win().find.scan.preview.is_none());
 
     rt.state.route(MAIN_WINDOW_KEY, |view| {
         schedule(view, "继续");

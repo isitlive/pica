@@ -235,7 +235,7 @@ pub(super) fn overlay_key(
         } => {
             if kind == OverlayKind::FindBar {
                 state.route(key, |v| {
-                    v.close_find();
+                    v.dismiss_find(tx);
                     if restore_focus {
                         restore_surface_focus(v.window, tx);
                     }

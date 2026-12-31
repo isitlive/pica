@@ -29,7 +29,7 @@ pub(crate) fn find_view(
         let key = WorkbenchState::event_key(tx).to_owned();
         if state
             .route(&key, |view| {
-                view.close_find();
+                view.dismiss_find(tx);
                 crate::window::shortcuts::restore_surface_focus(view.window, tx);
             })
             .is_none()

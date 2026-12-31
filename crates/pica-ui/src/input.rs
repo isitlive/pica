@@ -506,7 +506,7 @@ fn handle_editor_escape(state: &mut WindowViewMut<'_>, tx: &mut Tx) -> bool {
         state.window.sub.clear_popover();
     } else if state.window.sub.spell.close_popover() {
     } else if state.window.find.is_open() {
-        state.close_find();
+        state.dismiss_find(tx);
         crate::window::shortcuts::restore_surface_focus(state.window, tx);
     } else if state.window.sub.table_menu.active_cell.is_some() {
         state.window.sub.table_menu.close();
