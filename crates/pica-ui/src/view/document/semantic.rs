@@ -324,7 +324,6 @@ pub(super) fn memoized_block_row(
         (
             shared.glossary_sig,
             shared.custom_syntax_sig,
-            is_table.then_some(shared.sidecar_tables_sig),
             (is_code_block || is_container_kind).then_some(shared.sidecar_blocks_sig),
         ),
         (diag_count, spell_sig),

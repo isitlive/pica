@@ -8,7 +8,7 @@ use crate::sidecar::fingerprint::PresentationIndex;
 use crate::sidecar::hlc::{HlcStamp, LwwEntry, shard_file_name, write_sidecar_atomic};
 use crate::sidecar::presentation::{
     BlockPresentation, BookmarkRecord, DocumentPresentationRecord, MetaShardFile,
-    PruneStalePresentationReport, TablePresentation,
+    PruneStalePresentationReport,
 };
 use crate::sidecar::store::SidecarStore;
 
@@ -37,72 +37,6 @@ impl SidecarStore {
             }
         }
         Ok(merged)
-    }
-
-    /// Reads the merged live [`TablePresentation`] for `(doc_rel_path, table_key)`.
-    ///
-    /// # Errors
-    ///
-    /// Returns path validation, I/O, or JSON parse errors.
-    pub fn get_table_presentation(
-        &self,
-        doc_rel_path: &str,
-        table_key: &str,
-    ) -> Result<Option<TablePresentation>, SidecarError> {
-        let record = self.get_document_presentation(doc_rel_path)?;
-        Ok(record.live_table(table_key).cloned())
-    }
-
-    /// Persists `presentation` for `(doc_rel_path, table_key)` in this device's
-    /// shard using a causally advancing HLC stamp.
-    ///
-    /// # Errors
-    ///
-    /// Returns path validation, serialization, or atomic I/O errors.
-    pub fn set_table_presentation(
-        &mut self,
-        doc_rel_path: &str,
-        table_key: impl Into<String>,
-        presentation: TablePresentation,
-    ) -> Result<HlcStamp, SidecarError> {
-        let norm = self.normalize_doc_path(doc_rel_path)?;
-        let table_key = table_key.into();
-        let merged = self.get_document_presentation(&norm)?;
-        if let Some(existing) = merged.tables.get(&table_key) {
-            self.clock.observe_now(&existing.stamp);
-        }
-        let stamp = self.clock.tick_now();
-        self.update_own_meta_shard(&norm, |record| {
-            record
-                .tables
-                .insert(table_key, LwwEntry::live(presentation, stamp.clone()));
-        })?;
-        Ok(stamp)
-    }
-
-    /// Tombstones `(doc_rel_path, table_key)` in this device's shard so the
-    /// deletion propagates deterministically across devices.
-    ///
-    /// # Errors
-    ///
-    /// Returns path validation, serialization, or atomic I/O errors.
-    pub fn delete_table_presentation(
-        &mut self,
-        doc_rel_path: &str,
-        table_key: &str,
-    ) -> Result<HlcStamp, SidecarError> {
-        let norm = self.normalize_doc_path(doc_rel_path)?;
-        let merged = self.get_document_presentation(&norm)?;
-        if let Some(existing) = merged.tables.get(table_key) {
-            self.clock.observe_now(&existing.stamp);
-        }
-        let stamp = self.clock.tick_now();
-        self.update_own_meta_shard(&norm, |record| {
-            record
-                .tables
-                .insert(table_key.to_owned(), LwwEntry::tombstone(stamp.clone()));
-        })?;
-        Ok(stamp)
     }
 
     /// Reads the merged live [`BlockPresentation`] for `(doc_rel_path, fold_key)`.
@@ -282,9 +216,7 @@ impl SidecarStore {
     ) -> Result<PruneStalePresentationReport, SidecarError> {
         let norm = self.normalize_doc_path(doc_rel_path)?;
         let merged = self.get_document_presentation(&norm)?;
-        if merged.tables.values().all(LwwEntry::is_deleted)
-            && merged.blocks.values().all(LwwEntry::is_deleted)
-        {
+        if merged.blocks.values().all(LwwEntry::is_deleted) {
             return Ok(PruneStalePresentationReport::default());
         }
         let mut index = PresentationIndex::default();
@@ -294,34 +226,19 @@ impl SidecarStore {
             return Ok(PruneStalePresentationReport::default());
         }
 
-        for key in &resolved.stale_table_keys {
-            if let Some(entry) = merged.tables.get(key) {
-                self.clock.observe_now(&entry.stamp);
-            }
-        }
         for key in &resolved.stale_fold_keys {
             if let Some(entry) = merged.blocks.get(key) {
                 self.clock.observe_now(&entry.stamp);
             }
         }
 
-        let stale_tables = resolved.stale_table_keys;
         let stale_folds = resolved.stale_fold_keys;
-        let mut table_stamps = Vec::with_capacity(stale_tables.len());
-        for _ in &stale_tables {
-            table_stamps.push(self.clock.tick_now());
-        }
         let mut fold_stamps = Vec::with_capacity(stale_folds.len());
         for _ in &stale_folds {
             fold_stamps.push(self.clock.tick_now());
         }
 
         self.update_own_meta_shard(&norm, |record| {
-            for (key, stamp) in stale_tables.iter().zip(table_stamps) {
-                record
-                    .tables
-                    .insert(key.clone(), LwwEntry::tombstone(stamp));
-            }
             for (key, stamp) in stale_folds.iter().zip(fold_stamps) {
                 record
                     .blocks
@@ -330,7 +247,6 @@ impl SidecarStore {
         })?;
 
         Ok(PruneStalePresentationReport {
-            pruned_table_keys: stale_tables,
             pruned_fold_keys: stale_folds,
         })
     }

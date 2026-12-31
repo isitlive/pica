@@ -12,53 +12,14 @@ use crate::inbox::{NoteHandoffOptions, TargetCollisionPolicy, plan_note_handoff}
 use crate::sandbox;
 use crate::session::WorkspaceConfig;
 use crate::sidecar::{
-    BlockPresentation, BookmarkRecord, CellMerge, DocumentPresentationRecord, HlcStamp, LwwEntry,
-    MetaShardFile, PruneStalePresentationReport, ResolvedDocumentPresentation, TablePresentation,
+    BlockPresentation, BookmarkRecord, DocumentPresentationRecord, HlcStamp, LwwEntry,
+    MetaShardFile, PruneStalePresentationReport, ResolvedDocumentPresentation,
     build_line_bookmark_record, compute_document_fingerprints, resolve_bookmarks,
     resolve_presentation,
 };
 
 #[test]
-fn presentation_bookmarks_merges_and_resolution_cover_all_branches() {
-    assert!(
-        CellMerge {
-            row: 0,
-            col: 0,
-            row_span: 1,
-            col_span: 2
-        }
-        .fits_columns(2)
-    );
-    assert!(
-        !CellMerge {
-            row: 0,
-            col: 1,
-            row_span: 1,
-            col_span: 2
-        }
-        .fits_columns(2)
-    );
-    assert!(
-        !CellMerge {
-            row: 0,
-            col: 0,
-            row_span: 0,
-            col_span: 1
-        }
-        .fits_columns(2)
-    );
-
-    let empty_table = TablePresentation::default();
-    assert!(empty_table.is_empty());
-    let sanitized = TablePresentation {
-        widths: vec![Some(f32::NAN), Some(-10.0), Some(0.0), Some(120.0)],
-        nowrap: vec![true, false, true],
-        merges: Vec::new(),
-    }
-    .sanitized_for_columns(2);
-    assert_eq!(sanitized.widths, vec![None, None]);
-    assert_eq!(sanitized.nowrap, vec![true, false]);
-
+fn presentation_bookmarks_and_resolution_cover_all_branches() {
     assert!(BlockPresentation::default().is_empty());
     assert!(
         !(BlockPresentation {
@@ -110,7 +71,6 @@ fn presentation_bookmarks_merges_and_resolution_cover_all_branches() {
     let md = "```rust\nfn demo() {}\n```\n\n| A | B |\n| - | - |\n| 1 | 2 |\n";
     let fp = compute_document_fingerprints(md);
     let fold_key = fp.folds[0].fold_key.clone();
-    let table_key = fp.tables[0].table_key.clone();
     rec_a.blocks.insert(
         fold_key.clone(),
         LwwEntry::live(
@@ -132,29 +92,16 @@ fn presentation_bookmarks_merges_and_resolution_cover_all_branches() {
         ),
     );
     let mut rec_b = DocumentPresentationRecord::default();
-    rec_b.tables.insert(
-        table_key.clone(),
-        LwwEntry::live(
-            TablePresentation {
-                widths: vec![Some(140.0), None],
-                nowrap: Vec::new(),
-                merges: Vec::new(),
-            },
-            HlcStamp::new(12, 0, "dev-b"),
-        ),
-    );
     rec_b.bookmarks.insert(
         "bm-2".to_owned(),
         LwwEntry::live(bm_sym, HlcStamp::new(13, 0, "dev-b")),
     );
     let merged = rec_a.merge(rec_b);
     assert!(!merged.is_empty());
-    assert!(merged.live_table(&table_key).is_some());
     assert!(merged.live_block(&fold_key).is_some());
     assert_eq!(merged.live_bookmarks().len(), 1);
 
     let resolved: ResolvedDocumentPresentation = resolve_presentation(&merged, &fp);
-    assert!(resolved.table(&table_key).is_some());
     assert!(resolved.block(&fold_key).is_some());
     assert!(resolved.has_stale_keys());
     assert_eq!(resolved.stale_fold_keys, vec!["stale-fold".to_owned()]);

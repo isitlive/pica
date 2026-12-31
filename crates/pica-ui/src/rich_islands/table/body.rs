@@ -21,10 +21,7 @@ pub(super) const EAGER_ROWS: usize = 40;
 
 pub(super) struct TableRows<S: 'static> {
     pub model: TableModel,
-    pub widths: Vec<f32>,
     pub tracks: Vec<GridTrack>,
-    pub merges: Vec<pica_workspace::CellMerge>,
-    pub nowrap: Vec<bool>,
     pub active: Option<(usize, usize)>,
     pub preview: Option<TableOp>,
     pub theme: WorkbenchTheme,
@@ -78,7 +75,7 @@ impl<S: 'static> TableRows<S> {
         if matches!(self.preview, Some(TableOp::InsertRow { at }) if at == idx) {
             grid = grid.child(insert_row_bar(self.model.element_key(), idx, self.theme));
         }
-        grid.child(build_row(self, idx, edit, None, false))
+        grid.child(build_row(self, idx, edit))
     }
 
     fn append_range(self: &Rc<Self>, mut grid: El, range: Range<usize>) -> El {
@@ -108,7 +105,7 @@ impl<S: 'static> TableRows<S> {
                     range.len(),
                     estimate,
                     move |_: &S, offset| Cow::Owned(format!("{key}-row-{}", start + offset)),
-                    move |_: &S, offset| build_row(&rows, start + offset, None, None, false),
+                    move |_: &S, offset| build_row(&rows, start + offset, None),
                 ),
         )
     }

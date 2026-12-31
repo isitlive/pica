@@ -18,7 +18,7 @@ use crate::sidecar::{SIDECAR_META_DIR, SidecarError, SidecarWorkspaceMode};
 pub struct ResolvedDocumentSidecar {
     /// Normalized workspace-relative document path.
     pub doc_rel_path: String,
-    /// Current CST fingerprints of tables and foldable/wrappable blocks.
+    /// Current CST fingerprints of foldable/wrappable blocks.
     pub fingerprints: DocumentFingerprints,
     /// Matched presentation overlays and any detected stale keys.
     pub presentation: ResolvedDocumentPresentation,

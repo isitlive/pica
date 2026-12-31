@@ -316,9 +316,6 @@ pub(super) fn poll_active_doc_and_channels(
             Some(tx),
         );
     }
-    if prev_sidecar_doc != next_sidecar_doc {
-        ctx.window.sub.table_resize_preview = None;
-    }
 
     changed |= ctx.window.sub.doc_word_stats.poll(
         ctx.workspace,

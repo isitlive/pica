@@ -1,9 +1,11 @@
-//! Interactive CST-backed 2D GFM table island renderer, anchored actions menu,
-//! live geometric operation previews, and pure `pica-editor` table mutations.
+//! Interactive CST-backed 2D GFM table island renderer with adaptive smart
+//! layout, anchored structural actions menu, live geometric operation previews,
+//! and pure `pica-editor` table mutations.
 //!
-//! Every cell text, alignment, and source range comes exclusively from
+//! Every cell text and source range comes exclusively from
 //! [`pica_editor::TableView`] and projected `Run`s; this module never re-parses
-//! Markdown and never stores editable table text outside `DocumentSession`.
+//! Markdown and never stores editable table text or layout overrides outside
+//! `DocumentSession`.
 
 mod body;
 mod menu;
@@ -21,15 +23,15 @@ pub(super) const INSERT_PREVIEW_BAR_PT: f32 = 3.0;
 #[allow(unused_imports)]
 pub(crate) use self::model::{
     CellImageSpan, CellMathSpan, CellRunSpan, CellSafeHtmlSpan, TableApplyError, TableMathContext,
-    TableMediaContext, TableModel, TablePresentationContext,
+    TableMediaContext, TableModel,
 };
 #[cfg(test)]
 #[allow(unused_imports)]
 pub(crate) use self::ops::apply_table_op;
 #[allow(unused_imports)]
 pub(crate) use self::ops::{
-    TableActionItem, TableMenuState, apply_table_op_at, enter_table_cell, navigate_table,
-    table_action_items, table_enter_row, table_tab_or_append_row,
+    TableActionItem, TableMenuState, apply_table_op_at, clean_table_delete_range, enter_table_cell,
+    navigate_table, table_action_items, table_enter_row, table_tab_or_append_row,
 };
 #[allow(unused_imports)]
 pub(crate) use self::view::{
@@ -54,8 +56,8 @@ use {
     crate::theme::WorkbenchTheme,
     pica_buffer::{BufferOffset, Revision, Rope, SelectionSet, TextSource, UndoPolicy},
     pica_editor::{
-        ColumnAlignment, DocumentSession, Leaf, LeafKind, PaneId, PaneState, ProjectionPolicy, Run,
-        RunStyle, TableError, TableMove, TableNavigation, TableOp, TableView,
+        DocumentSession, Leaf, LeafKind, PaneId, PaneState, ProjectionPolicy, Run, RunStyle,
+        TableError, TableMove, TableNavigation, TableOp, TableView,
     },
     rune::{Align, El, Tx, col},
     std::ops::Range,

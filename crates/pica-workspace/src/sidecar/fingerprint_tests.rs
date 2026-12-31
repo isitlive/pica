@@ -3,38 +3,6 @@
 use super::*;
 
 #[test]
-fn duplicate_tables_get_stable_occurrence_keys_and_column_changes_invalidate() {
-    let doc = "\
-# Report
-
-| Name | Score |
-| --- | --- |
-| Alice | 95 |
-
-Paragraph between tables.
-
-|  Name  |  Score  |
-| --- | --- |
-| Bob | 88 |
-";
-    let fps = compute_document_fingerprints(doc);
-    assert_eq!(fps.tables.len(), 2);
-    assert_eq!(fps.tables[0].base_hash, fps.tables[1].base_hash);
-    assert_eq!(fps.tables[0].occurrence, 0);
-    assert_eq!(fps.tables[1].occurrence, 1);
-    assert_ne!(fps.tables[0].table_key, fps.tables[1].table_key);
-    assert_eq!(fps.tables[0].column_count, 2);
-    assert_eq!(fps.tables[0].headers, vec!["Name", "Score"]);
-    assert!(doc[fps.tables[0].byte_range.clone()].starts_with("| Name | Score |"));
-
-    // Adding a column changes table_key so stale presentation overlays cannot misapply.
-    let altered = "| Name | Score | Grade |\n| --- | --- | --- |\n| Alice | 95 | A |\n";
-    let altered_fps = compute_document_fingerprints(altered);
-    assert_eq!(altered_fps.tables.len(), 1);
-    assert_ne!(altered_fps.tables[0].base_hash, fps.tables[0].base_hash);
-}
-
-#[test]
 fn fingerprints_code_blocks_callouts_and_custom_fold_card_blocks() {
     let doc = "\
 ```rust
@@ -70,7 +38,7 @@ Summary card body.
     assert_eq!(fps.folds[4].kind, FoldBlockKind::CustomFold);
     assert_eq!(fps.folds[5].kind, FoldBlockKind::CustomCard);
 }
-use crate::sidecar::{BlockPresentation, HlcStamp, LwwEntry, TablePresentation};
+use crate::sidecar::{BlockPresentation, HlcStamp, LwwEntry};
 use pica_buffer::{BufferOffset, InputEdit, Rope};
 
 const TABLE: &str = "| A | B |\n| --- | --- |\n| 甲 | 1 |\n\n";
@@ -79,25 +47,9 @@ const CODE: &str = "~~~rust\nfn main() {}\n~~~\n\n";
 fn verify(index: &mut PresentationIndex, tree: &SyntaxTree, text: &str) {
     index.update(tree, &Rope::from(text));
     let full = compute_document_fingerprints(text);
-    assert_eq!(index.entries.len(), full.tables.len() + full.folds.len());
+    assert_eq!(index.entries.len(), full.folds.len());
     let mut stored = DocumentPresentationRecord::default();
     let stamp = HlcStamp::new(1, 1, "test");
-    for t in &full.tables {
-        assert_eq!(
-            index.table_key(t.byte_range.clone()),
-            Some(t.table_key.as_str())
-        );
-        stored.tables.insert(
-            t.table_key.clone(),
-            LwwEntry::live(
-                TablePresentation {
-                    widths: vec![Some(125.0)],
-                    ..Default::default()
-                },
-                stamp.clone(),
-            ),
-        );
-    }
     for f in &full.folds {
         assert_eq!(
             index.fold_key(f.byte_range.clone(), &[f.kind]),
@@ -116,11 +68,7 @@ fn verify(index: &mut PresentationIndex, tree: &SyntaxTree, text: &str) {
     }
     stored.blocks.insert(
         "fold:lost#0".into(),
-        LwwEntry::live(BlockPresentation::default(), stamp.clone()),
-    );
-    stored.tables.insert(
-        "broken".into(),
-        LwwEntry::live(TablePresentation::default(), stamp),
+        LwwEntry::live(BlockPresentation::default(), stamp),
     );
     assert_eq!(index.resolve(&stored), resolve_presentation(&stored, &full));
 }
@@ -180,11 +128,11 @@ fn empty_metadata_keeps_repeated_block_keys_lazy_and_shared() {
         index.resolve(&DocumentPresentationRecord::default()),
         ResolvedDocumentPresentation::default()
     );
-    assert_eq!(index.entries.len(), 1600);
+    assert_eq!(index.entries.len(), 800);
     assert!(index.entries.iter().all(|e| e.key.get().is_none()));
     assert!(Arc::ptr_eq(
-        &index.entries[1].block,
-        &index.entries[1599].block
+        &index.entries[0].block,
+        &index.entries[799].block
     ));
     let end = source.len() - 6;
     assert!(

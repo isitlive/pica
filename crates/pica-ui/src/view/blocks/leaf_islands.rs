@@ -441,13 +441,9 @@ pub(super) fn try_render_table_leaf(
     } else {
         None
     };
-    let has_cross_table_selection = !ctx.selection_buffer.is_empty()
-        && ctx.selection_buffer.start < leaf.range.end
-        && ctx.selection_buffer.end > leaf.range.start;
-    if leaf_revealed && active_cell_edit.is_none() && !has_cross_table_selection {
-        return None;
-    }
-    if active_cell_edit.is_some() {
+    // Live WYSIWYG tables stay rendered as 2D cards at all times (never falling
+    // back to raw `| --- |` pipe Markdown on delimiter/boundary offsets).
+    if active_cell_edit.is_some() || (leaf_revealed && ctx.selection_buffer.is_empty()) {
         *caret_rendered = true;
     }
     let proj_runs = leaf.to_editor_runs();
@@ -483,29 +479,6 @@ pub(super) fn try_render_table_leaf(
     let table_selection = (!ctx.selection_buffer.is_empty()).then_some(&ctx.selection_buffer);
     let is_active_pane = ctx.key_prefix == ctx.state.window.active_pane_key_prefix();
     let allow_operations = ctx.table_ops_enabled && is_active_pane;
-    let table_pres = if ctx.host.is_workspace_session(ctx.wk) {
-        ctx.state
-            .window
-            .sub
-            .sidecar
-            .for_document(ctx.id)
-            .and_then(|s| s.table_for_range(&model.range))
-            .map(|lk| TablePresentationContext {
-                table_key: lk.table_key,
-                presentation: lk.presentation,
-                live_resize: ctx
-                    .state
-                    .window
-                    .sub
-                    .table_resize_preview
-                    .as_ref()
-                    .filter(|(tk, _, _)| tk == lk.table_key)
-                    .map(|(_, c, w)| (*c, *w)),
-                can_persist: allow_operations,
-            })
-    } else {
-        None
-    };
     let inactive_menu = crate::rich_islands::TableMenuState::default();
     let table_menu = if is_active_pane {
         &ctx.state.window.sub.table_menu
@@ -539,7 +512,6 @@ pub(super) fn try_render_table_leaf(
         Some(ctx.glossary),
         Some(&ctx.sheet),
         table_selection,
-        table_pres,
     );
     if active_cell_edit.is_some()
         && ctx.math_enabled

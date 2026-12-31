@@ -279,8 +279,6 @@ pub(crate) struct WindowSubsystems {
     pub(crate) glossary_slot: TaskSlot<GlossaryLoadOutcome>,
     /// Per-window workspace sidecar coordinator (disabled outside `Workspace` mode).
     pub(crate) sidecar: SidecarHost,
-    /// Transient live width preview while dragging a table column divider `(table_key, col_idx, width_pt)`.
-    pub(crate) table_resize_preview: Option<(String, usize, f32)>,
     /// Dormant-first external `rune-psychoscript` plugin runtime (`0` VMs at startup).
     pub(crate) external_plugins: ExternalPluginRuntime,
     /// Active `DecisionCard` + `SettleGuard` high-risk plugin approval modal, if open.
@@ -521,7 +519,6 @@ impl WindowSubsystems {
             permissions: crate::permissions::PermissionsHost::new(waker_slot.clone()),
             waker_slot,
             sidecar,
-            table_resize_preview: None,
             external_plugins,
             plugin_approval_modal: None,
             #[cfg(feature = "script-plugins")]

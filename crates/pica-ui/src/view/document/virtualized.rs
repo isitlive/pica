@@ -75,7 +75,6 @@ pub(in crate::view) fn virtualized_document(
     let doc_key_id = document_key(id);
 
     // Mount open TableMenu popup in top-level overlays for virtualized documents.
-    let can_display_table_menu = host.is_workspace_session(window_key);
     let allow_table_popover =
         crate::ui_layers::resolve_active_popover(host, state.window, window_key)
             == Some(crate::ui_layers::ActivePopoverLayer::TableMenu);
@@ -118,34 +117,11 @@ pub(in crate::view) fn virtualized_document(
                 .stable_id(id, idx);
             model = model.with_stable_block_id(stable_id, document.syntax(), key_prefix);
         }
-        let pres_ctx = if can_display_table_menu {
-            state
-                .window
-                .sub
-                .sidecar
-                .for_document(id)
-                .and_then(|s| s.table_for_range(&model.range))
-                .map(|lk| TablePresentationContext {
-                    table_key: lk.table_key,
-                    presentation: lk.presentation,
-                    live_resize: state
-                        .window
-                        .sub
-                        .table_resize_preview
-                        .as_ref()
-                        .filter(|(tk, _, _)| tk == lk.table_key)
-                        .map(|(_, c, w)| (*c, *w)),
-                    can_persist: true,
-                })
-        } else {
-            None
-        };
         let cbs = make_table_callbacks(&wk, id, pane_id, document.revision());
         mount_active_table_menu_overlay(
             &model,
             &state.window.sub.table_menu,
             shared_meta.table_ops_enabled,
-            pres_ctx,
             theme,
             &cbs,
             overlays,
