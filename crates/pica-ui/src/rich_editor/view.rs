@@ -14,13 +14,14 @@ use crate::i18n::tr;
 use crate::rich_islands::math::block_math_preview_immediate;
 use crate::state::{WinKey, WindowView, WorkbenchState};
 use crate::theme::WorkbenchTheme;
-use crate::view::blocks::object_toolbar::{ICON_EDIT_PEN, ICON_EXPORT_FILE};
+use crate::view::blocks::object_toolbar::{ICON_DELETE_TRASH, ICON_EDIT_PEN, ICON_EXPORT_FILE};
 
 use super::{
     DEFAULT_MATH_SPLIT_RATIO, DEFAULT_MERMAID_SPLIT_RATIO, MAX_SPLIT_RATIO, MIN_SPLIT_RATIO,
     RichBlockDraft, RichDraftKind, apply_and_save_rich_editor, apply_rich_editor_draft,
-    copy_rich_editor_draft, dismiss_rich_editor, export_rich_editor_draft,
-    force_discard_rich_editor, keep_editing_rich_editor, request_dismiss_rich_editor,
+    copy_rich_editor_draft, delete_rich_editor_block, dismiss_rich_editor,
+    export_rich_editor_draft, force_discard_rich_editor, keep_editing_rich_editor,
+    request_dismiss_rich_editor,
 };
 
 /// Height of the draggable horizontal split handle between preview and code panes.
@@ -249,6 +250,8 @@ fn build_header(
     let wk_apply = wk.clone();
 
     let wk_png = wk.clone();
+    let wk_delete = wk.clone();
+    let delete_tip = tr("editor.delete_object");
     let png_name = match draft.kind {
         RichDraftKind::Math { .. } => format!("formula-{}.png", draft.block_index + 1),
         RichDraftKind::Mermaid { .. } => format!("diagram-{}.png", draft.block_index + 1),
@@ -294,6 +297,25 @@ fn build_header(
                 .build(&kit)
                 .key("rich-editor-export-png")
                 .help(tr("editor.export_png")),
+        )
+        .child(
+            IconButton::new(&ICON_DELETE_TRASH)
+                .variant(IconButtonVariant::GhostMuted)
+                .control_size(ControlSize::Small)
+                .label(delete_tip.clone())
+                .on_press(wk_delete.on_tx(|s, k, tx| {
+                    let _ = delete_rich_editor_block(s, k, tx);
+                }))
+                .build(&kit)
+                .key("rich-editor-delete")
+                .help(delete_tip),
+        )
+        .child(
+            el().w(1.0)
+                .h(14.0)
+                .mx(2.0)
+                .fill(theme.rule.alpha(0.6))
+                .a11y_hidden(),
         )
         .child(
             Button::new(tr("editor.rich_editor_cancel"))

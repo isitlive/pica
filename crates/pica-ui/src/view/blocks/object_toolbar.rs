@@ -4,7 +4,7 @@
 //! Keeps chrome minimal (`#583`): pure stroke icons with tooltips for Edit,
 //! Copy, and Export (SVG / file), zero pill clutter or decorative badges.
 
-use rune::{El, Icon, Tx, icon, row};
+use rune::{El, Icon, Tx, el, icon, row};
 use rune_kit::glyphs;
 
 use crate::state::WorkbenchState;
@@ -30,6 +30,13 @@ pub(crate) static ICON_EXPORT_FILE: Icon = Icon {
     name: "pica-rich-export",
     view: 16.0,
     body: r#"<path d="M8 2.6V9.8M5.2 7.2L8 10L10.8 7.2" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round" fill="none"/><path d="M3 10.8V12.6C3 13.04 3.36 13.4 3.8 13.4H12.2C12.64 13.4 13 13.04 13 12.6V10.8" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round" fill="none"/>"#,
+};
+
+/// Clean stroke trash icon for one-click undoable deletion of rich blocks.
+pub(crate) static ICON_DELETE_TRASH: Icon = Icon {
+    name: "pica-rich-delete",
+    view: 16.0,
+    body: r#"<path d="M2.8 4.2H13.2M6 4.2V2.8H10V4.2M4.4 4.2L5 13.2H11L11.6 4.2" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round" fill="none"/>"#,
 };
 
 /// Compact 22×22 icon button that quietly fades from `0 -> 1` inside an
@@ -70,8 +77,38 @@ pub(crate) fn rich_icon_button_with_visibility<S: 'static>(
     btn.child(glyph_el)
 }
 
-/// Optional callbacks for a rich object's `[Edit] [Copy Image] [Copy] [Export]` icon bar.
-pub(crate) struct RichObjectBarSpec<FE, FC, FX> {
+/// Compact 22×22 destructive icon button (muted at rest inside `.hover_group()`,
+/// soft danger wash on hover) for removing a rich object block with instant undo.
+#[must_use]
+pub(crate) fn rich_delete_icon_button_with_visibility<S: 'static>(
+    key: String,
+    tooltip: String,
+    visible_at_rest: bool,
+    theme: WorkbenchTheme,
+    on_press: impl Fn(&mut S, &mut Tx) + 'static,
+) -> El {
+    let mut btn = button_base(key, tooltip.clone(), theme)
+        .motion(rune::Spring::NONE)
+        .help(tooltip)
+        .preserve_focus_on_press(true)
+        .size(22.0, 22.0)
+        .shrink_by(0.0)
+        .center()
+        .radius(4.0)
+        .hover(theme.error.alpha(if theme.dark { 0.20 } else { 0.14 }))
+        .on_press(on_press);
+    if !visible_at_rest {
+        btn = btn.group_opacity(0.0, 1.0);
+    }
+    btn.child(
+        icon(&ICON_DELETE_TRASH, 13.0)
+            .color(theme.muted)
+            .a11y_hidden(),
+    )
+}
+
+/// Optional callbacks for a rich object's `[Edit] [Copy Image] [Copy] [Export] | [Delete]` icon bar.
+pub(crate) struct RichObjectBarSpec<FE, FC, FX, FD> {
     pub key_stem: String,
     pub edit_active: bool,
     pub visible_at_rest: bool,
@@ -79,21 +116,24 @@ pub(crate) struct RichObjectBarSpec<FE, FC, FX> {
     pub edit_tip: String,
     pub copy_tip: String,
     pub export_tip: String,
+    pub delete_tip: String,
     pub on_edit: Option<FE>,
     pub on_copy: Option<FC>,
     pub on_export: Option<FX>,
+    pub on_delete: Option<FD>,
 }
 
-/// Builds the unified `[Edit] [Copy] [Export]` icon strip.
+/// Builds the unified `[Edit] [Copy] [Export] | [Delete]` icon strip.
 #[must_use]
-pub(crate) fn rich_object_icon_bar<FE, FC, FX>(
-    spec: RichObjectBarSpec<FE, FC, FX>,
+pub(crate) fn rich_object_icon_bar<FE, FC, FX, FD>(
+    spec: RichObjectBarSpec<FE, FC, FX, FD>,
     theme: WorkbenchTheme,
 ) -> El
 where
     FE: Fn(&mut WorkbenchState, &mut Tx) + 'static,
     FC: Fn(&mut WorkbenchState, &mut Tx) + 'static,
     FX: Fn(&mut WorkbenchState, &mut Tx) + 'static,
+    FD: Fn(&mut WorkbenchState, &mut Tx) + 'static,
 {
     rich_object_icon_bar_with_copy_image(
         spec,
@@ -105,8 +145,8 @@ where
 /// Builds the unified icon strip with an optional `[Copy Image]` bitmap button
 /// directly ahead of `[Copy Source]` (used by standalone & embedded image cards).
 #[must_use]
-pub(crate) fn rich_object_icon_bar_with_copy_image<FE, FI, FC, FX>(
-    spec: RichObjectBarSpec<FE, FC, FX>,
+pub(crate) fn rich_object_icon_bar_with_copy_image<FE, FI, FC, FX, FD>(
+    spec: RichObjectBarSpec<FE, FC, FX, FD>,
     copy_image: Option<(String, FI)>,
     theme: WorkbenchTheme,
 ) -> El
@@ -115,8 +155,13 @@ where
     FI: Fn(&mut WorkbenchState, &mut Tx) + 'static,
     FC: Fn(&mut WorkbenchState, &mut Tx) + 'static,
     FX: Fn(&mut WorkbenchState, &mut Tx) + 'static,
+    FD: Fn(&mut WorkbenchState, &mut Tx) + 'static,
 {
     let visible = spec.visible_at_rest || spec.edit_active;
+    let has_leading = spec.on_edit.is_some()
+        || copy_image.is_some()
+        || spec.on_copy.is_some()
+        || spec.on_export.is_some();
     let mut bar = row()
         .key(format!("rich-obj-bar-{}", spec.key_stem))
         .motion(rune::Spring::NONE)
@@ -170,6 +215,27 @@ where
             visible,
             theme,
             on_export,
+        ));
+    }
+    if let Some(on_delete) = spec.on_delete {
+        if has_leading {
+            let mut sep = el()
+                .w(1.0)
+                .h(12.0)
+                .mx(2.0)
+                .fill(theme.rule.alpha(0.55))
+                .a11y_hidden();
+            if !visible {
+                sep = sep.group_opacity(0.0, 1.0);
+            }
+            bar = bar.child(sep);
+        }
+        bar = bar.child(rich_delete_icon_button_with_visibility(
+            format!("rich-obj-delete-{}", spec.key_stem),
+            spec.delete_tip,
+            visible,
+            theme,
+            on_delete,
         ));
     }
     bar

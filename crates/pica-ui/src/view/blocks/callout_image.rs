@@ -29,6 +29,9 @@ pub(super) fn wrap_image_object_card(
         .slice(embed.node_range.clone())
         .into_owned();
     let doc_id = ctx.id;
+    let pane_id = ctx.pane_id;
+    let doc_rev = ctx.document.revision();
+    let del_range = embed.node_range.clone();
     let dest_copy_img = embed.destination.clone();
     let dest_export = embed.destination.clone();
     let doc_path_export = ctx.doc_path.cloned();
@@ -39,6 +42,7 @@ pub(super) fn wrap_image_object_card(
     let wk_copy_img = ctx.wk.clone();
     let wk_copy = ctx.wk.clone();
     let wk_export = ctx.wk.clone();
+    let wk_delete = ctx.wk.clone();
     let action_bar = super::object_toolbar::rich_object_icon_bar_with_copy_image(
         super::object_toolbar::RichObjectBarSpec {
             key_stem,
@@ -48,6 +52,7 @@ pub(super) fn wrap_image_object_card(
             edit_tip: crate::i18n::tr("editor.edit_object"),
             copy_tip: crate::i18n::tr("editor.copy_image_link"),
             export_tip: crate::i18n::tr("editor.export_image"),
+            delete_tip: crate::i18n::tr("editor.delete_object"),
             on_edit: can_edit.then(|| {
                 wk_edit.on_tx(move |s, k, tx| {
                     let _ = crate::image_popover::open_image_props_popover(
@@ -93,6 +98,20 @@ pub(super) fn wrap_image_object_card(
                     } else {
                         s.toast_warning(k, crate::i18n::tr("editor.export_image"), tx);
                     }
+                })
+            }),
+            on_delete: can_edit.then(|| {
+                wk_delete.on_tx(move |s, k, tx| {
+                    let _ = crate::rich_editor::delete_rich_range_in_window(
+                        s,
+                        k,
+                        doc_id,
+                        pane_id,
+                        doc_rev,
+                        del_range.clone(),
+                        true,
+                        tx,
+                    );
                 })
             }),
         },

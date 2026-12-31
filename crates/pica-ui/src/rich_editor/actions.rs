@@ -1,12 +1,18 @@
 //! Clipboard, export, save, and guarded-dismiss actions for the Z-axis
 //! floating rich-block draft editor.
 
+use std::ops::Range;
+
+use pica_buffer::{
+    BufferOffset, Revision, Rope, TextEdit as BufTextEdit, TextSource as _, Transaction, UndoPolicy,
+};
+use pica_editor::PaneId;
 use pica_workspace::DocumentId;
 use rune::Tx;
 
-use crate::i18n::tr;
+use crate::i18n::{tr, tr_fmt};
 use crate::rich_islands::{render_math_svg, render_mermaid_svg};
-use crate::state::WorkbenchState;
+use crate::state::{WindowHost as _, WorkbenchState};
 use crate::theme::WorkbenchTheme;
 
 use super::{RichBlockDraft, RichDraftKind, apply_rich_editor_draft};
@@ -170,6 +176,216 @@ pub(crate) fn copy_image_to_clipboard(
         state.toast_warning(window_key, tr("editor.copy_image_unavailable"), tx);
         false
     }
+}
+
+/// Computes the clean deletion byte range for a block-level rich object,
+/// collapsing its paired separator blank line so removing a standalone image,
+/// block formula, Mermaid diagram, or code fence never leaves stray double
+/// blank lines while leaving inline / container-prefixed spans untouched.
+#[must_use]
+pub(crate) fn clean_block_delete_range(
+    rope: &Rope,
+    range: Range<BufferOffset>,
+) -> Range<BufferOffset> {
+    let len = rope.end().get();
+    let start = range.start.get().min(len);
+    let mut end = range.end.get().clamp(start, len);
+    // Normalize block ranges that include their own trailing newline (e.g. CST
+    // `MathBlock` / `FencedCodeBlock`) so line-boundary and blank-line cleanup
+    // behaves identically to ranges without a trailing newline (e.g. `MediaEmbed`).
+    while end > start {
+        let ch = rope.slice(BufferOffset::new(end - 1)..BufferOffset::new(end));
+        if matches!(ch.as_ref(), "\n" | "\r") {
+            end -= 1;
+        } else {
+            break;
+        }
+    }
+    if start == end {
+        return BufferOffset::new(start)..BufferOffset::new(range.end.get().clamp(start, len));
+    }
+    let starts_line = start == 0
+        || rope
+            .slice(BufferOffset::new(start - 1)..BufferOffset::new(start))
+            .as_ref()
+            == "\n";
+    let ends_line = end == len || {
+        let next_end = (end + 1).min(len);
+        matches!(
+            rope.slice(BufferOffset::new(end)..BufferOffset::new(next_end))
+                .as_ref(),
+            "\n" | "\r"
+        )
+    };
+    if !starts_line || !ends_line {
+        return BufferOffset::new(start)..BufferOffset::new(end);
+    }
+
+    let next_nl_len = |pos: usize| -> usize {
+        if pos >= len {
+            return 0;
+        }
+        let s2 = rope.slice(BufferOffset::new(pos)..BufferOffset::new((pos + 2).min(len)));
+        if s2.as_ref().starts_with("\r\n") {
+            2
+        } else if s2.as_ref().starts_with('\n') {
+            1
+        } else {
+            0
+        }
+    };
+    let prev_nl_len = |pos: usize| -> usize {
+        if pos == 0 {
+            return 0;
+        }
+        let s2 = rope.slice(BufferOffset::new(pos.saturating_sub(2))..BufferOffset::new(pos));
+        if s2.as_ref().ends_with("\r\n") {
+            2
+        } else if s2.as_ref().ends_with('\n') {
+            1
+        } else {
+            0
+        }
+    };
+
+    let nl1 = next_nl_len(end);
+    let after_own_nl = end + nl1;
+    let (del_start, del_end) = if after_own_nl < len {
+        let nl2 = next_nl_len(after_own_nl);
+        if nl2 > 0 {
+            let p1 = prev_nl_len(start);
+            let p2 = prev_nl_len(start.saturating_sub(p1));
+            if start == 0 || (p1 > 0 && p2 > 0) {
+                (start, after_own_nl + nl2)
+            } else {
+                (start, after_own_nl)
+            }
+        } else {
+            (start, after_own_nl)
+        }
+    } else if start > 0 {
+        let p1 = prev_nl_len(start);
+        let p2 = prev_nl_len(start.saturating_sub(p1));
+        if p1 > 0 && p2 > 0 {
+            (start - p1, len)
+        } else {
+            (start, len)
+        }
+    } else {
+        (0, len)
+    };
+    BufferOffset::new(del_start)..BufferOffset::new(del_end)
+}
+
+/// Deletes a rich block or inline math/image range as ONE atomic undoable
+/// transaction (`UndoPolicy::Boundary`), closes any active rich editor or
+/// image popover, returns focus to the document editor, and flashes a quiet
+/// undo-hint toast.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn delete_rich_range_in_window(
+    state: &mut WorkbenchState,
+    window_key: &str,
+    doc_id: DocumentId,
+    pane_id: PaneId,
+    expected_revision: Revision,
+    target_range: Range<BufferOffset>,
+    is_block_node: bool,
+    tx: &mut Tx,
+) -> bool {
+    let caret_after = {
+        let Some(doc) = state.workspace.document_mut(doc_id) else {
+            return false;
+        };
+        if doc.revision() != expected_revision {
+            return false;
+        }
+        if doc
+            .pane(pane_id)
+            .is_some_and(|pane| pane.projection().is_read_only())
+        {
+            return false;
+        }
+        let end_bound = doc.text().end();
+        if target_range.start >= target_range.end || target_range.end > end_bound {
+            return false;
+        }
+        let del_range = if is_block_node {
+            clean_block_delete_range(doc.text(), target_range)
+        } else {
+            target_range
+        };
+        let caret = del_range.start;
+        let edit_tx = Transaction::new(vec![BufTextEdit::replace(del_range, String::new())])
+            .with_undo_policy(UndoPolicy::Boundary);
+        if doc
+            .commit(
+                Some(pane_id),
+                &edit_tx,
+                Some(expected_revision),
+                crate::state::monotonic_now_timestamp(),
+            )
+            .is_err()
+        {
+            return false;
+        }
+        doc.break_undo_step();
+        caret
+    };
+
+    if let Some(w) = state.windows.get_mut(window_key) {
+        w.sub.rich_editor.cancel();
+        w.sub.clear_popover();
+        w.image_resize_preview = None;
+        w.sub.toasts.push_success(
+            tr_fmt!(
+                "editor.deleted_block",
+                modifier => pica_workbench::i18n::PRIMARY_MODIFIER_LABEL
+            ),
+            tx.clock(),
+            Some(tx),
+        );
+    }
+    state.route(window_key, |w| {
+        if w.active_document() == Some(doc_id) {
+            w.select_buffer_range(caret_after..caret_after, false);
+        }
+    });
+    state.notify_document_mutated(window_key, doc_id);
+    tx.focus(state.active_editor_key(window_key), false);
+    true
+}
+
+/// Deletes the rich block currently open in `RichBlockEditor` (Math / Mermaid).
+pub(crate) fn delete_rich_editor_block(
+    state: &mut WorkbenchState,
+    window_key: &str,
+    tx: &mut Tx,
+) -> bool {
+    let Some((doc_id, pane_id, base_revision, replace_range)) = state
+        .windows
+        .get(window_key)
+        .and_then(|w| w.sub.rich_editor.active.as_ref())
+        .map(|d| {
+            (
+                d.doc_id,
+                d.pane_id,
+                d.base_revision,
+                d.replace_range.clone(),
+            )
+        })
+    else {
+        return false;
+    };
+    delete_rich_range_in_window(
+        state,
+        window_key,
+        doc_id,
+        pane_id,
+        base_revision,
+        replace_range,
+        true,
+        tx,
+    )
 }
 
 /// Exports the active floating editor draft as SVG (Math / Mermaid).

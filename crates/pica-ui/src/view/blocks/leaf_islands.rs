@@ -106,6 +106,11 @@ pub(super) fn render_math_block_leaf(
     let wk_edit = ctx.wk.clone();
     let wk_copy = ctx.wk.clone();
     let wk_export = ctx.wk.clone();
+    let wk_delete = ctx.wk.clone();
+    let doc_id = ctx.id;
+    let pane_id = ctx.pane_id;
+    let doc_rev = ctx.document.revision();
+    let del_range = leaf.range.clone();
     let copy_src = body_owned.clone();
     let export_src = body_owned;
     let export_name = format!("formula-{}.svg", block.index + 1);
@@ -118,6 +123,7 @@ pub(super) fn render_math_block_leaf(
             edit_tip: crate::i18n::tr("editor.edit_object"),
             copy_tip: crate::i18n::tr("editor.copy_source"),
             export_tip: crate::i18n::tr("editor.export_svg"),
+            delete_tip: crate::i18n::tr("editor.delete_object"),
             on_edit: can_edit.then(|| {
                 wk_edit.on_tx(move |s, k, tx| {
                     let _ = crate::rich_editor::open_rich_editor_at(s, k, blk_idx, target_off, tx);
@@ -149,6 +155,20 @@ pub(super) fn render_math_block_leaf(
                     Err(err) => s.toast_warning(k, err.to_string(), tx),
                 }
             })),
+            on_delete: can_edit.then(|| {
+                wk_delete.on_tx(move |s, k, tx| {
+                    let _ = crate::rich_editor::delete_rich_range_in_window(
+                        s,
+                        k,
+                        doc_id,
+                        pane_id,
+                        doc_rev,
+                        del_range.clone(),
+                        true,
+                        tx,
+                    );
+                })
+            }),
         },
         theme,
     );
@@ -240,6 +260,9 @@ pub(super) fn render_mermaid_leaf(
     let wk_edit = ctx.wk.clone();
     let wk_copy = ctx.wk.clone();
     let wk_export = ctx.wk.clone();
+    let wk_delete = ctx.wk.clone();
+    let doc_rev = ctx.document.revision();
+    let del_range = leaf.range.clone();
     let copy_src = code.clone();
     let export_src = code.clone();
     let preview_src = code.clone();
@@ -257,6 +280,7 @@ pub(super) fn render_mermaid_leaf(
             edit_tip: crate::i18n::tr("editor.edit_object"),
             copy_tip: crate::i18n::tr("editor.copy_source"),
             export_tip: crate::i18n::tr("editor.export_svg"),
+            delete_tip: crate::i18n::tr("editor.delete_object"),
             on_edit: can_edit.then(|| {
                 wk_edit.on_tx(move |s, k, tx| {
                     let _ = crate::rich_editor::open_rich_editor_at(s, k, blk_idx, target_off, tx);
@@ -283,6 +307,20 @@ pub(super) fn render_mermaid_leaf(
                     Err(err) => s.toast_warning(k, err, tx),
                 }
             })),
+            on_delete: can_edit.then(|| {
+                wk_delete.on_tx(move |s, k, tx| {
+                    let _ = crate::rich_editor::delete_rich_range_in_window(
+                        s,
+                        k,
+                        doc_id,
+                        pane_id,
+                        doc_rev,
+                        del_range.clone(),
+                        true,
+                        tx,
+                    );
+                })
+            }),
         },
         theme,
     );

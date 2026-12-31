@@ -8,8 +8,8 @@ use pica_buffer::{
 };
 use pica_editor::PaneId;
 use pica_workspace::DocumentId;
-use rune::{El, TextEdit, Tx, col, row, text};
-use rune_kit::{Button, ButtonVariant, ControlSize, TextInput};
+use rune::{El, TextEdit, Tx, col, row, spacer, text};
+use rune_kit::{Button, ButtonVariant, ControlSize, IconButton, IconButtonVariant, TextInput};
 
 use crate::i18n::tr;
 use crate::rich_editor::effective_image_size;
@@ -17,6 +17,7 @@ use crate::rich_islands::{ImageSizeSpec, parse_alt_with_size_spec, rewrite_image
 use crate::state::{WinKey, WorkbenchState};
 use crate::theme::{WorkbenchTheme, frosted_surface};
 use crate::ui_kit::{Tone, action_chip_tx};
+use crate::view::blocks::object_toolbar::ICON_DELETE_TRASH;
 
 /// Element key of the anchored image properties popover.
 pub(crate) const IMAGE_PROPS_POPOVER_KEY: &str = "image-props-popover";
@@ -170,6 +171,32 @@ pub(crate) fn apply_image_props_popover(state: &mut WorkbenchState, window_key: 
     });
 }
 
+/// Deletes the image currently targeted by [`ImagePropsPopover`] as one atomic
+/// undoable transaction and closes the popover.
+pub(crate) fn delete_image_props_popover(
+    state: &mut WorkbenchState,
+    window_key: &str,
+    tx: &mut Tx,
+) {
+    let target = state
+        .windows
+        .get(window_key)
+        .and_then(|w| w.sub.image_props_popover())
+        .map(|p| {
+            (
+                p.doc_id,
+                p.pane_id,
+                p.base_revision,
+                p.replace_range.clone(),
+            )
+        });
+    if let Some((doc_id, pane_id, base_rev, range)) = target {
+        let _ = crate::rich_editor::delete_rich_range_in_window(
+            state, window_key, doc_id, pane_id, base_rev, range, true, tx,
+        );
+    }
+}
+
 /// Mounts the anchored image properties popover into `overlays`.
 pub(crate) fn mount_image_props_popover(
     pop: &ImagePropsPopover,
@@ -295,11 +322,26 @@ pub(crate) fn mount_image_props_popover(
                 .build(&kit)
                 .key("image-props-px"),
         )
-        .child(
+        .child({
+            let wk_del = wk.clone();
+            let delete_tip = tr("editor.delete_object");
             row()
                 .w_full()
-                .justify_end()
+                .items_center()
                 .gap(6.0)
+                .child(
+                    IconButton::new(&ICON_DELETE_TRASH)
+                        .variant(IconButtonVariant::GhostMuted)
+                        .control_size(ControlSize::Small)
+                        .label(delete_tip.clone())
+                        .on_press(move |s: &mut WorkbenchState, tx: &mut Tx| {
+                            delete_image_props_popover(s, wk_del.as_str(), tx);
+                        })
+                        .build(&kit)
+                        .key("image-props-delete")
+                        .help(delete_tip),
+                )
+                .child(spacer())
                 .child(
                     Button::new(tr("dialog.cancel"))
                         .variant(ButtonVariant::Ghost)
@@ -323,8 +365,8 @@ pub(crate) fn mount_image_props_popover(
                         })
                         .build(&kit)
                         .key("image-props-apply")
-                }),
-        );
+                })
+        });
 
     let wk_dismiss_sec = wk_dismiss.clone();
     overlays.push(
