@@ -57,7 +57,7 @@ pub(super) fn build_row<S: 'static>(
         .media
         .as_ref()
         .map(|(store, doc_rel)| TableMediaContext { store, doc_rel });
-    let glossary = rows.glossary.as_deref();
+    let footnotes = rows.footnotes.as_deref();
     let selection = rows.selection.as_ref();
     let callbacks = &rows.callbacks;
     let delete_row_hit = matches!(preview_op, Some(TableOp::DeleteRow { row }) if *row == row_idx);
@@ -115,7 +115,7 @@ pub(super) fn build_row<S: 'static>(
             sheet,
             math_ctx,
             media_ctx,
-            glossary,
+            footnotes,
             selection,
             callbacks,
         ));
@@ -164,7 +164,7 @@ pub(super) fn resolve_cell_inline_widgets<S: 'static>(
     sheet: &DocumentStyleSheet,
     math_ctx: Option<TableMathContext<'_>>,
     media_ctx: Option<TableMediaContext<'_>>,
-    glossary: Option<&pica_markdown::GlossaryIndex>,
+    footnotes: Option<&pica_markdown::FootnoteIndex>,
     callbacks: &TableCallbacks<S>,
 ) -> RemappedCellWidgets {
     // Resolve ready inline math widgets, inline image thumbnails, and clickable
@@ -319,7 +319,7 @@ pub(super) fn resolve_cell_inline_widgets<S: 'static>(
             if let Some((w, h, baseline, pill)) = crate::definitions::footnote_chip_for_raw(
                 &value[fn_range.clone()],
                 anchor_key,
-                glossary,
+                footnotes,
                 font.size,
                 theme,
                 move |s, pop, tx| cb(s, pop, tx),

@@ -327,24 +327,16 @@ pub(super) fn poll_active_doc_and_channels(
         ctx.window.sub.empty_stage_recent_notes = notes;
         changed = true;
     }
-    if let Some(((entries, records), rules)) = ctx.window.sub.glossary_slot.poll() {
-        if ctx.window.sub.workspace_glossary != entries
-            || ctx.window.sub.workspace_glossary_records != records
-        {
-            ctx.window.sub.workspace_glossary = entries;
-            ctx.window.sub.workspace_glossary_records = records;
-            ctx.window.sub.glossary_epoch = ctx.window.sub.glossary_epoch.wrapping_add(1);
-            changed = true;
+    if let Some(rules) = ctx.window.sub.custom_syntax_slot.poll()
+        && ctx.window.sub.workspace_custom_syntax != rules
+    {
+        ctx.window.sub.workspace_custom_syntax = rules.clone();
+        ctx.window.snapshot_cache.borrow_mut().clear();
+        if !ctx.window.syntax_studio.is_dirty() {
+            let committed = ctx.window.settings_panel.applied_settings();
+            ctx.window.syntax_studio.sync_baselines(&committed, &rules);
         }
-        if ctx.window.sub.workspace_custom_syntax != rules {
-            ctx.window.sub.workspace_custom_syntax = rules.clone();
-            ctx.window.snapshot_cache.borrow_mut().clear();
-            if !ctx.window.syntax_studio.is_dirty() {
-                let committed = ctx.window.settings_panel.applied_settings();
-                ctx.window.syntax_studio.sync_baselines(&committed, &rules);
-            }
-            changed = true;
-        }
+        changed = true;
     }
     changed |= ctx.window.sub.files_panel.poll_note_titles();
     changed |= ctx.window.sub.inbox_panel.poll();

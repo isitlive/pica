@@ -5,11 +5,11 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use pica_export::{
-    BundledEnvironment, CancelToken, ExportEnvironment, ExportTheme, GlossaryExportMode, SiteIssue,
-    SiteIssueKind, SiteJob, collect_listed_files, collect_pages, collect_visibility,
-    load_workspace_custom_syntax, require_ready,
+    BundledEnvironment, CancelToken, ExportEnvironment, ExportTheme, SiteIssue, SiteIssueKind,
+    SiteJob, collect_listed_files, collect_pages, collect_visibility, load_workspace_custom_syntax,
+    require_ready,
 };
-use pica_workspace::{GlossaryVault, WorkspaceConfig, WorkspaceSession};
+use pica_workspace::{WorkspaceConfig, WorkspaceSession};
 
 use super::{Outcome, open_user_settings_if_allowed};
 use crate::cli::{ExportSiteArgs, SiteBuildArgs, SiteTheme};
@@ -32,9 +32,6 @@ pub(super) fn site_job(build: &SiteBuildArgs, output: PathBuf) -> Result<SiteJob
     let store = open_user_settings_if_allowed();
     let settings = store.settings();
     let custom_syntax = load_workspace_custom_syntax(session.root(), &settings.custom_syntax)?;
-    let global_glossary_dir = settings.glossary.global_dir_path();
-    let workspace_glossary =
-        GlossaryVault::load(session.root(), global_glossary_dir.as_deref()).to_entries();
     Ok(SiteJob {
         root: session.root().to_path_buf(),
         pages: collect_pages(&session)?,
@@ -52,8 +49,6 @@ pub(super) fn site_job(build: &SiteBuildArgs, output: PathBuf) -> Result<SiteJob
         timeout: Duration::from_secs(build.timeout),
         note_css: settings.site_css(),
         custom_syntax,
-        workspace_glossary,
-        glossary_mode: GlossaryExportMode::default(),
     })
 }
 

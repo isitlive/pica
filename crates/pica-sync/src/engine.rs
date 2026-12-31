@@ -935,9 +935,9 @@ impl<'a> SyncEngine<'a> {
                 let name_s = name.to_string_lossy();
                 if ft.is_dir() {
                     // Only skip VCS, rebuildable cache, and build directories.
-                    // Workspace sidecars (`.pica-meta/`),
-                    // managed media (`.pica-assets/`), and `.pica-glossary/` are
-                    // intentionally included in backup and multi-device sync scope.
+                    // Workspace sidecars (`.pica-meta/`) and managed media
+                    // (`.pica-assets/`) are intentionally included in backup
+                    // and multi-device sync scope.
                     if matches!(
                         name_s.as_ref(),
                         ".git" | ".pica-cache" | "target" | "node_modules"

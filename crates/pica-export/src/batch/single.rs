@@ -6,10 +6,9 @@ use std::path::Path;
 use std::time::Instant;
 
 use pica_buffer::BufferMetadata;
-use pica_markdown::{CustomSyntaxRuleSet, DialectFlags, GlossaryEntry, SyntaxTree};
+use pica_markdown::{CustomSyntaxRuleSet, DialectFlags, SyntaxTree};
 use pica_workspace::link_scan::split_local_destination;
 
-use crate::ast::GlossaryExportMode;
 use crate::environment::ExportEnvironment;
 use crate::error::ExportError;
 use crate::markdown_bundle::validate_assets_dir;
@@ -42,10 +41,6 @@ pub struct SinglePlanRequest<'a> {
     pub media_base_url: Option<&'a str>,
     /// Active custom syntax rules.
     pub custom_syntax: &'a CustomSyntaxRuleSet,
-    /// Workspace/global glossary entries.
-    pub workspace_glossary: &'a [GlossaryEntry],
-    /// Optional glossary mode.
-    pub glossary_mode: Option<GlossaryExportMode>,
     /// Strict check mode.
     pub strict: bool,
 }
@@ -144,14 +139,7 @@ pub fn plan_single_export(
         (BatchRuntimeCheck::not_required(), Vec::new())
     };
 
-    let (active_tree, active_rope) = prepare_for_scan(
-        &tree,
-        &rope,
-        req.custom_syntax,
-        req.format,
-        req.workspace_glossary,
-        req.glossary_mode,
-    );
+    let (active_tree, active_rope) = prepare_for_scan(&tree, &rope, req.custom_syntax, req.format);
     let source_text = active_rope.to_string();
     let refs = collect_cst_references(&active_tree, &active_rope, &source_text);
     let mut item_warnings = Vec::new();

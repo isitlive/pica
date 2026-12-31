@@ -40,12 +40,11 @@ Pica 用默认开启的官方插件 `backup_sync` 取代了复杂的面向用户
 当你只想把笔记发给协作者、放进另一个仓库或粘贴到其他平台时，不需要重量级排版引擎：
 
 ```bash
-# 免 Pandoc 便携 Markdown：自动降级自定义语法、展开词库、拷贝并重写媒体路径
+# 免 Pandoc 便携 Markdown：自动降级自定义语法、拷贝并重写媒体路径
 pica export note.md \
   --to markdown --portable \
   --assets-dir ./dist/assets \
-  --split-media-by-kind \
-  --glossary-mode footnotes
+  --split-media-by-kind
 
 # 整个工作区并发批量导出，跨笔记媒体按哈希去重、增量跳过未改文件
 pica export --workspace --all \

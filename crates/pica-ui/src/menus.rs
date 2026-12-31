@@ -460,7 +460,6 @@ fn build_menu_specs(snapshot: &MenuSnapshot) -> Vec<MenuSpec> {
                 sep;
                 cmd "native-view-problems", tr("problems.title"), snapshot.is_workspace => Cmd::OpenProblems;
                 cmd "native-view-review", tr("status.agent_review"), snapshot.is_workspace => Cmd::OpenReview;
-                cmd "native-view-glossary", tr("glossary_browser.title"), snapshot.is_workspace => Cmd::OpenGlossaryBrowser;
                 cmd "native-view-sync", tr("activity.sync"), snapshot.is_workspace => Cmd::OpenSync;
                 sep;
                 item "native-view-projection", tr("menu.toggle_projection"), S::Action(actions::TOGGLE_PROJECTION_ID), snapshot.target.is_markdown() => C::Action(actions::TOGGLE_PROJECTION_ID);

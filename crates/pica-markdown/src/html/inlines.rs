@@ -8,8 +8,7 @@ use pica_buffer::TextSource;
 use super::escape::{escape_into, normalize_newlines};
 use super::{RawHtml, Renderer, UrlPolicy};
 use crate::cst::{
-    InlinePiece, child_of_kind, code_span_text, inline_pieces, link_target, term_ref_parts,
-    text_without_prefixes,
+    InlinePiece, child_of_kind, code_span_text, inline_pieces, link_target, text_without_prefixes,
 };
 use crate::html_safety::{is_safe_url, sanitize_html};
 use crate::inline::{decode_reference, normalize_uri};
@@ -40,38 +39,9 @@ impl<S: TextSource + ?Sized> Renderer<'_, S> {
     fn elements(&mut self, children: &[RedElement]) {
         for piece in inline_pieces(self.source, children) {
             match piece {
-                InlinePiece::Text(text) => self.render_prose_text(&text),
+                InlinePiece::Text(text) => self.out.text(&text),
                 InlinePiece::Node(node) => self.inline_node(node),
             }
-        }
-    }
-
-    fn render_prose_text(&mut self, text: &str) {
-        if self.in_link || self.glossary.entries.is_empty() {
-            self.out.text(text);
-            return;
-        }
-        let matches = self.glossary.find_term_matches(text);
-        if matches.is_empty() {
-            self.out.text(text);
-            return;
-        }
-        let mut cursor = 0;
-        for m in matches {
-            if m.start > cursor {
-                self.out.text(&text[cursor..m.start]);
-            }
-            let entry = &self.glossary.entries[m.entry_index];
-            let title_attr = escaped(&entry.definition);
-            self.out.tag(&format!(
-                "<abbr class=\"pica-term\" title=\"{title_attr}\">"
-            ));
-            self.out.text(&text[m.start..m.end]);
-            self.out.tag("</abbr>");
-            cursor = m.end;
-        }
-        if cursor < text.len() {
-            self.out.text(&text[cursor..]);
         }
     }
 
@@ -119,12 +89,7 @@ impl<S: TextSource + ?Sized> Renderer<'_, S> {
                 self.out.text(&normalize_newlines(&body));
                 self.out.tag("</span>");
             }
-            SyntaxKind::Link => {
-                let prev = self.in_link;
-                self.in_link = true;
-                self.link(node);
-                self.in_link = prev;
-            }
+            SyntaxKind::Link => self.link(node),
             SyntaxKind::Image => self.image(node),
             SyntaxKind::Autolink => self.autolink(node),
             SyntaxKind::InlineHtml => {
@@ -137,25 +102,6 @@ impl<S: TextSource + ?Sized> Renderer<'_, S> {
             }
             SyntaxKind::FootnoteRef => {
                 if !self.footnote_reference(node) {
-                    let raw = text_without_prefixes(self.source, node);
-                    self.out.text(&raw);
-                }
-            }
-            SyntaxKind::TermRef => {
-                if let Some(parts) = term_ref_parts(self.source, node) {
-                    if !self.in_link
-                        && let Some((_, entry)) = self.glossary.lookup(&parts.term)
-                    {
-                        let title_attr = escaped(&entry.definition);
-                        self.out.tag(&format!(
-                            "<abbr class=\"pica-term\" title=\"{title_attr}\">"
-                        ));
-                        self.out.text(&parts.display);
-                        self.out.tag("</abbr>");
-                    } else {
-                        self.out.text(&parts.display);
-                    }
-                } else {
                     let raw = text_without_prefixes(self.source, node);
                     self.out.text(&raw);
                 }
@@ -231,9 +177,7 @@ impl<S: TextSource + ?Sized> Renderer<'_, S> {
             self.out.lit(&raw_alt);
             return;
         }
-        let pica_ext = self.tree.dialect().callouts
-            || self.tree.dialect().highlight
-            || self.tree.dialect().glossary;
+        let pica_ext = self.tree.dialect().callouts || self.tree.dialect().highlight;
         let (clean_alt, width_style) = if pica_ext {
             split_pica_alt_width(&raw_alt)
         } else {

@@ -33,7 +33,6 @@ fn late_titles_and_unsaved_sections_outrank_filename_prefixes_across_large_works
             files: &files,
             recents: &[],
             starred: &[],
-            glossary_terms: &[],
             index: Some(&index),
             query: needle,
             cancel: &ScanCancel::new(),
@@ -151,7 +150,6 @@ fn quick_open_ranks_starred_first_and_matches_h1_title_and_headings() {
             files: &files,
             recents: &[],
             starred,
-            glossary_terms: &[],
             index: Some(&index),
             query: q,
             cancel: &ScanCancel::new(),
@@ -178,35 +176,4 @@ fn quick_open_ranks_starred_first_and_matches_h1_title_and_headings() {
     assert_eq!(by_heading.len(), 1);
     assert_eq!(by_heading[0].path, "01-raw.md");
     assert_eq!(by_heading[0].matched_heading.as_deref(), Some("寄存器约定"));
-}
-
-#[test]
-fn glossary_term_matches_appear_in_quick_open() {
-    let dir = tempfile::tempdir().expect("tempdir");
-    std::fs::write(dir.path().join("note.md"), "# Note\n").expect("write note");
-    let session = WorkspaceSession::open(dir.path(), pica_workspace::WorkspaceConfig::default())
-        .expect("open");
-    let files = vec![ws(&session, "note.md")];
-    let index = NoteIndex::new(&session);
-    let terms = vec![(
-        "Entropy".to_owned(),
-        "Measure of uncertainty".to_owned(),
-        ".pica-glossary/entropy.md".to_owned(),
-    )];
-    let matches = Query {
-        files: &files,
-        recents: &[],
-        starred: &[],
-        glossary_terms: &terms,
-        index: Some(&index),
-        query: "entropy",
-        cancel: &ScanCancel::new(),
-    }
-    .run(|_| {});
-    assert_eq!(matches.rows.len(), 1);
-    assert_eq!(matches.rows[0].matched_glossary.as_deref(), Some("Entropy"));
-    assert_eq!(
-        matches.rows[0].action(),
-        QuickOpenAction::OpenGlossary(".pica-glossary/entropy.md".to_owned())
-    );
 }

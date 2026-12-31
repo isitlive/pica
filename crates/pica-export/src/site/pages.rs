@@ -210,8 +210,6 @@ impl Build<'_> {
                 listed: Some(Arc::new(self.job.listed_files.clone())),
                 shared_assets: Some(shared_assets),
                 custom_syntax: Some(&self.job.custom_syntax),
-                workspace_glossary: &self.job.workspace_glossary,
-                glossary_mode: self.job.glossary_mode,
             },
             self.budget,
             self.writer.as_ref().map(|writer| writer.directory),

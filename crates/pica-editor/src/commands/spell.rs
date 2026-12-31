@@ -50,8 +50,7 @@ pub fn replace_spell_range(
 }
 
 /// Like [`replace_spell_range`], but checks protected/skip ranges against
-/// caller-supplied [`SpellRangeOptions`] (such as workspace custom syntax rules
-/// and glossary terms).
+/// caller-supplied [`SpellRangeOptions`] (such as workspace custom syntax rules).
 #[must_use]
 pub fn replace_spell_range_with_options(
     session: &DocumentSession,

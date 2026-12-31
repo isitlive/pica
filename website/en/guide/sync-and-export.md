@@ -40,12 +40,11 @@ Instead of exposing a noisy Git sidebar, Pica enables the official `backup_sync`
 Share clean Markdown with collaborators or external repos without invoking any external toolchain:
 
 ```bash
-# Pandoc-free portable Markdown: downgrade custom blocks, expand glossary, copy & rewrite media
+# Pandoc-free portable Markdown: downgrade custom blocks, copy & rewrite media
 pica export note.md \
   --to markdown --portable \
   --assets-dir ./dist/assets \
-  --split-media-by-kind \
-  --glossary-mode footnotes
+  --split-media-by-kind
 
 # Concurrent workspace batch export with content-hashed shared assets & incremental skipping
 pica export --workspace --all \

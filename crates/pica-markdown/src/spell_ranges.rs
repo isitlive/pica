@@ -12,7 +12,6 @@ use std::ops::Range;
 use pica_buffer::TextSource;
 
 use crate::custom_syntax::{CompiledSyntaxRules, InlineExportStrategy};
-use crate::glossary::{GlossaryIndex, parse_glossary_line};
 use crate::red::{RedElement, RedNode};
 use crate::spell_filter::{
     is_code_like_identifier, is_ignorable_token, should_silence_non_english_prose,
@@ -27,10 +26,6 @@ pub struct SpellRangeOptions<'a> {
     /// Optional compiled user-defined custom syntax rules (`:::` blocks and
     /// inline delimiters/patterns).
     pub custom_syntax: Option<&'a CompiledSyntaxRules>,
-    /// Optional glossary index whose matched terms/aliases in prose are skipped
-    /// (explicit `[[term:...]]` CST nodes and `*[Term]:` prefixes are always
-    /// skipped regardless of whether a glossary index is supplied).
-    pub glossary: Option<&'a GlossaryIndex>,
     /// Extra caller-supplied document byte ranges to treat as skipped/protected.
     pub extra_protected: &'a [Range<usize>],
     /// Whether to skip code-like identifiers (`snake_case`, `camelCase`,
@@ -48,7 +43,6 @@ impl Default for SpellRangeOptions<'_> {
     fn default() -> Self {
         Self {
             custom_syntax: None,
-            glossary: None,
             extra_protected: &[],
             skip_code_identifiers: true,
             silence_non_english_prose: true,
@@ -61,13 +55,6 @@ impl<'a> SpellRangeOptions<'a> {
     #[must_use]
     pub const fn with_custom_syntax(mut self, rules: &'a CompiledSyntaxRules) -> Self {
         self.custom_syntax = Some(rules);
-        self
-    }
-
-    /// Attaches a document/workspace [`GlossaryIndex`].
-    #[must_use]
-    pub const fn with_glossary(mut self, glossary: &'a GlossaryIndex) -> Self {
-        self.glossary = Some(glossary);
         self
     }
 
@@ -428,13 +415,12 @@ fn process_inline_content(
         }
     }
 
-    // 3. Skip glossary definition line prefixes (`*[Term]:`) and custom block fence
-    //    delimiters (`:::type ... {attrs}` and closing `:::`) inside paragraphs/headings.
+    // 3. Skip custom block fence delimiters (`:::type ... {attrs}` and closing `:::`)
+    //    inside paragraphs/headings.
     if matches!(parent_kind, SyntaxKind::Paragraph | SyntaxKind::Heading) {
         collect_line_directive_skips(
             &raw,
             content_start,
-            parent_kind == SyntaxKind::Paragraph,
             &merged_prefixes,
             &merged_cst_skips,
             &mut inline_skips,
@@ -469,9 +455,9 @@ fn process_inline_content(
         }
     }
 
-    // 5. Compute intermediate prose slices and scan them for glossary term matches
-    //    plus technical tokens (URLs, file paths, `@handle`, Git SHAs, semver,
-    //    hex literals, technical compounds, and code-like identifiers).
+    // 5. Compute intermediate prose slices and scan them for technical tokens
+    //    (URLs, file paths, `@handle`, Git SHAs, semver, hex literals, technical
+    //    compounds, and code-like identifiers).
     let pre_token_skips = merge_byte_ranges(inline_skips);
     let mut final_skips = pre_token_skips.clone();
 
@@ -481,18 +467,6 @@ fn process_inline_content(
         let Some(slice_text) = raw.get(rel_start..rel_end) else {
             continue;
         };
-
-        if let Some(glossary) = options.glossary {
-            for hit in glossary.find_term_matches(slice_text) {
-                if hit.start < hit.end
-                    && slice_text.is_char_boundary(hit.start)
-                    && slice_text.is_char_boundary(hit.end)
-                {
-                    final_skips
-                        .push((slice_range.start + hit.start)..(slice_range.start + hit.end));
-                }
-            }
-        }
 
         scan_prose_token_skips(
             slice_text,
@@ -579,7 +553,6 @@ fn collect_inline_cst_skips(
             | SyntaxKind::InlineHtml
             | SyntaxKind::Autolink
             | SyntaxKind::FootnoteRef
-            | SyntaxKind::TermRef
             | SyntaxKind::Destination
             | SyntaxKind::RefLabel
             | SyntaxKind::Title
@@ -646,13 +619,11 @@ fn collect_inline_cst_skips(
     }
 }
 
-/// Detects glossary definition prefixes (`*[Term]:`) and custom block fence
-/// delimiters (`:::type ... {attrs}` and closing `:::`) inside an inline
-/// paragraph/heading slice without touching CST-protected regions.
+/// Detects custom block fence delimiters (`:::type ... {attrs}` and closing `:::`)
+/// inside an inline paragraph/heading slice without touching CST-protected regions.
 fn collect_line_directive_skips(
     raw: &str,
     content_start: usize,
-    allow_glossary_def: bool,
     container_prefixes: &[Range<usize>],
     cst_skips: &[Range<usize>],
     out: &mut Vec<Range<usize>>,
@@ -687,20 +658,7 @@ fn collect_line_directive_skips(
         let trimmed_start = &line_no_nl[scan_rel..];
         let trimmed = trimmed_start.trim_end();
 
-        // 1. Glossary definition line: `*[Term]: Definition` -> skip `*[Term]:`
-        if allow_glossary_def
-            && trimmed.starts_with("*[")
-            && parse_glossary_line(trimmed).is_some()
-            && let Some(close_rel) = trimmed_start.find("]:")
-        {
-            let prefix_end = scan_rel + close_rel + 2;
-            let skip_range = (line_doc_start + scan_rel)..(line_doc_start + prefix_end);
-            if skip_range.start < skip_range.end {
-                out.push(skip_range);
-            }
-        }
-
-        // 2. Custom syntax fence delimiters: closing `:::` or opening `:::type ... {attrs}`.
+        // Custom syntax fence delimiters: closing `:::` or opening `:::type ... {attrs}`.
         if let Some(after_colons) = trimmed.strip_prefix(":::") {
             let fence_doc_start = line_doc_start + scan_rel;
             let fence_doc_end = fence_doc_start + trimmed.len();

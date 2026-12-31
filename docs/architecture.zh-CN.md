@@ -22,7 +22,7 @@
         └─ DocumentSession（跨分屏、跨窗口共享唯一文档状态）
              ├─ Rope + BufferMetadata（UTF-8 / UTF-16 / 行号 / Anchor / CRLF / BOM）
              ├─ UndoHistory（O(1) CoW 快照 + saved_revision 精确脏态）
-             ├─ Incremental Green/Red CST + ReferenceIndex + GlossaryIndex
+             ├─ Incremental Green/Red CST + ReferenceIndex + FootnoteIndex
              └─ 分层诊断 + QuickFix（全部锚定 BufferOffset）
                                     │
         ┌───────────────────────────┼───────────────────────────┐
@@ -41,7 +41,7 @@ pica-ui + apps/pica-desktop（唯一 Rune GPU 桌面宿主）
 | 分层 | Crate | 职责与核心约束 |
 | --- | --- | --- |
 | **文本与语法内核** | `pica-buffer` | 不可变 CoW `Rope`（`SumTree`）、UTF-8/UTF-16/行号摘要、`Transaction`、Undo/Redo、强类型 `BufferOffset` / `Anchor` |
-| | `pica-markdown` | 唯一无损增量 Green/Red CST（CommonMark 652/652 + GFM + Pica 扩展）、`DialectFlags`、`ReferenceIndex`、`GlossaryIndex`、22 条诊断规则与 QuickFix；纯内存无 IO |
+| | `pica-markdown` | 唯一无损增量 Green/Red CST（CommonMark 652/652 + GFM + Pica 扩展）、`DialectFlags`、`ReferenceIndex`、`FootnoteIndex`、22 条诊断规则与 QuickFix；纯内存无 IO |
 | | `pica-editor` | `DocumentSession`、`PaneState`、三模态投影（`RawSource` / `LiveWysiwyg` / `Reading`）、`ViewportProjection`、编辑命令、查找替换、无损格式化（Level 1/2） |
 | **工作区与存储** | `pica-workspace` | 单实例 `DocumentRegistry`、文件监听、`.gitignore`/`.picaignore` 文件树、内存优先搜索、`.pica-assets` 统一媒体库与并行收纳、空目录清理、原子落盘 |
 | | `pica-sync` | 内容寻址去重备份与三向同步（本地目录、S3/R2/OSS/MinIO、WebDAV、可选 ChaCha20-Poly1305 加密、按需延迟加载快照与孤立块 GC） |

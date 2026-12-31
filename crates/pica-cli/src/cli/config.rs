@@ -1,10 +1,10 @@
-//! Plugins, style, AI prompts, artifacts, and glossary vault CLI grammar.
+//! Plugins, style, and artifacts CLI grammar.
 
 use std::path::PathBuf;
 
 use clap::{Args, Subcommand};
 
-use super::{ControlConnArgs, positive};
+use super::ControlConnArgs;
 
 /// Shared global settings/output/dry-run/IPC flags (`pica plugins`, `pica style`).
 #[derive(Clone, Debug, Args)]
@@ -21,17 +21,6 @@ pub struct SettingsCommandArgs {
     /// Override the Unix IPC socket directory for live desktop notification.
     #[arg(long, global = true, value_name = "DIR", hide = true)]
     pub ipc_dir: Option<PathBuf>,
-}
-
-/// Shared `--workspace` and `--json` flags for glossary subcommands.
-#[derive(Clone, Debug, Args)]
-pub struct WorkspaceJsonArgs {
-    /// Workspace directory containing `.pica-glossary/` (default: current directory).
-    #[arg(long, value_name = "DIR", default_value = ".")]
-    pub workspace: PathBuf,
-    /// Emit machine-readable JSON.
-    #[arg(long)]
-    pub json: bool,
 }
 
 /// Arguments of `pica plugins`.
@@ -186,118 +175,4 @@ pub enum ArtifactAction {
         #[arg(value_name = "ARTIFACT_ID")]
         id: String,
     },
-}
-
-/// Arguments of `pica glossary`.
-#[derive(Debug, Args)]
-pub struct GlossaryArgs {
-    /// What to do with the glossary vault.
-    #[command(subcommand)]
-    pub action: GlossaryAction,
-}
-
-/// Subcommands under `pica glossary`.
-#[derive(Debug, Subcommand)]
-pub enum GlossaryAction {
-    /// List glossary terms from `.pica-glossary/`, `.pica-glossary.md`, and optional global vault.
-    List(GlossaryListArgs),
-    /// Search glossary terms across canonical names, aliases, tags, summaries, and personal notes.
-    Search(GlossarySearchArgs),
-    /// Look up one glossary term by canonical name or alias (returns `mastered` status & full note).
-    Lookup(GlossaryLookupArgs),
-    /// Create or update a term note inside `<workspace>/.pica-glossary/<slug>.md`.
-    Add(GlossaryAddArgs),
-    /// Check all `[[term:...]]` references in a Markdown file against document & vault definitions.
-    Check(GlossaryCheckArgs),
-}
-
-/// Arguments of `pica glossary list`.
-#[derive(Debug, Args)]
-pub struct GlossaryListArgs {
-    /// Shared `--workspace` and `--json` flags.
-    #[command(flatten)]
-    pub common: WorkspaceJsonArgs,
-    /// Filter to terms carrying this tag.
-    #[arg(long, value_name = "TAG")]
-    pub tag: Option<String>,
-    /// Show only terms marked as mastered.
-    #[arg(long)]
-    pub mastered: bool,
-    /// Show only terms not yet mastered.
-    #[arg(long)]
-    pub unmastered: bool,
-    /// Sort by most recently added/updated first.
-    #[arg(long)]
-    pub recent: bool,
-    /// Maximum number of entries to return.
-    #[arg(long, value_name = "N", value_parser = positive)]
-    pub limit: Option<usize>,
-}
-
-/// Arguments of `pica glossary search`.
-#[derive(Debug, Args)]
-pub struct GlossarySearchArgs {
-    /// Search keyword (matches canonical term, aliases, tags, summary, and notes).
-    #[arg(value_name = "QUERY")]
-    pub query: String,
-    /// Shared `--workspace` and `--json` flags.
-    #[command(flatten)]
-    pub common: WorkspaceJsonArgs,
-    /// Maximum number of results to return.
-    #[arg(long, value_name = "N", value_parser = positive)]
-    pub limit: Option<usize>,
-}
-
-/// Arguments of `pica glossary lookup`.
-#[derive(Debug, Args)]
-pub struct GlossaryLookupArgs {
-    /// Canonical term name or alias to look up.
-    #[arg(value_name = "TERM")]
-    pub term: String,
-    /// Shared `--workspace` and `--json` flags.
-    #[command(flatten)]
-    pub common: WorkspaceJsonArgs,
-}
-
-/// Arguments of `pica glossary add`.
-#[derive(Debug, Args)]
-pub struct GlossaryAddArgs {
-    /// Canonical term name.
-    #[arg(long, value_name = "TERM")]
-    pub term: String,
-    /// Concise one-sentence definition.
-    #[arg(long, value_name = "SUMMARY")]
-    pub summary: String,
-    /// Shared `--workspace` and `--json` flags.
-    #[command(flatten)]
-    pub common: WorkspaceJsonArgs,
-    /// Comma-separated (or repeatable) aliases/abbreviations (e.g. `--aliases "KV Cache,键值缓存"`).
-    #[arg(long, value_name = "A,B")]
-    pub aliases: Vec<String>,
-    /// Comma-separated (or repeatable) category tags (e.g. `--tags "llm,inference"`).
-    #[arg(long, value_name = "T1,T2")]
-    pub tags: Vec<String>,
-    /// Workspace-relative source note path(s) where this term appeared (repeatable).
-    #[arg(long, value_name = "PATH")]
-    pub source: Vec<String>,
-    /// Detailed Markdown study notes / examples for the file body.
-    #[arg(long, value_name = "TEXT")]
-    pub body: Option<String>,
-    /// Mark this term as already mastered.
-    #[arg(long)]
-    pub mastered: bool,
-    /// Preview the generated Markdown file and target path without writing to disk.
-    #[arg(long)]
-    pub dry_run: bool,
-}
-
-/// Arguments of `pica glossary check`.
-#[derive(Debug, Args)]
-pub struct GlossaryCheckArgs {
-    /// Markdown file to validate.
-    #[arg(value_name = "FILE")]
-    pub file: PathBuf,
-    /// Shared `--workspace` and `--json` flags.
-    #[command(flatten)]
-    pub common: WorkspaceJsonArgs,
 }

@@ -34,9 +34,9 @@ pub(crate) enum TableApplyError {
 pub(crate) struct CellRunSpan {
     /// UTF-8 byte range inside the cell's projected text.
     pub range: Range<usize>,
-    /// Exact source buffer range for glossary term lookup and partial selection mapping.
+    /// Exact source buffer range for partial selection mapping.
     pub buf_range: Range<BufferOffset>,
-    /// Inline Markdown presentation style (`STRONG`, `EMPHASIS`, `CODE`, `LINK`, `STRIKETHROUGH`, `SUPERSCRIPT`, `SUBSCRIPT`, `TERM_REF`, etc.).
+    /// Inline Markdown presentation style (`STRONG`, `EMPHASIS`, `CODE`, `LINK`, `STRIKETHROUGH`, `SUPERSCRIPT`, `SUBSCRIPT`, etc.).
     pub style: RunStyle,
     /// Optional resolved Markdown link destination (`[text](url)` / reference link).
     pub link: Option<String>,
@@ -442,8 +442,7 @@ pub(super) fn projected_cell_rich(
                                 | RunStyle::HIGHLIGHT
                                 | RunStyle::FOOTNOTE_REF
                                 | RunStyle::SUPERSCRIPT
-                                | RunStyle::SUBSCRIPT
-                                | RunStyle::TERM_REF,
+                                | RunStyle::SUBSCRIPT,
                         ))
                 {
                     spans.push(CellRunSpan {

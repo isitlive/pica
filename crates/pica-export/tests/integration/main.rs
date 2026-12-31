@@ -17,7 +17,6 @@ mod custom_syntax_export;
 mod decoys;
 mod differential;
 mod environment_job;
-mod glossary_export;
 mod media_embeds;
 mod portable;
 mod real_pandoc;

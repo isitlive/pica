@@ -73,10 +73,7 @@ pub(crate) fn view<S: 'static>(
                 .count()
                 .saturating_sub(item.name.chars().count());
             let recent = tr("quick_open.recent");
-            let glossary_badge = tr("dialog.glossary_badge");
-            let badge = if item.matched_glossary.is_some() {
-                glossary_badge.as_str()
-            } else if item.is_starred {
+            let badge = if item.is_starred {
                 "★"
             } else if item.is_pdf {
                 "PDF"
@@ -333,9 +330,7 @@ pub(crate) fn view<S: 'static>(
                     }
                     if primary || event.mods.alt {
                         let panel = key_lens(state);
-                        if let Some(row) = panel.visible_rows().get(panel.selected)
-                            && row.matched_glossary.is_none()
-                        {
+                        if let Some(row) = panel.visible_rows().get(panel.selected) {
                             let path = row.path.clone();
                             key_action(state, QuickOpenAction::OpenSplit(path), tx);
                             return true;

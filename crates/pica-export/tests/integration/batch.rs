@@ -1,6 +1,6 @@
 //! Comprehensive integration tests for `pica_export::batch`:
 //! discovery, filtering, layouts, collisions, portable shared/per-note media
-//! deduplication, custom syntax + glossary composition, cross-note link
+//! deduplication, custom syntax composition, cross-note link
 //! policies, output directory safety, incremental skip, concurrency,
 //! cancellation, continue-on-error vs fail-fast, fake Pandoc/Typst runtime,
 //! and UTF-8 / CJK / emoji / CRLF edge cases.
@@ -16,13 +16,12 @@ use pica_export::{
     BATCH_MANIFEST_FILE, BatchExportProgress, BatchExportRequest, BatchItemStatus,
     BatchMediaLayout, BatchOutputLayout, BatchStage, BatchTargetFormat, BatchVisibilityFilter,
     BundledEnvironment, CancelToken, ExportEnvironment, ExportError, ExportRequest, FailurePolicy,
-    FlatCollisionPolicy, GlossaryExportMode, LinkPolicy, ReadyRuntime, RuntimeStatus,
-    SinglePlanRequest, load_workspace_custom_syntax, plan_batch_export, plan_single_export,
-    run_batch_export,
+    FlatCollisionPolicy, LinkPolicy, ReadyRuntime, RuntimeStatus, SinglePlanRequest,
+    load_workspace_custom_syntax, plan_batch_export, plan_single_export, run_batch_export,
 };
 use pica_markdown::{
-    CustomBlockRule, CustomInlineRule, CustomSyntaxRuleSet, GlossaryEntry, GlossarySource,
-    InlineExportStrategy, WORKSPACE_SYNTAX_FILE,
+    CustomBlockRule, CustomInlineRule, CustomSyntaxRuleSet, InlineExportStrategy,
+    WORKSPACE_SYNTAX_FILE,
 };
 use pica_workspace::{
     AssetImportMeta, AssetLedger, AssetOrigin, MANAGED_MEDIA_DIR, WorkspaceConfig, WorkspaceSession,
@@ -149,8 +148,7 @@ impl ExportEnvironment for MockEnv {
 }
 
 #[test]
-fn portable_markdown_shared_assets_deduplicates_across_nested_depths_and_composes_syntax_glossary()
-{
+fn portable_markdown_shared_assets_deduplicates_across_nested_depths_and_composes_syntax() {
     let tmp = tempfile::tempdir().unwrap();
     let ws = tmp.path().join("workspace");
     let out = tmp.path().join("exported");
@@ -183,7 +181,7 @@ fn portable_markdown_shared_assets_deduplicates_across_nested_depths_and_compose
     write_file(
         &ws,
         "index.md",
-        b"# Home\n\nSee [Guide](docs/guide.md#intro) and ![Hero](img/shared.png).\n\nUses [[term:KV Cache|\xe9\x94\xae\xe5\x80\xbc\xe7\xbc\x93\xe5\xad\x98]].\n",
+        b"# Home\n\nSee [Guide](docs/guide.md#intro) and ![Hero](img/shared.png).\n",
     );
     write_file(
         &ws,
@@ -203,13 +201,6 @@ fn portable_markdown_shared_assets_deduplicates_across_nested_depths_and_compose
     req.media_layout = BatchMediaLayout::SharedAssetsDir {
         dir: "media".to_owned(),
     };
-    req.glossary_mode = Some(GlossaryExportMode::Footnotes);
-    req.workspace_glossary = vec![GlossaryEntry::simple(
-        "KV Cache",
-        "Caches historical attention key/value tensors.",
-        GlossarySource::Workspace,
-        None,
-    )];
     req.custom_syntax = merged_syntax;
 
     let env = MockEnv::missing(); // Pure Rust: must NOT require Pandoc!
@@ -249,14 +240,6 @@ fn portable_markdown_shared_assets_deduplicates_across_nested_depths_and_compose
     assert!(
         root_md.contains("[Guide](docs/guide.md#intro)"),
         "{root_md}"
-    );
-    assert!(
-        root_md.contains("[^g1]: **KV Cache**"),
-        "glossary footnotes composed: {root_md}"
-    );
-    assert!(
-        !root_md.contains("[[term:"),
-        "no raw glossary syntax: {root_md}"
     );
 
     assert!(guide_md.contains("![Copy](../media/pica-"), "{guide_md}");
@@ -736,8 +719,6 @@ fn single_plan_dry_run_checks_runtime_and_missing_media_without_writing() {
             assets_dir: "assets",
             media_base_url: None,
             custom_syntax: &CustomSyntaxRuleSet::default(),
-            workspace_glossary: &[],
-            glossary_mode: None,
             strict: false,
         },
         &env,

@@ -15,7 +15,6 @@ use super::{QuickOpenRow, ROW_LIMIT, make_row};
 
 const CACHE_BUDGET: usize = 8 * 1024 * 1024;
 const HEADING_LIMIT: usize = 12;
-const GLOSSARY_HIT_LIMIT: usize = 8;
 
 #[derive(Default)]
 struct Entries {
@@ -116,7 +115,6 @@ pub(super) struct Query<'a> {
     pub files: &'a [WorkspacePath],
     pub starred: &'a [String],
     pub recents: &'a [String],
-    pub glossary_terms: &'a [(String, String, String)],
     pub index: Option<&'a NoteIndex>,
     pub query: &'a str,
     pub cancel: &'a ScanCancel,
@@ -184,40 +182,7 @@ impl Query<'_> {
                 headings.remove(idx);
             }
         }
-        let mut matches = self.render(&groups, &paths, &headings);
-        if !self.cancel.is_cancelled() && !self.glossary_terms.is_empty() {
-            let mut added = 0usize;
-            for (term, summary, path) in self.glossary_terms {
-                if added >= GLOSSARY_HIT_LIMIT || matches.rows.len() >= ROW_LIMIT {
-                    break;
-                }
-                if term.to_lowercase().contains(&needle) || summary.to_lowercase().contains(&needle)
-                {
-                    let (directory, name) = match path.rsplit_once('/') {
-                        Some((dir, file)) => (dir.to_owned(), file.to_owned()),
-                        None => (String::new(), path.clone()),
-                    };
-                    matches.rows.push(QuickOpenRow {
-                        path: path.clone(),
-                        name: term.clone(),
-                        directory: if directory.is_empty() {
-                            name
-                        } else {
-                            format!("{name} · {directory}")
-                        },
-                        title: Some(summary.clone()),
-                        matched_heading: None,
-                        matched_glossary: Some(term.clone()),
-                        positions: Vec::new(),
-                        is_pdf: false,
-                        is_starred: false,
-                        is_recent: false,
-                    });
-                    added += 1;
-                }
-            }
-        }
-        matches
+        self.render(&groups, &paths, &headings)
     }
 
     fn header_hits(&self, index: &NoteIndex, needle: &str) -> Vec<HeaderHits> {

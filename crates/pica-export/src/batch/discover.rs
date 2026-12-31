@@ -6,17 +6,13 @@ use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
 use pica_buffer::Rope;
-use pica_markdown::{
-    CustomSyntaxRuleSet, DialectFlags, ExportDegradeTarget, GlossaryEntry, SyntaxTree,
-};
+use pica_markdown::{CustomSyntaxRuleSet, ExportDegradeTarget, SyntaxTree};
 use pica_workspace::link_scan::split_local_destination;
 use pica_workspace::{FolderViewRules, WorkspacePath, WorkspaceSession};
 use sha2::{Digest, Sha256};
 
 use crate::assets::{degrade_if_enabled, degrade_target_for_format};
-use crate::ast::GlossaryExportMode;
 use crate::error::ExportError;
-use crate::glossary::export_markdown_with_glossary;
 
 use super::links::{
     ResolvedLocal, collect_cst_references, is_markdown_path, lookup_batch_target,
@@ -233,27 +229,15 @@ pub(super) fn prepare_for_scan(
     rope: &Rope,
     custom_syntax: &CustomSyntaxRuleSet,
     format: BatchTargetFormat,
-    workspace_glossary: &[GlossaryEntry],
-    glossary_mode: Option<GlossaryExportMode>,
 ) -> (SyntaxTree, Rope) {
     let target = match format.as_export_format() {
         Some(fmt) => degrade_target_for_format(fmt),
         None => ExportDegradeTarget::Markdown,
     };
-    let (mut active_tree, mut active_rope) =
-        match degrade_if_enabled(tree, rope, Some(custom_syntax), target) {
-            Some((r, t)) => (t, r),
-            None => (tree.clone(), rope.clone()),
-        };
-    if format == BatchTargetFormat::Markdown
-        && let Some(mode) = glossary_mode
-    {
-        let rendered =
-            export_markdown_with_glossary(&active_tree, &active_rope, workspace_glossary, mode);
-        active_rope = Rope::from(rendered.as_str());
-        active_tree = SyntaxTree::parse(&active_rope, DialectFlags::pica());
+    match degrade_if_enabled(tree, rope, Some(custom_syntax), target) {
+        Some((r, t)) => (t, r),
+        None => (tree.clone(), rope.clone()),
     }
-    (active_tree, active_rope)
 }
 
 pub(super) fn analyze_note_references(
@@ -263,14 +247,8 @@ pub(super) fn analyze_note_references(
     folded_map: &HashMap<String, Vec<String>>,
     req: &BatchExportRequest,
 ) -> NoteAnalysis {
-    let (active_tree, active_rope) = prepare_for_scan(
-        &cand.tree,
-        &cand.rope,
-        &req.custom_syntax,
-        req.format,
-        &req.workspace_glossary,
-        req.glossary_mode,
-    );
+    let (active_tree, active_rope) =
+        prepare_for_scan(&cand.tree, &cand.rope, &req.custom_syntax, req.format);
     let source_text = active_rope.to_string();
     let refs = collect_cst_references(&active_tree, &active_rope, &source_text);
 
@@ -387,7 +365,7 @@ pub(super) fn compute_options_digest(
         } => "flat:suffix",
     };
     let line = format!(
-        "fmt={};portable={};media={media_desc};split={};base={:?};profile={:?};standalone={};theme={:?};remote={};glossary={:?};syntax={:016x};link={:?};layout={layout_desc}",
+        "fmt={};portable={};media={media_desc};split={};base={:?};profile={:?};standalone={};theme={:?};remote={};syntax={:016x};link={:?};layout={layout_desc}",
         req.format.name(),
         req.portable,
         req.split_media_by_kind,
@@ -396,17 +374,10 @@ pub(super) fn compute_options_digest(
         req.standalone,
         req.theme,
         req.allow_remote_images,
-        req.glossary_mode,
         req.custom_syntax.signature(),
         req.link_policy,
     );
     hasher.update(line.as_bytes());
-    for entry in &req.workspace_glossary {
-        hasher.update(b"\ng:");
-        hasher.update(entry.term.as_bytes());
-        hasher.update(b"=");
-        hasher.update(entry.definition.as_bytes());
-    }
     for (src, dst) in target_map {
         hasher.update(b"\nm:");
         hasher.update(src.as_bytes());

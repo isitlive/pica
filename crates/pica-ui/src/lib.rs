@@ -35,7 +35,6 @@ mod folders;
 #[cfg(test)]
 mod full_parity_tests;
 mod github_panel;
-mod glossary_panel;
 mod hash;
 mod i18n;
 mod image_popover;

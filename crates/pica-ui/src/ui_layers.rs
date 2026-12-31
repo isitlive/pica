@@ -27,7 +27,6 @@ pub(crate) enum ActiveModalLayer {
     SiteVisibility,
     MoveToWorkspace,
     LocalHistory,
-    GlossaryBrowser,
     PublishWizard,
     PublishRemoveConfirm,
     PublishCenter,
@@ -142,9 +141,6 @@ impl WindowState {
         }
         if keep != Some(ActiveModalLayer::ExportDrawer) {
             self.sub.export_panel.close();
-        }
-        if keep != Some(ActiveModalLayer::GlossaryBrowser) {
-            self.sub.glossary_browser.close();
         }
         if keep != Some(ActiveModalLayer::LocalHistory) {
             self.sub.history_ui.dismiss();

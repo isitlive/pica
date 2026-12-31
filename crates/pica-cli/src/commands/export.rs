@@ -13,16 +13,13 @@ use pica_export::{
     BundledEnvironment, CancelToken, ExportEnvironment, ExportFormat, ExportJob, ExportRequest,
     ExportTheme, FailurePolicy, FlatCollisionPolicy, ImagePolicy, LinkPolicy,
     MarkdownBundleRequest, OutputLayout, PandocDocument, PrepareOptions, SinglePlanRequest,
-    default_batch_jobs, export_markdown_bundle, export_markdown_with_glossary,
-    load_workspace_custom_syntax, plan_batch_export, plan_single_export,
-    prepare_export_with_options, require_ready, run_batch_export, supports_portable_directory,
-    to_pandoc_with_glossary,
+    default_batch_jobs, export_markdown_bundle, load_workspace_custom_syntax, plan_batch_export,
+    plan_single_export, prepare_export_with_options, require_ready, run_batch_export,
+    supports_portable_directory, to_pandoc,
 };
 use pica_markdown::{
-    CustomSyntaxRuleSet, DialectFlags, ExportDegradeTarget, GlossaryEntry, SyntaxTree,
-    degrade_markdown_for_export,
+    CustomSyntaxRuleSet, DialectFlags, ExportDegradeTarget, SyntaxTree, degrade_markdown_for_export,
 };
-use pica_workspace::GlossaryVault;
 
 use super::{Outcome, open_user_settings_if_allowed};
 use crate::cli::{ExportArgs, LinkPolicyArg, SiteTheme, TargetFormat};
@@ -102,7 +99,6 @@ pub fn run(args: &ExportArgs, out: &mut dyn Write) -> Result<Outcome, CliError> 
 
 struct LoadedExportContext {
     custom_syntax: CustomSyntaxRuleSet,
-    glossary: Vec<GlossaryEntry>,
 }
 
 fn load_export_context(
@@ -111,22 +107,9 @@ fn load_export_context(
 ) -> Result<LoadedExportContext, CliError> {
     let store = open_user_settings_if_allowed();
     let settings = store.settings();
-    let global_glossary_dir = settings.glossary.global_dir_path();
     let root = workspace.unwrap_or(fallback_root);
     let custom_syntax = load_workspace_custom_syntax(root, &settings.custom_syntax)?;
-    let glossary = if workspace.is_some()
-        || root.join(pica_workspace::GLOSSARY_VAULT_DIR).is_dir()
-        || root.join(pica_workspace::LEGACY_GLOSSARY_FILE).is_file()
-        || global_glossary_dir.as_deref().is_some_and(Path::is_dir)
-    {
-        GlossaryVault::load(root, global_glossary_dir.as_deref()).to_entries()
-    } else {
-        Vec::new()
-    };
-    Ok(LoadedExportContext {
-        custom_syntax,
-        glossary,
-    })
+    Ok(LoadedExportContext { custom_syntax })
 }
 
 fn run_single(args: &ExportArgs, out: &mut dyn Write) -> Result<Outcome, CliError> {
@@ -172,8 +155,6 @@ fn run_single(args: &ExportArgs, out: &mut dyn Write) -> Result<Outcome, CliErro
                 assets_dir: &args.assets_dir,
                 media_base_url: args.media_base_url.as_deref(),
                 custom_syntax: &ctx.custom_syntax,
-                workspace_glossary: &ctx.glossary,
-                glossary_mode: args.glossary_mode.map(Into::into),
                 strict,
             },
             &environment,
@@ -199,10 +180,9 @@ fn run_single(args: &ExportArgs, out: &mut dyn Write) -> Result<Outcome, CliErro
             } else {
                 ImagePolicy::LocalOnly
             },
-            glossary_mode: args.glossary_mode.map(Into::into).unwrap_or_default(),
             ..AstOptions::default()
         };
-        let document = to_pandoc_with_glossary(&active_tree, &active_rope, &options, &ctx.glossary);
+        let document = to_pandoc(&active_tree, &active_rope, &options);
         let bytes = write_json_ast(&document, args.output.as_deref(), out)?;
         if args.out.json
             && let Some(output) = args.output.as_deref()
@@ -273,8 +253,6 @@ fn run_single(args: &ExportArgs, out: &mut dyn Write) -> Result<Outcome, CliErro
             },
             timeout: Duration::from_secs(args.timeout),
             custom_syntax: ctx.custom_syntax,
-            workspace_glossary: ctx.glossary,
-            glossary_mode: args.glossary_mode.map(Into::into).unwrap_or_default(),
         };
         let report = job.run(&environment, runtime, &CancelToken::new(), &mut |_| {})?;
         if args.out.json {
@@ -301,8 +279,6 @@ fn run_single(args: &ExportArgs, out: &mut dyn Write) -> Result<Outcome, CliErro
         theme,
         &PrepareOptions {
             custom_syntax: Some(&ctx.custom_syntax),
-            workspace_glossary: &ctx.glossary,
-            glossary_mode: args.glossary_mode.map(Into::into).unwrap_or_default(),
             resource_root: args.workspace.as_deref(),
             link_only_html: format == ExportFormat::Html && !embed_html,
         },
@@ -356,18 +332,12 @@ fn run_single_markdown(
     started: Instant,
     out: &mut dyn Write,
 ) -> Result<Outcome, CliError> {
-    let (mut active_tree, mut active_rope) = degrade_for_target(
+    let (active_tree, active_rope) = degrade_for_target(
         tree,
         rope,
         &ctx.custom_syntax,
         ExportDegradeTarget::Markdown,
     );
-    if let Some(mode) = args.glossary_mode.map(Into::into) {
-        let rendered =
-            export_markdown_with_glossary(&active_tree, &active_rope, &ctx.glossary, mode);
-        active_rope = Rope::from(rendered.as_str());
-        active_tree = SyntaxTree::parse(&active_rope, DialectFlags::pica());
-    }
     if args.portable {
         let resource_root = args.workspace.as_deref().unwrap_or(document_dir);
         let file_name = input
@@ -475,8 +445,6 @@ fn run_batch(args: &ExportArgs, out: &mut dyn Write) -> Result<Outcome, CliError
     req.standalone = args.standalone;
     req.theme = export_theme(args.theme);
     req.allow_remote_images = args.allow_remote_images;
-    req.glossary_mode = args.glossary_mode.map(Into::into);
-    req.workspace_glossary = ctx.glossary;
     req.custom_syntax = ctx.custom_syntax;
     req.link_policy = args
         .link_policy

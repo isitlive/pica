@@ -1,5 +1,5 @@
 //! `pica export`: single-file & batch export, `--dry-run` / `--json`,
-//! portable shared media, custom syntax + glossary composition, filters,
+//! portable shared media, custom syntax composition, filters,
 //! strict link checks, output safety, incremental skips, and fake runtime runs.
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)] // Tests fail loudly.
@@ -125,7 +125,7 @@ fn single_dry_run_json_reports_runtime_missing_media_and_writes_nothing() {
 }
 
 #[test]
-fn single_portable_markdown_composes_custom_syntax_and_glossary_with_json_report() {
+fn single_portable_markdown_composes_custom_syntax_with_json_report() {
     let png = tiny_png();
     let syntax_toml = r#"
 [[block]]
@@ -140,7 +140,7 @@ export = "titled_section"
         ("img/hero.png", &png),
         (
             "article.md",
-            b"# Article\n\n*[KV Cache]: Caches attention keys and values.\n\n:::card Summary\nExplains [[term:KV Cache]] with ![Hero](img/hero.png).\n:::\n",
+            b"# Article\n\n:::card Summary\nExplains KV Cache with ![Hero](img/hero.png).\n:::\n",
         ),
     ]);
     let out_tmp = tempfile::tempdir().unwrap();
@@ -154,8 +154,6 @@ export = "titled_section"
         "--to",
         "markdown",
         "--portable",
-        "--glossary-mode",
-        "footnotes",
         "-o",
         s(&bundle_dir),
         "--json",
@@ -173,10 +171,6 @@ export = "titled_section"
         "custom syntax degraded: {exported}"
     );
     assert!(!exported.contains(":::card"), "{exported}");
-    assert!(
-        exported.contains("[^g1]: **KV Cache**"),
-        "glossary footnotes composed: {exported}"
-    );
     assert!(
         exported.contains("![Hero](assets/pica-"),
         "media rewritten: {exported}"

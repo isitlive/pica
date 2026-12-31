@@ -20,7 +20,6 @@ mod file_link;
 mod files;
 mod folder_view_rules;
 mod fuzzy;
-mod glossary;
 mod import;
 mod inbox;
 mod index;
@@ -86,11 +85,6 @@ pub use embedded::analyse_embedded;
 pub use error::WorkspaceError;
 pub use folder_view_rules::FolderViewRules;
 pub use fuzzy::{FuzzyMatch, RankedPath, fuzzy_match, rank_paths_cancellable};
-pub use glossary::{
-    GLOSSARY_VAULT_DIR, GlossaryFilter, GlossaryRecord, GlossaryScope, GlossarySort,
-    GlossaryUpsert, GlossaryVault, GlossaryWriteResult, LEGACY_GLOSSARY_FILE,
-    is_glossary_vault_rel, render_term_markdown, term_slug,
-};
 pub use import::{ImportOutcome, ImportPlan, ImportRequest, MAX_IMPORT_BYTES, MAX_IMPORT_ENTRIES};
 pub use inbox::{
     CreatedInboxNote, DEFAULT_MAX_NAME_ATTEMPTS, HandoffBlockingIssue, HandoffBlockingIssueKind,

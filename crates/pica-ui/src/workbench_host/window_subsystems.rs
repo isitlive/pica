@@ -16,7 +16,6 @@ use crate::export_panel::ExportPanel;
 use crate::feishu_panel::FeishuHostState;
 use crate::files_panel::FilesPanel;
 use crate::folders::FolderBrowserState;
-use crate::glossary_panel::GlossaryBrowserState;
 use crate::inbox_panel::{INBOX_SIDEBAR_DEFAULT_W, InboxPanel};
 use crate::ipc_mcp_host::LiveWorkspace;
 use crate::local_history::{ArtifactHistoryHost, LocalHistoryStore, LocalHistoryUiState};
@@ -49,24 +48,16 @@ use crate::workbench_host::{
     scan_workspace_recent_markdown_notes,
 };
 use pica_editor::PaneId;
-use pica_markdown::{CustomSyntaxRuleSet, GlossaryEntry};
+use pica_markdown::CustomSyntaxRuleSet;
 use pica_publish::Registry as PublishRegistry;
 use pica_settings::{SessionState, Settings, WindowFrame, user_data_dir};
 use pica_workbench::plugins::ids as plugin_ids;
-use pica_workspace::{
-    BookmarkRecord, DocumentId, GlossaryRecord, RecoveryEntry, WorkspacePath, WorkspaceSession,
-};
+use pica_workspace::{BookmarkRecord, DocumentId, RecoveryEntry, WorkspacePath, WorkspaceSession};
 use rune::Waker;
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Instant;
-
-/// Off-thread workspace glossary and custom syntax reload payload.
-pub(crate) type GlossaryLoadOutcome = (
-    (Vec<GlossaryEntry>, Vec<GlossaryRecord>),
-    CustomSyntaxRuleSet,
-);
 
 /// Active tab inside the unified resizable bottom workbench dock (`Problems | Agent Review`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -161,18 +152,10 @@ pub(crate) struct WindowSubsystems {
     pub(crate) last_media_sync_at: Option<f64>,
     /// Non-blocking background workspace corpus, media, and disk-size scanner.
     pub(crate) workspace_stats: WorkspaceStatsHost,
-    /// Cached workspace + global glossary entries loaded from `.pica-glossary/` & `.pica-glossary.md`.
-    pub(crate) workspace_glossary: Vec<GlossaryEntry>,
     /// Cached workspace-local custom syntax rules parsed from `.pica-syntax.toml`.
     pub(crate) workspace_custom_syntax: CustomSyntaxRuleSet,
     /// Inline `/` slash block-insert command palette (IME-safe, caret-anchored).
     pub(crate) slash_menu: crate::slash_menu::SlashMenuState,
-    /// Full vault records powering the Glossary Vault browser & quick actions.
-    pub(crate) workspace_glossary_records: Vec<GlossaryRecord>,
-    /// Monotonic epoch bumped whenever `workspace_glossary` reloads or mutates.
-    pub(crate) glossary_epoch: u64,
-    /// Interactive Glossary Vault browser modal state.
-    pub(crate) glossary_browser: GlossaryBrowserState,
     /// Floating interactive 2D table menu state.
     pub(crate) table_menu: TableMenuState,
     /// Per-diagram Mermaid zoom/pan state map.
@@ -271,12 +254,10 @@ pub(crate) struct WindowSubsystems {
     pub(crate) last_path_probe_sig: u64,
     /// Last hashed signature passed to `TrayHost::sync` (zero every-frame tray syncs).
     pub(crate) last_tray_sig: u64,
-    /// Workspace root remembered for off-thread `.pica-glossary/` reloads.
-    pub(crate) glossary_root: PathBuf,
-    /// Optional global glossary vault directory from settings.
-    pub(crate) glossary_global_dir: Option<PathBuf>,
-    /// Generation-fenced background loader for workspace glossary + `.pica-syntax.toml` rules.
-    pub(crate) glossary_slot: TaskSlot<GlossaryLoadOutcome>,
+    /// Workspace root remembered for off-thread `.pica-syntax.toml` and Inbox reloads.
+    pub(crate) workspace_root: PathBuf,
+    /// Generation-fenced background loader for workspace `.pica-syntax.toml` rules.
+    pub(crate) custom_syntax_slot: TaskSlot<CustomSyntaxRuleSet>,
     /// Per-window workspace sidecar coordinator (disabled outside `Workspace` mode).
     pub(crate) sidecar: SidecarHost,
     /// Dormant-first external `rune-psychoscript` plugin runtime (`0` VMs at startup).
@@ -356,15 +337,6 @@ impl WindowSubsystems {
             FeishuHostState::with_store_root(user_data_dir().join("feishu-standalone"))
         } else {
             FeishuHostState::new()
-        };
-
-        let initial_glossary_global = settings.glossary.global_dir_path();
-        let (initial_glossary_entries, initial_glossary_records) = if is_workspace
-            && (isolated || cfg!(test) || rune::is_headless())
-        {
-            crate::definitions::load_workspace_glossary(&root, initial_glossary_global.as_deref())
-        } else {
-            (Vec::new(), Vec::new())
         };
 
         let mut inbox_panel = InboxPanel::new();
@@ -447,10 +419,6 @@ impl WindowSubsystems {
             doc_word_stats: DocWordStatsCache::default(),
             last_media_sync_at: None,
             workspace_stats: WorkspaceStatsHost::new(root.clone()),
-            workspace_glossary: initial_glossary_entries,
-            workspace_glossary_records: initial_glossary_records,
-            glossary_epoch: 1,
-            glossary_browser: GlossaryBrowserState::default(),
             workspace_custom_syntax: if is_workspace
                 && (isolated || cfg!(test) || rune::is_headless())
             {
@@ -513,9 +481,8 @@ impl WindowSubsystems {
             path_probe_slot: TaskSlot::with_waker(waker_slot.clone()),
             last_path_probe_sig: 0,
             last_tray_sig: 0,
-            glossary_root: root,
-            glossary_global_dir: initial_glossary_global,
-            glossary_slot: TaskSlot::with_waker(waker_slot.clone()),
+            workspace_root: root,
+            custom_syntax_slot: TaskSlot::with_waker(waker_slot.clone()),
             permissions: crate::permissions::PermissionsHost::new(waker_slot.clone()),
             waker_slot,
             sidecar,
@@ -544,32 +511,15 @@ impl WindowSubsystems {
             })
     }
 
-    pub(crate) fn reload_glossary_now(&mut self, root: &Path, global_dir: Option<&Path>) {
-        self.glossary_root = root.to_path_buf();
-        self.glossary_global_dir = global_dir.map(Path::to_path_buf);
-        let (entries, records) = crate::definitions::load_workspace_glossary(root, global_dir);
-        self.workspace_glossary = entries;
-        self.workspace_glossary_records = records;
-        self.glossary_epoch = self.glossary_epoch.wrapping_add(1);
-    }
-
-    pub(crate) fn schedule_glossary_reload(&mut self, root: PathBuf, global_dir: Option<PathBuf>) {
-        self.glossary_root = root.clone();
-        self.glossary_global_dir = global_dir.clone();
+    pub(crate) fn schedule_custom_syntax_reload(&mut self, root: PathBuf) {
+        self.workspace_root = root.clone();
         if cfg!(test) || rune::is_headless() || self.waker.is_none() {
-            let (entries, records) =
-                crate::definitions::load_workspace_glossary(&root, global_dir.as_deref());
-            self.workspace_glossary = entries;
-            self.workspace_glossary_records = records;
-            self.glossary_epoch = self.glossary_epoch.wrapping_add(1);
             self.workspace_custom_syntax =
                 crate::custom_syntax::load_workspace_custom_syntax(&root);
             return;
         }
-        let _ = self.glossary_slot.spawn("pica-glossary-load", move || {
-            let loaded = crate::definitions::load_workspace_glossary(&root, global_dir.as_deref());
-            let syntax = crate::custom_syntax::load_workspace_custom_syntax(&root);
-            (loaded, syntax)
+        let _ = self.custom_syntax_slot.spawn("pica-syntax-load", move || {
+            crate::custom_syntax::load_workspace_custom_syntax(&root)
         });
     }
 
@@ -585,13 +535,10 @@ impl WindowSubsystems {
         self.files_panel.install_waker(waker.clone());
         self.inbox_panel.install_waker(waker.clone());
         if self.session_mode.is_quick_note() && !(cfg!(test) || rune::is_headless()) {
-            self.inbox_panel.refresh_async(self.glossary_root.clone());
+            self.inbox_panel.refresh_async(self.workspace_root.clone());
         }
         if self.session_mode.is_workspace() && !(cfg!(test) || rune::is_headless()) {
-            self.schedule_glossary_reload(
-                self.glossary_root.clone(),
-                self.glossary_global_dir.clone(),
-            );
+            self.schedule_custom_syntax_reload(self.workspace_root.clone());
         }
         fan_out_waker!(waker;
             self.session_persistence => install_waker,
@@ -728,8 +675,6 @@ pub(crate) enum ActivePopover {
 pub(crate) struct DocEphemeralState {
     /// Only explicit metadata disclosures expand, independently in split panes.
     pub(crate) expanded_frontmatter: std::collections::BTreeSet<PaneId>,
-    /// Document glossary block indices currently expanded in Live/Reading view.
-    pub(crate) expanded_glossary_blocks: std::collections::BTreeSet<usize>,
     /// Custom collapsible block start indices toggled by the user.
     pub(crate) toggled_custom_blocks: std::collections::BTreeSet<usize>,
     /// Collapsible callout block indices toggled by the user.
@@ -849,13 +794,6 @@ impl WindowSubsystems {
 
     pub(crate) fn definition_popover(&self) -> Option<&DefinitionPopover> {
         match &self.active_popover {
-            Some(ActivePopover::Definition(pop)) => Some(pop),
-            _ => None,
-        }
-    }
-
-    pub(crate) fn definition_popover_mut(&mut self) -> Option<&mut DefinitionPopover> {
-        match &mut self.active_popover {
             Some(ActivePopover::Definition(pop)) => Some(pop),
             _ => None,
         }

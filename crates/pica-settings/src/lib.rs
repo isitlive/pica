@@ -9,7 +9,6 @@ pub mod external_plugins;
 mod files;
 mod frame;
 mod geometry;
-mod glossary;
 mod guard;
 mod keybindings;
 mod model;
@@ -46,7 +45,6 @@ pub use external_plugins::{
 };
 pub use frame::{Rect, WindowFrame, WindowMode};
 pub use geometry::GeometryUpdate;
-pub use glossary::{GLOSSARY_GLOBAL_DIR_MAX_BYTES, GlossarySettings};
 pub use guard::{
     ENV_ALLOW_USER_DATA, ENV_CONFIG_DIR, ENV_DATA_DIR, GuardTrigger, ProfileGuardConfig,
     ProfileGuardError, check_profile_guard,

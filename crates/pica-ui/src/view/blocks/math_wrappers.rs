@@ -392,7 +392,7 @@ pub(in crate::view) fn wrap_containers(
     inner: El,
     theme: WorkbenchTheme,
     sheet: &DocumentStyleSheet,
-    glossary: &pica_markdown::GlossaryIndex,
+    footnotes: &pica_markdown::FootnoteIndex,
     is_live: bool,
     skip_outermost_container: bool,
 ) -> El {
@@ -535,7 +535,7 @@ pub(in crate::view) fn wrap_containers(
                 let content = if marker_revealed {
                     out
                 } else {
-                    let badge_label = glossary
+                    let badge_label = footnotes
                         .footnote(id)
                         .and_then(|f| f.number)
                         .map_or_else(|| format!("[{id}]"), |n| format!("{n}."));

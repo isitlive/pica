@@ -10,7 +10,7 @@ Apps change and operating systems evolve, but your research notes, technical spe
 
 - **No proprietary database**: Your workspace is an ordinary local directory. Uninstall Pica tomorrow and every byte of your knowledge stays intact.
 - **Byte-for-byte lossless saving**: A single incremental lossless Green/Red CST (passing 652/652 CommonMark tests) powers editing, search, formatting, and export. Editing one paragraph never disturbs untouched CRLF/LF line endings, UTF-8 BOMs, indentation, or spacing—keeping Git diffs clean.
-- **Sidecars instead of syntax pollution**: Glossaries live in `.pica-glossary/`, line bookmarks and section folds in `.pica-meta/`, media in `.pica-assets/`, and local snapshots in your OS user-data directory. Your `.md` files remain pure Markdown.
+- **Sidecars instead of syntax pollution**: Line bookmarks and section folds live in `.pica-meta/`, media in `.pica-assets/`, and local snapshots in your OS user-data directory. Your `.md` files remain pure Markdown.
 
 ---
 

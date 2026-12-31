@@ -4,10 +4,9 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use pica_buffer::{Revision, Rope};
-use pica_markdown::{CustomSyntaxRuleSet, GlossaryEntry, SyntaxTree};
+use pica_markdown::{CustomSyntaxRuleSet, SyntaxTree};
 
 use crate::assets::{ExportTheme, PrepareOptions, prepare_export_within};
-use crate::ast::GlossaryExportMode;
 use crate::budget::Budget;
 use crate::environment::ExportEnvironment;
 use crate::error::ExportError;
@@ -52,11 +51,6 @@ pub struct ExportJob {
     /// Active custom syntax rules whose matches are degraded into readable
     /// standard Markdown / HTML / PDF output during export.
     pub custom_syntax: CustomSyntaxRuleSet,
-    /// Optional workspace/global glossary vault entries merged with document
-    /// `*[Term]:` definitions during export.
-    pub workspace_glossary: Vec<GlossaryEntry>,
-    /// How glossary references are rendered in the exported document.
-    pub glossary_mode: GlossaryExportMode,
 }
 
 /// Where a running [`ExportJob`] is.
@@ -178,8 +172,6 @@ impl ExportJob {
             self.theme,
             &PrepareOptions {
                 custom_syntax: Some(&self.custom_syntax),
-                workspace_glossary: &self.workspace_glossary,
-                glossary_mode: self.glossary_mode,
                 resource_root: self.resource_root.as_deref(),
                 link_only_html: self.format == ExportFormat::Html && !embed_html,
             },

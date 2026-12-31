@@ -7,7 +7,7 @@ use crate::common::{assert_lossless, find_all, first_difference, spec_examples, 
 use pica_buffer::{BufferOffset, Rope, TextSource};
 use pica_markdown::frontmatter::{Frontmatter, FrontmatterFormat};
 use pica_markdown::{
-    CompiledSyntaxRules, CustomBlockRule, CustomSyntaxRuleSet, DialectFlags, GlossaryIndex,
+    CompiledSyntaxRules, CustomBlockRule, CustomSyntaxRuleSet, DialectFlags, FootnoteIndex,
     HtmlOptions, InputEdit, NodeFlags, RawHtml, RedNode, SyntaxKind, SyntaxTree, UrlPolicy,
     debug_tree, decode_reference, render_html,
 };
@@ -250,7 +250,6 @@ fn gfm_and_pica_dialect_flag_isolation() {
         superscript: usize,
         subscript: usize,
         autolinks: usize,
-        term_refs: usize,
         strong: usize,
     }
 
@@ -272,7 +271,6 @@ fn gfm_and_pica_dialect_flag_isolation() {
             superscript: count_inline_kind(&tree, &rope, SyntaxKind::Superscript),
             subscript: count_inline_kind(&tree, &rope, SyntaxKind::Subscript),
             autolinks: count_inline_kind(&tree, &rope, SyntaxKind::Autolink),
-            term_refs: count_inline_kind(&tree, &rope, SyntaxKind::TermRef),
             strong: count_inline_kind(&tree, &rope, SyntaxKind::Strong),
         }
     };
@@ -292,7 +290,6 @@ fn gfm_and_pica_dialect_flag_isolation() {
     assert_eq!(full.superscript, 1);
     assert_eq!(full.subscript, 1);
     assert_eq!(full.autolinks, 1);
-    assert_eq!(full.term_refs, 1);
     assert_eq!(full.strong, 1);
 
     // 1. Disabling each flag individually disables ONLY that construct.
@@ -411,16 +408,6 @@ fn gfm_and_pica_dialect_flag_isolation() {
     );
     assert_eq!(
         measure(DialectFlags {
-            glossary: false,
-            ..pica
-        }),
-        Profile {
-            term_refs: 0,
-            ..full
-        }
-    );
-    assert_eq!(
-        measure(DialectFlags {
             cjk_friendly_emphasis: false,
             ..pica
         }),
@@ -454,7 +441,6 @@ fn gfm_and_pica_dialect_flag_isolation() {
             superscript: 0,
             subscript: 0,
             autolinks: 0,
-            term_refs: 0,
             strong: 0,
         }
     );
@@ -475,7 +461,6 @@ fn gfm_and_pica_dialect_flag_isolation() {
             superscript: 0,
             subscript: 0,
             autolinks: 1,
-            term_refs: 0,
             strong: 0,
         }
     );
@@ -742,10 +727,10 @@ fn code_blocks_math_tables_escaped_pipes_and_thematic_breaks_in_containers() {
 }
 
 #[test]
-fn cjk_emphasis_scripts_glossary_custom_syntax_footnotes_refs_html_and_frontmatter() {
+fn cjk_emphasis_scripts_custom_syntax_footnotes_refs_html_and_frontmatter() {
     let pica = DialectFlags::pica();
 
-    // 1. CJK-friendly emphasis, sup/sub, glossary, footnotes, link refs, HTML comments/entities/safe HTML,
+    // 1. CJK-friendly emphasis, sup/sub, footnotes, link refs, HTML comments/entities/safe HTML,
     //    custom syntax blocks (`:::card`, `:::fold`, `:::columns`), and closed YAML frontmatter.
     let full_doc = concat!(
         "---\n",
@@ -755,7 +740,7 @@ fn cjk_emphasis_scripts_glossary_custom_syntax_footnotes_refs_html_and_frontmatt
         "  - pica\n",
         "---\n\n",
         "中文**「加粗重点」**与*（斜体）*、x^2^ + H~2~O、==高亮==、~~删除~~。\n\n",
-        "术语 [[term:Rust]] 与 [[term:CST|具体语法树]]，链接 [参考][doc-ref]，脚注[^a][^b]。\n\n",
+        "链接 [参考][doc-ref]，脚注[^a][^b]。\n\n",
         "实体 &amp; &mdash; &copy; &#35; &#x1F600; 与安全内联 HTML：",
         "<kbd>Ctrl</kbd>+<kbd>K</kbd> <u>下划线</u> <mark>标记</mark> <sup>2</sup> <sub>i</sub> a<br>b。\n\n",
         "<!-- 单行注释 -->\n\n",
@@ -774,9 +759,7 @@ fn cjk_emphasis_scripts_glossary_custom_syntax_footnotes_refs_html_and_frontmatt
         ":::\n\n",
         "[doc-ref]: https://pica.dev \"Pica Docs\"\n\n",
         "[^a]: 第一条脚注定义。\n\n    第二段延续。\n\n",
-        "[^b]: 第二条脚注定义。\n\n",
-        "*[Rust]: 内存安全系统编程语言\n",
-        "*[CST]: 字节级无损具体语法树\n",
+        "[^b]: 第二条脚注定义。\n",
     );
 
     let rope = Rope::from(full_doc);
@@ -803,7 +786,6 @@ fn cjk_emphasis_scripts_glossary_custom_syntax_footnotes_refs_html_and_frontmatt
         count_inline_kind(&tree, &rope, SyntaxKind::Strikethrough),
         1
     );
-    assert_eq!(count_inline_kind(&tree, &rope, SyntaxKind::TermRef), 2);
     assert_eq!(count_inline_kind(&tree, &rope, SyntaxKind::FootnoteRef), 2);
     assert!(count_inline_kind(&tree, &rope, SyntaxKind::CharacterReference) >= 5);
     assert!(count_inline_kind(&tree, &rope, SyntaxKind::InlineHtml) >= 11);
@@ -815,7 +797,7 @@ fn cjk_emphasis_scripts_glossary_custom_syntax_footnotes_refs_html_and_frontmatt
     assert_eq!(decode_reference("&#35;").as_deref(), Some("#"));
     assert_eq!(decode_reference("&#x1F600;").as_deref(), Some("😀"));
 
-    // Reference index, footnotes, link ref defs, HTML comments/blocks, and glossary index.
+    // Reference index, footnotes, link ref defs, and HTML comments/blocks.
     assert_eq!(
         count_block_kind(&tree.root(), SyntaxKind::LinkReferenceDefinition),
         1
@@ -826,10 +808,8 @@ fn cjk_emphasis_scripts_glossary_custom_syntax_footnotes_refs_html_and_frontmatt
         2
     );
     assert!(count_block_kind(&tree.root(), SyntaxKind::HtmlBlock) >= 3);
-    let glossary = GlossaryIndex::extract(&tree, &rope, &[]);
-    assert_eq!(glossary.term_refs.len(), 2);
-    assert_eq!(glossary.entries.len(), 2);
-    assert_eq!(glossary.footnotes.len(), 2);
+    let footnotes = FootnoteIndex::extract(&tree, &rope);
+    assert_eq!(footnotes.footnotes.len(), 2);
 
     // Custom syntax block scanner matches `:::card`, `:::fold`, and `:::columns`.
     let rules = CompiledSyntaxRules::compile(&CustomSyntaxRuleSet {

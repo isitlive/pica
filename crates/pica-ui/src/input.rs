@@ -498,8 +498,6 @@ fn handle_editor_escape(state: &mut WindowViewMut<'_>, tx: &mut Tx) -> bool {
     } else if state.window.sub.history_ui.open {
         state.window.sub.history_ui.dismiss();
         state.window.sub.artifacts.set_visible(false, None);
-    } else if state.window.sub.glossary_browser.open {
-        state.window.sub.glossary_browser.close();
     } else if state.window.sub.slash_menu.is_open() {
         state.window.sub.slash_menu.close();
     } else if state.window.sub.definition_popover().is_some() {

@@ -117,7 +117,6 @@ fn links_are_refused_where_they_would_break() {
     check_none("---\ntitle: «x»\n---\n", &l);
     check_none("<div>\n«x»\n</div>\n", &l);
     check_none("a [^|1] b\n\n[^1]: note\n", &l);
-    check_none("a [[term:|foo]] b", &l);
     check_none("«a» ⟦b⟧", &l);
 }
 
@@ -133,7 +132,7 @@ fn insert_link_template_wraps_or_inserts_safely_and_guards_literal_contexts() {
 
     // Same CST safety guards as `insert_link`: refuses code blocks, indented
     // code, math blocks, inline code, inline math, existing links, autolinks,
-    // HTML blocks, frontmatter, footnote/term refs, and IME composition.
+    // HTML blocks, frontmatter, footnote refs, and IME composition.
     check_none("```\n«x»\n```\n", insert_link_template);
     check_none("```\n|\n```\n", insert_link_template);
     check_none("    «x»\n", insert_link_template);
@@ -150,7 +149,6 @@ fn insert_link_template_wraps_or_inserts_safely_and_guards_literal_contexts() {
     check_none("---\ntitle: «x»\n---\n", insert_link_template);
     check_none("<div>\n«x»\n</div>\n", insert_link_template);
     check_none("a [^|1] b\n\n[^1]: note\n", insert_link_template);
-    check_none("a [[term:|foo]] b", insert_link_template);
     check_none("«a» ⟦b⟧", insert_link_template);
 }
 

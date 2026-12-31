@@ -7,11 +7,9 @@ use pica_buffer::{
     BufferMetadata, BufferOffset, Rope, Selection, SelectionSet, Timestamp, TransactionOrigin,
     UndoPolicy,
 };
-use pica_editor::commands::{insert_text, replace_spell_range, replace_spell_range_with_options};
+use pica_editor::commands::{insert_text, replace_spell_range};
 use pica_editor::{BlockCheckPriority, DocumentSession, SpellCheckPlan, SpellCheckWindow};
-use pica_markdown::{
-    DialectFlags, GlossaryEntry, GlossaryIndex, GlossarySource, SpellRangeOptions,
-};
+use pica_markdown::{DialectFlags, SpellRangeOptions};
 
 fn session_with(text: &str) -> (DocumentSession, pica_editor::PaneId) {
     let mut session = DocumentSession::new(
@@ -131,7 +129,7 @@ fn refuses_mutations_inside_protected_or_skip_ranges_and_utf8_mid_chars() {
         "```rust\n",
         "let teh = 1;\n",
         "```\n\n",
-        "Inline `teh_code`, $teh$, [teh link](https://example.com/teh), @teh_user, 76a81aa, v1.2.3-beta.1, ./foo/teh.png, [[term:teh]], and **teh**.\n\n",
+        "Inline `teh_code`, $teh$, [teh link](https://example.com/teh), @teh_user, 76a81aa, v1.2.3-beta.1, ./foo/teh.png, and **teh**.\n\n",
         "中文段落里包含 teh 缩写，应当被静默保护。\n",
     );
     let (session, pane) = session_with(doc);
@@ -207,7 +205,7 @@ fn refuses_mutations_inside_protected_or_skip_ranges_and_utf8_mid_chars() {
         .is_none()
     );
 
-    // 8. Inside Git SHA, semver, local path, `[[term:teh]]` -> all refused.
+    // 8. Inside Git SHA, semver, local path -> all refused.
     let r_sha = find_at("76a81aa", r_handle.end);
     assert!(
         replace_spell_range(
@@ -247,11 +245,8 @@ fn refuses_mutations_inside_protected_or_skip_ranges_and_utf8_mid_chars() {
         .is_none()
     );
 
-    let r_term = find_at("teh", r_path.end);
-    assert!(replace_spell_range(&session, pane_state, rev, r_term.clone(), "teh", "the").is_none());
-
     // 9. Inside bold prose `**teh**` -> ALLOWED!
-    let r_bold = find_at("teh", r_term.end);
+    let r_bold = find_at("teh", r_path.end);
     assert!(replace_spell_range(&session, pane_state, rev, r_bold.clone(), "teh", "the").is_some());
 
     // 10. Inside silenced CJK paragraph -> refused.
@@ -268,30 +263,6 @@ fn refuses_mutations_inside_protected_or_skip_ranges_and_utf8_mid_chars() {
             (zh_pos + 1)..(zh_pos + 4),
             "",
             "x"
-        )
-        .is_none()
-    );
-
-    // 12. Glossary matched term protection via `replace_spell_range_with_options`.
-    let (g_session, g_pane) = session_with("We use CustomTerm in this sentence.\n");
-    let g_rev = g_session.revision();
-    let glossary = GlossaryIndex::from_entries(vec![GlossaryEntry::simple(
-        "CustomTerm",
-        "A protected glossary term.",
-        GlossarySource::Workspace,
-        None,
-    )]);
-    let term_start = g_session.text().to_string().find("CustomTerm").unwrap();
-    let opts = SpellRangeOptions::default().with_glossary(&glossary);
-    assert!(
-        replace_spell_range_with_options(
-            &g_session,
-            g_session.pane(g_pane).unwrap(),
-            g_rev,
-            term_start..(term_start + "CustomTerm".len()),
-            "CustomTerm",
-            "Other",
-            &opts,
         )
         .is_none()
     );

@@ -1,4 +1,4 @@
-//! Rich inline Markdown + RaTeX preview renderer for footnote and glossary popovers.
+//! Rich inline Markdown + RaTeX preview renderer for footnote popovers.
 
 use pica_buffer::{Rope, TextSource as _};
 use pica_editor::RunStyle;

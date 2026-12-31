@@ -11,11 +11,10 @@ use pica_markdown::{DialectFlags, ExportDegradeTarget, SyntaxTree};
 use pica_workspace::link_scan::{apply_span_replacements, split_local_destination};
 
 use crate::assets::{PrepareOptions, degrade_if_enabled, prepare_export_within};
-use crate::ast::{AstOptions, ImagePolicy, to_pandoc_with_glossary};
+use crate::ast::{AstOptions, ImagePolicy, to_pandoc};
 use crate::budget::Budget;
 use crate::environment::ExportEnvironment;
 use crate::error::ExportError;
-use crate::glossary::export_markdown_with_glossary;
 use crate::pandoc::{CancelToken, ExportFormat, ExportRequest};
 use crate::portable::{PortableInput, SharedAssets, prepare_portable, supports_portable_directory};
 use crate::runtime::ReadyRuntime;
@@ -152,15 +151,9 @@ fn export_note_json(
         } else {
             ImagePolicy::WorkspaceRelative
         },
-        glossary_mode: ctx.req.glossary_mode.unwrap_or_default(),
         ..AstOptions::default()
     };
-    let mut doc = to_pandoc_with_glossary(
-        active_tree,
-        active_rope,
-        &options,
-        &ctx.req.workspace_glossary,
-    );
+    let mut doc = to_pandoc(active_tree, active_rope, &options);
     rewrite_pandoc_batch_links(
         doc.as_value_mut(),
         &ctx.plan.workspace_root,
@@ -192,12 +185,6 @@ fn export_note_markdown(
     ) {
         rope = r;
         tree = t;
-    }
-    if let Some(mode) = ctx.req.glossary_mode {
-        let rendered =
-            export_markdown_with_glossary(&tree, &rope, &ctx.req.workspace_glossary, mode);
-        rope = Rope::from(rendered.as_str());
-        tree = SyntaxTree::parse(&rope, DialectFlags::pica());
     }
 
     let source_text = rope.to_string();
@@ -335,8 +322,6 @@ fn export_note_pandoc(
                 listed: None,
                 shared_assets: shared_ref,
                 custom_syntax: Some(&ctx.req.custom_syntax),
-                workspace_glossary: &ctx.req.workspace_glossary,
-                glossary_mode: ctx.req.glossary_mode.unwrap_or_default(),
             },
             &budget,
             Some(&stage_base),
@@ -404,8 +389,6 @@ fn export_note_pandoc(
         ctx.req.theme,
         &PrepareOptions {
             custom_syntax: Some(&ctx.req.custom_syntax),
-            workspace_glossary: &ctx.req.workspace_glossary,
-            glossary_mode: ctx.req.glossary_mode.unwrap_or_default(),
             resource_root: Some(&ctx.plan.workspace_root),
             link_only_html: format == ExportFormat::Html && !embed_html,
         },

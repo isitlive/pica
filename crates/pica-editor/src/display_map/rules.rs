@@ -111,7 +111,7 @@ pub(super) fn block_candidates(
                 collector.delimiters(&node, &children);
                 Descend::All
             }
-            SyntaxKind::CodeSpan | SyntaxKind::TermRef => {
+            SyntaxKind::CodeSpan => {
                 collector.delimiters(&node, &children);
                 Descend::None
             }

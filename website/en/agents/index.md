@@ -103,7 +103,7 @@ Pica equips agents with semantic tools far cleaner than brittle line numbers and
 | Group | Commands | Role |
 | --- | --- | --- |
 | **Session, Status & Skill** | `skill`, `status`, `open`, `ui`, `daemon`, `watch`, `update` | Version-locked Skill, live status & runtime error log, non-focus deep open, live context & Visual Co-Pilot, daemon (HTTP v1 / SSE), watch, updates |
-| **Semantic Docs & Inbox** | `doc`, `inbox`, `proposal`, `call`, `glossary`, `artifact` | Multimodal & `block_ref` read/apply, global Quick Note inbox triage/move/merge, proposals, glossary, and Artifact publishing (unified in Local History) |
+| **Semantic Docs & Inbox** | `doc`, `inbox`, `proposal`, `call`, `artifact` | Multimodal & `block_ref` read/apply, global Quick Note inbox triage/move/merge, proposals, and Artifact publishing (unified in Local History) |
 | **Quality Gates & Search** | `check`, `format`, `verify`, `search` | Structural & `VML005` custom-rule diagnostics & safe fixes, Level 1/2 lossless formatting, render-guarantee verification (RaTeX/Mermaid), and workspace search |
 | **Live Style Reload** | `style` | Inspect/export `.pica-syntax.toml`, switch presets, and hot-reload desktop typography |
 | **Media, Backup & Cleanup** | `media`, `backup`, `clean` | `.pica-assets` collect/GC, `pica-sync` deduplicated backup/restore, safe empty-folder cleanup |

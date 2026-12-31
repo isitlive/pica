@@ -43,14 +43,13 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use pica_buffer::Rope;
-use pica_markdown::{CustomSyntaxRuleSet, GlossaryEntry, SyntaxTree};
+use pica_markdown::{CustomSyntaxRuleSet, SyntaxTree};
 use pica_workspace::{PageVisibility, SiteVisibility, page_front_matter_visibility};
 use std::sync::Arc;
 
 use self::base::BaseUrl;
 use self::paths::PageMap;
 use crate::assets::ExportTheme;
-use crate::ast::GlossaryExportMode;
 use crate::budget::Budget;
 use crate::environment::ExportEnvironment;
 use crate::error::ExportError;
@@ -118,10 +117,6 @@ pub struct SiteJob {
     pub note_css: String,
     /// Optional custom syntax rules degraded into standard Markdown before export.
     pub custom_syntax: CustomSyntaxRuleSet,
-    /// Optional workspace/global glossary vault entries merged with document terms.
-    pub workspace_glossary: Vec<GlossaryEntry>,
-    /// How glossary references are rendered on exported site pages.
-    pub glossary_mode: GlossaryExportMode,
 }
 
 /// What kind of problem a page has.

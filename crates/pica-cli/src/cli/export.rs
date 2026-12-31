@@ -112,9 +112,6 @@ pub struct ExportArgs {
     /// Workspace root directory sandboxing note and local media reads.
     #[arg(long, value_name = "DIR")]
     pub workspace: Option<PathBuf>,
-    /// How glossary terms (`[[term:...]]`, `*[Term]:`, and vault entries) are exported.
-    #[arg(long, value_enum, value_name = "MODE")]
-    pub glossary_mode: Option<GlossaryModeArg>,
     /// Flatten batch outputs into the root of `--output-dir` instead of mirroring folders.
     #[arg(long)]
     pub flat: bool,
@@ -197,27 +194,6 @@ impl From<LinkPolicyArg> for pica_export::LinkPolicy {
             LinkPolicyArg::Rewrite => Self::Rewrite,
             LinkPolicyArg::Plain => Self::Plain,
             LinkPolicyArg::Strict => Self::Strict,
-        }
-    }
-}
-
-/// CLI selector for [`pica_export::GlossaryExportMode`].
-#[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
-pub enum GlossaryModeArg {
-    /// Strip glossary syntax cleanly, leaving natural prose.
-    Plain,
-    /// Convert referenced terms into standard end-of-document footnotes.
-    Footnotes,
-    /// Keep clean prose and append a Glossary / 本篇名词解释 section.
-    Appendix,
-}
-
-impl From<GlossaryModeArg> for pica_export::GlossaryExportMode {
-    fn from(value: GlossaryModeArg) -> Self {
-        match value {
-            GlossaryModeArg::Plain => Self::Plain,
-            GlossaryModeArg::Footnotes => Self::Footnotes,
-            GlossaryModeArg::Appendix => Self::Appendix,
         }
     }
 }

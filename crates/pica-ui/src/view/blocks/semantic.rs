@@ -20,7 +20,6 @@ pub(super) fn render_semantic_leaf(
     block: &BlockSnapshot,
     leaf_idx: usize,
     leaf: &LeafSnapshot,
-    leaf_count: usize,
     outer: &OutermostBlockContainer,
     caret_here: bool,
     leaf_revealed: bool,
@@ -32,16 +31,6 @@ pub(super) fn render_semantic_leaf(
 ) -> LeafRenderOutcome {
     let theme = ctx.theme;
     let is_live = ctx.is_live;
-
-    // Collapsible document-bottom Glossary Card for pure `*[Term]: Definition` blocks.
-    if is_live
-        && !leaf_revealed
-        && leaf_count == 1
-        && !ctx.active_find_in(&leaf.range)
-        && let Some(gl_block) = ctx.glossary.glossary_block_at(block.index)
-    {
-        return LeafRenderOutcome::BlankSpacer(render_glossary_leaf_card(ctx, gl_block));
-    }
 
     // Collapse completely folded LinkReferenceDefinition and HTML comment blocks.
     if is_live
@@ -77,7 +66,7 @@ pub(super) fn render_semantic_leaf(
             inner,
             theme,
             &ctx.sheet,
-            ctx.glossary.as_ref(),
+            ctx.footnotes.as_ref(),
             is_live,
             outer.skip_outermost(),
         )
@@ -138,17 +127,6 @@ pub(super) fn render_semantic_leaf(
     }
 
     let extras = collect_leaf_inline_extras(ctx, block, leaf, outer.is_quote);
-    let glossary_for_leaf = (is_live
-        && !leaf_revealed
-        && matches!(leaf.kind, LeafKind::Paragraph)
-        && (!ctx.glossary.entries.is_empty() || !ctx.glossary.term_refs.is_empty()))
-    .then_some((
-        ctx.glossary.as_ref(),
-        ctx.id,
-        block.index,
-        ctx.key_prefix,
-        ctx.wk.as_str(),
-    ));
     let custom_inline_for_leaf = (is_live
         && !leaf_revealed
         && crate::custom_syntax::leaf_supports_custom_inline(&leaf.kind)
@@ -213,7 +191,6 @@ pub(super) fn render_semantic_leaf(
         extras.inline_replacements,
         extras.inline_images,
         extras.inline_anchors,
-        glossary_for_leaf,
         custom_inline_for_leaf,
         inline_annotations.as_ref(),
         ctx.preedit,
@@ -354,7 +331,6 @@ pub(in crate::view) fn render_semantic_block(
             block,
             leaf_idx,
             leaf,
-            leaf_count,
             &outer,
             caret_here,
             leaf_revealed,

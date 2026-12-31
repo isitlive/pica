@@ -145,7 +145,7 @@ fn document_view_inner(
             });
             if !cache_hit {
                 let prev_entry = cache_map.get(&(id, pane_id));
-                // Body edits may invalidate math or glossary positions while
+                // Body edits may invalidate math positions while
                 // leaving the opening block and its parsed summary untouched.
                 let frontmatter = prev_entry
                     .filter(|old| {

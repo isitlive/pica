@@ -134,17 +134,6 @@ fn settings_search_can_be_reached_and_dismissed() {
 }
 
 #[test]
-fn empty_glossary_has_no_dead_filters_and_escape_returns_to_writing() {
-    let mut rt = note();
-    run_command(&mut rt, CommandId::OpenGlossaryBrowser);
-    assert!(rt.has_key("glossary-browser-empty"));
-    assert!(!rt.has_key("glossary-browser-search"));
-    rt.press_key(Key::Escape);
-    rt.settle();
-    assert!(rt.element(EDITOR_KEY).focused);
-}
-
-#[test]
 fn closing_the_last_resource_clears_the_active_view_and_allows_reopening() {
     use crate::test_support::{MINIMAL_PDF_BYTES, MINIMAL_PNG_BYTES, cmd_shift_key};
     use crate::workbench_host::ActiveSurface;

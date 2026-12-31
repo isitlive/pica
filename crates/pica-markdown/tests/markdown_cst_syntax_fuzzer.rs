@@ -1,10 +1,9 @@
 //! Multi-seed randomized simulation fuzzer for `pica-markdown`:
 //! exercises incremental `SyntaxTree::reparse`, `BlockIndex` / `BlockRef`,
-//! `GlossaryIndex::extract` / `collect_term_refs` / `find_term_matches`,
-//! `CompiledSyntaxRules` / `degrade_markdown_for_export`, `diagnostics_with_lints`
-//! with `preferred_lint_edits` / `preferred_diagnostic_edits`, and `extract_spell_ranges`
-//! over adversarial CJK, ZWJ emoji, mixed CRLF/LF/lone-CR, BOM, frontmatter,
-//! tables, links, code spans, math, and custom-syntax documents.
+//! `FootnoteIndex::extract`, `CompiledSyntaxRules` / `degrade_markdown_for_export`,
+//! `diagnostics_with_lints` with `preferred_lint_edits` / `preferred_diagnostic_edits`,
+//! and `extract_spell_ranges` over adversarial CJK, ZWJ emoji, mixed CRLF/LF/lone-CR,
+//! BOM, frontmatter, tables, links, code spans, math, and custom-syntax documents.
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
@@ -16,10 +15,9 @@ use pica_buffer::{BufferOffset, InputEdit, Rope, TextEdit, TextSource};
 use pica_markdown::{
     BlockExportStrategy, BlockIndex, BlockRef, BlockRefResolution, CompiledSyntaxRules,
     CustomBlockKind, CustomBlockRule, CustomInlineRule, CustomSyntaxRuleSet, DialectFlags,
-    ExportDegradeTarget, GlossaryEntry, GlossaryIndex, GlossarySource, InlineExportStrategy,
-    LintConfig, SpellRangeOptions, SyntaxKind, SyntaxTree, collect_protected_ranges, debug_tree,
-    degrade_markdown_for_export, diagnostics_with_lints, extract_spell_ranges,
-    preferred_diagnostic_edits, preferred_lint_edits,
+    ExportDegradeTarget, FootnoteIndex, InlineExportStrategy, LintConfig, SpellRangeOptions,
+    SyntaxKind, SyntaxTree, collect_protected_ranges, debug_tree, degrade_markdown_for_export,
+    diagnostics_with_lints, extract_spell_ranges, preferred_diagnostic_edits, preferred_lint_edits,
 };
 
 struct Rng(u64);
@@ -211,27 +209,22 @@ fn assert_protected_spans_preserved(
 }
 
 #[test]
-fn multi_seed_incremental_cst_glossary_custom_syntax_and_lint_fuzzer() {
+fn multi_seed_incremental_cst_custom_syntax_and_lint_fuzzer() {
     let rules = sample_custom_rules();
     let compiled = CompiledSyntaxRules::compile(&rules);
     let dialect = DialectFlags::pica();
-    let ws_glossary = vec![
-        GlossaryEntry::simple("KV Cache", "键值缓存", GlossarySource::Workspace, None),
-        GlossaryEntry::simple("语法树", "无损具体语法树", GlossarySource::Workspace, None),
-    ];
 
     let block_pool = [
-        "中文段落内容很长🙂包含很多多字节字符，并且引用 [[term:KV Cache|键值缓存]] 与 {{高亮}}。",
+        "中文段落内容很长🙂包含很多多字节字符，并且包含 {{高亮}}。",
         "![图片](assets/{{keep_img}}/@user.png) 与 [链接](https://example.com/{{keep_url}}/@alice) 还有 <https://example.com/{{keep_auto}}>。",
         "[ref-link]: https://example.com/{{keep_ref}}/@bob \"标题\"\n\n参考 [ref-link]。",
         "行内代码 `{{keep_code}} @carol` 与反引号 <<a`b>> 和公式 ${{keep_math}}$。",
-        "*[CST]: 无损具体语法树\n*[API]: 应用程序接口",
         "```rust\nlet keep_fence = \"{{keep_fence}} @dave\";\n```",
         ":::card 卡片标题 {{标签}}\n正文内容 **加粗** 与 `{{keep_in_card}}`\n:::",
         ":::banner 提示 {{重点}}",
         "| 列一 | 列二 |\n| --- | ---: |\n| 语法树 | KV Cache |\n| *斜体* | <<x`y>> |",
         "- 第一项   \n* 混合列表项 🙂\n+ 第三项",
-        "> 引用段落\n> [[term:语法树]] 与 **中文（括号）**测试",
+        "> 引用段落\n> 与 **中文（括号）**测试",
         "[^fn1]: 脚注正文 `code` 与 {{标注}}\n\n引用脚注[^fn1]。",
     ];
 
@@ -243,11 +236,9 @@ fn multi_seed_incremental_cst_glossary_custom_syntax_and_lint_fuzzer() {
         "---",
         "+++",
         "```",
-        "*[新术语]: 解释\n",
         "{{标}}",
         "<<a`b>>",
         "[x](https://example.com/{{u}})",
-        "[[term:KV Cache]]",
         "   \n",
         "",
     ];
@@ -287,29 +278,11 @@ fn multi_seed_incremental_cst_glossary_custom_syntax_and_lint_fuzzer() {
             // ORACLE 1: Incremental CST matches fresh parse + BlockRef roundtrip.
             assert_tree_matches_fresh(seed, step, &rope, dialect, &tree);
 
-            // ORACLE 2: Glossary extraction NEVER violates TextSource UTF-8 boundaries
-            // on CJK/emoji + `*[` blocks, and all extracted ranges are valid boundaries.
-            let glossary = GlossaryIndex::extract(&tree, &strict, &ws_glossary);
-            for block in &glossary.blocks {
-                assert!(text.is_char_boundary(block.range.start.get()));
-                assert!(text.is_char_boundary(block.range.end.get()));
-                for entry in &block.entries {
-                    if let Some(ref r) = entry.def_range {
-                        assert!(text.is_char_boundary(r.start.get()));
-                        assert!(text.is_char_boundary(r.end.get()));
-                    }
-                }
-            }
-            for occ in &glossary.term_refs {
-                assert!(text.is_char_boundary(occ.range.start.get()));
-                assert!(text.is_char_boundary(occ.range.end.get()));
-            }
-            let matches = glossary.find_term_matches(&text);
-            let mut prev_end = 0;
-            for m in &matches {
-                assert!(m.start >= prev_end && m.start < m.end && m.end <= text.len());
-                assert!(text.is_char_boundary(m.start) && text.is_char_boundary(m.end));
-                prev_end = m.end;
+            // ORACLE 2: Footnote extraction NEVER violates TextSource UTF-8 boundaries.
+            let footnotes = FootnoteIndex::extract(&tree, &strict);
+            for def in footnotes.footnotes.values() {
+                assert!(text.is_char_boundary(def.range.start.get()));
+                assert!(text.is_char_boundary(def.range.end.get()));
             }
 
             // ORACLE 3: Custom syntax protected ranges + export degradation NEVER
@@ -379,9 +352,7 @@ fn multi_seed_incremental_cst_glossary_custom_syntax_and_lint_fuzzer() {
 
             // ORACLE 5: Spell ranges are strictly sorted, char-boundary valid, and
             // skip_ranges never overlap checkable_spans.
-            let spell_opts = SpellRangeOptions::default()
-                .with_custom_syntax(&compiled)
-                .with_glossary(&glossary);
+            let spell_opts = SpellRangeOptions::default().with_custom_syntax(&compiled);
             let spell = extract_spell_ranges(&tree, &strict, &spell_opts);
             let mut last_skip = 0;
             for r in &spell.skip_ranges {

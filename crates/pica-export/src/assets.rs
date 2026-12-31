@@ -9,15 +9,11 @@ use std::path::{Path, PathBuf};
 use mermaid_rs_renderer::Theme as MermaidTheme;
 use pica_buffer::TextSource;
 use pica_markdown::{
-    CustomSyntaxRuleSet, ExportDegradeTarget, GlossaryEntry, SyntaxTree,
-    degrade_markdown_for_export,
+    CustomSyntaxRuleSet, ExportDegradeTarget, SyntaxTree, degrade_markdown_for_export,
 };
 use tempfile::TempDir;
 
-use crate::ast::{
-    AstOptions, GlossaryExportMode, MermaidPolicy, PandocDocument,
-    to_pandoc_with_glossary_and_mermaids,
-};
+use crate::ast::{AstOptions, MermaidPolicy, PandocDocument, to_pandoc_with_mermaids};
 use crate::budget::Budget;
 use crate::error::ExportError;
 use crate::materialize::{Embedding, Materializer, rewrite_images};
@@ -165,11 +161,6 @@ pub struct PrepareOptions<'a> {
     /// Active custom syntax rules degraded into standard Markdown before AST
     /// conversion.
     pub custom_syntax: Option<&'a CustomSyntaxRuleSet>,
-    /// Optional workspace/global glossary vault entries merged with document
-    /// glossary definitions.
-    pub workspace_glossary: &'a [GlossaryEntry],
-    /// How glossary references are rendered in the exported AST.
-    pub glossary_mode: GlossaryExportMode,
     /// Optional workspace root sandboxing local media reads (defaults to
     /// `document_dir` when `None`).
     pub resource_root: Option<&'a Path>,
@@ -234,36 +225,6 @@ pub fn prepare_export_with_custom_syntax(
         theme,
         &PrepareOptions {
             custom_syntax: Some(custom_syntax),
-            ..PrepareOptions::default()
-        },
-    )
-}
-
-/// Like [`prepare_export`], supplying optional workspace/global glossary vault
-/// entries and an explicit [`GlossaryExportMode`].
-///
-/// # Errors
-///
-/// Returns a structured Mermaid rendering error, or an I/O error for temporary
-/// assets and readable local images.
-pub fn prepare_export_with_glossary(
-    tree: &SyntaxTree,
-    source: &(impl TextSource + ?Sized),
-    document_dir: &Path,
-    format: ExportFormat,
-    theme: ExportTheme,
-    workspace_glossary: &[GlossaryEntry],
-    glossary_mode: GlossaryExportMode,
-) -> Result<PreparedExport, ExportError> {
-    prepare_export_with_options(
-        tree,
-        source,
-        document_dir,
-        format,
-        theme,
-        &PrepareOptions {
-            workspace_glossary,
-            glossary_mode,
             ..PrepareOptions::default()
         },
     )
@@ -369,15 +330,9 @@ fn prepare_export_core(
         } else {
             crate::ast::ImagePolicy::LocalOnly
         },
-        glossary_mode: prepare_options.glossary_mode,
         ..AstOptions::default()
     };
-    let (mut document, mermaid_bodies) = to_pandoc_with_glossary_and_mermaids(
-        tree,
-        source,
-        &options,
-        prepare_options.workspace_glossary,
-    );
+    let (mut document, mermaid_bodies) = to_pandoc_with_mermaids(tree, source, &options);
     // PDF always prints on light paper via template.typst; never paste dark Mermaid PNGs onto white paper.
     let mermaid_theme = if format == ExportFormat::Pdf {
         ExportTheme::Light.mermaid()
@@ -527,6 +482,6 @@ fn lower_callouts_for_pdf(value: &mut serde_json::Value) {
     }
 }
 
-const LIGHT_CSS: &str = r#":root{color-scheme:light}html{background:#fbfaf7;color:#26231f;font-family:system-ui,-apple-system,"Segoe UI",sans-serif;line-height:1.6}body{max-width:820px;margin:0 auto;padding:32px}a{color:#2f6fd0}code,pre{font-family:ui-monospace,"SFMono-Regular",Consolas,monospace;background:#f0eee8}code{padding:.1em .32em;border-radius:4px}pre{padding:12px;overflow:auto;border-radius:8px}pre code{padding:0;background:none}mark,.mark{background:rgba(250,204,21,.42);color:inherit;padding:.06em .26em;border-radius:4px}blockquote{border-left:3px solid #d5d1c7;margin-left:0;padding-left:16px;color:#625e56}table{border-collapse:collapse;width:100%}th,td{border:1px solid #d5d1c7;padding:6px 10px}th{background:#f0eee8}ul.task-list{list-style:none;padding-left:0}.callout{border-left:4px solid #2f6fd0;background:#f0eee8;color:#26231f;padding:12px;margin:16px 0;border-radius:0 6px 6px 0}.callout-title{font-weight:600}.callout-tip,.callout-success{border-color:#2e8b57}.callout-warning,.callout-caution{border-color:#c98a12}.callout-danger,.callout-error{border-color:#c8453b}.pica-term{text-decoration:underline dotted #2f6fd0;text-underline-offset:3px;cursor:help}.pica-glossary{margin-top:2rem;padding-top:1rem;border-top:1px solid #d5d1c7;font-size:.92em;color:#625e56}.pica-glossary dt{font-weight:600;color:#26231f;margin-top:.6em}.pica-glossary dd{margin:.15em 0 0 1.2em}.footnotes{margin-top:2rem;font-size:.9em;color:#625e56}img,svg,video,audio{max-width:100%;height:auto}"#;
+const LIGHT_CSS: &str = r#":root{color-scheme:light}html{background:#fbfaf7;color:#26231f;font-family:system-ui,-apple-system,"Segoe UI",sans-serif;line-height:1.6}body{max-width:820px;margin:0 auto;padding:32px}a{color:#2f6fd0}code,pre{font-family:ui-monospace,"SFMono-Regular",Consolas,monospace;background:#f0eee8}code{padding:.1em .32em;border-radius:4px}pre{padding:12px;overflow:auto;border-radius:8px}pre code{padding:0;background:none}mark,.mark{background:rgba(250,204,21,.42);color:inherit;padding:.06em .26em;border-radius:4px}blockquote{border-left:3px solid #d5d1c7;margin-left:0;padding-left:16px;color:#625e56}table{border-collapse:collapse;width:100%}th,td{border:1px solid #d5d1c7;padding:6px 10px}th{background:#f0eee8}ul.task-list{list-style:none;padding-left:0}.callout{border-left:4px solid #2f6fd0;background:#f0eee8;color:#26231f;padding:12px;margin:16px 0;border-radius:0 6px 6px 0}.callout-title{font-weight:600}.callout-tip,.callout-success{border-color:#2e8b57}.callout-warning,.callout-caution{border-color:#c98a12}.callout-danger,.callout-error{border-color:#c8453b}.footnotes{margin-top:2rem;font-size:.9em;color:#625e56}img,svg,video,audio{max-width:100%;height:auto}"#;
 
-const DARK_CSS: &str = r#":root{color-scheme:dark}html{background:#1c1b19;color:#e6e2d9;font-family:system-ui,-apple-system,"Segoe UI",sans-serif;line-height:1.6}body{max-width:820px;margin:0 auto;padding:32px}a{color:#6aa1f0}code,pre{font-family:ui-monospace,"SFMono-Regular",Consolas,monospace;background:#262522}code{padding:.1em .32em;border-radius:4px}pre{padding:12px;overflow:auto;border-radius:8px}pre code{padding:0;background:none}mark,.mark{background:rgba(234,179,8,.3);color:inherit;padding:.06em .26em;border-radius:4px}blockquote{border-left:3px solid #45423c;margin-left:0;padding-left:16px;color:#aaa49a}table{border-collapse:collapse;width:100%}th,td{border:1px solid #45423c;padding:6px 10px}th{background:#262522}ul.task-list{list-style:none;padding-left:0}.callout{border-left:4px solid #6aa1f0;background:#262522;color:#e6e2d9;padding:12px;margin:16px 0;border-radius:0 6px 6px 0}.callout-title{font-weight:600}.callout-tip,.callout-success{border-color:#58b583}.callout-warning,.callout-caution{border-color:#e0aa3e}.callout-danger,.callout-error{border-color:#e56b60}.pica-term{text-decoration:underline dotted #6aa1f0;text-underline-offset:3px;cursor:help}.pica-glossary{margin-top:2rem;padding-top:1rem;border-top:1px solid #45423c;font-size:.92em;color:#aaa49a}.pica-glossary dt{font-weight:600;color:#e6e2d9;margin-top:.6em}.pica-glossary dd{margin:.15em 0 0 1.2em}.footnotes{margin-top:2rem;font-size:.9em;color:#aaa49a}img,svg,video,audio{max-width:100%;height:auto}@media print{:root{color-scheme:light}html,body{background:#fff;color:#1f2328}a{color:#2563eb}code,pre,th,.callout{background:#f4f4f5;color:#1f2328}blockquote,.pica-glossary,.footnotes{color:#57606a}th,td{border-color:#d0d7de}}"#;
+const DARK_CSS: &str = r#":root{color-scheme:dark}html{background:#1c1b19;color:#e6e2d9;font-family:system-ui,-apple-system,"Segoe UI",sans-serif;line-height:1.6}body{max-width:820px;margin:0 auto;padding:32px}a{color:#6aa1f0}code,pre{font-family:ui-monospace,"SFMono-Regular",Consolas,monospace;background:#262522}code{padding:.1em .32em;border-radius:4px}pre{padding:12px;overflow:auto;border-radius:8px}pre code{padding:0;background:none}mark,.mark{background:rgba(234,179,8,.3);color:inherit;padding:.06em .26em;border-radius:4px}blockquote{border-left:3px solid #45423c;margin-left:0;padding-left:16px;color:#aaa49a}table{border-collapse:collapse;width:100%}th,td{border:1px solid #45423c;padding:6px 10px}th{background:#262522}ul.task-list{list-style:none;padding-left:0}.callout{border-left:4px solid #6aa1f0;background:#262522;color:#e6e2d9;padding:12px;margin:16px 0;border-radius:0 6px 6px 0}.callout-title{font-weight:600}.callout-tip,.callout-success{border-color:#58b583}.callout-warning,.callout-caution{border-color:#e0aa3e}.callout-danger,.callout-error{border-color:#e56b60}.footnotes{margin-top:2rem;font-size:.9em;color:#aaa49a}img,svg,video,audio{max-width:100%;height:auto}@media print{:root{color-scheme:light}html,body{background:#fff;color:#1f2328}a{color:#2563eb}code,pre,th,.callout{background:#f4f4f5;color:#1f2328}blockquote,.footnotes{color:#57606a}th,td{border-color:#d0d7de}}"#;

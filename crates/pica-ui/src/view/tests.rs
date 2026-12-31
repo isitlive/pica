@@ -255,7 +255,6 @@ fn call_leaf_display<'a>(
         Vec::new(),
         Vec::new(),
         Vec::new(),
-        None,
         custom,
         None,
         preedit.map(crate::input_modality::PreeditDisplay::plain),
@@ -1622,12 +1621,11 @@ fn issue_540_save_keeps_sidebar_rows_document_viewport_and_autosave_toasts_stabl
 }
 
 #[test]
-fn issue_464_doc_meta_cache_invalidates_custom_protected_and_term_refs() {
+fn issue_464_doc_meta_cache_invalidates_custom_and_protected_ranges() {
     let mut rt = TestWorkbench::new()
         .with_files(&[
             (".pica-syntax.toml", CUSTOM_SYNTAX_FOLD_TOML),
-            (".pica-glossary.md", "*[Rust]: 内存安全系统编程语言 🦀\r\n*[Python]: 动态解释型语言 🐍\r\n"),
-            ("meta.md", "前段段落 🙂\r\n\r\n这里引用 [[term:Rust]] 并保护 `@@代码内@@` 与 @@生效@@。\r\n\r\n:::fold 标题\r\n正文\r\n:::\r\n"),
+            ("meta.md", "前段段落 🙂\r\n\r\n这里保护 `@@代码内@@` 与 @@生效@@。\r\n\r\n:::fold 标题\r\n正文\r\n:::\r\n"),
             ("plain.md", "第一段内容\n\n第二段内容\n"),
         ])
         .unwatched()
@@ -1641,8 +1639,6 @@ fn issue_464_doc_meta_cache_invalidates_custom_protected_and_term_refs() {
     let meta0 = cached_doc_meta(&rt, id);
     assert_eq!(meta0.custom_blocks.len(), 1);
     assert_eq!(meta0.custom_blocks[0].start_block_index, 4);
-    assert_eq!(meta0.glossary.term_refs.len(), 1);
-    assert_eq!(meta0.glossary.term_refs[0].term, "Rust");
     assert_eq!(meta0.protected_ranges.len(), 1);
     let initial_fold_start = meta0.custom_blocks[0].byte_range.start;
     let initial_prot_start = meta0.protected_ranges[0].start;
@@ -1665,19 +1661,6 @@ fn issue_464_doc_meta_cache_invalidates_custom_protected_and_term_refs() {
     );
     assert!(rt.has_key("custom-syntax-card-6"));
 
-    // Same-paragraph replacement: `[[term:Rust]]` -> `[[term:Python]]`.
-    let rust_start = rt.doc_text(id).find("[[term:Rust]]").unwrap();
-    rt.with_tx(|s, _| {
-        s.select_buffer_range(
-            BufferOffset::new(rust_start)..BufferOffset::new(rust_start + "[[term:Rust]]".len()),
-            false,
-        );
-        assert!(s.insert_text("[[term:Python]]"));
-    });
-    let meta2 = cached_doc_meta(&rt, id);
-    assert_eq!(meta2.glossary.term_refs.len(), 1);
-    assert_eq!(meta2.glossary.term_refs[0].term, "Python");
-
     // Removing backticks around `@@代码内@@` clears protected_ranges immediately.
     let code_start = rt.doc_text(id).find("`@@代码内@@`").unwrap();
     rt.with_tx(|s, _| {
@@ -1691,15 +1674,9 @@ fn issue_464_doc_meta_cache_invalidates_custom_protected_and_term_refs() {
 
     // Live -> Reading -> Live preserves valid up-to-date metadata.
     rt.set_projection(ProjectionPolicy::Reading);
-    assert_eq!(
-        cached_doc_meta(&rt, id).glossary.term_refs[0].term,
-        "Python"
-    );
+    assert_eq!(cached_doc_meta(&rt, id).custom_blocks.len(), 1);
     rt.set_projection(ProjectionPolicy::LiveWysiwyg);
-    assert_eq!(
-        cached_doc_meta(&rt, id).glossary.term_refs[0].term,
-        "Python"
-    );
+    assert_eq!(cached_doc_meta(&rt, id).custom_blocks.len(), 1);
 
     // Safe plain-leaf typing preserves O(1) CachedDocMetadata reuse.
     let mut plain_id_opt = None;
@@ -1710,7 +1687,7 @@ fn issue_464_doc_meta_cache_invalidates_custom_protected_and_term_refs() {
     let plain_id = plain_id_opt.unwrap();
     let plain_before = cached_doc_meta(&rt, plain_id);
     assert!(plain_before.custom_blocks.is_empty() && plain_before.protected_ranges.is_empty());
-    assert!(plain_before.glossary.term_refs.is_empty() && plain_before.glossary.entries.len() == 2);
+    assert!(plain_before.footnotes.is_empty());
 
     rt.with_tx(|s, _| {
         s.select_buffer_range(BufferOffset::ZERO..BufferOffset::ZERO, false);
@@ -1718,17 +1695,16 @@ fn issue_464_doc_meta_cache_invalidates_custom_protected_and_term_refs() {
     });
     let plain_after = cached_doc_meta(&rt, plain_id);
     assert!(std::rc::Rc::ptr_eq(
-        &plain_before.glossary,
-        &plain_after.glossary
+        &plain_before.footnotes,
+        &plain_after.footnotes
     ));
-    assert_eq!(plain_after.glossary.entries.len(), 2);
 }
 
 #[test]
 fn issue_465_memoized_heading_badge_and_footnote_jump_hit_live_offsets() {
     for is_virtual in [false, true] {
         let mut md = String::from(
-            "前段 🙂\r\n\r\n## 目标标题\r\n\r\n引用 [^a] 与 术语。\r\n\r\n[^a]: 注释正文 😀\r\n\r\n*[术语]: 术语解释\r\n",
+            "前段 🙂\r\n\r\n## 目标标题\r\n\r\n引用 [^a]。\r\n\r\n[^a]: 注释正文 😀\r\n",
         );
         if is_virtual {
             for i in 0..70 {
@@ -1754,7 +1730,6 @@ fn issue_465_memoized_heading_badge_and_footnote_jump_hit_live_offsets() {
         let text = rt.doc_text(id);
         let expected_heading = text.find("## 目标标题").unwrap();
         let expected_fn_def = text.find("[^a]:").unwrap();
-        let expected_term_def = text.find("*[术语]:").unwrap();
 
         rt.click_frame("heading-level-2-0");
         assert_eq!(rt.caret_head(id), expected_heading);
@@ -1777,25 +1752,6 @@ fn issue_465_memoized_heading_badge_and_footnote_jump_hit_live_offsets() {
                 assert_eq!(fid, "a");
                 assert_eq!(def_offset, Some(BufferOffset::new(expected_fn_def)));
             }
-            other => panic!("expected Footnote popover, got {other:?}"),
-        }
-
-        rt.click_frame("glossary-term-b4-l0-0");
-        match rt
-            .main_win()
-            .sub
-            .definition_popover()
-            .cloned()
-            .expect("glossary popover")
-            .kind
-        {
-            crate::definitions::DefinitionPopoverKind::GlossaryTerm {
-                term, def_offset, ..
-            } => {
-                assert_eq!(term, "术语");
-                assert_eq!(def_offset, Some(BufferOffset::new(expected_term_def)));
-            }
-            other => panic!("expected GlossaryTerm popover, got {other:?}"),
         }
 
         rt.with_tx(|s, _| {
@@ -2063,7 +2019,6 @@ fn issue_468_adjacent_footnote_references_render_separate_chips() {
                     Some(BufferOffset::new(md.find(def_marker).unwrap()))
                 );
             }
-            other => panic!("unexpected popover: {other:?}"),
         }
     }
 
@@ -2859,8 +2814,8 @@ fn issue_490_table_active_cell_math_popover_and_cmd_a_selection_preserve_2d_grid
         "| Col A | Col B |\n",
         "| --- | --- |\n",
         "| Line 1<br>Line 2 | Formula $a^2 + b^2$ |\n",
-        "| ![](empty.png) | [[term:Alpha]] |\n\n",
-        "*[Alpha]: First letter.\n",
+        "| ![](empty.png) | Footnote [^a] |\n\n",
+        "[^a]: First note.\n",
     );
     let (temp, state, ids) = TestWorkbench::new()
         .enable_all_plugins()
@@ -2927,11 +2882,11 @@ fn issue_490_table_active_cell_math_popover_and_cmd_a_selection_preserve_2d_grid
         preview.rect
     );
 
-    // 2. Click `[[term:Alpha]]` chip inside inactive table cell -> opens definition popover.
-    let term_key = rt
-        .find_key_prefix("glossary-term-")
-        .expect("glossary term chip in table");
-    rt.click_frame(&term_key);
+    // 2. Click `[^a]` footnote chip inside inactive table cell -> opens definition popover.
+    let fn_key = rt
+        .find_key_prefix("footnote-ref-")
+        .expect("footnote chip in table");
+    rt.click_frame(&fn_key);
     assert!(rt.main_win().sub.definition_popover().is_some());
 
     // 3. `Cmd/Ctrl+A` selects entire document: 2D table stays rendered AND marks cells selected!

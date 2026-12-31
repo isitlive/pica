@@ -75,7 +75,6 @@ pub(crate) const fn dialect_bits(dialect: DialectFlags) -> u32 {
         callouts,
         superscript_subscript,
         highlight,
-        glossary,
         safe_inline_html,
         cjk_friendly_emphasis,
         empty_nested_list_items,
@@ -91,10 +90,9 @@ pub(crate) const fn dialect_bits(dialect: DialectFlags) -> u32 {
         | ((callouts as u32) << 8)
         | ((superscript_subscript as u32) << 9)
         | ((highlight as u32) << 10)
-        | ((glossary as u32) << 11)
-        | ((safe_inline_html as u32) << 12)
-        | ((cjk_friendly_emphasis as u32) << 13)
-        | ((empty_nested_list_items as u32) << 14)
+        | ((safe_inline_html as u32) << 11)
+        | ((cjk_friendly_emphasis as u32) << 12)
+        | ((empty_nested_list_items as u32) << 13)
 }
 
 /// Serializable outline entry stored in the persistent workspace catalog.

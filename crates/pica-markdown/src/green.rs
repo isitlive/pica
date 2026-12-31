@@ -691,7 +691,6 @@ const BLOCK_KINDS: [SyntaxKind; SyntaxKind::CloseMathDelim as usize + 1] = {
         Autolink,
         InlineHtml,
         FootnoteRef,
-        TermRef,
         Escape,
         CharacterReference,
         HardBreak,

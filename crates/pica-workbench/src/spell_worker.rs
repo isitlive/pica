@@ -41,7 +41,7 @@ pub struct SpellCheckRequest {
     pub blocks: Vec<PlannedBlockPayload>,
     /// Snapshot of persisted user dictionary words (normalized lowercase).
     pub user_words: BTreeSet<String>,
-    /// Additional session-ignored or workspace glossary words (normalized lowercase).
+    /// Additional session-ignored words (normalized lowercase).
     pub extra_words: BTreeSet<String>,
     /// Whether deterministic English grammar rules run alongside spelling.
     pub include_grammar: bool,

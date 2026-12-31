@@ -504,13 +504,6 @@ pub(super) fn poll_github_and_fs(
     }
     if !fs_update.changes.is_none() {
         changed = true;
-        let glossary_changed = match &fs_update.changes {
-            pica_workspace::FileChanges::None => false,
-            pica_workspace::FileChanges::Rescan => true,
-            pica_workspace::FileChanges::Paths(paths) => paths
-                .iter()
-                .any(|p| pica_workspace::is_glossary_vault_rel(p.as_str())),
-        };
         let workspace_syntax_changed = match &fs_update.changes {
             pica_workspace::FileChanges::None => false,
             pica_workspace::FileChanges::Rescan => true,
@@ -530,15 +523,6 @@ pub(super) fn poll_github_and_fs(
         let committed_settings = reloaded_ws_syntax
             .as_ref()
             .map(|_| state.settings_session().borrow().settings().clone());
-        let glossary_root = glossary_changed.then(|| state.workspace.root().to_path_buf());
-        let glossary_global = state
-            .with_window(window_key, |w| {
-                w.settings_panel
-                    .applied_settings()
-                    .glossary
-                    .global_dir_path()
-            })
-            .flatten();
         let prefer_sync_inbox = state.isolated || cfg!(test) || rune::is_headless();
         let ws_root_for_inbox = state.workspace.root().to_path_buf();
         let search_inputs_changed = crate::search_host::search_inputs_changed(&fs_update.changes);
@@ -559,11 +543,6 @@ pub(super) fn poll_github_and_fs(
                     .sub
                     .inbox_panel
                     .refresh(ws_root_for_inbox.clone(), prefer_sync_inbox);
-            }
-            if let Some(ref root) = glossary_root {
-                window
-                    .sub
-                    .schedule_glossary_reload(root.clone(), glossary_global.clone());
             }
             if sidecar_changed && state.has_workspace && window.sub.session_mode.is_workspace() {
                 window.sub.sidecar.mark_disk_dirty();

@@ -5,9 +5,7 @@ use serde::{Deserialize, Serialize};
 pub use crate::typography::{
     FONT_FAMILY_MAX_BYTES, HeadingBadgeMode, LiveLineNumbersMode, TypographySettings,
 };
-use crate::{
-    AccentPalette, CustomSyntaxSettings, GlossarySettings, SettingsError, SyntaxStylesSettings,
-};
+use crate::{AccentPalette, CustomSyntaxSettings, SettingsError, SyntaxStylesSettings};
 
 /// The current on-disk schema version.
 pub const SETTINGS_VERSION: u32 = 18;
@@ -102,9 +100,6 @@ pub struct Settings {
     pub mcp: McpSettings,
     /// Local CLI configuration for the Feishu connection.
     pub feishu: FeishuSettings,
-    /// Standalone local & global glossary vault preferences (`[glossary]`).
-    #[serde(default, skip_serializing_if = "GlossarySettings::is_default")]
-    pub glossary: GlossarySettings,
     /// Which official desktop plugins are enabled.
     pub plugins: PluginSettings,
 }
@@ -124,7 +119,6 @@ impl Default for Settings {
             git: GitSettings::default(),
             mcp: McpSettings::default(),
             feishu: FeishuSettings::default(),
-            glossary: GlossarySettings::default(),
             plugins: PluginSettings::default(),
         }
     }
@@ -146,8 +140,7 @@ impl Settings {
         self.files.validate()?;
         self.git.validate()?;
         self.mcp.validate()?;
-        self.feishu.validate()?;
-        self.glossary.validate()
+        self.feishu.validate()
     }
 
     /// Parses, migrates and validates a TOML document without writing anything.
@@ -219,8 +212,9 @@ impl Settings {
             if let Some(mcp) = root.get_mut("mcp").and_then(toml::Value::as_table_mut) {
                 mcp.remove("credentials");
             }
-            // Drop retired `[ai_prompts]` table from pre-v1.5 settings files cleanly.
+            // Drop retired `[ai_prompts]` and `[glossary]` tables from older settings files cleanly.
             root.remove("ai_prompts");
+            root.remove("glossary");
         }
         let mut settings: Self = document.try_into()?;
         if keep_feishu_enabled {
