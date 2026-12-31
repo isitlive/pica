@@ -39,7 +39,6 @@ Pica never injects proprietary metadata into your `.md` prose; workspace sidecar
 | --- | --- | --- |
 | `.pica-assets/` | Deduplicated images, audio, video & `ledger.json` | **Commit** (keeps media portable with your notes) |
 | `.pica-meta/` | Line bookmarks & heading fold state sidecars | Commit as needed |
-| `.pica-glossary/` | Workspace glossary vault | **Commit** |
 | `.pica-syntax.toml` / `.pica-site.toml` | Custom syntax styles & site publishing rules | **Commit** (shares consistent styling & publishing config) |
 | `.pica-cache/` | Static site HTML build cache | **Add to `.gitignore`** (regenerated automatically) |
 | `.pica-publish/` | Local publish state | Ignore as needed |

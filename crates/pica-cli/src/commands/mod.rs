@@ -39,7 +39,6 @@ mod daemon_peer;
 pub mod export;
 pub mod export_site;
 pub mod format;
-pub mod glossary;
 pub mod inbox;
 pub mod media;
 pub mod op;

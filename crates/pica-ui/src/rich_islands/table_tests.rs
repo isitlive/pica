@@ -626,10 +626,11 @@ fn table_ragged_and_empty_cells_keep_unicode_spans_without_rectangular_padding()
 #[test]
 fn table_rich_cells_support_br_multiline_links_images_sup_sub_math_display_and_selection() {
     let md = concat!(
-        "| Multiline & Link | Media & Scripts | Math & Term |\n",
+        "| Multiline & Link | Media & Scripts | Math & Footnote |\n",
         "| --- | --- | --- |\n",
-        "| Line 1<br>Line 2<br />Line 3 | ![](empty.png) and x^2^ H~2~O | $$E=mc^2$$ and [[term:Pica]] |\n",
-        "| [Pica Docs](https://pica.dev) | ![Chart](chart.png) | $a+b$ &mdash; ok |\n",
+        "| Line 1<br>Line 2<br />Line 3 | ![](empty.png) and x^2^ H~2~O | $$E=mc^2$$ and [^pica] |\n",
+        "| [Pica Docs](https://pica.dev) | ![Chart](chart.png) | $a+b$ &mdash; ok |\n\n",
+        "[^pica]: Native Markdown workbench.\n",
     );
     let (doc, _) = session(md);
     let model = first_table_model(&doc);
@@ -668,15 +669,15 @@ fn table_rich_cells_support_br_multiline_links_images_sup_sub_math_display_and_s
     assert!(!model.body_math[1][2][0].display);
     assert!(model.body[1][2].contains('—'));
 
-    // 4. Headless Rune render: verify `role="img"`, glossary popover trigger,
+    // 4. Headless Rune render: verify `role="img"`, footnote popover trigger,
     //    `Cmd/Ctrl+Click` link navigation, and cross-table selection highlight!
-    let glossary = pica_markdown::GlossaryIndex::extract(doc.syntax(), doc.text(), &[]);
+    let footnotes = pica_markdown::FootnoteIndex::extract(doc.syntax(), doc.text());
     let full_selection = BufferOffset::ZERO..doc.text().end();
 
     struct App {
         model: TableModel,
         menu: TableMenuState,
-        glossary: Rc<pica_markdown::GlossaryIndex>,
+        footnotes: Rc<pica_markdown::FootnoteIndex>,
         selection: Option<Range<BufferOffset>>,
         clicked_cells: Vec<(usize, usize)>,
         followed_links: Vec<String>,
@@ -708,7 +709,7 @@ fn table_rich_cells_support_br_multiline_links_images_sup_sub_math_display_and_s
             None,
             None,
             None,
-            Some(&s.glossary),
+            Some(&s.footnotes),
             None,
             s.selection.as_ref(),
         )
@@ -719,7 +720,7 @@ fn table_rich_cells_support_br_multiline_links_images_sup_sub_math_display_and_s
         App {
             model,
             menu: TableMenuState::new(),
-            glossary: Rc::new(glossary),
+            footnotes: Rc::new(footnotes),
             selection: Some(full_selection),
             clicked_cells: Vec::new(),
             followed_links: Vec::new(),
@@ -771,17 +772,17 @@ fn table_rich_cells_support_br_multiline_links_images_sup_sub_math_display_and_s
         single_rect[3]
     );
 
-    // Click `[[term:Pica]]` glossary trigger -> opens popover callback.
-    let term_key = els
+    // Click `[^pica]` footnote trigger -> opens popover callback.
+    let fn_key = els
         .iter()
         .find_map(|e| {
             e.key
                 .as_ref()
-                .filter(|k| k.starts_with("glossary-term-"))
+                .filter(|k| k.starts_with("footnote-ref-"))
                 .cloned()
         })
-        .expect("table glossary term chip");
-    rt.click(&term_key);
+        .expect("table footnote chip");
+    rt.click(&fn_key);
     rt.frame(1.0 / 60.0);
     assert_eq!(rt.state.opened_defs, 1);
 

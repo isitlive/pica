@@ -279,6 +279,11 @@ digest = \"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\"
             .mcp,
         McpSettings::default()
     );
+    assert_eq!(
+        Settings::from_toml("version = 18\n[glossary]\nglobal_dir = \"/tmp/old-glossary\"\n")
+            .expect("legacy [glossary] section should be dropped cleanly"),
+        Settings::default()
+    );
 }
 
 #[test]

@@ -604,8 +604,6 @@ impl ExportPanel {
 
     fn capture(&self, target: &ExportTarget, workspace: &WorkspaceSession) -> Option<ExportJob> {
         let document = workspace.document(target.doc)?;
-        let workspace_glossary =
-            pica_workspace::GlossaryVault::load(&target.workspace_root, None).to_entries();
         Some(ExportJob {
             tree: document.syntax().clone(),
             source: document.text().clone(),
@@ -646,8 +644,6 @@ impl ExportPanel {
                 &target.global_custom_syntax,
                 &crate::custom_syntax::load_workspace_custom_syntax(&target.workspace_root),
             ),
-            workspace_glossary,
-            glossary_mode: pica_export::GlossaryExportMode::default(),
         })
     }
 

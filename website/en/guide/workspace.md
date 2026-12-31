@@ -38,13 +38,12 @@ Click **Quick Note** in the left Activity Bar or press <kbd>⇧⌘N</kbd> (Windo
 
 ---
 
-## 4. Local Glossary Vault (`.pica-glossary/`) & Footnotes
+## 4. Standard Footnotes (`[^id]`)
 
-Built for academic manuscripts, specs, and translations:
+Built for academic manuscripts, specs, and long-form notes:
 
-- Supports standard footnotes `[^id]`, inline definitions `*[Term]: Explanation`, and explicit `[[term:Term|Label]]` links;
-- Workspace `.pica-glossary/` (plus optional global glossary) matches 2,000+ entries in milliseconds via Aho-Corasick;
-- Hover cards let you capture new terms, mark entries mastered, or jump to full glossary notes; supports `pica glossary` CLI and three export modes (`plain`, `footnotes`, `appendix`).
+- Supports standard Markdown footnotes `[^id]` and `[^id]:` definitions across both prose and 2D table cells;
+- Renders quiet auto-numbered superscript chips whose anchored popover previews inline Markdown and RaTeX math and jumps directly to the definition.
 
 ---
 

@@ -4,9 +4,9 @@ use std::ops::Range;
 use std::rc::Rc;
 
 use pica_buffer::BufferOffset;
-use pica_editor::{RunStyle, TableOp};
+use pica_editor::TableOp;
 use rune::{
-    Align, Cursor, El, InlineBox, PointerButton, Span, TextHighlight, TextStyle, Tx, col, row, text,
+    Align, Cursor, El, InlineBox, PointerButton, TextHighlight, TextStyle, Tx, col, row, text,
 };
 
 use crate::layout_engine::DocumentStyleSheet;
@@ -37,7 +37,7 @@ pub(super) fn build_cell<S: 'static>(
     sheet: &DocumentStyleSheet,
     math_ctx: Option<TableMathContext<'_>>,
     media_ctx: Option<TableMediaContext<'_>>,
-    glossary: Option<&pica_markdown::GlossaryIndex>,
+    footnotes: Option<&pica_markdown::FootnoteIndex>,
     selection: Option<&Range<BufferOffset>>,
     callbacks: &TableCallbacks<S>,
 ) -> El {
@@ -229,7 +229,7 @@ pub(super) fn build_cell<S: 'static>(
                 sheet,
                 math_ctx,
                 media_ctx,
-                glossary,
+                footnotes,
                 callbacks,
             );
 
@@ -237,7 +237,6 @@ pub(super) fn build_cell<S: 'static>(
         let mut strikes = Vec::new();
         let mut baseline_offsets: Vec<(Range<usize>, f32)> = Vec::new();
         let mut span_boxes: Vec<(Range<usize>, rune::SpanBox)> = Vec::new();
-        let mut glossary_hit_counter = 0_usize;
         let remapped_links: Vec<(Range<usize>, String)> = remapped_spans
             .iter()
             .filter_map(|cs| cs.link.as_ref().map(|d| (cs.range.clone(), d.clone())))
@@ -263,96 +262,6 @@ pub(super) fn build_cell<S: 'static>(
                 baseline_offsets.push((cs.range.clone(), off));
             }
             spans.push(sp);
-
-            // Glossary term chips (`[[term:...]]`) inside table cells with working popovers.
-            if cs.style.contains(RunStyle::TERM_REF)
-                && let Some(open_def) = &callbacks.on_open_definition
-                && cs.range.end <= display_text.len()
-            {
-                let display_slice = &display_text[cs.range.clone()];
-                let canonical = glossary
-                    .and_then(|gl| gl.term_ref_at(cs.buf_range.start))
-                    .map_or(display_slice, |occ| occ.term.as_str());
-                let resolved = glossary
-                    .and_then(|gl| gl.lookup(canonical))
-                    .map(|(_, e)| e.clone());
-                let fallback;
-                let entry = match resolved.as_ref() {
-                    Some(found) => found,
-                    None => {
-                        fallback = pica_markdown::GlossaryEntry::simple(
-                            canonical.to_owned(),
-                            String::new(),
-                            pica_markdown::GlossarySource::Document,
-                            None,
-                        );
-                        &fallback
-                    }
-                };
-                let underline_color = if entry.mastered {
-                    theme.muted.alpha(0.45)
-                } else {
-                    theme.accent.alpha(0.55)
-                };
-                spans.push(Span::new(cs.range.start, cs.range.end).underline(underline_color));
-                let anchor = format!("glossary-term-{cell_key}-{glossary_hit_counter}");
-                glossary_hit_counter += 1;
-                let cb = Rc::clone(open_def);
-                let (tw, th, trigger) = crate::definitions::glossary_trigger_widget::<S>(
-                    anchor,
-                    entry,
-                    font.size,
-                    theme,
-                    move |s, pop, tx| cb(s, pop, tx),
-                );
-                inline_boxes.push((
-                    cs.range.end,
-                    InlineBox::new(tw, th).baseline(th * 0.85),
-                    trigger,
-                ));
-            }
-        }
-        // Auto-matched workspace/document glossary terms inside plain cell text.
-        if let Some(gl) = glossary
-            && !gl.entries.is_empty()
-            && let Some(open_def) = &callbacks.on_open_definition
-            && !display_text.is_empty()
-        {
-            let skip_style = RunStyle::CODE
-                | RunStyle::MATH
-                | RunStyle::LINK
-                | RunStyle::IMAGE
-                | RunStyle::HTML
-                | RunStyle::FOOTNOTE_REF
-                | RunStyle::TERM_REF;
-            for m in gl.find_term_matches(&display_text) {
-                let blocked = remapped_spans.iter().any(|cs| {
-                    cs.style.intersects(skip_style)
-                        && cs.range.start < m.end
-                        && cs.range.end > m.start
-                });
-                if blocked {
-                    continue;
-                }
-                let entry = &gl.entries[m.entry_index];
-                let underline_color = if entry.mastered {
-                    theme.muted.alpha(0.42)
-                } else {
-                    theme.accent.alpha(0.52)
-                };
-                spans.push(Span::new(m.start, m.end).underline(underline_color));
-                let anchor = format!("glossary-term-{cell_key}-{glossary_hit_counter}");
-                glossary_hit_counter += 1;
-                let cb = Rc::clone(open_def);
-                let (tw, th, trigger) = crate::definitions::glossary_trigger_widget::<S>(
-                    anchor,
-                    entry,
-                    font.size,
-                    theme,
-                    move |s, pop, tx| cb(s, pop, tx),
-                );
-                inline_boxes.push((m.end, InlineBox::new(tw, th).baseline(th * 0.85), trigger));
-            }
         }
         for hs in &remapped_safe_html {
             apply_safe_html_style(

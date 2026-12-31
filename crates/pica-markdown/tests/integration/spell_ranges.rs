@@ -6,11 +6,10 @@ use std::ops::Range;
 use pica_buffer::{BufferOffset, InputEdit, Rope};
 use pica_markdown::{
     CompiledSyntaxRules, CustomBlockKind, CustomBlockRule, CustomInlineRule, CustomSyntaxRuleSet,
-    DialectFlags, DocumentSpellRanges, ENGLISH_ANCHOR_SILENCE_THRESHOLD, GlossaryEntry,
-    GlossaryIndex, GlossarySource, InlineExportStrategy, SpellRangeOptions, SyntaxTree,
-    damerau_levenshtein_distance, english_anchor_ratio, extract_block_spell_ranges,
-    extract_spell_ranges, is_code_like_identifier, is_ignorable_token, range_overlaps_any,
-    rank_suggestions, should_silence_non_english_prose,
+    DialectFlags, DocumentSpellRanges, ENGLISH_ANCHOR_SILENCE_THRESHOLD, InlineExportStrategy,
+    SpellRangeOptions, SyntaxTree, damerau_levenshtein_distance, english_anchor_ratio,
+    extract_block_spell_ranges, extract_spell_ranges, is_code_like_identifier, is_ignorable_token,
+    range_overlaps_any, rank_suggestions, should_silence_non_english_prose,
 };
 
 fn assert_range_invariants(doc: &str, result: &DocumentSpellRanges) {
@@ -179,7 +178,6 @@ fn skips_all_code_math_frontmatter_html_links_and_technical_tokens() {
         ":::tip Custom Title {columns=2 border_radius=8}\n",
         "Body inside custom fence with teh typo.\n",
         ":::\n\n",
-        "Glossary ref [[term:CST]] and [[term:KV Cache|Key Cache]] in prose.\n\n",
         "[^fn1]: Footnote prose with `fn_code`.\n\n",
         "[ref]: https://reference.example.com/ref_typo \"ref_title\"\n",
     );
@@ -230,8 +228,6 @@ fn skips_all_code_math_frontmatter_html_links_and_technical_tokens() {
         ":::tip",
         "{columns=2 border_radius=8}",
         ":::\n",
-        "[[term:CST]]",
-        "[[term:KV Cache|Key Cache]]",
         "[^fn1]:",
         "`fn_code`",
         "[ref]: https://reference.example.com/ref_typo \"ref_title\"",
@@ -270,7 +266,7 @@ fn skips_toml_frontmatter_completely() {
 }
 
 #[test]
-fn skips_custom_inline_delimiters_and_glossary_matches() {
+fn skips_custom_inline_delimiters() {
     let mut ruleset = CustomSyntaxRuleSet::default();
     ruleset.inline.push(CustomInlineRule {
         id: "badge".into(),
@@ -303,22 +299,10 @@ fn skips_custom_inline_delimiters_and_glossary_matches() {
     });
     let compiled = CompiledSyntaxRules::compile(&ruleset);
 
-    let doc = concat!(
-        "We support {{highlighted prose}} and <<Cmd+K>> with PicaTerm and KV Cache in notes.\n\n",
-        "*[PicaTerm]: Custom glossary term defined in this document.\n",
-    );
+    let doc = "We support {{highlighted prose}} and <<Cmd+K>> in notes.\n";
     let tree = SyntaxTree::parse(doc, DialectFlags::pica());
-    let ws_glossary = vec![GlossaryEntry::simple(
-        "KV Cache",
-        "Key-value cache for transformer inference.",
-        GlossarySource::Workspace,
-        None,
-    )];
-    let glossary = GlossaryIndex::extract(&tree, doc, &ws_glossary);
 
-    let opts = SpellRangeOptions::default()
-        .with_custom_syntax(&compiled)
-        .with_glossary(&glossary);
+    let opts = SpellRangeOptions::default().with_custom_syntax(&compiled);
     let res = extract_spell_ranges(&tree, doc, &opts);
     assert_range_invariants(doc, &res);
 
@@ -329,12 +313,6 @@ fn skips_custom_inline_delimiters_and_glossary_matches() {
 
     // `InlineExportStrategy::Code` skips the entire custom inline span `<<Cmd+K>>`.
     assert_fully_skipped(doc, &res, "<<Cmd+K>>");
-
-    // Glossary term matches in prose AND `*[PicaTerm]:` definition prefix are skipped.
-    assert_fully_skipped(doc, &res, "PicaTerm");
-    assert_fully_skipped(doc, &res, "KV Cache");
-    assert_fully_skipped(doc, &res, "*[PicaTerm]:");
-    assert_checkable_contains(doc, &res, "Custom glossary term defined in this document.");
 }
 
 #[test]

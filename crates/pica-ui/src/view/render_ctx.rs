@@ -18,7 +18,7 @@ use super::chrome_tabs::fast_hash_bytes;
 use super::document::available_frontmatter;
 use super::inline_html::{HtmlDetailsBlock, scan_html_details_blocks};
 use super::leaves::collect_math_block_numbers;
-use super::{CaretDisplay, compute_glossary_signature};
+use super::{CaretDisplay, compute_footnotes_signature};
 
 /// Precomputed per-frame rendering context shared between `semantic_document`
 /// and `virtualized_document` so large (> 64 block) documents keep 100% of
@@ -47,7 +47,7 @@ pub(super) struct BlockRenderCtx<'a> {
     pub(super) inline_hunks: &'a [crate::agent_inline_review::InlineHunkSnapshot],
     pub(super) inline_conflicts: &'a [crate::agent_inline_review::InlineConflictSnapshot],
     pub(super) inline_proposals: &'a [crate::agent_inline_review::InlineProposalHunkSnapshot],
-    pub(super) glossary: &'a std::rc::Rc<pica_markdown::GlossaryIndex>,
+    pub(super) footnotes: &'a std::rc::Rc<pica_markdown::FootnoteIndex>,
     pub(super) math_block_numbers: &'a std::collections::BTreeMap<usize, String>,
     pub(super) compiled_custom_syntax: &'a pica_markdown::CompiledSyntaxRules,
     pub(super) custom_blocks: &'a [pica_markdown::CustomBlockMatch],
@@ -82,8 +82,8 @@ pub(super) struct SharedDocMeta {
     pub(super) inline_hunks: Vec<crate::agent_inline_review::InlineHunkSnapshot>,
     pub(super) inline_conflicts: Vec<crate::agent_inline_review::InlineConflictSnapshot>,
     pub(super) inline_proposals: Vec<crate::agent_inline_review::InlineProposalHunkSnapshot>,
-    pub(super) glossary: std::rc::Rc<pica_markdown::GlossaryIndex>,
-    pub(super) glossary_sig: u64,
+    pub(super) footnotes: std::rc::Rc<pica_markdown::FootnoteIndex>,
+    pub(super) footnotes_sig: u64,
     pub(super) math_block_numbers: std::rc::Rc<std::collections::BTreeMap<usize, String>>,
     pub(super) math_num_sig: u64,
     pub(super) compiled_custom_syntax: std::rc::Rc<pica_markdown::CompiledSyntaxRules>,
@@ -173,7 +173,6 @@ impl SharedDocMeta {
             document,
             proposal_sig,
         );
-        let ws_glossary = &state.window.sub.workspace_glossary;
         let (global_custom_rules, ws_custom_rules) = if state.window.syntax_studio.is_open() {
             (
                 state.window.syntax_studio.preview_global_custom_syntax(),
@@ -190,7 +189,6 @@ impl SharedDocMeta {
             ws_custom_rules,
         );
         let custom_rules_sig = custom_bundle.signature;
-        let ws_glossary_epoch = state.window.sub.glossary_epoch as usize;
         let pane_id_opt = state.window.pane_id_for_slot(pane_slot, id);
         let rev_u64 = document.revision().get();
         let cached_meta = pane_id_opt.and_then(|pid| {
@@ -202,10 +200,7 @@ impl SharedDocMeta {
                 .doc_meta
                 .borrow()
                 .as_ref()
-                .filter(|m| {
-                    m.ws_glossary_len == ws_glossary_epoch
-                        && m.custom_syntax_sig == custom_rules_sig
-                })
+                .filter(|m| m.custom_syntax_sig == custom_rules_sig)
                 .cloned();
             if existing.is_some() {
                 return existing;
@@ -213,12 +208,8 @@ impl SharedDocMeta {
             if !is_live {
                 return None;
             }
-            let glossary = pica_markdown::GlossaryIndex::extract(
-                document.syntax(),
-                document.text(),
-                ws_glossary,
-            );
-            let g_sig = compute_glossary_signature(&glossary);
+            let footnotes =
+                pica_markdown::FootnoteIndex::extract(document.syntax(), document.text());
             let math_nums = collect_math_block_numbers(document.text(), document.syntax());
             let mut m_sig = math_nums.len() as u64;
             for (k, v) in &math_nums {
@@ -239,9 +230,7 @@ impl SharedDocMeta {
             let html_details_blocks = scan_html_details_blocks(document.syntax(), document.text());
             let heading_sections = scan_heading_sections(document.syntax(), document.text());
             let built = crate::state::CachedDocMetadata {
-                ws_glossary_len: ws_glossary_epoch,
-                glossary: std::rc::Rc::new(glossary),
-                glossary_base_sig: g_sig,
+                footnotes: std::rc::Rc::new(footnotes),
                 math_block_numbers: std::rc::Rc::new(math_nums),
                 math_num_sig: m_sig,
                 custom_syntax_sig: custom_rules_sig,
@@ -255,8 +244,8 @@ impl SharedDocMeta {
             Some(built)
         });
         let (
-            glossary,
-            mut glossary_sig,
+            footnotes,
+            footnotes_sig,
             math_block_numbers,
             math_num_sig,
             compiled_custom_syntax,
@@ -267,10 +256,11 @@ impl SharedDocMeta {
             custom_syntax_sig,
         ) = if is_live {
             if let Some(m) = cached_meta {
+                let f_sig = compute_footnotes_signature(&m.footnotes);
                 let (mb, ms) = (m.math_block_numbers, m.math_num_sig);
                 (
-                    m.glossary,
-                    m.glossary_base_sig,
+                    m.footnotes,
+                    f_sig,
                     mb,
                     ms,
                     m.compiled_custom_syntax,
@@ -281,12 +271,8 @@ impl SharedDocMeta {
                     m.custom_syntax_sig,
                 )
             } else {
-                let g = pica_markdown::GlossaryIndex::extract(
-                    document.syntax(),
-                    document.text(),
-                    ws_glossary,
-                );
-                let g_sig = compute_glossary_signature(&g);
+                let f = pica_markdown::FootnoteIndex::extract(document.syntax(), document.text());
+                let f_sig = compute_footnotes_signature(&f);
                 let mb = collect_math_block_numbers(document.text(), document.syntax());
                 let mut m_sig = mb.len() as u64;
                 for (k, v) in &mb {
@@ -308,8 +294,8 @@ impl SharedDocMeta {
                     scan_html_details_blocks(document.syntax(), document.text());
                 let heading_sections = scan_heading_sections(document.syntax(), document.text());
                 (
-                    std::rc::Rc::new(g),
-                    g_sig,
+                    std::rc::Rc::new(f),
+                    f_sig,
                     std::rc::Rc::new(mb),
                     m_sig,
                     compiled_custom,
@@ -322,7 +308,7 @@ impl SharedDocMeta {
             }
         } else {
             (
-                std::rc::Rc::new(pica_markdown::GlossaryIndex::default()),
+                std::rc::Rc::new(pica_markdown::FootnoteIndex::default()),
                 0,
                 std::rc::Rc::new(std::collections::BTreeMap::new()),
                 0,
@@ -334,16 +320,6 @@ impl SharedDocMeta {
                 0,
             )
         };
-        for &blk_idx in state
-            .window
-            .sub
-            .doc_ephemeral(id)
-            .into_iter()
-            .flat_map(|e| e.expanded_glossary_blocks.iter())
-        {
-            glossary_sig ^= (blk_idx as u64).wrapping_add(1);
-            glossary_sig = glossary_sig.wrapping_mul(0x0100_0000_01b3);
-        }
         let agent_ranges = host.app.inline_review.visible_highlights(
             id,
             rev_u64,
@@ -454,8 +430,8 @@ impl SharedDocMeta {
             inline_hunks,
             inline_conflicts,
             inline_proposals,
-            glossary,
-            glossary_sig,
+            footnotes,
+            footnotes_sig,
             math_block_numbers,
             math_num_sig,
             compiled_custom_syntax,
@@ -567,7 +543,7 @@ impl<'a> BlockRenderCtx<'a> {
             inline_hunks: &shared.inline_hunks,
             inline_conflicts: &shared.inline_conflicts,
             inline_proposals: &shared.inline_proposals,
-            glossary: &shared.glossary,
+            footnotes: &shared.footnotes,
             math_block_numbers: &shared.math_block_numbers,
             compiled_custom_syntax: &shared.compiled_custom_syntax,
             custom_blocks: &shared.custom_blocks,

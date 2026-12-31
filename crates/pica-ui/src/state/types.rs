@@ -84,14 +84,12 @@ pub(super) struct Composition {
     pub(super) clauses: Vec<rune::Clause>,
 }
 
-/// Revision-bound document CST metadata (`GlossaryIndex` + display-math numbering)
+/// Revision-bound document CST metadata (`FootnoteIndex` + display-math numbering)
 /// cached across cursor moves, selection drags, and scroll frames whenever `revision`
-/// and workspace glossary length are unchanged.
+/// is unchanged.
 #[derive(Clone)]
 pub(crate) struct CachedDocMetadata {
-    pub(crate) ws_glossary_len: usize,
-    pub(crate) glossary: std::rc::Rc<pica_markdown::GlossaryIndex>,
-    pub(crate) glossary_base_sig: u64,
+    pub(crate) footnotes: std::rc::Rc<pica_markdown::FootnoteIndex>,
     pub(crate) math_block_numbers: std::rc::Rc<std::collections::BTreeMap<usize, String>>,
     pub(crate) math_num_sig: u64,
     pub(crate) custom_syntax_sig: u64,

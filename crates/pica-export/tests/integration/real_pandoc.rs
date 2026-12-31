@@ -361,8 +361,6 @@ fn export_job_through_the_system_environment() {
         layout: pica_export::OutputLayout::SingleFile,
         timeout: Duration::from_secs(60),
         custom_syntax: pica_markdown::CustomSyntaxRuleSet::default(),
-        workspace_glossary: Vec::new(),
-        glossary_mode: pica_export::GlossaryExportMode::default(),
     };
     let report = job
         .run(&environment, &ready, &CancelToken::new(), &mut |_| {})
@@ -416,8 +414,6 @@ fn portable_directory_through_real_pandoc() {
             },
             timeout: Duration::from_secs(60),
             custom_syntax: pica_markdown::CustomSyntaxRuleSet::default(),
-            workspace_glossary: Vec::new(),
-            glossary_mode: pica_export::GlossaryExportMode::default(),
         };
         let report = job
             .run(&environment, &ready, &CancelToken::new(), &mut |_| {})
@@ -507,8 +503,6 @@ fn mixed_media_degradation_matrix_through_real_pandoc() {
             layout: OutputLayout::SingleFile,
             timeout: Duration::from_secs(60),
             custom_syntax: pica_markdown::CustomSyntaxRuleSet::default(),
-            workspace_glossary: Vec::new(),
-            glossary_mode: pica_export::GlossaryExportMode::default(),
         };
         // Single-file output only resolves targets inside the document's own
         // directory, so give it a copy of the media next to the document.
@@ -562,8 +556,6 @@ fn mixed_media_degradation_matrix_through_real_pandoc() {
             },
             timeout: Duration::from_secs(60),
             custom_syntax: pica_markdown::CustomSyntaxRuleSet::default(),
-            workspace_glossary: Vec::new(),
-            glossary_mode: pica_export::GlossaryExportMode::default(),
         };
         let report = job
             .run(&environment, &ready, &CancelToken::new(), &mut |_| {})
@@ -629,8 +621,6 @@ fn a_static_site_through_real_pandoc() {
         timeout: Duration::from_secs(120),
         note_css: String::new(),
         custom_syntax: pica_markdown::CustomSyntaxRuleSet::default(),
-        workspace_glossary: Vec::new(),
-        glossary_mode: pica_export::GlossaryExportMode::default(),
     }
     .run(&environment, &ready, &CancelToken::new(), &mut |_| {})
     .unwrap();

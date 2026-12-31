@@ -5,12 +5,12 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use pica_export::{
-    CancelToken, ExportEnvironment, ExportError, ExportTheme, GlossaryExportMode,
-    SiteBuildProgress, SiteJob, SitePreview, SiteReport, collect_listed_files,
-    collect_pages_cancellable, collect_visibility, load_workspace_custom_syntax, require_ready,
+    CancelToken, ExportEnvironment, ExportError, ExportTheme, SiteBuildProgress, SiteJob,
+    SitePreview, SiteReport, collect_listed_files, collect_pages_cancellable, collect_visibility,
+    load_workspace_custom_syntax, require_ready,
 };
 use pica_settings::CustomSyntaxSettings;
-use pica_workspace::{GlossaryVault, WorkspaceConfig, WorkspaceSession};
+use pica_workspace::{WorkspaceConfig, WorkspaceSession};
 
 /// The longest a site export may run before its converters are killed.
 const DEADLINE: Duration = Duration::from_secs(600);
@@ -53,7 +53,6 @@ impl SiteRequest {
         let session = self.session()?;
         let custom_syntax = load_workspace_custom_syntax(session.root(), &self.custom_syntax)
             .unwrap_or_else(|_| self.custom_syntax.active_safe_subset());
-        let workspace_glossary = GlossaryVault::load(session.root(), None).to_entries();
         Ok(SiteJob {
             root: session.root().to_path_buf(),
             pages: collect_pages_cancellable(&session, cancel)?,
@@ -68,8 +67,6 @@ impl SiteRequest {
             timeout: DEADLINE,
             note_css: self.note_css.clone(),
             custom_syntax,
-            workspace_glossary,
-            glossary_mode: GlossaryExportMode::default(),
         })
     }
 

@@ -1,4 +1,4 @@
-//! Rich island leaf builders (glossary, math, Mermaid, table) and inline leaf extras.
+//! Rich island leaf builders (math, Mermaid, table) and inline leaf extras.
 
 #[allow(unused_imports)]
 use super::super::{chrome_tabs::*, document::*, launcher::*, leaves::*, *};
@@ -6,43 +6,6 @@ use super::super::{chrome_tabs::*, document::*, launcher::*, leaves::*, *};
 use super::{
     containers::*, leaf_render::*, math_wrappers::*, review_media::*, semantic::*, table_code::*,
 };
-
-pub(super) fn render_glossary_leaf_card(
-    ctx: &BlockRenderCtx<'_>,
-    gl_block: &pica_markdown::GlossaryBlock,
-) -> El {
-    let doc_id = ctx.id;
-    let expanded = ctx
-        .state
-        .window
-        .sub
-        .doc_ephemeral(doc_id)
-        .is_some_and(|e| e.expanded_glossary_blocks.contains(&gl_block.block_index));
-    crate::definitions::glossary_block_card::<WorkbenchState>(
-        ctx.key_prefix,
-        gl_block,
-        expanded,
-        ctx.policy.is_read_only(),
-        ctx.theme,
-        ctx.wk.on_action_tx(move |s, k, blk_idx, _| {
-            s.with_window_mut(k, |w| {
-                let set = &mut w.sub.doc_ephemeral_mut(doc_id).expanded_glossary_blocks;
-                if !set.remove(&blk_idx) {
-                    set.insert(blk_idx);
-                }
-            });
-        }),
-        ctx.wk.on_action_tx(focus_fixed_offset),
-        ctx.wk.on_tx(|s, k, tx| {
-            crate::workbench_host::dispatch_command_effect(
-                s,
-                k,
-                crate::commands::CommandEffect::OpenGlossaryBrowser,
-                tx,
-            );
-        }),
-    )
-}
 
 pub(super) fn render_math_block_leaf(
     ctx: &BlockRenderCtx<'_>,
@@ -509,7 +472,7 @@ pub(super) fn try_render_table_leaf(
         active_cell_edit.as_ref(),
         table_math,
         table_media,
-        Some(ctx.glossary),
+        Some(ctx.footnotes),
         Some(&ctx.sheet),
         table_selection,
     );
@@ -682,7 +645,7 @@ pub(super) fn collect_leaf_inline_extras(
                 crate::definitions::footnote_chip_for_raw::<WorkbenchState>(
                     &fn_raw,
                     anchor_key,
-                    Some(ctx.glossary),
+                    Some(ctx.footnotes),
                     host_font_sz,
                     theme,
                     ctx.wk.on_action_tx(move |s, k, pop, _| {

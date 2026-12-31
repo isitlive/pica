@@ -41,7 +41,7 @@
 | 长文档虚拟化与精准跳转 | 已实装 | 超过 64 个块自动切换 `El::virtual_rows` 视口排版，超过 2,048 个块抽样估计屏外行高；单块超过 64 KiB 启用 8 KiB 预览窗口；支持直跳文首、末尾空行与查找命中 |
 | 大纲、书签与搜索并读 | 已实装 | 右栏收束为清爽 2 标签 `大纲 \| 书签`（无蓝色左竖条的克制高亮，支持跨章节自动跟随，点击书签跨折叠直跳原文）；搜索结果支持直接并读对照 |
 | 文内查找与替换 | 已实装 | `⌘F / Ctrl+F` 查找，`⌥⌘F / Ctrl+H` 替换。计数变化与展开替换时关闭按钮保持原位，窄窗选项自动换行。编辑时仅输入查找词，关闭后恢复原选区与滚动位置。主动跳转或在阅读模式下查找会停留在命中处。长文档与正则检索使用后台任务，丢弃过期结果 |
-| 脚注与独立词库小仓库（`.pica-glossary/`） | 已实装 | 支持 `[^id]`、`*[术语]: 释义` 与 `[[term:术语\|显示文本]]`，支持工作区 `.pica-glossary/` + 可选全局词库、Aho-Corasick 毫秒级匹配、悬浮卡一键收录/标为已掌握、`pica glossary` CLI 及 Markdown/HTML/PDF 三种导出模式（`plain` / `footnotes` / `appendix`） |
+| 脚注（`[^id]`） | 已实装 | 支持标准 Markdown 脚注引用 `[^id]` 与定义 `[^id]:`，正文与 2D 表格内自动编号角标、悬浮卡渲染预览（支持行内 Markdown 与 RaTeX 公式）及一键跳转定义 |
 | 统一本地历史、已发布版本与外部冲突保护 | 已实装 | 打开与保存时去重保留本机快照，与已发布 Artifact 统一收口于历史视图（`全部 \| 本地快照 \| 已发布版本`）；精简为 **`快照 \| 修订 \| 当前稿`** 与明确按钮样式的**按住看原文**；修订视图统一采用**只读 Markdown 状态切换高亮对照**（松手看渲染后的当前版本并高亮改动处，按住「按住看原文」原地切到渲染后的快照原文并高亮删改处，按 CST 块级虚拟化杜绝大段/表格/列表/链接改动回退到源码，仅主动点击「源码」才查看原始 Markdown diff）；完整渲染 Callout（含深色模式配色与内嵌表格）、多段与列表修订、简洁图片占位卡；按段或整篇还原均走事务支持 `Mod+Z` 撤销；外部磁盘变更绝不静默覆盖 |
 | 输入法与大写锁定指示器（#582、#681） | 部分实装 | 基于 Rune 原生输入源与转换模式：无黑边光标上方 `中` / `A` 切换时短暂缩放、输入即收；系统未报告输入模式时，光标旁不显示推测的语言，状态栏用问号标明最近一次输入。状态栏默认显示极简短标（`EN` / `中` / `日` / `한` / `EN ⇧` / `EN ⇪`，悬停显示完整名称），并可在「设置 → 编辑器」自由配置语言/修饰键/输入法引擎映射；紧贴右侧信息组最左端（`spacer()` 旁），按住 `Shift` 或切换状态时仅向左伸展，**对字数、光标、Agent 与铃铛零横向位移**。Linux X11 下 IBus 取消候选的偶发残留跟踪于 [#690](https://github.com/isitlive/pica/issues/690) |
 
@@ -63,7 +63,7 @@
 
 | 能力 | 状态 | 说明 |
 | --- | --- | --- |
-| 免 Pandoc 无损便携 Markdown 导出 | 已实装 | 桌面导出面板与 `pica export --to markdown --portable --assets-dir <DIR> [--split-media-by-kind] [--media-base-url <URL>] [--glossary-mode <MODE>]` 直接通过 CST 降级自定义语法、展开词库、复制引用媒体并改写路径，无需外部工具 |
+| 免 Pandoc 无损便携 Markdown 导出 | 已实装 | 桌面导出面板与 `pica export --to markdown --portable --assets-dir <DIR> [--split-media-by-kind] [--media-base-url <URL>]` 直接通过 CST 降级自定义语法、复制引用媒体并改写路径，无需外部工具 |
 | 批量笔记导出引擎与统一 `--dry-run` / `--json` | 已实装 | `pica-export::batch` 与 `pica export` 批量模式支持多路径/目录递归/`--workspace --all`、忽略与标签筛选、目录镜像与 `--flat`、`--shared-assets-dir` 跨笔记哈希去重、跨笔记链接策略、`--jobs` 并发、`--incremental` 增量跳过与 staging 原子发布 |
 | 随包离线多格式导出（HTML/PDF/DOCX/EPUB/Typst/LaTeX/PPTX 等） | 已实装 | 统一由 `pica-markdown` CST 转 Pandoc JSON AST 交给随包 Pandoc 3.14 / Typst 0.15.1 / Noto Sans SC 执行，零联网；导出抽屉头常驻重新检查按钮，完成后弹中上胶囊附「在文件管理器中显示」 |
 | 静态站点构建、渲染缓存与发布范围隐藏 | 已实装 | `pica export-site` 与模态「发布中心」生成带目录树/卡片/面包屑/双主题的静态站，共用 `.pica-cache/site-html/` 缓存，支持 `.pica-site.toml` 与 Frontmatter `draft: true` / `publish: false` 精确隐藏，并将样式工坊字号、行高与规则随站写入样式表 |
@@ -82,7 +82,7 @@
 | 轻快对称底栏、上方居中 Toast 与运行错误记录 | 已实装 | 底栏高度 `32pt`、上下边距严格对称，移除 `99+` 红字胶囊与行列号，仅保留左（保存徽章、视图切换）与右（输入法、紧凑统计芯片、无数字底部面板图标）；底部工作台仅留 `问题 \| Agent 审阅` 2 标签；所有级别 Toast 统一上方居中（最新置顶、同类去重、上限 3 条保护警告/错误、悬停全栈暂停、强制有限消退），并已清除无意义成功提示噪音；真实 `Error/Warning` 自动归入「设置 → 关于 → 运行错误与诊断记录」（最近 50 条，支持一键复制与清除，并通过 `pica status --json` 只读暴露） |
 | 逐块 Agent 审阅 | 已实装 | 状态栏 `Agent` 打开改动清单，支持查看原文、逐块比较与多 Agent 三方合并。单处修改只显示一组操作。`Alt+↑/↓` 跳转，`Alt+Enter / Backspace` 只处理当前项。Agent 可通过 `--review-note` 将不确定的修改单独提案。批量处理常规修改会留下这些问题。正文版本变化后，旧建议提示重新核对并可逐项移除。区分已保存、待保存与已有手动修改的草稿。详见[审阅协议](mcp-server.zh-CN.md) |
 | 4 个官方内置插件与本地第三方插件安装 | 已实装 | 12 项核心写作/阅读能力已内建常开；「设置 → 插件」保留 **4 个官方内置插件**（附绿色官方认证勾标，`backup_sync` 默认开启；`github`、`site_publishing`、`feishu` 默认关闭；原 `github_manager` 已并入 `github`，`ai_prompts` 已移除），并支持桌面与 `pica plugins install/uninstall` 安装本地 `plugin.toml` 第三方插件 |
-| `pica` CLI 控制面（34 条命令）与校验门禁 | 已实装 | 覆盖 `skill / op / update / status / daemon / watch / open / ui / style / prompt / glossary / artifact / plugins / doc / inbox / proposal / call / check / format / verify / export / export-site / publish-site / search / backup / media / clean`；支持 `block_ref`（`#3~k7f2`）稳定锚点、全局随手记归类合并（`pica inbox`）、无焦点 `pica open`、`pica verify` 门禁、`pica doc apply --format-touched --verify` 写时守卫与 Visual Co-Pilot（`pica ui targets / spotlight / act`）；配套版本强绑定 [`skills/pica/SKILL.md`](../skills/pica/SKILL.md) |
+| `pica` CLI 控制面（34 条命令）与校验门禁 | 已实装 | 覆盖 `skill / op / update / status / daemon / watch / open / ui / style / artifact / plugins / doc / inbox / proposal / call / check / format / verify / export / export-site / publish-site / search / backup / media / clean`；支持 `block_ref`（`#3~k7f2`）稳定锚点、全局随手记归类合并（`pica inbox`）、无焦点 `pica open`、`pica verify` 门禁、`pica doc apply --format-touched --verify` 写时守卫与 Visual Co-Pilot（`pica ui targets / spotlight / act`）；配套版本强绑定 [`skills/pica/SKILL.md`](../skills/pica/SKILL.md) |
 | 独立 `pica daemon` 与 Windows IPC（#420） | 部分实装 | `pica daemon`（含 HTTP v1 / SSE）、`pica watch` 与统一 `--dry-run` / `--json` 已实装；Windows 原生命名管道 IPC 传输待补齐 |
 | 第三方纯 Rust 沙箱插件生态 | 已实装 | 单一真相源 `plugin-contract.json` + Codegen 防漂移；基于纯 Rust `rune-psychoscript` 休眠态沙箱运行时（`plugin.toml`、冷启动 0 VM / `64 KiB` 休眠队列 / 空闲自动回收）、3 原语事务桥（`__pica`/`__print`/`__guide`，单步 `Mod+Z` 原子撤销 + 异常全量回滚）、`@rune/ui` 零 VDOM 原生面板与热重载、`DecisionCard` + `450 ms` `SettleGuard` 高危权限三态审批与 SHA-256 哈希绑定、`{{secret:name}}` 零明文密钥代理、3-Strike 熔断与 `pica plugins doctor`，含 2 个外部示例插件（`examples/plugins/`），详见 [#422](https://github.com/isitlive/pica/issues/422)、[#502](https://github.com/isitlive/pica/issues/502) |
 | Markdown Artifact 发布（#425） | 已实装 | 支持 `pica artifact publish`（内置 `note` / `daily-brief` / `tech-research` / `paper-reading` / `meeting-notes` 布局校验、dry-run、修订历史并入统一本地历史 Diff） |

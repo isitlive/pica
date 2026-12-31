@@ -12,7 +12,7 @@ use pica_markdown::SyntaxKind;
 ///
 /// Covers two fast paths:
 /// 1. **Untouched suffix/prefix**: no heading section, `<details>`, math block,
-///    footnote, glossary block/term ref, or custom block is affected.
+///    footnote, or custom block is affected.
 /// 2. **Single-block in-place typing**: editing inside one safe leaf block
 ///    (`Paragraph`, `FencedCodeBlock`, `IndentedCodeBlock`, `Table`) whose
 ///    `top_level_kind` did not change, preserving `math_block_numbers` (keyed by
@@ -26,9 +26,7 @@ pub(in crate::view) fn try_reuse_doc_meta(
     if prev_syntax.reference_epoch() != new_syntax.reference_epoch() {
         return None;
     }
-    if !meta.glossary.footnotes.is_empty()
-        || !meta.glossary.blocks.is_empty()
-        || !meta.glossary.term_refs.is_empty()
+    if !meta.footnotes.is_empty()
         || !meta.custom_blocks.is_empty()
         || !meta.protected_ranges.is_empty()
     {
@@ -82,12 +80,6 @@ pub(in crate::view) fn try_reuse_doc_meta(
                 return false;
             }
             let raw = new_text.slice(range);
-            if kind == Some(SyntaxKind::Paragraph) && raw.contains("*[") {
-                return false;
-            }
-            if raw.contains("[[") {
-                return false;
-            }
             if has_custom_block_rules
                 && matches!(kind, Some(SyntaxKind::Paragraph | SyntaxKind::Heading))
                 && raw.contains(":::")
@@ -204,7 +196,7 @@ mod tests {
     use super::*;
     use pica_buffer::{BufferOffset, InputEdit, Rope};
     use pica_markdown::{
-        CompiledSyntaxRules, CustomSyntaxRuleSet, DialectFlags, GlossaryIndex, SyntaxTree,
+        CompiledSyntaxRules, CustomSyntaxRuleSet, DialectFlags, FootnoteIndex, SyntaxTree,
     };
     use std::collections::BTreeMap;
 
@@ -217,9 +209,7 @@ mod tests {
         let mut math_nums = BTreeMap::new();
         math_nums.insert(4usize, "(1)".to_owned());
         let meta = crate::state::CachedDocMetadata {
-            ws_glossary_len: 0,
-            glossary: Rc::new(GlossaryIndex::default()),
-            glossary_base_sig: 0,
+            footnotes: Rc::new(FootnoteIndex::default()),
             math_block_numbers: Rc::new(math_nums),
             math_num_sig: 1,
             custom_syntax_sig: 0,

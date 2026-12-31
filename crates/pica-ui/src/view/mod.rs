@@ -627,33 +627,18 @@ fn close_key(id: DocumentId) -> String {
     format!("close-{}", document_key(id))
 }
 
-/// Computes a deterministic visual signature for `glossary` so memoized blocks
-/// invalidate when entry content, footnote numbering/bodies, or term references
-/// change without churning when earlier edits only shift definition byte offsets
-/// (which popovers resolve live on click).
-fn compute_glossary_signature(glossary: &pica_markdown::GlossaryIndex) -> u64 {
-    let mut g_sig = crate::hash::Fnv1a64::new();
-    for e in &glossary.entries {
-        g_sig.update_u64(fast_hash_bytes(e.term.as_bytes()));
-        g_sig.update_u64(fast_hash_bytes(e.definition.as_bytes()));
-        g_sig.update_u64(u64::from(e.mastered));
-        if let Some(vp) = &e.vault_path {
-            g_sig.update_u64(fast_hash_bytes(vp.as_bytes()));
-        }
-    }
-    let mut footnotes_acc: u64 = 0;
-    for (fid, f) in &glossary.footnotes {
+/// Computes a deterministic visual signature for `footnotes` so memoized blocks
+/// invalidate when footnote numbering or bodies change without churning when
+/// earlier edits only shift definition byte offsets (which popovers resolve live
+/// on click).
+fn compute_footnotes_signature(footnotes: &pica_markdown::FootnoteIndex) -> u64 {
+    let mut acc: u64 = 0;
+    for (fid, f) in &footnotes.footnotes {
         let mut h = crate::hash::Fnv1a64::new();
         h.update_u64(fast_hash_bytes(fid.as_bytes()));
         h.update_u64(u64::from(f.number.unwrap_or(0)));
         h.update_u64(fast_hash_bytes(f.body_markdown.as_bytes()));
-        footnotes_acc = footnotes_acc.wrapping_add(h.finish());
+        acc = acc.wrapping_add(h.finish());
     }
-    g_sig.update_u64(footnotes_acc);
-    for r in &glossary.term_refs {
-        g_sig.update_u64(fast_hash_bytes(r.term.as_bytes()));
-        g_sig.update_u64(fast_hash_bytes(r.display.as_bytes()));
-        g_sig.update_u64(u64::from(r.has_custom_display));
-    }
-    g_sig.finish()
+    acc
 }

@@ -3,8 +3,8 @@
 //! Provides zero-UI-dependency multi-note planning and execution across all 12
 //! Pica export formats (Pandoc JSON AST + 11 [`ExportFormat`] targets), pure-Rust
 //! lossless CST portable Markdown bundling with content-hash shared media
-//! deduplication, cross-note link rewriting, custom syntax degradation, glossary
-//! export composition, bounded concurrency, `--incremental` manifest skipping,
+//! deduplication, cross-note link rewriting, custom syntax degradation,
+//! bounded concurrency, `--incremental` manifest skipping,
 //! output directory safety guards, and atomic staging publish.
 
 mod convert;
@@ -22,11 +22,10 @@ mod tags;
 use std::path::PathBuf;
 use std::time::Duration;
 
-use pica_markdown::{CustomSyntaxRuleSet, GlossaryEntry};
+use pica_markdown::CustomSyntaxRuleSet;
 use serde::{Deserialize, Serialize};
 
 use crate::assets::ExportTheme;
-use crate::ast::GlossaryExportMode;
 use crate::pandoc::ExportFormat;
 
 pub use plan::{load_workspace_custom_syntax, plan_batch_export};
@@ -301,10 +300,6 @@ pub struct BatchExportRequest {
     pub theme: ExportTheme,
     /// Keep `http`/`https` images in `--to json` AST output only.
     pub allow_remote_images: bool,
-    /// Optional glossary export mode (`plain` | `footnotes` | `appendix`).
-    pub glossary_mode: Option<GlossaryExportMode>,
-    /// Pre-loaded workspace + global glossary vault entries (loaded once).
-    pub workspace_glossary: Vec<GlossaryEntry>,
     /// Pre-loaded merged global + workspace custom syntax rules (loaded once).
     pub custom_syntax: CustomSyntaxRuleSet,
     /// Cross-note link policy (`rewrite` | `plain` | `strict`).
@@ -351,8 +346,6 @@ impl BatchExportRequest {
             standalone: false,
             theme: ExportTheme::Light,
             allow_remote_images: false,
-            glossary_mode: None,
-            workspace_glossary: Vec::new(),
             custom_syntax: CustomSyntaxRuleSet::default(),
             link_policy: LinkPolicy::Rewrite,
             strict: false,

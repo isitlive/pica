@@ -77,7 +77,7 @@ fn collect_inline_protected(node: &RedNode, include_refs: bool, out: &mut Vec<Ra
             out.push(r.start.get()..r.end.get());
             return;
         }
-        SyntaxKind::FootnoteRef | SyntaxKind::TermRef if include_refs => {
+        SyntaxKind::FootnoteRef if include_refs => {
             let r = node.range();
             out.push(r.start.get()..r.end.get());
             return;

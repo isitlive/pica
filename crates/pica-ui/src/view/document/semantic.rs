@@ -35,7 +35,6 @@ pub(super) fn memoized_block_row(
         .table_range
         .as_ref()
         .is_some_and(|r| r.start < block_range.end && r.end > block_range.start);
-    let is_glossary_block = shared.glossary.glossary_block_at(block_index).is_some();
     let is_custom_block = shared
         .custom_blocks
         .iter()
@@ -50,7 +49,6 @@ pub(super) fn memoized_block_row(
         || revealed_in_block
         || selected_in_block
         || table_menu_in_block
-        || is_glossary_block
         || is_custom_block
         || is_html_details_block
         || is_hidden_in_section
@@ -322,7 +320,7 @@ pub(super) fn memoized_block_row(
             )
         }),
         (
-            shared.glossary_sig,
+            shared.footnotes_sig,
             shared.custom_syntax_sig,
             (is_code_block || is_container_kind).then_some(shared.sidecar_blocks_sig),
         ),

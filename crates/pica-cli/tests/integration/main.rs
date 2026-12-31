@@ -15,7 +15,6 @@ mod control;
 mod export;
 mod export_site;
 mod format;
-mod glossary;
 #[cfg(unix)]
 mod hardening;
 mod inbox;

@@ -112,8 +112,6 @@ pub enum CommandEffect {
     OpenFolders,
     /// Open the Workspace Problems page.
     OpenProblems,
-    /// Open the Glossary Vault browser modal.
-    OpenGlossaryBrowser,
     /// Open the Agent Review Center page.
     OpenReview,
     /// Open the `#425` Artifact history, diff & restore viewer.
@@ -321,7 +319,6 @@ registry![
     ListBookmarks: wb_actions::LIST_BOOKMARKS_ID, "Bookmarks", "书签列表 查看书签 list bookmarks", ("⌥⌘B", "Ctrl+Alt+B"), Some("menu.list_bookmarks"), 0, None, Some(CommandEffect::ListBookmarks);
     OpenFolders: "workbench.folders", "Browse folders", "目录画廊 browse gallery", ("", ""), Some("activity.folders"), WS_ONLY | NO_DOC, None, Some(CommandEffect::OpenFolders);
     OpenProblems: "workbench.problems", "Problems", "问题 诊断 lints problems", ("", ""), Some("problems.title"), WS_ONLY | NO_DOC, None, Some(CommandEffect::OpenProblems);
-    OpenGlossaryBrowser: "workbench.glossary", "Glossary vault", "词库 术语 名词解释 glossary terms vocabulary", ("", ""), Some("glossary_browser.title"), WS_ONLY | NO_DOC, None, Some(CommandEffect::OpenGlossaryBrowser);
     OpenReview: "workbench.review", "Agent review", "代理审查 review proposals", ("", ""), Some("status.agent_review"), WS_ONLY | NO_DOC, None, Some(CommandEffect::OpenReview);
     OpenArtifacts: "workbench.artifacts", "Artifacts & history", "产物 制品 历史 版本 对比 恢复 artifacts history diff restore", ("", ""), Some("menu.artifacts"), WS_ONLY | NO_DOC, None, Some(CommandEffect::OpenArtifacts);
     ToggleAgentReadOnly: "workbench.toggle_agent_read_only", "Toggle Agent read-only lock", "只读 安全锁 锁定 agent read only lock safety mcp", ("", ""), Some("menu.agent_read_only"), NO_WS | NO_DOC, None, Some(CommandEffect::ToggleAgentReadOnly);

@@ -157,7 +157,7 @@ pub(crate) fn table_island_view_with_edit<S: 'static>(
     active_edit: Option<&ActiveCellDisplay>,
     math_ctx: Option<TableMathContext<'_>>,
     media_ctx: Option<TableMediaContext<'_>>,
-    glossary: Option<&Rc<pica_markdown::GlossaryIndex>>,
+    footnotes: Option<&Rc<pica_markdown::FootnoteIndex>>,
     stylesheet: Option<&DocumentStyleSheet>,
     selection: Option<&Range<BufferOffset>>,
 ) -> El {
@@ -244,7 +244,7 @@ pub(crate) fn table_island_view_with_edit<S: 'static>(
         sheet: *sheet,
         math: math_ctx.map(|c| (c.store.clone(), c.scale)),
         media: media_ctx.map(|c| (c.store.clone(), c.doc_rel.to_owned())),
-        glossary: glossary.cloned(),
+        footnotes: footnotes.cloned(),
         selection: selection.cloned(),
         callbacks,
     };

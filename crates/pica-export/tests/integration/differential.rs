@@ -233,8 +233,6 @@ fn sentinel_554_single_file_export_job_preserves_subfolder_pica_assets() {
         layout: OutputLayout::SingleFile,
         timeout: Duration::from_secs(10),
         custom_syntax: CustomSyntaxRuleSet::default(),
-        workspace_glossary: Vec::new(),
-        glossary_mode: pica_export::GlossaryExportMode::default(),
     };
     job.run(&env, &runtime, &cancel, &mut |_| {}).unwrap();
 
@@ -356,19 +354,17 @@ fn non_embedded_html_never_links_ephemeral_tempdir_assets() {
 }
 
 #[test]
-fn spaced_image_width_and_glossary_footnote_in_note_and_epub_css_work() {
+fn spaced_image_width_and_epub_css_work() {
     let dir = TempDir::new().unwrap();
     fs::write(dir.path().join("arch.png"), MINIMAL_PNG).unwrap();
     let md = "\
-First note[^1]. Body mentions Pica again.
+First note[^1].
 
 ![Arch Diagram | 480](arch.png)
 
 ![Pct | 50 %](arch.png)
 
-[^1]: Footnote mentions Pica first.
-
-*[Pica]: Native Markdown editor.
+[^1]: Footnote body text.
 ";
     let rope = Rope::from(md);
     let tree = SyntaxTree::parse(&rope, DialectFlags::pica());
@@ -378,10 +374,7 @@ First note[^1]. Body mentions Pica again.
         dir.path(),
         ExportFormat::Epub,
         ExportTheme::Light,
-        &PrepareOptions {
-            glossary_mode: pica_export::GlossaryExportMode::Footnotes,
-            ..PrepareOptions::default()
-        },
+        &PrepareOptions::default(),
     )
     .unwrap();
     let json = prepared.document().to_json();
@@ -389,10 +382,8 @@ First note[^1]. Body mentions Pica again.
     assert!(json.contains(r#"["width","50%"]"#), "{json}");
     assert!(!json.contains("| 480") && !json.contains("| 50"), "{json}");
     assert!(
-        json.contains(r#""Native""#)
-            && json.contains(r#""Markdown""#)
-            && json.contains(r#""editor.""#),
-        "glossary footnote must still emit on first body mention even if mentioned inside a footnote first: {json}"
+        json.contains(r#""Footnote""#) && json.contains(r#""body""#),
+        "standard footnote must still emit in EPUB export: {json}"
     );
     assert!(
         !prepared.stylesheets().is_empty(),

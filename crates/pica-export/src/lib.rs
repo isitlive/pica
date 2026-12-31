@@ -14,7 +14,6 @@ mod budget;
 mod emoji;
 mod environment;
 mod error;
-mod glossary;
 mod job;
 mod markdown_bundle;
 mod materialize;
@@ -36,11 +35,11 @@ pub use resvg::tiny_skia;
 
 pub use assets::{
     ExportTheme, PrepareOptions, PreparedExport, prepare_export, prepare_export_with_custom_syntax,
-    prepare_export_with_glossary, prepare_export_with_options,
+    prepare_export_with_options,
 };
 pub use ast::{
-    AstOptions, GlossaryExportMode, ImagePolicy, MermaidPolicy, PandocDocument, RawHtmlPolicy,
-    to_pandoc, to_pandoc_with_custom_syntax, to_pandoc_with_glossary,
+    AstOptions, ImagePolicy, MermaidPolicy, PandocDocument, RawHtmlPolicy, to_pandoc,
+    to_pandoc_with_custom_syntax,
 };
 pub use batch::{
     BATCH_MANIFEST_FILE, BATCH_MANIFEST_VERSION, BatchExportItem, BatchExportPlan,
@@ -54,7 +53,6 @@ pub use batch::{
 pub use emoji::{contains_emoji, contains_emoji_chunks};
 pub use environment::{BundledEnvironment, ExportEnvironment, require_ready};
 pub use error::ExportError;
-pub use glossary::{export_html_with_glossary, export_markdown_with_glossary};
 pub use job::{ExportJob, ExportReport, ExportStage};
 pub use markdown_bundle::{MarkdownBundleRequest, export_markdown_bundle, validate_assets_dir};
 pub use pandoc::{

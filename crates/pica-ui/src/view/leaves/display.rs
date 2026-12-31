@@ -5,7 +5,6 @@ use std::ops::Range;
 
 use pica_buffer::{BufferOffset, TextSource as _};
 use pica_editor::{Container, FindHighlights, ListMarker, ProjectionPolicy, RunStyle};
-use pica_workspace::DocumentId;
 use rune::{Color, El, Span};
 
 use super::range_cursor::RunCursors;
@@ -14,11 +13,9 @@ use crate::document::LeafSnapshot;
 use crate::editor_decorations::severity_color;
 use crate::layout_engine::DocumentStyleSheet;
 use crate::rich_islands::math::extract_latex_tag;
-use crate::state::WorkbenchState;
 use crate::theme::WorkbenchTheme;
 use crate::view::LeafDisplay;
 use crate::view::blocks::{shift_highlights, shift_spans_and_strikes};
-use crate::view::document::open_definition_popover;
 use crate::view::inline_html::{
     InlineRichAnnotations, RunProjection, apply_safe_html_style, baseline_offset_for_style,
     shift_ranged_items,
@@ -45,7 +42,6 @@ pub(in crate::view) fn leaf_display(
     inline_replacements: Vec<(Range<BufferOffset>, f32, f32, f32, El)>,
     inline_images: Vec<(Range<BufferOffset>, rune::InlineImage)>,
     inline_anchors: Vec<(BufferOffset, f32, El)>,
-    glossary_ctx: Option<(&pica_markdown::GlossaryIndex, DocumentId, usize, &str, &str)>,
     custom_inline_ctx: Option<(&pica_markdown::CompiledSyntaxRules, &[Range<usize>])>,
     inline_annotations: Option<&InlineRichAnnotations>,
     preedit: Option<crate::input_modality::PreeditDisplay<'_>>,
@@ -91,7 +87,6 @@ pub(in crate::view) fn leaf_display(
         .into_iter()
         .map(|(off, h, el)| (off, Some((h, el))))
         .collect();
-    let mut glossary_hit_counter = 0_usize;
     let is_completed_task = is_live
         && matches!(
             leaf.containers.iter().rev().find_map(|c| match c {
@@ -357,82 +352,6 @@ pub(in crate::view) fn leaf_display(
             {
                 let sk_color = sheet.strikethrough.color.unwrap_or(theme.muted);
                 strikes.push((start, end, Some(sk_color)));
-            }
-            if let Some((gl, doc_id, blk_idx, key_pfx, wkey)) = glossary_ctx {
-                let skip_style = RunStyle::CODE
-                    | RunStyle::MATH
-                    | RunStyle::LINK
-                    | RunStyle::IMAGE
-                    | RunStyle::HTML
-                    | RunStyle::SYNTAX
-                    | RunStyle::FOOTNOTE_REF;
-                if !run.style.intersects(skip_style) {
-                    let mut push_glossary_hit =
-                        |s_off: usize,
-                         e_off: usize,
-                         entry: &pica_markdown::GlossaryEntry,
-                         alpha_mastered: f32,
-                         alpha_active: f32| {
-                            let underline_color = theme.muted.alpha(if entry.mastered {
-                                alpha_mastered
-                            } else {
-                                alpha_active
-                            });
-                            spans.push(Span::new(s_off, e_off).underline(underline_color));
-                            let anchor = format!(
-                                "{key_pfx}glossary-term-b{blk_idx}-l{}-{glossary_hit_counter}",
-                                leaf.index
-                            );
-                            glossary_hit_counter += 1;
-                            let wkey_cb = wkey.to_owned();
-                            let (tw, th, trigger) =
-                                crate::definitions::glossary_trigger_widget::<WorkbenchState>(
-                                    anchor,
-                                    entry,
-                                    host_font_sz,
-                                    theme,
-                                    move |s, pop, _| {
-                                        open_definition_popover(s, &wkey_cb, doc_id, pop);
-                                    },
-                                );
-                            inline_widgets.push((e_off, tw, th, th * 0.85, trigger));
-                        };
-                    if run.style.contains(RunStyle::TERM_REF) {
-                        let canonical_term = gl
-                            .term_ref_at(run.range.start)
-                            .map_or(run.text.as_str(), |occ| occ.term.as_str());
-                        let resolved = gl.lookup(canonical_term).map(|(_, e)| e.clone());
-                        let fallback;
-                        let entry = match resolved.as_ref() {
-                            Some(found) => found,
-                            None => {
-                                fallback = pica_markdown::GlossaryEntry::simple(
-                                    canonical_term.to_owned(),
-                                    String::new(),
-                                    pica_markdown::GlossarySource::Document,
-                                    None,
-                                );
-                                &fallback
-                            }
-                        };
-                        push_glossary_hit(start, end, entry, 0.45, 0.55);
-                    } else {
-                        for m in gl.find_term_matches(&run.text) {
-                            let term_src = BufferOffset::new(run.range.start.get() + m.start)
-                                ..BufferOffset::new(run.range.start.get() + m.end);
-                            let Some(mapped) = map_buf_range(&term_src, &content) else {
-                                continue;
-                            };
-                            push_glossary_hit(
-                                mapped.start,
-                                mapped.end,
-                                &gl.entries[m.entry_index],
-                                0.42,
-                                0.52,
-                            );
-                        }
-                    }
-                }
             }
             cur.code(rs, re, |(buf_range, color)| {
                 let s_off = start + (buf_range.start.max(run.range.start).get() - rs);

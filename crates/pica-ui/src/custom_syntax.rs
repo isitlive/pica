@@ -231,7 +231,7 @@ pub(crate) fn build_custom_inline_run_map(
 
 impl CustomInlineRunMap {
     /// Maps a source byte range (selection, Find match, Agent decoration,
-    /// diagnostic, or glossary hit) overlapping this run into rendered byte
+    /// or diagnostic) overlapping this run into rendered byte
     /// coordinates inside `content`.
     #[must_use]
     pub(crate) fn map_source_range(

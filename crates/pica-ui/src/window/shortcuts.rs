@@ -306,9 +306,6 @@ fn dismiss_overlay_kind(w: &mut WindowState, kind: crate::ui_layers::OverlayKind
             w.sub.history_ui.dismiss();
             w.sub.artifacts.set_visible(false, None);
         }
-        OverlayKind::GlossaryBrowser => {
-            w.sub.glossary_browser.close();
-        }
         OverlayKind::SpellPopover => {
             let _ = w.sub.spell.close_popover();
         }

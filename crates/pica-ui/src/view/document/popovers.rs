@@ -1,4 +1,4 @@
-//! Definition/glossary popovers, table interaction callbacks, and trailing caret element.
+//! Footnote popovers, table interaction callbacks, and trailing caret element.
 
 #[allow(unused_imports)]
 use super::super::{blocks::*, chrome_tabs::*, launcher::*, leaves::*, *};
@@ -43,8 +43,7 @@ pub(in crate::view) fn open_definition_popover(
         && let Some(w) = state.windows.get(window_key)
     {
         let rev = doc.revision().get();
-        let ws_glossary_epoch = w.sub.glossary_epoch as usize;
-        let cached_glossary = w.active_pane_id(doc_id).and_then(|pid| {
+        let cached_footnotes = w.active_pane_id(doc_id).and_then(|pid| {
             let map = w.snapshot_cache.borrow();
             let entry = map
                 .get(&(doc_id, pid))
@@ -53,19 +52,14 @@ pub(in crate::view) fn open_definition_popover(
                 .doc_meta
                 .borrow()
                 .as_ref()
-                .filter(|m| m.ws_glossary_len == ws_glossary_epoch)
-                .map(|m| std::rc::Rc::clone(&m.glossary))
+                .map(|m| std::rc::Rc::clone(&m.footnotes))
         });
-        let fresh_glossary;
-        let glossary: &pica_markdown::GlossaryIndex = if let Some(ref cached) = cached_glossary {
+        let fresh_footnotes;
+        let footnotes: &pica_markdown::FootnoteIndex = if let Some(ref cached) = cached_footnotes {
             cached.as_ref()
         } else {
-            fresh_glossary = pica_markdown::GlossaryIndex::extract(
-                doc.syntax(),
-                doc.text(),
-                &w.sub.workspace_glossary,
-            );
-            &fresh_glossary
+            fresh_footnotes = pica_markdown::FootnoteIndex::extract(doc.syntax(), doc.text());
+            &fresh_footnotes
         };
         match &mut popover.kind {
             crate::definitions::DefinitionPopoverKind::Footnote {
@@ -74,37 +68,13 @@ pub(in crate::view) fn open_definition_popover(
                 body,
                 def_offset,
             } => {
-                if let Some(def) = glossary.footnote(id) {
+                if let Some(def) = footnotes.footnote(id) {
                     *number = def.number;
                     *body = def.body_markdown.clone();
                     *def_offset = Some(def.range.start);
                 } else {
                     *number = None;
                     body.clear();
-                    *def_offset = None;
-                }
-            }
-            crate::definitions::DefinitionPopoverKind::GlossaryTerm {
-                term,
-                aliases,
-                tags,
-                definition,
-                body,
-                mastered,
-                source,
-                def_offset,
-                vault_path,
-            } => {
-                if let Some((_, entry)) = glossary.lookup(term) {
-                    *aliases = entry.aliases.clone();
-                    *tags = entry.tags.clone();
-                    *definition = entry.definition.clone();
-                    *body = entry.body.clone();
-                    *mastered = entry.mastered;
-                    *source = entry.source;
-                    *def_offset = entry.def_range.as_ref().map(|r| r.start);
-                    *vault_path = entry.vault_path.clone();
-                } else {
                     *def_offset = None;
                 }
             }

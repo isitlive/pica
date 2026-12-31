@@ -10,9 +10,9 @@ use serde_json::Value;
 use super::image::is_allowed;
 use super::node;
 use super::text::{safe_url, words};
-use super::{Converter, GlossaryExportMode, MAX_DEPTH, Note, RawHtmlPolicy};
+use super::{Converter, MAX_DEPTH, Note, RawHtmlPolicy};
 use pica_markdown::cst::{
-    child_of_kind, code_span_text, footnote_id, link_target, normalize_newlines, term_ref_parts,
+    child_of_kind, code_span_text, footnote_id, link_target, normalize_newlines,
     text_without_prefixes, token_text,
 };
 
@@ -117,88 +117,12 @@ impl<S: TextSource + ?Sized> Converter<'_, S> {
     }
 
     fn flush_acc(&mut self, acc: &mut Acc) {
-        if acc.text.is_empty() {
-            return;
-        }
-        let text = std::mem::take(&mut acc.text);
-        if self.suppress_glossary
-            || self.glossary.entries.is_empty()
-            || self.glossary_mode == GlossaryExportMode::Plain
-        {
-            acc.out.extend(words(&text));
-            return;
-        }
-        let matches = self.glossary.find_term_matches(&text);
-        if matches.is_empty() {
-            acc.out.extend(words(&text));
-            return;
-        }
-        let mut cursor = 0;
-        for m in matches {
-            if m.start > cursor {
-                acc.out.extend(words(&text[cursor..m.start]));
-            }
-            let matched = &text[m.start..m.end];
-            self.emit_glossary_occurrence(m.entry_index, matched, &mut acc.out);
-            cursor = m.end;
-        }
-        if cursor < text.len() {
-            acc.out.extend(words(&text[cursor..]));
-        }
+        acc.flush_plain();
     }
 
     fn push_inline(&mut self, acc: &mut Acc, value: Value) {
         self.flush_acc(acc);
         acc.out.push(value);
-    }
-
-    fn emit_glossary_occurrence(
-        &mut self,
-        entry_index: usize,
-        display: &str,
-        out: &mut Vec<Value>,
-    ) {
-        let Some(entry) = self.glossary.entries.get(entry_index).cloned() else {
-            out.extend(words(display));
-            return;
-        };
-        match self.glossary_mode {
-            GlossaryExportMode::Plain => {
-                let _ = self.record_glossary_ref(entry_index);
-                out.extend(words(display));
-            }
-            GlossaryExportMode::Footnotes => {
-                out.extend(words(display));
-                // Do not mark a term footnote-emitted when it only appeared inside another
-                // footnote where nested notes are suppressed, so the first body occurrence
-                // still emits the glossary footnote.
-                if !self.in_note && self.record_glossary_ref(entry_index) {
-                    let mut note_inlines =
-                        vec![node::strong(words(&entry.term)), node::str_(" — ")];
-                    note_inlines.extend(words(&entry.definition));
-                    out.push(node::note(vec![node::para(note_inlines)]));
-                }
-            }
-            GlossaryExportMode::Appendix => {
-                let _ = self.record_glossary_ref(entry_index);
-                if self.suppress_glossary {
-                    out.extend(words(display));
-                } else {
-                    out.push(node::span(
-                        node::attr(
-                            "",
-                            &["pica-term"],
-                            &[
-                                ("title", &entry.definition),
-                                ("data-term", &entry.term),
-                                ("data-definition", &entry.definition),
-                            ],
-                        ),
-                        words(display),
-                    ));
-                }
-            }
-        }
     }
 
     /// The elements of `node` without its delimiters.
@@ -260,10 +184,7 @@ impl<S: TextSource + ?Sized> Converter<'_, S> {
             }
             SyntaxKind::Link => {
                 let target = link_target(self.source, self.tree, inline).unwrap_or_default();
-                let prev = self.suppress_glossary;
-                self.suppress_glossary = true;
                 let text = self.link_text(inline);
-                self.suppress_glossary = prev;
                 let link = node::link(
                     node::null_attr(),
                     text,
@@ -274,10 +195,7 @@ impl<S: TextSource + ?Sized> Converter<'_, S> {
             }
             SyntaxKind::Image => {
                 let target = link_target(self.source, self.tree, inline).unwrap_or_default();
-                let prev = self.suppress_glossary;
-                self.suppress_glossary = true;
                 let mut alt = self.link_text(inline);
-                self.suppress_glossary = prev;
                 let width_attr = strip_pandoc_alt_width_suffix(&mut alt);
                 if is_allowed(&target.destination, self.images) {
                     let attr = match width_attr.as_deref() {
@@ -308,19 +226,6 @@ impl<S: TextSource + ?Sized> Converter<'_, S> {
                 }
             }
             SyntaxKind::FootnoteRef => self.footnote_ref(inline, acc),
-            SyntaxKind::TermRef => {
-                self.flush_acc(acc);
-                if let Some(parts) = term_ref_parts(self.source, inline) {
-                    if let Some((idx, _)) = self.glossary.lookup(&parts.term) {
-                        self.emit_glossary_occurrence(idx, &parts.display, &mut acc.out);
-                    } else {
-                        acc.out.extend(words(&parts.display));
-                    }
-                } else {
-                    let raw = text_without_prefixes(self.source, inline);
-                    acc.text(&raw);
-                }
-            }
             SyntaxKind::Escape => {
                 let raw = text_without_prefixes(self.source, inline);
                 acc.text(raw.get(1..).unwrap_or_default());

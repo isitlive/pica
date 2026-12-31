@@ -18,15 +18,13 @@ use clap::Parser as _;
 pub use cli::{
     ArtifactAction, ArtifactArgs, BackupAction, BackupArgs, CallArgs, CheckArgs, CleanArgs, Cli,
     Command, ConflictPolicyArg, ControlConnArgs, DaemonAction, DaemonArgs, DocAction, DocArgs,
-    DryRunJsonArgs, ExportArgs, ExportSiteArgs, FormatArgs, GlossaryAction, GlossaryAddArgs,
-    GlossaryArgs, GlossaryCheckArgs, GlossaryListArgs, GlossaryLookupArgs, GlossaryModeArg,
-    GlossarySearchArgs, InboxAction, InboxArgs, InboxListArgs, InboxMergeArgs, InboxMoveArgs,
-    InboxNewArgs, InboxReadArgs, IpcOutputArgs, MetadataAction, MetadataArgs, ModeArg, OpAction,
-    OpArgs, OpCowAction, OpTestSuite, OpenArgs, OutputFormat, PluginsAction, PluginsArgs,
-    ProjectionArg, ProposalAction, ProposalArgs, PublishSiteArgs, RangeArgs, SearchArgs,
-    SectionOpArg, SettingsCommandArgs, SiteBuildArgs, SiteTheme, SkillArgs, StatusArgs,
-    StyleAction, StyleArgs, TargetFormat, TextPayloadArgs, UiAction, UiArgs, UpdateArgs,
-    VerifyArgs, WatchArgs, WorkspaceJsonArgs,
+    DryRunJsonArgs, ExportArgs, ExportSiteArgs, FormatArgs, InboxAction, InboxArgs, InboxListArgs,
+    InboxMergeArgs, InboxMoveArgs, InboxNewArgs, InboxReadArgs, IpcOutputArgs, MetadataAction,
+    MetadataArgs, ModeArg, OpAction, OpArgs, OpCowAction, OpTestSuite, OpenArgs, OutputFormat,
+    PluginsAction, PluginsArgs, ProjectionArg, ProposalAction, ProposalArgs, PublishSiteArgs,
+    RangeArgs, SearchArgs, SectionOpArg, SettingsCommandArgs, SiteBuildArgs, SiteTheme, SkillArgs,
+    StatusArgs, StyleAction, StyleArgs, TargetFormat, TextPayloadArgs, UiAction, UiArgs,
+    UpdateArgs, VerifyArgs, WatchArgs,
 };
 pub use commands::Outcome;
 pub use error::CliError;
@@ -126,7 +124,6 @@ pub fn run(
         Command::Open(args) => commands::open_cmd::run_open(args, output),
         Command::Ui(args) => commands::control::run_ui(args, output),
         Command::Style(args) => commands::style::run(args, output),
-        Command::Glossary(args) => commands::glossary::run(args, output),
         Command::Artifact(args) => commands::artifact::run(args, input, output),
         Command::Plugins(args) => commands::plugins::run(args, output),
         Command::Doc(args) => commands::control::run_doc(args, input, output),
@@ -233,16 +230,6 @@ fn enforce_cli_profile_guard(command: &Command) -> Result<(), CliError> {
         Command::Doc(args) => guard_target(&args.conn.workspace),
         Command::Proposal(args) => guard_target(&args.conn.workspace),
         Command::Call(args) => guard_target(&args.conn.workspace),
-        Command::Glossary(args) => {
-            let ws = match &args.action {
-                GlossaryAction::List(sub) => &sub.common.workspace,
-                GlossaryAction::Search(sub) => &sub.common.workspace,
-                GlossaryAction::Lookup(sub) => &sub.common.workspace,
-                GlossaryAction::Add(sub) => &sub.common.workspace,
-                GlossaryAction::Check(sub) => &sub.common.workspace,
-            };
-            guard_target(ws)
-        }
         Command::Inbox(args) => {
             if let Some(ref cfg) = args.config_dir {
                 guard_target(cfg)?;

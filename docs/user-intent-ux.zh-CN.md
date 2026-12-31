@@ -199,7 +199,7 @@ flowchart LR
 | `2.2` | 富文本块编辑 | 文内点击表格/公式/Mermaid/代码/图片，或 `/` 斜杠菜单 | 2D 表格原位流、公式/Mermaid 智能贴靠预览、`ImagePropsPopover` 宽幅调整 → 不遮挡源码 → `Esc` 恢复光标 | `rich_islands` / `RichBlockEditor` / `ImagePropsPopover` | **健康** |
 | `2.3` | 媒体资源与附件 | 粘贴图片、外部拖入文件、点击 PDF/音视频标签 | 异步拷贝去重入 `.pica-assets/` 并追踪插入点 → 进度入活动中心、结果入 Toast → 只读模式拒绝写入 | `AssetStore` / `MediaImportHost` / `ActiveSurface::{Pdf,Resource}` | **健康** |
 | `2.4` | 无打扰专注、分层动效与可配输入法 | 左侧活动栏「专注模式」按钮 / 原生菜单；自动 IME 指示器 | 侧栏、右栏与底栏滑展隐藏，正文卡片成为四周均匀 `8pt` 凹槽的「桌上的一张纸」；无黑边光标上方 `中`/`A` 轻脉冲，状态栏输入法短标（`EN`/`中`/`EN ⇧`）零邻位位移 | `focus_writing` / 五层动效模型 / `ImeDisplayConfig` | **健康** |
-| `2.5` | 拼写语法检查与词条浮窗 | 自动后台检查；点击波浪线/脚注/术语 | 浮窗提供拼写建议、词库收录或公式/术语渲染预览 → 事务替换可撤销 → `Esc`/外点关闭 | `SpellHost` / `definitions_preview` / `GlossaryVault` | **健康** |
+| `2.5` | 拼写语法检查与脚注浮窗 | 自动后台检查；点击波浪线/脚注 | 浮窗提供拼写建议或脚注富文本/公式渲染预览与一键跳定义 → 事务替换可撤销 → `Esc`/外点关闭 | `SpellHost` / `definitions_preview` / `FootnoteIndex` | **健康** |
 | `2.6` | 保存、外部冲突与统一历史回溯 | 自动保存 / `⌘S` / 冲突横幅 / 统一 `Local History` | 原子写盘保 CRLF/BOM；冲突对比不覆盖本地；历史统一 `全部 \| 本地快照 \| 已发布版本`，共享渲染 Diff 与**按住看原文**，按段/整篇还原均可 `Mod+Z` 撤销 | `SaveFlow` / `LocalHistoryStore` / `ArtifactHistoryService` / `VirtualDiffState` | **健康** |
 
 ### 4.4 域 3：操作调度与界面控制

@@ -15,8 +15,8 @@ pub mod custom_syntax;
 mod debug;
 mod diagnostics;
 mod dialect;
+pub mod footnotes;
 pub mod frontmatter;
-pub mod glossary;
 mod green;
 mod html;
 mod html_safety;
@@ -39,7 +39,6 @@ pub use block_ref::{
     FINGERPRINT_LEN, IndexedBlock, MAX_EXCERPT_CHARS, StaleBlockRef, StaleRefReason,
     block_kind_name, compute_block_fingerprint, format_path, summarize_excerpt,
 };
-pub use cst::TermRefParts;
 pub use custom_syntax::{
     BlockAttributeOverrides, BlockExportStrategy, BorderLineStyle, CompiledSyntaxRules,
     ConflictKind, ConflictSeverity, CustomBlockKind, CustomBlockMatch, CustomBlockRule,
@@ -57,11 +56,7 @@ pub use diagnostics::{
     diagnostics_with_lints_cancellable, preferred_diagnostic_edits, preferred_lint_edits,
 };
 pub use dialect::DialectFlags;
-pub use glossary::{
-    FootnoteDef, GlossaryBlock, GlossaryEntry, GlossaryIndex, GlossarySource, ParsedGlossaryFile,
-    TermMatch, TermRefOccurrence, collect_term_refs, parse_glossary_line, parse_glossary_term_file,
-    parse_workspace_glossary,
-};
+pub use footnotes::{FootnoteDef, FootnoteIndex};
 pub use green::{GreenChild, GreenNode, GreenToken, NodeFlags};
 pub use html::{HtmlOptions, RawHtml, UrlPolicy, render_html};
 pub use html_safety::{

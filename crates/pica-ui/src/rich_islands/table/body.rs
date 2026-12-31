@@ -28,7 +28,7 @@ pub(super) struct TableRows<S: 'static> {
     pub sheet: DocumentStyleSheet,
     pub math: Option<(MathStore, f32)>,
     pub media: Option<(MediaIslandStore, String)>,
-    pub glossary: Option<Rc<pica_markdown::GlossaryIndex>>,
+    pub footnotes: Option<Rc<pica_markdown::FootnoteIndex>>,
     pub selection: Option<Range<BufferOffset>>,
     pub callbacks: TableCallbacks<S>,
 }

@@ -24,40 +24,39 @@ pub(crate) enum OverlayKind {
     LocationSiblings = 6,
     MoveToWorkspaceModal = 7,
     HistoryModal = 8,
-    GlossaryBrowser = 9,
-    DefinitionPopover = 10,
-    SpellPopover = 11,
-    QuickFixPopover = 12,
-    PublishWizard = 13,
-    PublishRemoveConfirm = 14,
-    GitHubDialog = 15,
-    FeishuModal = 16,
-    ComparisonDialog = 17,
-    SiteExport = 18,
-    SiteVisibility = 19,
-    FilesDialog = 20,
-    SyntaxStudioGuard = 21,
-    ExportDrawer = 22,
-    QuickOpen = 23,
-    FileMenu = 24,
-    FindBar = 25,
-    SettingsOverlay = 26,
-    SyntaxStudioOverlay = 27,
-    RichBlockEditor = 28,
-    SlashMenu = 29,
-    BookmarksPopover = 30,
-    AgentCenter = 31,
-    ProjectionMenu = 32,
-    TableMenu = 33,
-    MenubarMenu = 34,
-    PublishCenter = 35,
-    ImagePropsPopover = 36,
-    StatsPopover = 37,
+    DefinitionPopover = 9,
+    SpellPopover = 10,
+    QuickFixPopover = 11,
+    PublishWizard = 12,
+    PublishRemoveConfirm = 13,
+    GitHubDialog = 14,
+    FeishuModal = 15,
+    ComparisonDialog = 16,
+    SiteExport = 17,
+    SiteVisibility = 18,
+    FilesDialog = 19,
+    SyntaxStudioGuard = 20,
+    ExportDrawer = 21,
+    QuickOpen = 22,
+    FileMenu = 23,
+    FindBar = 24,
+    SettingsOverlay = 25,
+    SyntaxStudioOverlay = 26,
+    RichBlockEditor = 27,
+    SlashMenu = 28,
+    BookmarksPopover = 29,
+    AgentCenter = 30,
+    ProjectionMenu = 31,
+    TableMenu = 32,
+    MenubarMenu = 33,
+    PublishCenter = 34,
+    ImagePropsPopover = 35,
+    StatsPopover = 36,
 }
 
 impl OverlayKind {
     /// All overlay variants in strict highest-to-lowest z-order.
-    pub(crate) const ALL_BY_Z_DESC: [Self; 38] = [
+    pub(crate) const ALL_BY_Z_DESC: [Self; 37] = [
         Self::TabOverflow,
         Self::TabContextMenu,
         Self::PluginApprovalModal,
@@ -70,7 +69,6 @@ impl OverlayKind {
         Self::ImagePropsPopover,
         Self::MoveToWorkspaceModal,
         Self::HistoryModal,
-        Self::GlossaryBrowser,
         Self::DefinitionPopover,
         Self::SpellPopover,
         Self::QuickFixPopover,
@@ -108,7 +106,6 @@ impl OverlayKind {
             Self::SiteVisibility => ActiveModalLayer::SiteVisibility,
             Self::MoveToWorkspaceModal => ActiveModalLayer::MoveToWorkspace,
             Self::HistoryModal => ActiveModalLayer::LocalHistory,
-            Self::GlossaryBrowser => ActiveModalLayer::GlossaryBrowser,
             Self::PublishWizard => ActiveModalLayer::PublishWizard,
             Self::PublishRemoveConfirm => ActiveModalLayer::PublishRemoveConfirm,
             Self::PublishCenter => ActiveModalLayer::PublishCenter,
@@ -160,7 +157,6 @@ impl OverlayKind {
                 | Self::DiscardRecoveryConfirm
                 | Self::MoveToWorkspaceModal
                 | Self::HistoryModal
-                | Self::GlossaryBrowser
                 | Self::PublishWizard
                 | Self::PublishRemoveConfirm
                 | Self::PublishCenter
@@ -320,7 +316,6 @@ pub(crate) fn resolve_overlay_key(
                 }
             }
             OverlayKind::HistoryModal
-            | OverlayKind::GlossaryBrowser
             | OverlayKind::PublishCenter
             | OverlayKind::RichBlockEditor => {
                 if input.is_escape {
@@ -467,7 +462,6 @@ impl WindowState {
                         == crate::local_history::HistorySourceTab::Published
                     || active_doc.is_some_and(doc_available)),
         );
-        set.set(OverlayKind::GlossaryBrowser, sub.glossary_browser.open);
         set.set(
             OverlayKind::DefinitionPopover,
             doc_surface

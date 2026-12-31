@@ -711,13 +711,13 @@ fn three_mode_rendering_verifies_all_block_and_inline_syntaxes() {
         "    let indented_code = 42;\n\n",
         "| Col1 | Col2 |\n",
         "| :--- | ---: |\n",
-        "| LineA<br>LineB<br />LineC | $x^2$ &mdash; [[term:Pica]] |\n",
+        "| LineA<br>LineB<br />LineC | $x^2$ &mdash; [^note] |\n",
         "| SingleLine | ![](thumb.png) |\n\n",
         ":::card Card Header\n",
         "Card **Bold** and *Italic* and `code` &mdash; text\n\n",
         "- Card list bullet\n",
         ":::\n\n",
-        "*[Pica]: Markdown workbench.\n",
+        "[^note]: Markdown workbench footnote.\n",
     );
 
     let (temp, mut state, ids) = TestWorkbench::new()
@@ -740,7 +740,7 @@ fn three_mode_rendering_verifies_all_block_and_inline_syntaxes() {
     let mut rt = TestRuntime::boot_app(Some(temp), state, (1120.0, 2200.0), true, false);
     settle_math_and_layout(&mut rt);
 
-    // Park caret at the end (on glossary def) so Setext, refs, comments, entities, safe HTML,
+    // Park caret at the end (on footnote def) so Setext, refs, comments, entities, safe HTML,
     // and card are all unrevealed in Live mode.
     rt.place_caret(md.len());
 
@@ -834,7 +834,7 @@ fn three_mode_rendering_verifies_all_block_and_inline_syntaxes() {
     // 4-space indented code hides 4 leading spaces.
     assert!(has_exact_text(&rt, "let indented_code = 42;"));
 
-    // 2D table renders multiline `<br>` taller than single-line, glossary chip, and Cmd+A selection.
+    // 2D table renders multiline `<br>` taller than single-line, footnote chip, and Cmd+A selection.
     assert!(
         rt.elements()
             .iter()
@@ -850,7 +850,7 @@ fn three_mode_rendering_verifies_all_block_and_inline_syntaxes() {
         multi_rect[3],
         single_rect[3]
     );
-    assert!(rt.has_key_prefix("glossary-term-"));
+    assert!(rt.has_key_prefix("footnote-ref-"));
 
     rt.with_tx(|s, _| {
         s.select_all();
@@ -937,7 +937,7 @@ fn full_layout_audit_matrix_light_dark_wide_narrow_cjk_english_emoji_zero_violat
         "<!-- 隐藏注释不应产生占位空隙 -->\n\n",
         "中英混排正文 **加粗重点**、*斜体*、~~删除线~~、==高亮==、`inline_code()`、",
         "x^2^ 与 H~2~O、&mdash; &copy; &#35; &#x1F600;、<kbd>Cmd</kbd>+<kbd>K</kbd> ",
-        "<u>下划线</u> <mark>标记</mark>、家庭表情 👨‍👩‍👧‍👦、[[term:Pica]]、",
+        "<u>下划线</u> <mark>标记</mark>、家庭表情 👨‍👩‍👧‍👦、",
         "行内公式 $\\alpha + \\beta$ 与 \\(\\gamma^2\\)、单行公式 $$ E = mc^2 $$ 及脚注[^1][^2]。\n\n",
         "- 一级无序列表 🌲\n",
         "  - 二级嵌套无序列表 🌿\n",
@@ -965,7 +965,7 @@ fn full_layout_audit_matrix_light_dark_wide_narrow_cjk_english_emoji_zero_violat
         "| :--- | :---: | ---: |\n",
         "| 表格 2D 🦀 | 第一行<br>第二行<br />第三行 | $O(n\\log n)$ |\n",
         "| 转义管道 | a\\|b 与 x^2^ H~2~O | \\(a^2 + b^2\\) |\n",
-        "| 媒体与术语 | ![](thumb.png) [[term:Pica]] | [Docs](https://pica.dev) |\n\n",
+        "| 媒体与脚注 | ![](thumb.png) [^1] | [Docs](https://pica.dev) |\n\n",
         "<details open>\n",
         "<summary>展开详情 Summary &mdash; 详情</summary>\n",
         "**粗体** 与 `code` 及 <kbd>Esc</kbd>。\n",
@@ -989,8 +989,7 @@ fn full_layout_audit_matrix_light_dark_wide_narrow_cjk_english_emoji_zero_violat
         "右列 *内容* 🙂\n",
         ":::\n\n",
         "[^1]: 第一条中文脚注 🙂。\n",
-        "[^2]: Second English footnote.\n\n",
-        "*[Pica]: Native Markdown workbench.\n",
+        "[^2]: Second English footnote.\n",
     );
 
     for (label, dark, viewport) in [

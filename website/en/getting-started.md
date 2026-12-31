@@ -126,7 +126,7 @@ pica update --download ~/Downloads --json  # Download and verify SHA-256
 | **Keyboard Launcher (`560×500`)** | Starting fresh or switching contexts | `↑/↓`, instant search, `⌘1–9` jump; item 0 creates a Quick Note, item 1 opens a workspace, followed by recent workspaces and single files |
 | **Quick Note** | Scratchpads, meeting jottings, fast capture | Dedicated `900×640` window with a lightweight inbox sidebar; promotes cleanly into any workspace via a three-stage `Plan → Commit → Cleanup` pipeline without overwriting main workbench geometry |
 | **Single-File Mode** | Opening a stray `.md` from Finder or terminal | Dedicated compact window editing in place—never scans the parent folder and never creates `.pica-*` metadata directories |
-| **Full Workspace** | Research vaults, manuscripts, documentation repos | Full file tree, folder gallery, 4-pane splits, workspace search, bookmarks, glossary, media vault, and deduplicated backup |
+| **Full Workspace** | Research vaults, manuscripts, documentation repos | Full file tree, folder gallery, 4-pane splits, workspace search, bookmarks, media vault, and deduplicated backup |
 
 ---
 

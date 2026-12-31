@@ -455,7 +455,7 @@ pub(crate) fn mount_overlays(
         );
     }
 
-    // 10a. Footnote & Glossary Term Popover (`El::anchored_fit` frosted card)
+    // 10a. Footnote Definition Popover (`El::anchored_fit` frosted card)
     if active_popover == Some(ActivePopoverLayer::Definition)
         && let Some(popover) = window.sub.definition_popover()
     {
@@ -487,22 +487,6 @@ pub(crate) fn mount_overlays(
                             crate::view::scroll_to_caret_smooth(s, k, tx);
                         }
                     })),
-                    on_open_note: Box::new(wk.on_action_tx(|s, k, path_str: String, tx| {
-                        s.with_window_mut(k, |w| w.sub.clear_popover());
-                        open_glossary_note_path(s, k, &path_str, tx);
-                    })),
-                    on_toggle_mastered: {
-                        let k = wk.clone();
-                        Box::new(move |s, path_str, next_mastered, tx| {
-                            toggle_glossary_note_mastered(s, &k, &path_str, next_mastered, tx);
-                        })
-                    },
-                    on_save_to_vault: {
-                        let k = wk.clone();
-                        Box::new(move |s, term, summary, tx| {
-                            save_glossary_term_to_vault(s, &k, &term, &summary, tx);
-                        })
-                    },
                     on_close: Box::new(wk.on_win_tx(|w, tx| {
                         w.sub.clear_popover();
                         crate::window::shortcuts::restore_surface_focus(w, tx);
@@ -516,36 +500,6 @@ pub(crate) fn mount_overlays(
                 }
             }),
         );
-    }
-
-    // 10a1. Standalone Glossary Vault Browser & Search Modal
-    if active_modal == Some(ActiveModalLayer::GlossaryBrowser) {
-        let k_mut = wk.clone();
-        let k_master = wk.clone();
-        overlays.push(crate::glossary_panel::glossary_browser_overlay_view::<
-            WorkbenchState,
-        >(
-            &window.sub.glossary_browser,
-            &window.sub.workspace_glossary_records,
-            theme,
-            crate::glossary_panel::GlossaryBrowserActions {
-                mutate: Rc::new(move |s: &mut WorkbenchState, f| {
-                    s.with_window_mut(&k_mut, |w| f(&mut w.sub.glossary_browser));
-                }),
-                edit_query: wk.rc_lens(|w| &mut w.sub.glossary_browser.query),
-                on_open_note: Rc::new(wk.on_action_tx(|s, k, path_str: String, tx| {
-                    s.with_window_mut(k, |w| w.sub.glossary_browser.close());
-                    open_glossary_note_path(s, k, &path_str, tx);
-                })),
-                on_toggle_mastered: Rc::new(move |s, path_str, next_mastered, tx| {
-                    toggle_glossary_note_mastered(s, &k_master, &path_str, next_mastered, tx);
-                }),
-                on_close: Rc::new(wk.on_win_tx(|w, tx| {
-                    w.sub.glossary_browser.close();
-                    crate::window::shortcuts::restore_surface_focus(w, tx);
-                })),
-            },
-        ));
     }
 
     // 10a2. Unified Local History Timeline & Published Artifacts (`#425`)

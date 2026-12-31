@@ -228,7 +228,5 @@ bitflags! {
         const HARD_BREAK = 1 << 12;
         /// Inside highlighted text (`==x==`).
         const HIGHLIGHT = 1 << 13;
-        /// An explicit inline glossary reference (`[[term:Term]]` / `[[term:Term|Display]]`).
-        const TERM_REF = 1 << 14;
     }
 }

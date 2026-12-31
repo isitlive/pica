@@ -91,8 +91,6 @@ fn job(source: &str, format: ExportFormat, output: PathBuf) -> ExportJob {
         layout: OutputLayout::SingleFile,
         timeout: TIMEOUT,
         custom_syntax: pica_markdown::CustomSyntaxRuleSet::default(),
-        workspace_glossary: Vec::new(),
-        glossary_mode: pica_export::GlossaryExportMode::default(),
     }
 }
 

@@ -397,14 +397,7 @@ impl SpellHost {
 
             // Layer 2: Pure-Rust offline English spelling & grammar worker.
             if level.uses_offline_grammar() {
-                let mut extra_words = self.session_ignored.clone();
-                if let Some(glossary) = options.glossary {
-                    for entry in &glossary.entries {
-                        if let Some(norm) = UserDictionary::normalize_word(&entry.term) {
-                            extra_words.insert(norm);
-                        }
-                    }
-                }
+                let extra_words = self.session_ignored.clone();
                 let req = build_request_from_plan(
                     doc_id_raw(doc_id),
                     session,

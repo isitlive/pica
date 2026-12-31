@@ -103,7 +103,7 @@ Pica 为 Agent 设计了超越“脆性行号 + 全文重写”的语义工具�
 | 分组 | 命令 | 核心用途 |
 | --- | --- | --- |
 | **状态、会话与 Skill** | `skill`, `status`, `open`, `ui`, `daemon`, `watch`, `update` | 版本绑定 Skill、在线状态与运行错误摘要、无焦点跳转、实时上下文与 Visual Co-Pilot、常驻服务（HTTP v1 / SSE）、监听与更新 |
-| **语义文档与随手记** | `doc`, `inbox`, `proposal`, `call`, `glossary`, `artifact` | 多模态与 `block_ref` 读写、全局随手记读写/归类移动与合并、提案审批、词库与 Artifact 发布（自动并入本地历史 Diff） |
+| **语义文档与随手记** | `doc`, `inbox`, `proposal`, `call`, `artifact` | 多模态与 `block_ref` 读写、全局随手记读写/归类移动与合并、提案审批与 Artifact 发布（自动并入本地历史 Diff） |
 | **质量门禁与搜索** | `check`, `format`, `verify`, `search` | 结构与 `VML005` 自定义规则并行诊断和安全修复、Level 1/2 无损格式化、渲染保障校验（RaTeX/Mermaid）与工作区搜索 |
 | **样式与热重载** | `style` | 读取/导出 `.pica-syntax.toml`、切换预设并即时热刷新桌面排版 |
 | **媒体、备份与清理** | `media`, `backup`, `clean` | `.pica-assets` 收纳与孤立 GC、`pica-sync` 去重备份还原、空目录安全清理 |

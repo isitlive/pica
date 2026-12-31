@@ -288,14 +288,6 @@ pub(crate) fn dispatch_quick_open_action(
         QuickOpenAction::OpenSplit(path) => {
             dispatch_files_action(state, window_key, FilesAction::OpenSplit(path), tx);
         }
-        QuickOpenAction::OpenGlossary(path) => {
-            let candidate = std::path::Path::new(&path);
-            if candidate.is_absolute() {
-                crate::workbench_host::open_recent_path(state, window_key, candidate, tx);
-            } else {
-                let _ = open_workspace_path_interactive(state, window_key, &path, false, tx);
-            }
-        }
         QuickOpenAction::OpenHeading { path, heading } => {
             open_heading(state, window_key, &path, heading, tx);
         }

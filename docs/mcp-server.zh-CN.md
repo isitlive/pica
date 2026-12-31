@@ -103,7 +103,7 @@ pica proposal list --live --json
 | --- | --- | --- |
 | **桌面状态、会话与 Skill** | `skill`, `status`, `open`, `ui`, `daemon`, `watch`, `update` | 版本强绑定 Skill（`--expect-version`）、在线状态、无焦点定位打开、实时上下文/审阅控制/Visual Co-Pilot、常驻服务（HTTP v1 / SSE）、目录监听与稳定版更新检查 |
 | **样式热重载** | `style` | 读取/导出 TOML、切换预设、调整主题/字号/自定义语法规则并即时热重载桌面 |
-| **语义文档、随手记与提案** | `doc`, `inbox`, `proposal`, `call`, `glossary`, `prompt`, `artifact` | 多模态与 `block_ref` 读取、结构化搜索、大纲/Frontmatter/双链、章节/表格原子编辑、`--format-touched --verify`、全局随手记列表/读取/新建/移入/合并、提案审批、词库管理、提示词模板与 Artifact 发布 |
+| **语义文档、随手记与提案** | `doc`, `inbox`, `proposal`, `call`, `artifact` | 多模态与 `block_ref` 读取、结构化搜索、大纲/Frontmatter/双链、章节/表格原子编辑、`--format-touched --verify`、全局随手记列表/读取/新建/移入/合并、提案审批与 Artifact 发布 |
 | **质量门禁与批处理** | `check`, `format`, `verify`, `search` | 并行结构与 `VML005` 自定义规则诊断和安全修复、Level 1/2 无损格式化、统一写后校验门禁与工作区全文/结构化搜索 |
 | **媒体库、备份与清理** | `media`, `backup`, `clean` | `.pica-assets` 状态/并行收纳/孤立 GC；`pica-sync` 本地/S3/WebDAV 去重备份还原；空目录安全清理 |
 | **导出与站点发布** | `export`, `export-site`, `publish-site` | 免 Pandoc 便携 Markdown 与多格式单篇/批量导出（统一 `--dry-run`/`--json`）、静态站构建与发布 |

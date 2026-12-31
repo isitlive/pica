@@ -24,7 +24,7 @@ features:
   - title: Five-Tier Layered Motion & Editorial Restraint
     details: Rails and drawers glide in critically-damped phase lockstep with the reading column; overlays animate cleanly; full-stage Settings and Syntax Studio cut without flashes; the editor body stays zero-latency—verified at 120Hz.
   - title: Rich Content Built for Serious Long-Form Work
-    details: Zero-jump switching across Live, Source, and Reading views; built-in RaTeX math, native GPU Mermaid diagrams, 80+ language pure-Rust syntax highlighting, 2D tables, line bookmarks, pure-Rust PDF reader, and a local glossary vault.
+    details: Zero-jump switching across Live, Source, and Reading views; built-in RaTeX math, native GPU Mermaid diagrams, 80+ language pure-Rust syntax highlighting, 2D tables, line bookmarks, and a pure-Rust PDF reader.
   - title: CLI-First, Reviewable AI Collaboration
     details: Desktop puts text edits in your draft by default. Hold to compare with the original, review individual changes, and see questions separately. Settings can limit writes from connected CLI commands.
   - title: Bundled Offline Publishing & Deduplicated Backup

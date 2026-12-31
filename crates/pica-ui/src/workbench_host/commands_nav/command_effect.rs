@@ -87,24 +87,10 @@ pub(crate) fn dispatch_command_effect(
                 let persist = &ctx.window.sub.session_persistence;
                 let recents = persist.app_state.recents().to_vec();
                 let starred = persist.pinned_notes(ctx.workspace.root()).to_vec();
-                let glossary_terms: Vec<(String, String, String)> = ctx
-                    .window
-                    .sub
-                    .workspace_glossary_records
-                    .iter()
-                    .map(|rec| {
-                        let path = rec
-                            .relative_path
-                            .clone()
-                            .unwrap_or_else(|| rec.file_path.to_string_lossy().into_owned());
-                        (rec.term.clone(), rec.summary.clone(), path)
-                    })
-                    .collect();
                 ctx.window
                     .sub
                     .quick_open
                     .open_with_starred(ctx.workspace, &recents, &starred);
-                ctx.window.sub.quick_open.set_glossary_terms(glossary_terms);
             });
             tx.focus_when_shown(crate::quick_open::QUICK_OPEN_QUERY_KEY, false);
         }
@@ -276,27 +262,6 @@ pub(crate) fn dispatch_command_effect(
             });
             tx.focus_when_shown(crate::problems::PROBLEMS_PAGE_KEY, false);
         }
-        CommandEffect::OpenGlossaryBrowser if state.is_workspace_session(window_key) => {
-            state.with_window_ctx(window_key, |ctx| {
-                ctx.prepare_modal_mount(
-                    crate::ui_layers::ActiveModalLayer::GlossaryBrowser,
-                    ctx.window.sub.glossary_browser.open,
-                    Some(tx),
-                );
-                let root = ctx.workspace.root().to_path_buf();
-                let global_dir = ctx.applied_settings().glossary.global_dir_path();
-                ctx.window
-                    .sub
-                    .reload_glossary_now(&root, global_dir.as_deref());
-                ctx.window.sub.glossary_browser.open_modal();
-                let focus_key = if ctx.window.sub.workspace_glossary_records.is_empty() {
-                    "glossary-browser-close"
-                } else {
-                    "glossary-browser-search"
-                };
-                tx.focus_when_shown(focus_key, false);
-            });
-        }
         CommandEffect::OpenReview if state.is_workspace_session(window_key) => {
             // Unified review presentation: whenever ANY pending inline hunk,
             // merge conflict, staged proposal, or CoW branch exists, jump
@@ -465,7 +430,6 @@ pub(crate) fn dispatch_command_effect(
         CommandEffect::OpenFolders
         | CommandEffect::FocusWriting
         | CommandEffect::OpenProblems
-        | CommandEffect::OpenGlossaryBrowser
         | CommandEffect::OpenReview
         | CommandEffect::OpenArtifacts
         | CommandEffect::OpenSync

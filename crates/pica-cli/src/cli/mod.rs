@@ -13,9 +13,8 @@ use std::path::PathBuf;
 use clap::{Args, Parser, Subcommand, ValueEnum};
 
 pub use config::{
-    ArtifactAction, ArtifactArgs, GlossaryAction, GlossaryAddArgs, GlossaryArgs, GlossaryCheckArgs,
-    GlossaryListArgs, GlossaryLookupArgs, GlossarySearchArgs, PluginsAction, PluginsArgs,
-    SettingsCommandArgs, StyleAction, StyleArgs, WorkspaceJsonArgs,
+    ArtifactAction, ArtifactArgs, PluginsAction, PluginsArgs, SettingsCommandArgs, StyleAction,
+    StyleArgs,
 };
 pub use control::{
     CallArgs, DaemonAction, DaemonArgs, IpcOutputArgs, OpenArgs, ProjectionArg, ProposalAction,
@@ -25,8 +24,8 @@ pub use doc::{
     DocAction, DocArgs, MetadataAction, MetadataArgs, RangeArgs, SectionOpArg, TextPayloadArgs,
 };
 pub use export::{
-    DryRunJsonArgs, ExportArgs, ExportSiteArgs, GlossaryModeArg, LinkPolicyArg, PublishSiteArgs,
-    SiteBuildArgs, SiteTheme, TargetFormat,
+    DryRunJsonArgs, ExportArgs, ExportSiteArgs, LinkPolicyArg, PublishSiteArgs, SiteBuildArgs,
+    SiteTheme, TargetFormat,
 };
 pub use inbox::{
     InboxAction, InboxArgs, InboxListArgs, InboxMergeArgs, InboxMoveArgs, InboxNewArgs,
@@ -98,8 +97,6 @@ pub enum Command {
     Ui(UiArgs),
     /// Inspect or customize Pica's accent palette, font families, and syntax block styles.
     Style(StyleArgs),
-    /// Manage the local glossary vault (`.pica-glossary/`), search terms, and validate references.
-    Glossary(GlossaryArgs),
     /// Validate, publish, version, open, and diff pure-Markdown artifacts.
     Artifact(ArtifactArgs),
     /// List, enable, or disable official plugins, Layer 0 packs, and Layer 1 sandbox plugins.

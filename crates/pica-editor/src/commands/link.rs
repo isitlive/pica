@@ -172,8 +172,7 @@ fn has_conflict(content: &RedNode, range: &Range<BufferOffset>) -> bool {
             | SyntaxKind::InlineMath
             | SyntaxKind::InlineHtml
             | SyntaxKind::Image
-            | SyntaxKind::FootnoteRef
-            | SyntaxKind::TermRef => !contains_node,
+            | SyntaxKind::FootnoteRef => !contains_node,
             _ => false,
         };
         if conflict {

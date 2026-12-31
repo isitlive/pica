@@ -149,7 +149,6 @@ fn node_style(kind: SyntaxKind) -> RunStyle {
         SyntaxKind::Image => RunStyle::IMAGE,
         SyntaxKind::InlineHtml => RunStyle::HTML,
         SyntaxKind::FootnoteRef => RunStyle::FOOTNOTE_REF,
-        SyntaxKind::TermRef => RunStyle::TERM_REF,
         SyntaxKind::HardBreak => RunStyle::HARD_BREAK,
         _ => RunStyle::empty(),
     }
