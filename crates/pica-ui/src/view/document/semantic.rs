@@ -189,6 +189,7 @@ pub(super) fn memoized_block_row(
                 edit_index: p.edit_index,
             };
             mix_review(p.proposal_id ^ ((p.edit_index as u64) << 32) ^ 0x4004);
+            mix_review(u64::from(p.stale));
             mix_review(p.range.start.get() as u64);
             mix_review(p.range.end.get() as u64);
             mix_review(fast_hash_bytes(p.before_text.as_bytes()));
@@ -516,6 +517,16 @@ pub(in crate::view) fn semantic_document(
         );
         prev_buf_end = block_upper;
         blocks = blocks.child(block_el);
+    }
+
+    // Empty notes have a trailing caret but no block to host a proposal.
+    if document.syntax().top_level_count() == 0 && !ctx.inline_proposals.is_empty() {
+        blocks = blocks.child(wrap_block_with_staged_proposals(
+            &ctx,
+            0,
+            &(doc_end..doc_end),
+            el(),
+        ));
     }
 
     if (!snapshot.policy.is_read_only() && !caret_rendered) || trailing_empty_line {

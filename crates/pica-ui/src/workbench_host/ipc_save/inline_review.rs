@@ -284,6 +284,13 @@ pub(crate) fn inline_review_decide_proposal(
     }
 }
 
+pub(super) fn is_outdated_edit(state: &WorkbenchState, proposal_id: u64) -> bool {
+    let server = state.workspace.mcp();
+    server
+        .proposals()
+        .any(|p| p.id.get() == proposal_id && server.is_stale_text_proposal(p))
+}
+
 /// Accepts or rejects one edit (or one block sub-range) inside a staged proposal.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn inline_review_decide_proposal_edit(
@@ -297,6 +304,11 @@ pub(crate) fn inline_review_decide_proposal_edit(
     tx: &mut Tx,
 ) -> bool {
     let target_id = pica_mcp::ProposalId::new(proposal_id);
+    // Keyboard navigation or a queued pointer press may outlive a preview.
+    if accept && is_outdated_edit(state, proposal_id) {
+        state.toast_warning(window_key, crate::i18n::tr("review.outdated_hint"), tx);
+        return false;
+    }
     let outcome: Result<bool, String> = if accept {
         state
             .workspace
@@ -459,9 +471,7 @@ pub(super) fn reveal_review_destination(
         .and_then(|id| state.workspace.document(id))
         .map_or_else(
             || dest.range.clone(),
-            |doc| {
-                crate::agent_inline_review::clamp_offset_range(dest.range.clone(), doc.text().end())
-            },
+            |doc| crate::agent_inline_review::clamp_offset_range(doc, dest.range.clone()),
         );
     let offset = clamped_range.start;
     let editable = state

@@ -379,10 +379,18 @@ impl InlineReviewStore {
         workspace: &crate::ipc_mcp_host::LiveWorkspace,
     ) -> Vec<UnifiedFileChangeEntry> {
         let mut by_path: BTreeMap<WorkspacePath, UnifiedFileChangeEntry> = BTreeMap::new();
-        let questions: BTreeMap<_, _> = workspace
+        let decisions: BTreeMap<_, _> = workspace
             .mcp()
             .proposals()
-            .filter_map(|p| p.review_note.as_deref().map(|note| (p.id.get(), note)))
+            .map(|p| {
+                (
+                    p.id.get(),
+                    (
+                        p.review_note.as_deref(),
+                        workspace.mcp().is_stale_text_proposal(p),
+                    ),
+                )
+            })
             .collect();
         for entry in self.collect_nav_entries(workspace, None) {
             if matches!(entry.target, ReviewNavTarget::ProposalFile(_)) {
@@ -399,6 +407,7 @@ impl InlineReviewStore {
                         conflict_count: 0,
                         proposal_ids: Vec::new(),
                         questions: Vec::new(),
+                        has_stale: false,
                         first_target: entry.target,
                         first_range: entry.range.clone(),
                     });
@@ -412,7 +421,10 @@ impl InlineReviewStore {
                 ReviewNavTarget::ProposalEdit { proposal_id, .. } => {
                     if !item.proposal_ids.contains(&proposal_id) {
                         item.proposal_ids.push(proposal_id);
-                        if let Some(&note) = questions.get(&proposal_id) {
+                        let (note, stale) =
+                            decisions.get(&proposal_id).copied().unwrap_or_default();
+                        item.has_stale |= stale;
+                        if let Some(note) = note {
                             if item.questions.is_empty() {
                                 item.first_target = entry.target;
                                 item.first_range = entry.range.clone();

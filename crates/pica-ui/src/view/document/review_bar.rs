@@ -61,7 +61,7 @@ pub(in crate::view) fn build_inline_review_dock(
     let show_current = single
         || (nav.total > 1
             && has_preview
-            && !crate::agent_inline_review::has_review_questions(&host.workspace));
+            && !crate::agent_inline_review::has_individual_decisions(&host.workspace));
     // Batch decisions involving different kinds of changes belong in the
     // change list, where the user can see exactly which files they affect.
     let show_all = (cow_branches > 0 && nav.total == 0)
@@ -70,7 +70,20 @@ pub(in crate::view) fn build_inline_review_dock(
             && nav.proposals == 0
             && review.total_conflicts() == 0
             && cow_branches == 0);
-    let trigger_label = if single {
+    let server = host.workspace.mcp();
+    let outdated: usize = server
+        .proposals()
+        .filter(|p| server.is_stale_text_proposal(p))
+        .map(|p| match &p.action {
+            pica_mcp::ProposalAction::Edits { edits, .. } => edits.len(),
+            _ => 0,
+        })
+        .sum();
+    let trigger_label = if outdated > 0 && count > 1 {
+        crate::i18n::tr_fmt!("review.outdated_count", count => count, outdated => outdated)
+    } else if outdated > 0 {
+        crate::i18n::tr("review.outdated")
+    } else if single {
         crate::i18n::tr(if storage == Some(HunkStorage::Saved) {
             "review.single_saved"
         } else {
@@ -763,13 +776,16 @@ pub(crate) fn build_agent_center_popover(
         for (idx, entry) in file_changes.into_iter().enumerate() {
             let is_current = active_doc.is_some() && entry.document == active_doc;
             let file_name = entry.path.file_name().to_owned();
-            let count_text = if entry.questions.is_empty() {
+            let count_text = if entry.has_stale {
+                crate::i18n::tr("review.outdated")
+            } else if entry.questions.is_empty() {
                 crate::i18n::tr_fmt!("review.changes_file_count", count => entry.change_count)
             } else {
                 crate::i18n::tr_fmt!("review.question_count", count => entry.questions.len())
             };
-            let show_file_actions =
-                entry.questions.is_empty() && total_pending > entry.change_count;
+            let show_file_actions = !entry.has_stale
+                && entry.questions.is_empty()
+                && total_pending > entry.change_count;
             let jump_path = entry.path.clone();
             let jump_doc = entry.document;
             let jump_target = entry.first_target;

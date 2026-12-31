@@ -12,17 +12,23 @@ use super::visual_diff_islands::VisualDiffEnv;
 /// Wraps an editor block with block-aligned rendered visual diff previews
 /// (`上下对照` / `左右对照`, with per-card `[源码]`/`[渲染]` toggle and
 /// per-block accept/reject) for pending `review-required` text-edit proposals.
-#[allow(clippy::too_many_arguments)]
 pub(in crate::view) fn wrap_block_with_staged_proposals(
     ctx: &BlockRenderCtx<'_>,
+    block_index: usize,
     block_range: &Range<BufferOffset>,
     block_el: El,
-    proposals: &[&crate::agent_inline_review::InlineProposalHunkSnapshot],
-    active_target: Option<crate::agent_inline_review::ReviewNavTarget>,
-    is_read_only: bool,
-    mode: crate::agent_inline_review::InlineDiffViewMode,
-    theme: WorkbenchTheme,
 ) -> El {
+    let proposals: Vec<_> = ctx
+        .inline_proposals
+        .iter()
+        .filter(|p| super::review_media::range_anchor_block(ctx.document, &p.range) == block_index)
+        .collect();
+    if proposals.is_empty() {
+        return block_el;
+    }
+    let active_target = ctx.host.app.inline_review.active_proposal_target();
+    let mode = ctx.host.app.inline_review.view_mode();
+    let theme = ctx.theme;
     let key_prefix = ctx.key_prefix;
     let wk = ctx.wk;
     let env = VisualDiffEnv {
@@ -49,6 +55,46 @@ pub(in crate::view) fn wrap_block_with_staged_proposals(
             proposal_id: pid,
             edit_index: edit_idx,
         };
+        let dismiss = |label| {
+            crate::ui_kit::action_chip_tx(
+                format!("{key_prefix}agent-proposal-reject-{pid}-{edit_idx}"),
+                crate::i18n::tr(label),
+                crate::ui_kit::Tone::Subtle,
+                false,
+                false,
+                theme,
+                wk.on_tx(move |s, k, tx| {
+                    tx.instant();
+                    let _ = crate::workbench_host::inline_review_decide_edit_and_advance(
+                        s, k, pid, edit_idx, false, tx,
+                    );
+                }),
+            )
+            .h(20.0)
+            .preserve_focus_on_press(true)
+        };
+        if prop.stale {
+            if !peeking_original {
+                let message = text(crate::i18n::tr("review.outdated_hint"))
+                    .key(format!("{key_prefix}agent-proposal-stale-{pid}-{edit_idx}"))
+                    .font(theme.label_sm)
+                    .min_w(0.0)
+                    .wrap_anywhere()
+                    .color(theme.muted);
+                wrap = wrap.child(
+                    row()
+                        .key(format!("{key_prefix}agent-proposal-card-{pid}-{edit_idx}"))
+                        .w_full()
+                        .min_w(0.0)
+                        .items_center()
+                        .flex_wrap()
+                        .gap(6.0)
+                        .child(message)
+                        .child(dismiss("review.dismiss_outdated")),
+                );
+            }
+            continue;
+        }
         if peeking_original {
             let original_body = if prop.block_before.trim().is_empty() {
                 text(crate::i18n::tr("history.no_original"))
@@ -88,7 +134,6 @@ pub(in crate::view) fn wrap_block_with_staged_proposals(
             active_target == Some(nav_target) || (default_first_active && prop_idx == 0);
         let source_mode = ctx.host.app.inline_review.is_source_mode(nav_target);
 
-        let wk_rej = wk.clone();
         let wk_acc = wk.clone();
         let toggle_label = crate::i18n::tr(if source_mode {
             "review.view_rendered"
@@ -135,25 +180,7 @@ pub(in crate::view) fn wrap_block_with_staged_proposals(
                         .h(20.0)
                         .preserve_focus_on_press(true),
                     )
-                    .child(
-                        crate::ui_kit::action_chip_tx(
-                            format!("{key_prefix}agent-proposal-reject-{pid}-{edit_idx}"),
-                            crate::i18n::tr("review.keep_original"),
-                            crate::ui_kit::Tone::Subtle,
-                            false,
-                            false,
-                            theme,
-                            wk_rej.on_tx(move |s, k, tx| {
-                                tx.instant();
-                                let _ =
-                                    crate::workbench_host::inline_review_decide_edit_and_advance(
-                                        s, k, pid, edit_idx, false, tx,
-                                    );
-                            }),
-                        )
-                        .h(20.0)
-                        .preserve_focus_on_press(true),
-                    )
+                    .child(dismiss("review.keep_original"))
                     .child(
                         crate::ui_kit::action_chip_tx(
                             format!("{key_prefix}agent-proposal-accept-{pid}-{edit_idx}"),
@@ -254,12 +281,12 @@ pub(in crate::view) fn wrap_block_with_staged_proposals(
         wrap = wrap.child(card);
     }
     let caret_or_sel_in_block = !peeking_original
-        && !is_read_only
+        && !ctx.policy.is_read_only()
         && ((ctx.caret_buffer >= block_range.start && ctx.caret_buffer < block_range.end)
             || (!ctx.selection_buffer.is_empty()
                 && ctx.selection_buffer.start < block_range.end
                 && ctx.selection_buffer.end > block_range.start));
-    if caret_or_sel_in_block {
+    if caret_or_sel_in_block || proposals.iter().all(|p| p.stale) {
         wrap.child(block_el)
     } else {
         wrap

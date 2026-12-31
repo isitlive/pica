@@ -66,7 +66,9 @@ pub(super) fn agent_review_panel_view(
         let is_current = active_doc.is_some() && entry.document == active_doc;
         let full_rel = entry.path.as_str().to_owned();
         let (dir_prefix, file_name) = split_rel_path(&full_rel);
-        let count_text = if entry.questions.is_empty() {
+        let count_text = if entry.has_stale {
+            crate::i18n::tr("review.outdated")
+        } else if entry.questions.is_empty() {
             tr_fmt!("review.changes_file_count", count => entry.change_count)
         } else {
             tr_fmt!("review.question_count", count => entry.questions.len())
@@ -162,7 +164,8 @@ pub(super) fn agent_review_panel_view(
             .border_sides([0.0, 0.0, 1.0, 0.0], theme.rule.alpha(0.55))
             .child(file_jump_btn)
             .children(
-                (entry.questions.is_empty()
+                (!entry.has_stale
+                    && entry.questions.is_empty()
                     && (entry.change_count > 1 || !entry.proposal_ids.is_empty()))
                 .then(|| {
                     row()

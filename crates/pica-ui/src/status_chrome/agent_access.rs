@@ -51,7 +51,7 @@ pub(crate) fn review_batch_labels(
     state: &WorkbenchState,
     pending: usize,
 ) -> Option<(String, String)> {
-    if crate::agent_inline_review::has_review_questions(&state.workspace) {
+    if crate::agent_inline_review::has_individual_decisions(&state.workspace) {
         (!state.app.inline_review.is_empty())
             .then(|| (tr("review.revert_edits"), tr("review.keep_edits")))
     } else {

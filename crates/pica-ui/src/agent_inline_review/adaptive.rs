@@ -23,6 +23,7 @@ pub(crate) struct UnifiedFileChangeEntry {
     pub hunk_count: usize,
     pub conflict_count: usize,
     pub proposal_ids: Vec<u64>,
+    pub has_stale: bool,
     /// One explicit question per proposal, linked to its first remaining edit.
     pub questions: Vec<(String, super::ReviewNavDestination)>,
     pub first_target: ReviewNavTarget,

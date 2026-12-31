@@ -353,6 +353,147 @@ fn a_review_question_stays_in_the_document_and_preserves_a_handwritten_draft() {
 }
 
 #[test]
+fn proposed_insertions_and_metadata_remain_reviewable_without_a_prose_block() {
+    let header = "---\ntitle: Old\n---\n\n";
+    for (original, body) in [
+        (String::new(), ""),
+        (format!("{header}正文。"), "正文。"),
+        (format!("{header}{}", "长文。\n\n".repeat(95)), "长文。"),
+    ] {
+        let mut rt = TestWorkbench::new()
+            .with_file("plan.md", &original)
+            .open_markdown("plan.md")
+            .live()
+            .boot_strict((760., 560.), true);
+        let revision = doc_rev(&mut rt, "plan.md", "Editor");
+        let question = "Confirm this new title?";
+        let (command, args) = if original.is_empty() {
+            (
+                "doc_apply_edits",
+                json!({
+                    "path":"plan.md","expected_revision":revision,"review_note":question,
+                    "edits":[{"range":{"start":0,"end":0},"replacement":"# New"}]
+                }),
+            )
+        } else {
+            (
+                "doc_update_frontmatter",
+                json!({
+                    "path":"plan.md","expected_revision":revision,"review_note":question,
+                    "patch":{"title":"New"}
+                }),
+            )
+        };
+        let result = cli_cmd(
+            &mut rt,
+            command,
+            args,
+            Some("Editor"),
+            Some("review-required"),
+        )
+        .unwrap();
+        let id = result["proposal_id"].as_u64().unwrap();
+        rt.settle();
+        assert_eq!(rt.active_text(), original);
+        assert!(has_text(&rt, question), "{body}: {:?}", all_texts(&rt));
+        audit_runtime(&rt).assert_clean("proposal-without-prose");
+        rt.click_settle(&format!("agent-proposal-accept-{id}-0"));
+        let text = rt.active_text();
+        assert!(
+            text.contains("New") && text.contains(body) && !text.contains(question),
+            "{text}"
+        );
+        assert_eq!(fs::read_to_string(rt.root().join("plan.md")).unwrap(), text);
+        assert_eq!(rt.state.workspace.mcp().proposals().count(), 0);
+    }
+}
+
+#[test]
+fn a_question_cannot_replace_newer_text_or_block_the_next_keystroke() {
+    for clear in [false, true] {
+        let mut rt = TestWorkbench::new()
+            .with_file("plan.md", "Wed\n\nDraft.")
+            .auto_save(pica_settings::AutoSaveMode::Off)
+            .open_markdown("plan.md")
+            .live()
+            .boot_strict((640., 420.), false);
+        let _en = enter_locale(&mut rt, Language::English);
+        let id = ask_about_date(&mut rt, "Wednesday or Friday?");
+        rt.focus_editor();
+        if clear {
+            rt.press_cmd('a');
+            rt.press_key(rune::Key::Backspace);
+        } else {
+            rt.place_caret(rt.active_text().len());
+            rt.press_key(rune::Key::Text("修改".into()));
+        }
+        rt.settle();
+        assert!(!rt.has_key(&format!("agent-proposal-accept-{id}-0")));
+        let current = rt.active_text();
+        review_key(&mut rt, rune::Key::Enter);
+        assert_eq!(rt.active_text(), current);
+        assert_eq!(rt.state.workspace.mcp().proposals().count(), 1);
+        assert_eq!(
+            fs::read_to_string(rt.root().join("plan.md")).unwrap(),
+            "Wed\n\nDraft."
+        );
+        assert!(
+            rt.has_key(&format!("agent-proposal-stale-{id}-0")),
+            "{clear} {:?}",
+            all_texts(&rt)
+        );
+        audit_runtime(&rt).assert_clean("stale-question");
+        if clear {
+            rt.click_settle(&format!("agent-proposal-reject-{id}-0"));
+        } else {
+            review_key(&mut rt, rune::Key::Backspace);
+        }
+        assert_eq!(rt.state.workspace.mcp().proposals().count(), 0);
+        assert_eq!(rt.active_text(), current);
+        rt.press_key(rune::Key::Text("!".into()));
+        assert_eq!(rt.active_text(), format!("{current}!"));
+    }
+}
+
+#[test]
+fn dismissing_an_outdated_question_while_writing_does_not_jump_to_a_routine_edit() {
+    for shortcut in [true, false] {
+        let mut rt = TestWorkbench::new()
+            .with_file("plan.md", "Wed\n\nDraft.\n\nEnd.")
+            .auto_save(pica_settings::AutoSaveMode::Off)
+            .open_markdown("plan.md")
+            .live()
+            .boot_strict((640., 420.), false);
+        let _en = enter_locale(&mut rt, Language::English);
+        edit_doc(
+            &mut rt,
+            "plan.md",
+            "Editor",
+            Some("inline-review"),
+            (5, 10),
+            "Plan",
+        )
+        .unwrap();
+        let id = ask_about_date(&mut rt, "Wednesday or Friday?");
+        rt.focus_editor();
+        rt.place_caret(rt.active_text().len());
+        rt.press_key(rune::Key::Text("甲".into()));
+        rt.settle();
+        assert!(has_text(&rt, "2 changes · 1 outdated"));
+        audit_runtime(&rt).assert_clean("mixed-outdated");
+        if shortcut {
+            review_key(&mut rt, rune::Key::Backspace);
+        } else {
+            rt.click_settle(&format!("agent-proposal-reject-{id}-0"));
+        }
+        assert_eq!(rt.state.workspace.mcp().proposals().count(), 0);
+        assert_eq!(rt.state.app.inline_review.total_count(), 1);
+        rt.press_key(rune::Key::Text("乙".into()));
+        assert_eq!(rt.active_text(), "Wed\n\nPlan.\n\nEnd.甲乙");
+    }
+}
+
+#[test]
 fn mixed_questions_keep_actions_in_reach_at_the_minimum_window_size() {
     for (lang, dark) in [
         (Language::SimplifiedChinese, false),

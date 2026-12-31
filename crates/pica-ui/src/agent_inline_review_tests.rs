@@ -1248,18 +1248,31 @@ fn stale_staged_proposal_accept_surfaces_warning_toast_instead_of_silent_noop() 
     });
     rt.settle();
 
-    let accept_key = rt
-        .keys_with_prefix("agent-proposal-accept-")
-        .into_iter()
+    assert!(rt.keys_with_prefix("agent-proposal-accept-").is_empty());
+    assert_eq!(rt.keys_with_prefix("agent-proposal-stale-").len(), 1);
+    assert_eq!(rt.active_text(), format!("!{md}"));
+    // A queued accept after this change should still show an explanation.
+    let id = rt
+        .state
+        .workspace
+        .mcp()
+        .proposals()
         .next()
-        .expect("proposal accept button");
-    let (x, y) = rt.find(&accept_key).expect("proposal accept button rect");
-    rt.pointer_move(x, y);
-    rt.step();
-    rt.pointer_down(x, y);
-    rt.step();
-    rt.step();
-    rt.pointer_up(x, y);
+        .unwrap()
+        .id
+        .get();
+    rt.update(|s, tx| {
+        assert!(
+            !crate::workbench_host::inline_review_decide_edit_and_advance(
+                s,
+                MAIN_WINDOW_KEY,
+                id,
+                0,
+                true,
+                tx
+            )
+        );
+    });
     rt.settle();
     assert_eq!(
         rt.state.workspace.mcp().proposals().count(),

@@ -75,7 +75,7 @@ pica doc edit-section plan.md --revision 7 --section schedule --op replace \
 pica proposal list --live --json
 ```
 
-`pica proposal list/show` 可查看问题。带问题的提案留给用户在桌面逐条决定，CLI 不能代为采纳或拒绝。待用户处理后，再读版本并继续编辑同一文件。未附问题的普通提案仍按权限处理。
+`pica proposal list/show` 可查看问题。带问题的提案留给用户在桌面逐条决定，CLI 不能代为采纳或拒绝。若正文已改动，旧提案会标为过期，只能移除。请按新版本重新核对后再提案。未附问题的普通提案仍按权限处理。
 
 ### 3.3 在编辑器里审阅
 

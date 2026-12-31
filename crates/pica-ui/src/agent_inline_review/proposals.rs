@@ -23,6 +23,7 @@ pub(crate) struct InlineProposalHunkSnapshot {
     pub edit_index: usize,
     pub client: String,
     pub review_note: Option<String>,
+    pub stale: bool,
     pub path: WorkspacePath,
     /// Clamped live UTF-8 byte range in the open document.
     pub range: Range<BufferOffset>,
@@ -53,15 +54,18 @@ pub(crate) struct StagedFileProposalSnapshot {
     pub jump_path: Option<WorkspacePath>,
 }
 
-/// Clamps `range` safely to `[0, limit]`.
+/// Keep anchors on UTF-8 boundaries, including when a document is reopened.
 #[must_use]
 pub(crate) fn clamp_offset_range(
+    document: &DocumentSession,
     range: Range<BufferOffset>,
-    limit: BufferOffset,
 ) -> Range<BufferOffset> {
-    let start = range.start.min(limit);
-    let end = range.end.min(limit).max(start);
-    start..end
+    let text = document.text();
+    let start = text.clip_offset(range.start, pica_buffer::Bias::Left);
+    start
+        ..text
+            .clip_offset(range.end, pica_buffer::Bias::Right)
+            .max(start)
 }
 
 /// Snapshots every staged `ProposalAction::Edits` edit targeting `doc_id`,
@@ -88,7 +92,6 @@ pub(super) fn proposal_hunks_for_doc_with_tracks(
     let Some(doc_path) = workspace.document_path(doc_id) else {
         return Vec::new();
     };
-    let end = document.text().end();
     let mut out = Vec::new();
     for proposal in workspace.mcp().proposals() {
         let ProposalAction::Edits { path, edits, .. } = &proposal.action else {
@@ -98,6 +101,7 @@ pub(super) fn proposal_hunks_for_doc_with_tracks(
             continue;
         }
         let pid = proposal.id.get();
+        let stale = workspace.mcp().is_stale_text_proposal(proposal);
         let client = AgentAttribution::from_client(&proposal.client).display_name;
         for (edit_index, edit) in edits.iter().enumerate() {
             let live_range = tracked
@@ -106,19 +110,43 @@ pub(super) fn proposal_hunks_for_doc_with_tracks(
                 .and_then(|(_, tid)| document.tracked(*tid))
                 .map(|s| s.primary().range())
                 .unwrap_or_else(|| edit.range.clone());
-            let clamped = clamp_offset_range(live_range, end);
-            let before_text = document.text().slice(clamped.clone()).into_owned();
-            let (block_range, block_before, block_after, edit_prefix_bytes) =
-                super::block_diff::expand_to_block_context(document, &clamped, &edit.replacement);
+            let clamped = clamp_offset_range(document, live_range);
+            // A stale edit can have offsets inside a newly typed UTF-8 character.
+            // Keep a navigation anchor but never splice it into today's text.
+            let (
+                before_text,
+                after_text,
+                block_range,
+                block_before,
+                block_after,
+                edit_prefix_bytes,
+            ) = if stale {
+                Default::default()
+            } else {
+                let (range, before, after, prefix) = super::block_diff::expand_to_block_context(
+                    document,
+                    &clamped,
+                    &edit.replacement,
+                );
+                (
+                    document.text().slice(clamped.clone()).into_owned(),
+                    edit.replacement.clone(),
+                    range,
+                    before,
+                    after,
+                    prefix,
+                )
+            };
             out.push(InlineProposalHunkSnapshot {
                 proposal_id: pid,
                 edit_index,
                 client: client.clone(),
                 review_note: proposal.review_note.clone(),
+                stale,
                 path: path.clone(),
                 range: clamped,
                 before_text,
-                after_text: edit.replacement.clone(),
+                after_text,
                 block_range,
                 block_before,
                 block_after,
@@ -202,6 +230,10 @@ pub(crate) fn proposals_signature_for_doc(
             continue;
         }
         mix(&mut h, proposal.id.get());
+        mix(
+            &mut h,
+            u64::from(workspace.mcp().is_stale_text_proposal(proposal)),
+        );
         mix(&mut h, edits.len() as u64);
         for b in proposal.plan_hash().as_bytes().iter().take(16) {
             mix(&mut h, u64::from(*b));
@@ -223,7 +255,6 @@ pub(super) fn collect_proposal_nav_entries_with_tracks(
             ProposalAction::Edits { path, edits, .. } => {
                 let doc_id = workspace.find_open(path);
                 let doc = doc_id.and_then(|id| workspace.document(id));
-                let doc_end = doc.map(|d| d.text().end());
                 for (edit_index, edit) in edits.iter().enumerate() {
                     let live_range = doc_id
                         .zip(doc)
@@ -235,8 +266,8 @@ pub(super) fn collect_proposal_nav_entries_with_tracks(
                                 .map(|s| s.primary().range())
                         })
                         .unwrap_or_else(|| edit.range.clone());
-                    let range = match doc_end {
-                        Some(end) => clamp_offset_range(live_range, end),
+                    let range = match doc {
+                        Some(document) => clamp_offset_range(document, live_range),
                         None => live_range,
                     };
                     out.push(ReviewNavDestination {

@@ -31,7 +31,7 @@ If the Skill and binary diverge, `pica` returns a structured mismatch error with
 Open **Agent** in the status bar to inspect changes or temporarily lock writing. Unlocking restores the last writable mode used in this session.
 
 - **Routine changes.** Hold to compare with the original. A single change has one set of actions. For multiple changes, use `Alt+↑/↓` to move, `Alt+Enter` to accept the current item and `Alt+Backspace` to discard it.
-- **Questions.** When information conflicts, an agent can submit a separate proposal. The question appears with the original. Bulk decisions about routine edits leave questions open. Only you can accept or reject a proposal with a question in the desktop app.
+- **Questions.** When information conflicts, an agent can submit a separate proposal. The question appears with the original. Bulk decisions about routine edits leave questions open. Only you can accept or reject a proposal with a question in the desktop app. If the note has changed, dismiss the outdated suggestion and ask for a fresh review.
 - **Saving.** If you already have unsaved edits, accepting a text proposal updates the draft. Save it when you are ready.
 
 This example assumes the `schedule` section contains a single sentence. Use the revision from the latest read. `--review-note` implies `--live --mode review-required` for text, section and frontmatter edits. The question stays with the proposal and takes one line of 1–160 characters.

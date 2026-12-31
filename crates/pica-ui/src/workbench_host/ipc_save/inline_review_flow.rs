@@ -189,6 +189,11 @@ pub(crate) fn inline_review_decide_edit_and_advance(
     accept: bool,
     tx: &mut Tx,
 ) -> bool {
+    // Dismissing an outdated suggestion while writing must not redirect
+    // the next keystroke to another paragraph or another file.
+    let advance = accept
+        || state.app.inline_review.has_active_nav_focus()
+        || !super::inline_review::is_outdated_edit(state, proposal_id);
     let ok = super::inline_review::inline_review_decide_proposal_edit(
         state,
         window_key,
@@ -199,7 +204,7 @@ pub(crate) fn inline_review_decide_edit_and_advance(
         None,
         tx,
     );
-    if ok {
+    if ok && advance {
         let _ = inline_review_advance_after_decision(state, window_key, tx);
     }
     ok
@@ -262,7 +267,7 @@ pub(crate) fn inline_review_decide_all_unified(
     tx.instant();
     // A mixed queue exposes only "Keep edits" / "Undo edits". Questions
     // and structural decisions must survive either choice.
-    let edits_only = crate::agent_inline_review::has_review_questions(&state.workspace);
+    let edits_only = crate::agent_inline_review::has_individual_decisions(&state.workspace);
     if !edits_only && state.workspace.mcp().cow_branch_count() > 0 {
         if accept {
             let _ = inline_review_merge_cow_branches(state, window_key, tx);
@@ -304,12 +309,10 @@ pub(crate) fn inline_review_decide_file_unified(
         }
     }
     for &pid in proposal_ids {
-        if state
-            .workspace
-            .mcp()
-            .proposals()
-            .any(|p| p.id.get() == pid && p.review_note.is_some())
-        {
+        if state.workspace.mcp().proposals().any(|p| {
+            p.id.get() == pid
+                && (p.review_note.is_some() || state.workspace.mcp().is_stale_text_proposal(p))
+        }) {
             continue;
         }
         let _ = inline_review_decide_proposal(state, window_key, pid, accept, tx);

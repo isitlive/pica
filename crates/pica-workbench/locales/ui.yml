@@ -1198,6 +1198,18 @@ review:
   inline_next:
     en: "Next change"
     zh-CN: "下一处改动"
+  outdated:
+    en: "Outdated"
+    zh-CN: "提案已过期"
+  outdated_count:
+    en: "%{count} changes · %{outdated} outdated"
+    zh-CN: "%{count} 处改动 · %{outdated} 处已过期"
+  outdated_hint:
+    en: "Text changed. Ask the agent to check this edit again."
+    zh-CN: "正文已改动，请让 Agent 重新核对。"
+  dismiss_outdated:
+    en: "Dismiss edit"
+    zh-CN: "移除此项"
   question:
     en: "Please confirm · %{note}"
     zh-CN: "待你确认 · %{note}"

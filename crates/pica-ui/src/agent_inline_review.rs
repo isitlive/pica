@@ -70,9 +70,12 @@ pub(crate) enum HunkStorage {
     SaveOnKeep,
 }
 
-/// Questions stay pending until explicitly decided in the document.
-pub(crate) fn has_review_questions(workspace: &crate::ipc_mcp_host::LiveWorkspace) -> bool {
-    workspace.mcp().proposals().any(|p| p.review_note.is_some())
+/// Questions and outdated suggestions require an individual decision.
+pub(crate) fn has_individual_decisions(workspace: &crate::ipc_mcp_host::LiveWorkspace) -> bool {
+    let server = workspace.mcp();
+    server
+        .proposals()
+        .any(|p| p.review_note.is_some() || server.is_stale_text_proposal(p))
 }
 
 /// Aggregated multi-file summary shown in the compact top Inline Review Bar.
@@ -283,7 +286,7 @@ impl InlineReviewStore {
         }
         for (key, doc_id, raw_range) in to_track {
             if let Some(doc) = workspace.document_mut(doc_id) {
-                let clamped = proposals::clamp_offset_range(raw_range, doc.text().end());
+                let clamped = proposals::clamp_offset_range(doc, raw_range);
                 let tid = doc.track(SelectionSet::single(Selection::new(
                     clamped.start,
                     clamped.end,
