@@ -103,6 +103,7 @@ impl Tool for DocRead {
         let mut response = json!({
             "path": opened.path.as_str(),
             "revision": opened.revision.get(),
+            "dirty": document.is_dirty(),
             "text": text.slice(range.clone()),
             "range": { "start": range.start.get(), "end": range.end.get() },
             "total_lines": text.line_count(),

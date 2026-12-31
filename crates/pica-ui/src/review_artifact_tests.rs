@@ -255,6 +255,43 @@ fn current_proposal_decision_advances_only_one_edit_and_reanchors_its_sibling() 
 }
 
 #[test]
+fn deferred_auto_apply_includes_a_clean_concurrent_merge_in_the_last_save() {
+    let mut rt = TestWorkbench::new()
+        .with_file("doc.md", "Alpha\n\nBeta\n")
+        .open_markdown("doc.md")
+        .boot_strict((900., 700.), false);
+    let rev = doc_rev(&mut rt, "doc.md", "Agent");
+    rt.state.app.save_flow.set_write_delay_ms(75);
+    let mut last = rev;
+    for (agent, start, end, replacement) in [("A", 0, 5, "One"), ("B", 7, 11, "Two")] {
+        let result = cli_cmd(
+            &mut rt, "doc_apply_edits",
+            json!({"path":"doc.md","expected_revision":rev,"edits":[{"range":{"start":start,"end":end},"replacement":replacement}]}),
+            Some(agent), Some("auto-apply"),
+        ).unwrap();
+        assert_eq!(result["saved"], false);
+        assert_eq!(result["save_pending"], true);
+        last = result["revision"].as_u64().unwrap();
+        if agent == "B" {
+            assert_eq!(result["status"], "cow_auto_merged");
+        }
+    }
+    let doc = rt.active_doc();
+    assert!(rt.settle_until(3000, 2, |rt| {
+        !rt.state.app.save_flow.is_saving(doc)
+            && !rt.state.workspace.document(doc).unwrap().is_dirty()
+    }));
+    let readback = cli_cmd(&mut rt, "doc_read", json!({"path":"doc.md"}), None, None).unwrap();
+    assert_eq!(readback["dirty"], false);
+    assert_eq!(readback["revision"], last);
+    assert_eq!(readback["text"], "One\n\nTwo\n");
+    assert_eq!(
+        fs::read_to_string(rt.root().join("doc.md")).unwrap(),
+        "One\n\nTwo\n"
+    );
+}
+
+#[test]
 fn single_change_actions_match_the_saved_revision_even_after_a_manual_save() {
     for mode in ["inline-review", "auto-apply"] {
         let mut rt = TestWorkbench::new()
@@ -264,7 +301,12 @@ fn single_change_actions_match_the_saved_revision_even_after_a_manual_save() {
             .boot_strict((1120., 720.), false);
         let _en = enter_locale(&mut rt, Language::English);
         let path = rt.root().join("note.md");
-        edit_doc(&mut rt, "note.md", "Agent", Some(mode), (0, 3), "first").unwrap();
+        let reply = edit_doc(&mut rt, "note.md", "Agent", Some(mode), (0, 3), "first").unwrap();
+        assert_eq!(reply["saved"], false);
+        assert_eq!(
+            reply["save_pending"].as_bool().unwrap_or(false),
+            mode == "auto-apply"
+        );
         rt.settle();
         assert!(rt.has_key("agent-inline-keep-current"), "{mode}");
         assert!(!rt.has_key("agent-inline-keep-all"));
@@ -282,6 +324,16 @@ fn single_change_actions_match_the_saved_revision_even_after_a_manual_save() {
                 .any(|e| e.text.as_deref() == Some("1 saved change"))
         }));
         assert_eq!(fs::read_to_string(&path).unwrap(), "first\n\ntwo");
+        let readback = cli_cmd(
+            &mut rt,
+            "doc_read",
+            json!({"path":"note.md"}),
+            Some("Agent"),
+            None,
+        )
+        .unwrap();
+        assert_eq!(readback["revision"], reply["revision"]);
+        assert_eq!(readback["dirty"], false);
         assert!(has_text(&rt, "Mark reviewed"));
         assert!(!has_text(&rt, "Accept and save"));
         assert!(

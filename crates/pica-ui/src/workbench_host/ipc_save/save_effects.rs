@@ -154,15 +154,18 @@ pub(in crate::workbench_host::ipc_save) fn drain_live_workspace_effects_with_rev
                     );
                 }
             }
-            if !change.in_memory_only && !change.saved && change.save_error.is_none() {
+            let mut save_error = change.save_error.clone();
+            if !change.in_memory_only && !change.saved && save_error.is_none() {
                 // Desktop `AutoApply` defers disk fsync to the non-blocking SaveFlow worker
                 // so agent bursts never stall the UI thread (#599 L4).
-                let _ = state
+                save_error = state
                     .app
                     .save_flow
-                    .start_autosave(&mut state.workspace, change.document);
+                    .start_autosave(&mut state.workspace, change.document)
+                    .err()
+                    .map(|err| err.to_string());
             }
-            if let Some(err) = &change.save_error {
+            if let Some(err) = save_error {
                 let msg = format!("{}: {err}", change.path);
                 state.app.record_runtime_error(
                     pica_workbench::RuntimeErrorSeverity::Error,

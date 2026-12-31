@@ -180,6 +180,7 @@ pub(crate) fn submit(
             } = &action
             {
                 let persist = !ctx.defer_auto_apply_save;
+                let before = ctx.agent_changes.len();
                 if used_snapshot
                     && let Some((rev, merged)) = ctx.cow.auto_merge_concurrent_edits(
                         &mut ctx.gate,
@@ -192,6 +193,15 @@ pub(crate) fn submit(
                         persist,
                     )?
                 {
+                    // A clean automatic merge needs the same asynchronous save as
+                    // a regular desktop edit. Leave unresolved changes for review.
+                    let changes = &mut ctx.agent_changes[before..];
+                    let pending = !persist && merged.clean && !changes.is_empty();
+                    if pending {
+                        for change in changes.iter_mut() {
+                            change.in_memory_only = false;
+                        }
+                    }
                     return Ok(json!({
                         "status": if merged.clean {
                             "cow_auto_merged"
@@ -201,7 +211,8 @@ pub(crate) fn submit(
                         "path": path.as_str(),
                         "revision": rev.get(),
                         "merged_from_revision": base_revision.get(),
-                        "saved": persist && merged.clean,
+                        "saved": persist && merged.clean && changes.iter().all(|change| change.saved),
+                        "save_pending": pending,
                         "auto_merged_hunks": merged.hunks.len(),
                         "conflicts": merged.conflicts,
                         "clean": merged.clean,
@@ -231,7 +242,12 @@ pub(crate) fn submit(
                 !ctx.defer_auto_apply_save,
                 false,
             )?;
-            Ok(outcome.to_value())
+            let mut value = outcome.to_value();
+            if ctx.defer_auto_apply_save && matches!(outcome, ProposalOutcome::Edited { .. }) {
+                value["saved"] = Value::Bool(false);
+                value["save_pending"] = Value::Bool(true);
+            }
+            Ok(value)
         }
     }
 }
