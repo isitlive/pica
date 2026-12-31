@@ -893,13 +893,24 @@ slots = ["command.palette"]
 
         let installed = install_external_plugin_dir(src.path(), Some(cfg.path())).unwrap();
         assert_eq!(installed.manifest.id, "community.demo.callout");
-        assert!(installed.root_dir.starts_with(cfg.path()));
+        // The installer returns canonical paths. Temp roots may be aliases
+        // on macOS, and Windows canonical paths may have a verbatim prefix.
+        let expected = cfg
+            .path()
+            .canonicalize()
+            .unwrap()
+            .join("plugins")
+            .join("community.demo.callout");
+        assert_eq!(installed.root_dir, expected);
+        assert_eq!(installed.entry_path, expected.join("init.js"));
 
         let discovered = discover_external_plugins(Some(cfg.path()), None);
         assert_eq!(discovered.plugins.len(), 1);
+        assert_eq!(discovered.plugins[0].root_dir, expected);
         assert_eq!(discovered.plugins[0].manifest.version, "0.2.0");
 
         assert!(uninstall_external_plugin("community.demo.callout", Some(cfg.path())).unwrap());
+        assert!(!expected.exists());
         assert!(!uninstall_external_plugin("community.demo.callout", Some(cfg.path())).unwrap());
         assert!(
             discover_external_plugins(Some(cfg.path()), None)
