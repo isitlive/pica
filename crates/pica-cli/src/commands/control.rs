@@ -243,11 +243,50 @@ fn map_tool_failure(failure: pica_mcp::ToolFailure) -> ControlDispatchError {
     }
 }
 
+/// A one-shot server drops its in-memory proposals and edits on exit.
+/// An explicit review request must not report success for an unreachable change.
+fn require_review_host(
+    conn: &ControlConnArgs,
+    command: &str,
+    args: &Value,
+) -> Result<(), ControlDispatchError> {
+    let Some(mode @ (ModeArg::InlineReview | ModeArg::ReviewRequired)) = conn.mode else {
+        return Ok(());
+    };
+    let needs_review = |name: &str, params: &Value| {
+        (pica_mcp::is_write_command(name) || name == "doc_export")
+            && params.get("dry_run").and_then(Value::as_bool) != Some(true)
+    };
+    let batch_write = command == "pica_batch"
+        && args.get("dry_run").and_then(Value::as_bool) != Some(true)
+        && args
+            .get("operations")
+            .and_then(Value::as_array)
+            .is_some_and(|ops| {
+                ops.iter().any(|op| {
+                    op["command"]
+                        .as_str()
+                        .is_some_and(|c| needs_review(c, &op["args"]))
+                })
+            });
+    if needs_review(command, args) || batch_write {
+        return Err(ControlDispatchError::Cli(CliError::CommandFailed {
+            code: "review_host_required".to_owned(),
+            message: format!(
+                "--mode {} needs this workspace open in Pica desktop. Run with --live to keep the review available. No changes were made.",
+                mode.as_str()
+            ),
+        }));
+    }
+    Ok(())
+}
+
 fn run_headless_command(
     conn: &ControlConnArgs,
     command: &str,
     mut args: Value,
 ) -> Result<Value, ControlDispatchError> {
+    require_review_host(conn, command, &args)?;
     let session = WorkspaceSession::open_unwatched(&conn.workspace, WorkspaceConfig::default())
         .map_err(CliError::from)?;
     let mode = conn.mode.map_or(WriteMode::AutoApply, map_mode);
