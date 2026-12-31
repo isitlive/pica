@@ -103,4 +103,5 @@ Multi-core sharded scanning with `(mtime, size)` caching and a reverse local-ass
 ## 5. Long-Document Virtualization & Zero-Shift Find/Replace
 
 - **Viewport virtualization**: Documents over 64 top-level blocks switch automatically to `El::virtual_rows`; beyond 2,048 blocks, off-screen heights are sampled; single blocks above 64 KiB use an 8 KiB preview window.
-- **Top-right floating Find & Replace**: <kbd>⌘F</kbd> / <kbd>Ctrl+F</kbd> (replace: <kbd>⌥⌘F</kbd> / <kbd>Ctrl+H</kbd>) floats in the top-right corner with **zero vertical document shift**, seeds short single-line selections automatically, runs large/regex searches off the main thread, and discards stale results immediately on edit or tab switch.
+- **Find and replace.** Press <kbd>⌘F</kbd> / <kbd>Ctrl+F</kbd> to find or <kbd>⌥⌘F</kbd> / <kbd>Ctrl+H</kbd> to replace. A short selection fills the query field. The close button stays in place as the count changes or the replacement field opens. Long notes and regular expressions are searched in the background.
+- **Resume writing.** After previewing a match, press <kbd>Esc</kbd> or click Close to restore your original selection and scroll position. Choosing Previous or Next, or clicking in the document, keeps your chosen position. Closing after a single replacement leaves the caret after the new text. Reading mode stays at the passage you found.

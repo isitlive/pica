@@ -26,7 +26,7 @@ features:
   - title: 真正为专业长文打磨的富内容
     details: 实时预览、源码、只读三态零跳变切换；内建 RaTeX 数学公式、原生 GPU 矢量 Mermaid、纯 Rust 80+ 语言高亮、2D 表格、行书签侧车、纯 Rust PDF 阅读与独立词库。
   - title: CLI-First，可审阅的 AI 协作
-    details: 34 条 pica CLI 命令与版本绑定 Skill 让外部 Agent 直接操作活跃工作区。强制 revision 乐观锁、默认 inline-review，经统一状态栏 Agent 中心与底部悬浮审阅胶囊按住看原文、逐块签收。
+    details: 桌面默认把 Agent 的正文修改放入草稿。按住看原文，逐处保留或撤销。需要你判断的问题会单独列出。可在设置中限制已连接 CLI 的写入权限。
   - title: 随包离线出版与去重备份
     details: 免 Pandoc 便携 Markdown 与随包 Pandoc / Typst / Noto Sans SC 离线多格式导出；内建内容寻址去重备份（本地 / S3 / WebDAV）与纯 Rust 休眠态沙箱插件，零遥测、默认离线。
 ---

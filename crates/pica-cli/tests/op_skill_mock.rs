@@ -53,6 +53,10 @@ fn top_level_skill_command_is_version_pinned_and_matches_aliases() {
     assert!(top_md.contains("https://github.com/isitlive/pica/releases/latest"));
     assert!(top_md.contains("pica op test"));
     assert!(top_md.contains("cow_merge"));
+    assert!(top_md.contains("cli_mode_limit"));
+    assert!(top_md.contains("--review-note"));
+    assert!(top_md.contains("save_pending"));
+    assert!(top_md.contains("dirty: false"));
 
     // Matching `--expect-version` (bare or `v`-prefixed) succeeds and exposes fingerprint in JSON.
     let (ok_bare, json_out) = run_cli(

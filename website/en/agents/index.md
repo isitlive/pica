@@ -1,6 +1,6 @@
 # AI Agent Control Plane & Review
 
-Pica neither forces your notes into a proprietary cloud AI nor clutters the editor with another chat panel. Instead, it gives Claude Code, Codex, OpenClaw, and custom scripts a **CLI-first, live-first, optimistic-locked local control plane** where humans always sign off before anything touches disk.
+Claude Code, Codex, OpenClaw and other tools can use the local `pica` CLI to read your workspace, edit Markdown and leave questions in the editor.
 
 ---
 
@@ -13,7 +13,7 @@ Every release ships a single version-bound [`skills/pica/SKILL.md`](https://gith
 npx skills add isitlive/pica
 
 # Option 2: Emit directly from your local pica binary
-pica skill --install
+pica skill --install .claude/skills/pica
 ```
 
 Step 0 of every agent session verifies exact version parity:
@@ -26,39 +26,47 @@ If the Skill and binary diverge, `pica` returns a structured mismatch error with
 
 ---
 
-## 2. Framed Per-Block Review, Floating Capsule & Bottom Workbench Dock
+## 2. Review changes in context
 
-In the desktop app, AI write permissions, pending files, and block-by-block acceptance live in clean, unmistakable landmarks:
+Open **Agent** in the status bar to inspect changes or temporarily lock writing. Unlocking restores the last writable mode used in this session.
 
-- **Framed per-block inline highlights**: Whether an agent inserts multiple blocks or replaces a section, Pica automatically splits changes along top-level Markdown blocks (paragraphs, headings, tables, code fences, display math) and wraps every modified block in a crisp rounded accent frame (bolder on the active hunk) so you can see exact change boundaries and accept or discard each block independently.
-- **Bottom-centered floating Review Capsule**: Appears centered at the bottom of the document pane only when reviewable edits exist (**zero top layout shift**, automatically yielding to the selection toolbar), featuring:
-  - **Clean `Final` by default + `Hold for Original`**: Shows clean final typography by default; press and hold `Hold for Original` to glimpse the untouched pre-agent prose instantaneously, or flip to **`Revisions`** for inline markings;
-  - **Prominent `↑ / ↓` navigation & granular + global controls**: High-contrast bordered **`↑ / ↓`** arrows paired with per-item **`Discard item / Keep item`** (<kbd>Alt</kbd>+<kbd>↑</kbd>/<kbd>↓</kbd>, <kbd>Alt</kbd>+<kbd>Enter</kbd>, <kbd>Alt</kbd>+<kbd>Backspace</kbd>) alongside **`Discard All / Keep All`**;
-  - Routine inline agent edits never spam the Activity & Notices log.
-- **Quiet status-bar trigger & draggable Bottom Workbench Dock (`Agent Review` tab)**: Stays a calm icon when idle and writable (highlighting only for `Agent · N Pending` or `🔒 Read-Only`). Clicking opens the resizable bottom dock's **`Agent Review`** tab with an always-accessible `Writable · Review / 🔒 Read-Only Lock` switch and full-width per-hunk diff previews with jump-to-block navigation.
+- **Routine changes.** Hold to compare with the original. A single change has one set of actions. For multiple changes, use `Alt+↑/↓` to move, `Alt+Enter` to accept the current item and `Alt+Backspace` to discard it.
+- **Questions.** When information conflicts, an agent can submit a separate proposal. The question appears with the original. Bulk decisions about routine edits leave questions open. Only you can accept or reject a proposal with a question in the desktop app.
+- **Saving.** If you already have unsaved edits, accepting a text proposal updates the draft. Save it when you are ready.
+
+This example assumes the `schedule` section contains a single sentence. Use the revision from the latest read. `--review-note` implies `--live --mode review-required` for text, section and frontmatter edits. The question stays with the proposal and takes one line of 1–160 characters.
+
+```bash
+pica doc read plan.md --live --json
+pica doc edit-section plan.md --revision 7 --section schedule --op replace \
+  --markdown 'Submit on Friday.' --review-note 'The draft says Wednesday and the minutes say Friday. Which date should stand?' --json
+pica proposal list --live --json
+```
 
 <PicaShot
   light="/images/agent-center-light.png"
   dark="/images/agent-center-dark.png"
   alt="Pica Agent Review dock and write-permission controls (light)"
   alt-dark="Pica Agent Review dock and write-permission controls (dark)"
-  caption="Toggle Writable · Review / Read-Only Lock and inspect, jump to, or accept/discard every agent change hunk from one unified surface."
+  caption="Select a change in the Agent list to jump to its location in the document."
 />
 
 ---
 
-## 3. Live-First IPC & Four Write Policies
+## 3. Choose how agents can write
 
-When Pica Desktop is running on the target workspace, `pica` connects automatically over a per-user local Unix Socket (`pica-ipc` v2) directly to the live `Rope` and Undo stack. When desktop is closed or targeting another folder, it falls back seamlessly to headless mode on the exact same `pica-markdown` CST engine (override with `--live` / `--headless`).
+From your workspace, run `pica status --json` and check the directory, `write_mode` and `cli_mode_limit`. Use `--live` to stop when the desktop connection is unavailable. Standalone daemons and offline commands operate independently. A one-shot write saves directly by default. A review request without a persistent host fails with `review_host_required`.
 
-Every mutation requires an optimistic `--revision` lock—if you edited the document while an agent was thinking, `pica` rejects the blind write with `REVISION_CONFLICT`.
-
-| Policy | Behavior |
+| Settings → Permissions | Edits to existing text |
 | --- | --- |
-| **`inline-review` (default)** | Validated edits apply directly to the in-memory `Rope` (supporting 20+ chained edits without deadlocking revisions), yet **never touch disk until you accept them**. Edits appear inline and in the bottom review dock; destructive operations (`doc rename`, overwriting exports) still require explicit approval |
-| **`review-required`** | Edits queue as proposals with unique `proposal_id` and diffs, approved individually via `AgentCenter` or `pica proposal list/show/accept/reject` |
-| **`auto-apply`** | Applies after optimistic lock verification; ideal for trusted automation and concurrent agents (with automatic 3-way CoW merging via `pica op cow`) |
-| **`read-only`** | Locked as `🔒 Agent Read-Only` in the status bar; blocks all mutations while keeping search, reading, and diagnostics available |
+| Read-only `read-only` | Connected agents can read, search and preview. You can still edit and save in the app. |
+| Propose `review-required` | Returns a `proposal_id` and leaves the text unchanged until acceptance. Pica checks the revision again on acceptance. |
+| Inline `inline-review` (desktop default) | Edits enter the draft. A manual save writes them to disk. New files are saved immediately by default. Renames and export overwrites require approval. |
+| Auto-save `auto-apply` | Applies edits and requests a save, which can complete in the background. |
+
+**Limit CLI writes to this mode** is off by default, so connected commands can override a writable mode with `--mode`. Turn it on to enforce Propose or Inline and reserve saving and review decisions for the desktop. Request `--mode review-required` to create files under that limit. Read-only always blocks connected CLI writes.
+
+Ask the agent to summarize routine edits by file, count, checks performed and save state. If `save_pending: true`, run `pica doc read plan.md --live --json` again. Report a save only when `saved: true` or a read of the same revision confirms `dirty: false`.
 
 ---
 
@@ -75,14 +83,14 @@ Pica equips agents with semantic tools far cleaner than brittle line numbers and
 - **Live UI context**: `pica ui context --json` exposes active path, `revision`, caret/selection, heading breadcrumb, nearby media, and pending inline edits;
 - **Render-guarantee verification & `.pica-lint.toml` custom rules**:
   ```bash
-  # Single atomic call: patch block + format touched blocks + render-guarantee verification
-  pica doc apply notes/tide.md \
-    --revision 14 \
+  # Preview an edit using the current block_ref and verify the affected blocks
+  pica doc apply notes/tide.md --live --dry-run \
+    --edits-json '[{"block_ref":"#3~k7f2","replacement":"Revised."}]' \
     --client "claude-code" \
     --format-touched --verify --json
 
   # Standalone render-guarantee check (also supports --stdin; emits render_guarantee.guaranteed_clean_render)
-  pica verify notes/tide.md --json
+  pica verify notes/tide.md --live --json
   ```
   - `.pica-lint.toml` supports `[[custom_rules]]` (`VML005` scoped workspace regex rules with optional capture-aware QuickFix) and silently ignores legacy `[aesthetics]` sections.
 - **Global Quick Note Inbox (`pica inbox`) & Runtime Diagnostics**: List, read, create, move, or merge global Quick Notes with referenced media via `pica inbox {list, read, new, move, merge}` (`--dry-run --json`), and inspect session-scoped errors/warnings via `runtime_errors` in `pica status --json`.

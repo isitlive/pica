@@ -169,12 +169,12 @@ Control characters in a hit's text are printed as escape sequences.";
 pub enum ModeArg {
     /// Refuse every write.
     ReadOnly,
-    /// Apply routine edits into live memory for zero-friction inline Keep/Undo review;
-    /// destructive renames and export overwrites still confirm first.
+    /// Edit the live draft for review. Creating a file can write to disk.
+    /// Renames and export overwrites require a proposal.
     InlineReview,
-    /// Hold every write as a pre-commit proposal for a human to review.
+    /// Propose document edits for approval before changing the draft.
     ReviewRequired,
-    /// Apply and save writes immediately.
+    /// Apply edits and request a save. Check save_pending on desktop.
     AutoApply,
 }
 

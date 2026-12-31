@@ -187,7 +187,7 @@ flowchart LR
 | `1.1` | 按名/标题/正文秒跳 | `⌘P / Ctrl+P`（QuickOpen）、`Go → Go to File` | 融合「全部 / 文件与标题 / 全文内容」，不改动左右侧栏布局 → 实时刷新命中 → 回车直达行首或 `Esc` 回到原光标 | `QuickOpen` / `WorkspaceCatalog` | **健康** |
 | `1.2` | 全文/正则查资料与并读 | `⌘⇧F / Ctrl+Shift+F`、活动栏 `Search` | 左栏平滑滑出正则/全文分组，支持一键并排对照 → 异步扫描丢弃过期代次 → 收起侧栏不丢正文焦点 | `SidebarTab::Search` / `SearchHost` | **健康** |
 | `1.3` | 目录层级浏览 | 活动栏 `Files`、面包屑目录点击 | 左侧文件树（平滑滑展）或主舞台文件夹画廊/列表 → `note_meta` 异步补标题不抖行高 → 点击笔记或收起侧栏 | `SidebarTab::Files` / `ActiveSurface::FolderBrowser` | **健康** |
-| `1.4` | 文内查找与替换 | `⌘F / Ctrl+F`、`⌥⌘F / Ctrl+H` | 右上角悬浮卡片输入，**正文垂直零位移** → 实时计数与高亮跳转 → `Esc` 关闭并还焦正文 | `FindPanel` / `pica-editor::FindState` | **健康** |
+| `1.4` | 文内查找与替换 | `⌘F / Ctrl+F`、`⌥⌘F / Ctrl+H` | 首个命中可见，计数、选项和替换行不推移关闭按钮。编辑时只预览就关闭，恢复原选区和滚动位置。主动跳转或阅读时留下命中位置。单处替换后关闭，光标停在替换内容末尾 | `FindPanel` / `pica-editor::FindState` | **健康** |
 | `1.5` | 结构定位（大纲/面包屑/书签） | 右栏 `Outline`（克制高亮无蓝条）、顶栏面包屑、底栏书签 | 同步解析未保存标题，单窗格书签位于底栏左侧向上弹出，支持 `⌘F2` 标行与 `⌥F2` 跳书签 → 平滑定位 → `Esc` 关闭弹层并还焦 | CST Outline / `Bookmarks` / `LocationSiblings` | **健康** |
 | `1.6` | 多标签悬浮列表、历史导航与分栏对照 | 顶栏悬浮标签列表钮、`Go → Back / Forward`、`Window → Split Right` | 多标签点击在按钮正下方悬浮弹出紧凑竖排标签列表（零布局推挤、一键定位/关闭/关闭其他）；最多 4 栏独立视图，同文件共享 `Rope` 与撤销 → 关栏保留另一份编辑态 | `WindowDock` / `tab_deck` / `rune_kit::Dock` | **健康** |
 
@@ -195,7 +195,7 @@ flowchart LR
 
 | ID | 叶子意图 | 唯一主入口（触发） | 四拍闭环（执行 → 反馈 → 退回） | 底层单一真相源 | 体检结论 |
 | --- | --- | --- | --- | --- | --- |
-| `2.1` | 连续读写与三态投影 | 打开即编辑；单窗格底栏左侧（分屏窗格头）投影切换器（实时预览 / 源码 / 只读） | 单一 `Rope` + CST 直接块渲染，实时与只读垂直排版 1:1 零跳变；选区等高连续高亮，默认复制纯净 Markdown 源码 → `Mod+Z` 逐步撤销 | `Rope` / `ProjectionPolicy` / `pica-markdown` | **健康** |
+| `2.1` | 连续读写与三态投影 | 打开可编辑文档即可输入；单窗格底栏左侧（分屏窗格头）投影切换器（实时预览 / 源码 / 只读） | 单一 `Rope` + CST 直接块渲染，实时与只读垂直排版 1:1 零跳变；选区等高连续高亮，`Esc` 逐层关闭临时工具再收起选区，默认复制纯净 Markdown 源码 → `Mod+Z` 逐步撤销 | `Rope` / `ProjectionPolicy` / `pica-markdown` | **健康** |
 | `2.2` | 富文本块编辑 | 文内点击表格/公式/Mermaid/代码/图片，或 `/` 斜杠菜单 | 2D 表格原位流、公式/Mermaid 智能贴靠预览、`ImagePropsPopover` 宽幅调整 → 不遮挡源码 → `Esc` 恢复光标 | `rich_islands` / `RichBlockEditor` / `ImagePropsPopover` | **健康** |
 | `2.3` | 媒体资源与附件 | 粘贴图片、外部拖入文件、点击 PDF/音视频标签 | 异步拷贝去重入 `.pica-assets/` 并追踪插入点 → 进度入活动中心、结果入 Toast → 只读模式拒绝写入 | `AssetStore` / `MediaImportHost` / `ActiveSurface::{Pdf,Resource}` | **健康** |
 | `2.4` | 无打扰专注、分层动效与可配输入法 | 左侧活动栏「专注模式」按钮 / 原生菜单；自动 IME 指示器 | 侧栏、右栏与底栏滑展隐藏，正文卡片成为四周均匀 `8pt` 凹槽的「桌上的一张纸」；无黑边光标上方 `中`/`A` 轻脉冲，状态栏输入法短标（`EN`/`中`/`EN ⇧`）零邻位位移 | `focus_writing` / 五层动效模型 / `ImeDisplayConfig` | **健康** |
@@ -217,7 +217,7 @@ flowchart LR
 | --- | --- | --- | --- | --- | --- |
 | `4.1` | 上方居中 Toast 与设置运行错误记录 | 系统自动触发（仅真正出错、无原位反馈确认与边界防呆） | 全部级别统一固定标题栏正下方居中（最新置顶、同类去重、上限 3 条保护警告/错误、悬停全栈暂停、强制有限消退）；真实 `Warning/Error` 同步写入「设置 → 关于」运行错误记录（支持复制/清除）及 `pica status --json` | `ToastHost` / `RuntimeErrorLog` | **健康** |
 | `4.2` | 文档问题诊断与二标签可拖拽底部工作台 | 底栏轻巧面板切换图标 / `View → Problems` | 舞台列底部平滑滑出可拖拽调高、可展开的 2 标签 `BottomWorkbenchDock`（`问题 \| Agent 审阅`），彻底去除底栏 `99+` 红字压迫与无意义流水账；正文波浪线点击弹 QuickFix → 修复走事务可撤销 → `Esc` 收起 | `ProblemsState` / `BottomWorkbenchDock` / `problems-drawer-slot` | **健康**（Wave 13 收束为 2 标签纯净底部工作台） |
-| `4.5` | 逐块边框高亮 Agent 审阅 | 状态栏静谧 `Agent` 图标（空闲无字、只读/待审显现徽标）+ 底部工作台 `Agent 审阅` 标签 + 底部悬浮审阅胶囊 | 正文每处改动按顶层块拆分并以圆角主题边框圈出；默认干净 **`终稿`** + **`按住看原文`** + **`终稿 \| 修订`**；胶囊提供醒目带框 **`↑ / ↓`**、逐项 **`放弃此项 / 采纳此项`**、`Alt+↑/↓/↵/⌫` 与 **`全部放弃 / 全部采纳`**；底栏常驻读写锁切换与全宽 Diff 清单 | `McpWriteMode` / `WriteGate` / `InlineReview` / `BottomDockTab::AgentReview` | **健康** |
+| `4.5` | 逐块审阅 Agent 修改 | 状态栏 `Agent`、底部工作台与文内审阅条 | 先给出需要判断的问题与改动位置，常规修改汇总数量和保存状态。单处改动保留一组操作。`Alt+↑/↓` 跳转，`Alt+Enter / Backspace` 只处理当前项。已有手写内容时明确采纳到草稿。只读锁解除后恢复本次会话之前的模式 | `McpWriteMode` / `WriteGate` / `InlineReview` / `BottomDockTab::AgentReview` | **健康** |
 
 ### 4.6 域 5：样式定制、存储维护与对外输出
 

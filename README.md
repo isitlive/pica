@@ -52,16 +52,16 @@ Pica 直接打开任意本地目录或单文件，不把笔记导入私有数据
 
 Pica 不要求 Agent 模拟鼠标键盘，而是把整套无损 CST 引擎直接暴露为 `pica` CLI 控制面（34 条语义命令）：桌面运行时走本地 IPC 直连实时内存（含未保存内容与选区），离线时自动回退到同一 CST 引擎的无头磁盘模式。任何终端 Agent 执行 `pica skill` 即可读取绑定当前版本的完整 `SKILL.md`。
 
-- **版本绑定与结构化读取**：`pica skill --expect-version 1.4.4 --json` 强校验版本一致；大纲、自校验 `block_ref`（`#3~k7f2`）、多模态按原序读取、结构化检索与反向链接均输出机器可读 JSON。
+- **版本绑定与结构化读取**：`pica skill --expect-version 1.7.0 --json` 强校验版本一致；大纲、自校验 `block_ref`（`#3~k7f2`）、多模态按原序读取、结构化检索与反向链接均输出机器可读 JSON。
 - **乐观锁与写时校验门禁**：写入携带真实 `revision` 或 `block_ref`，支持 `--dry-run` 预演、`pica verify` 全链路门禁与 `pica doc apply --format-touched --verify` 写时拦截错误。
-- **统一 Agent 中心与底部悬浮审阅胶囊**：状态栏单一 `Agent` 入口管理「可写 · 审阅 / 🔒 只读锁定」与待审清单；默认 `inline-review` 模式下改动留在实时内存、接受前绝不写盘，文档底部居中浮现审阅胶囊（零顶部位移、与选区栏自动避让），支持「按住看原文」、`修订 | 对照 | 终稿` 切换与 `Alt+↑/↓/↵/⌫` 键盘流；多 Agent 并发支持 Copy-on-Write 自动三方合并。
+- **文内审阅与待确认问题**。从状态栏 `Agent` 查看改动，按住看原文，使用 `Alt+↑/↓` 跳转，`Alt+Enter` 采纳当前项，`Alt+Backspace` 放弃当前项。常规正文修改默认进入桌面草稿。需要你判断的修改可附 `--review-note` 单独提案。桌面端「设置 → 权限」可限制已连接 CLI 的最高写入权限。
 - **可视化 Co-Pilot、全局随手记整理与运行诊断**：`pica ui targets / spotlight / act` 在安全锁与 `Esc` 保护下引导界面；`pica inbox list/read/new/move/merge` 支持外部 Agent 连图带文归类整理随手记；`pica status --json` 返回会话运行错误摘要，配合纯 Markdown Artifact 版本发布。
 
 ```bash
 WS=/path/to/notes
 
 # 1) 校验已安装 CLI 与缓存 Skill 版本一致（不一致立即非零退出）
-pica skill --expect-version 1.4.4 --json
+pica skill --expect-version 1.7.0 --json
 
 # 2) 确认目标工作区与桌面实时上下文
 pica status --workspace "$WS" --json
@@ -80,9 +80,16 @@ pica doc apply notes/design.md \
   --format-touched --verify --client my-agent \
   --live --workspace "$WS" --dry-run --json
 
-# 核对预演结果后去掉 --dry-run 执行；随后在桌面底部悬浮审阅胶囊中逐处确认
+# 核对预演后去掉 --dry-run 执行。用返回的状态区分提案、草稿与保存结果。
 pica ui changes --live --workspace "$WS" --json
+
+# 6) 核实日期有分歧时，单独提交待确认提案。请换成刚读取的版本号与实际标题标识
+pica doc edit-section notes/design.md --workspace "$WS" --revision 7 \
+  --section schedule --op replace --markdown '周五提交。' \
+  --review-note '正文写周三，会议纪要写周五。以哪天为准？' --json
 ```
+
+桌面协作建议始终传 `--live`，断开时命令会停止。独立单次写入默认直接保存。`--review-note` 自动启用 `--live --mode review-required`，问题只出现在提案中。详见[权限、保存和审阅说明](docs/mcp-server.zh-CN.md)。
 
 > 示例中的 `#3~k7f2` 只是占位符，请使用刚从 `pica doc outline` / `read` 得到的真实 `block_ref` 或 `revision`。仅分析磁盘文件时使用 `--headless`；需要实时上下文时不要静默回退。
 
@@ -156,7 +163,7 @@ Pica 的 **19 个 Workspace Crate** 保持严格单向依赖，全部强制 `uns
 
 | 我想了解… | 文档 |
 | --- | --- |
-| 真实能力范围与当前边界 | [能力状态清单](docs/feature-status.zh-CN.md) · [v1.4.4 发布说明](docs/releases/v1.4.4.md) |
+| 真实能力范围与当前边界 | [能力状态清单](docs/feature-status.zh-CN.md) · [v1.7.0 发布说明](docs/releases/v1.7.0.md) |
 | 19-Crate 架构与核心不变量 | [技术文档索引](docs/README.md) · [系统架构与核心契约](docs/architecture.zh-CN.md) |
 | 维护流程、UI 真图与 120Hz 动效自查 | [维护与 UI 自查指南](docs/maintenance-and-ui-check.zh-CN.md) · [用户意图与交互规范](docs/user-intent-ux.zh-CN.md) |
 | 随包离线导出运行时 | [随包导出运行时](docs/export-runtime.zh-CN.md) |

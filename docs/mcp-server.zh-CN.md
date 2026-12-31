@@ -1,6 +1,6 @@
 # 工作区、CLI-First 控制面与 Agent 审阅协议
 
-> 核对基线：`main`（`v1.4.4`，2026-12-29，34 条顶层 CLI 命令）。
+> 工作区版本 `v1.7.0`，34 条顶层 CLI 命令。
 > 面向外部 AI Agent 的日常调用速查与版本强绑定协议见 [`skills/pica/SKILL.md`](../skills/pica/SKILL.md)。
 
 ---
@@ -11,7 +11,7 @@ Pica 用单一 `pica` CLI 配合版本绑定的 [`skills/pica/SKILL.md`](../skil
 
 ```text
 外部 AI Agent / 终端脚本
-        │  第 0 步：pica skill --expect-version 1.4.4 --json
+        │  第 0 步：pica skill --expect-version 1.7.0 --json
         ▼
   pica CLI (crates/pica-cli, 统一 --json / --dry-run)
         │
@@ -26,7 +26,7 @@ Pica 用单一 `pica` CLI 配合版本绑定的 [`skills/pica/SKILL.md`](../skil
         │
         └── 桌面未运行或指向其他目录（自动无头回退，或显式 --headless）
                   ▼
-            直接打开 WorkspaceSession + McpServer（同一套 pica-markdown CST 引擎）
+            可连接独立守护进程，或由单次进程打开 WorkspaceSession + McpServer
 ```
 
 ---
@@ -43,24 +43,43 @@ Pica 用单一 `pica` CLI 配合版本绑定的 [`skills/pica/SKILL.md`](../skil
 
 ---
 
-## 3. 四级写入权限、统一 Agent 中心与底部审阅胶囊
+## 3. 桌面权限、提案与保存
 
-所有修改类操作均强制携带 `--revision`（`expected_revision`）：若期间用户已修改文档，立即返回 `REVISION_CONFLICT` 拒绝盲写。传入 `--client "<名称>"` 后改动以 `TransactionOrigin::Agent { client }` 进入 `DocumentSession`。
+在目标目录执行 `pica status --json`，核对工作区、`write_mode` 和 `cli_mode_limit`。编辑桌面文档时在命令中指定 `--live`，这样连接不可用时会停止。读写同一份草稿，用最新 `pica doc read --live --json` 返回的 `revision` 或命令支持的自校验 `block_ref` 定位。遇到 `REVISION_CONFLICT` 时重新读取并确认修改范围。
 
-### 3.1 四级写权限策略
+### 3.1 写入权限
 
-| 模式 | 行为 |
+在「设置 → 权限」选择已连接 Agent 的默认权限。状态栏 `Agent` 可以临时锁为只读，解锁时恢复本次会话中上次可写的模式。
+
+| 桌面模式 | 对已有文档的正文修改 |
 | --- | --- |
-| **`inline-review`（桌面端默认）** | 校验版本号后常规正文/章节/表格/Frontmatter 编辑直接进入内存 `Rope`（支持连续 20+ 次链式修改不锁死版本号），但**用户显式采纳前绝不落盘**；文档底部居中浮现审阅胶囊，正文原位标出增删改，支持逐块或全局采纳/撤销（CLI 同步提供 `pica ui changes\|keep\|revert`）；破坏性操作（如 `doc rename`、覆盖导出）仍需明确审批 |
-| **`review-required`** | 修改进入内存前先进入带唯一 `proposal_id` 与 Diff 的提案队列，经状态栏 `AgentCenter` 弹层或 `pica proposal list\|show\|accept\|reject` 逐条批准/拒绝；批准时再次核验 `expected_revision` |
-| **`auto-apply`** | 经乐观锁校验后直接应用（适合受信任批处理脚本；多 Agent 并发支持三方 CoW 自动合并） |
-| **`read-only`** | 拒绝一切写入请求，只允许只读检索与上下文读取（在状态栏明确显示 `🔒 Agent 只读`） |
+| 只读 `read-only` | 可以读、搜索和预演。即使指定 `--mode auto-apply` 也无法写入。本人可在编辑器继续写作和保存。 |
+| 先提案 `review-required` | 返回 `proposal_id`，采纳前正文不变，采纳时重新校验版本。 |
+| 文内审阅 `inline-review`（默认） | 常规修改进入草稿，可逐处保留或撤销，手动保存会写入文件。新建文件默认直接保存，重命名和覆盖导出先提案。 |
+| 自动保存 `auto-apply` | 直接应用并请求保存。桌面可能异步写盘，须核对返回状态。 |
 
-### 3.2 桌面统一 Agent 中心与底部悬浮审阅胶囊
+「限制 CLI 的最高写入权限」默认关闭，此时除只读外，CLI 可通过 `--mode` 改用其他模式。开启 `[mcp]` 下的 `limit_cli_mode = true` 后，先提案、文内审阅两种模式只允许同等或更低权限。CLI 不能代为保存、采纳、放弃、强制关页、导出或合并与丢弃 CoW 分支。文内审阅下新建文件请明确使用 `--mode review-required`。`cli_mode_limit` 显示实际生效的上限，没有上限时为 `null`。自动保存已经授予直接写入权限。
 
-- **状态栏单一 `Agent` 入口**：合并读写锁与待审计数（`Agent 可写` / `🔒 Agent 只读` / `Agent · 待审 N`），点击展开统一 `AgentCenter` 弹层，一处切换 `可写 · 审阅 / 🔒 只读锁定` 并浏览所有待审文件与提案。
-- **底部居中悬浮审阅胶囊**：仅在存在待审变更时于文档底部居中浮现，**顶部排版零跳变**、与选区工具栏互斥自动避让；提供跨文件跳转、**按住看原文**（长按瞬时切换原始稿对比）、`修订 / 对照 / 终稿` 三视图切换、`Alt+↑/↓/↵/⌫` 全键盘审阅流与一键全部保留/撤销。
-- **多 Agent 并发与非阻塞保存守卫**：多个 Agent 基于同一基准 revision 提交时，可通过三方 CoW 合并（`pica op cow`）自动整合无冲突改动；未审阅变更受保存守卫保护，不会因自动保存意外覆盖磁盘原文。
+这些设置只约束连接到当前桌面的 CLI。独立守护进程和离线命令各自运行。单次无头写入默认直接保存，显式要求 `inline-review` 或 `review-required` 却没有持续运行的审阅会话时，写入返回 `review_host_required`。可用 `--dry-run` 预演。另请注意，未启用上限时，可写模式下导出到新路径可以直接创建文件。
+
+### 3.2 什么时候需要用户判断
+
+- 先处理有依据的常规修正，按文件汇总修改数量、实测结果和保存状态。`pending_review` 表示提案，`inline_review: true` 表示进入文内审阅。`save_pending: true` 表示还在保存。仅当 `saved: true`，或实读同一版本确认 `dirty: false` 时报告已保存。出现 `save_error` 应告知用户。
+- 事实冲突、含义不确定时，将有分歧的修改单独提交。`--review-note` 接受 1 到 160 个字符的单行问题，支持正文、章节和 Frontmatter 修改。它隐含 `--live --mode review-required`，不能和 `--headless`、`--dry-run`、其他模式或活跃的 CoW 分支一起使用。问题随提案显示，Markdown 中不写入说明。
+
+```bash
+pica doc read plan.md --live --json
+# 示例中刚读到版本 7，章节标识为 schedule
+pica doc edit-section plan.md --revision 7 --section schedule --op replace \
+  --markdown '周五提交。' --review-note '正文写周三，会议纪要写周五。以哪天为准？' --json
+pica proposal list --live --json
+```
+
+`pica proposal list/show` 可查看问题。带问题的提案留给用户在桌面逐条决定，CLI 不能代为采纳或拒绝。待用户处理后，再读版本并继续编辑同一文件。未附问题的普通提案仍按权限处理。
+
+### 3.3 在编辑器里审阅
+
+状态栏 `Agent` 打开改动清单。按住看原文，`Alt+↑/↓` 切换项目，`Alt+Enter` 采纳当前项，`Alt+Backspace` 放弃当前项。只有一处改动时只显示一组决定按钮。有待确认问题时，批量操作仅处理已进入正文的常规修改。采纳正文提案时，若已有未保存的手写内容，修改会保留在草稿里，由用户决定何时保存。
 
 `crates/pica-mcp` 内部同时保留有界提案历史与多角色审批数据结构（`Author` / `Reviewer` 角色、禁止自审、凭证指纹校验），人类决策始终拥有最高优先级。
 
