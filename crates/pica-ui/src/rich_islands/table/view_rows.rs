@@ -4,7 +4,7 @@ use std::ops::Range;
 use std::rc::Rc;
 
 use pica_editor::{RunStyle, TableOp};
-use rune::{Color, El, GridTrack, InlineBox, TextStyle, Tx, col, el, row, text};
+use rune::{Color, El, InlineBox, TextStyle, Tx, el, row, text};
 
 use crate::layout_engine::DocumentStyleSheet;
 use crate::rich_islands::math::inline_math_box_sized_mode;
@@ -12,7 +12,6 @@ use crate::rich_islands::media::MediaSlot;
 use crate::theme::WorkbenchTheme;
 
 use super::body::TableRows;
-use super::menu::*;
 use super::model::*;
 use super::view::*;
 use super::view_cell::*;
@@ -21,8 +20,6 @@ pub(super) fn build_row<S: 'static>(
     rows: &TableRows<S>,
     row_idx: usize,
     active_edit: Option<&ActiveCellDisplay>,
-    pres_ctx: Option<&TablePresentationContext<'_>>,
-    reserve_corner_trigger: bool,
 ) -> El {
     let model = &rows.model;
     let is_header = row_idx == 0;
@@ -47,9 +44,7 @@ pub(super) fn build_row<S: 'static>(
         )
     };
     let columns = model.columns.max(1);
-    let col_widths = &rows.widths;
     let tracks = &rows.tracks;
-    let merges = &rows.merges;
     let active_cell = rows.active;
     let preview_op = rows.preview.as_ref();
     let theme = rows.theme;
@@ -81,7 +76,7 @@ pub(super) fn build_row<S: 'static>(
         theme
             .paper
             .mix(paper, paper.a)
-            .mix(theme.ink, if theme.dark { 0.028 } else { 0.024 })
+            .mix(theme.ink, if theme.dark { 0.036 } else { 0.028 })
             .alpha(1.0)
     } else {
         Color::TRANSPARENT
@@ -94,86 +89,36 @@ pub(super) fn build_row<S: 'static>(
     };
     let left_accent = if delete_row_hit { 3.0 } else { 0.0 };
 
-    let mut row_tracks: Vec<GridTrack> = Vec::with_capacity(columns);
     let mut row_children: Vec<El> = Vec::with_capacity(columns);
-    let mut col_idx = 0_usize;
-    while col_idx < columns {
-        let cover = merges
-            .iter()
-            .find(|m| crate::sidecar_host::merge_covers(m, row_idx, col_idx));
-        let (span, is_continuation, anchor_cell, merged_down) = match cover {
-            Some(m) if m.col == col_idx => {
-                let s = m.col_span.min(columns - col_idx).max(1);
-                let cont = row_idx > m.row;
-                let down = row_idx + 1 < m.row + m.row_span;
-                (s, cont, (m.row, m.col), down)
-            }
-            Some(_) => {
-                col_idx += 1;
-                continue;
-            }
-            None => (1, false, (row_idx, col_idx), false),
-        };
-        if span == 1 {
-            if let Some(t) = tracks.get(col_idx) {
-                row_tracks.push(*t);
-            }
-        } else {
-            let span_w: f32 = col_widths[col_idx..col_idx + span].iter().sum();
-            row_tracks.push(GridTrack::new(span_w, (span_w / 10.0).max(1.0)));
-        }
-
-        if is_continuation {
-            row_children.push(build_merged_continuation_cell(
-                model,
-                row_idx,
-                col_idx,
-                anchor_cell,
-                font,
-                theme,
-                sheet,
-                callbacks,
-            ));
-        } else {
-            let value = cells.get(col_idx).map_or("", String::as_str);
-            let spans = row_spans.get(col_idx).map_or(&[][..], Vec::as_slice);
-            let cell_math = row_math.get(col_idx).map_or(&[][..], Vec::as_slice);
-            let cell_images = row_images.get(col_idx).map_or(&[][..], Vec::as_slice);
-            let cell_safe_html = row_safe_html.get(col_idx).map_or(&[][..], Vec::as_slice);
-            let cell_edit = active_edit.filter(|e| e.cell == (row_idx, col_idx));
-            let extra_pr = reserve_corner_trigger && col_idx + span >= columns;
-            let cur_w = col_widths.get(col_idx).copied().unwrap_or(120.0);
-            let col_nowrap = rows.nowrap.get(col_idx).copied().unwrap_or(false);
-            row_children.push(build_cell(
-                model,
-                row_idx,
-                col_idx,
-                is_header,
-                value,
-                spans,
-                cell_math,
-                cell_images,
-                cell_safe_html,
-                align_of(model.alignment(col_idx)),
-                font,
-                active_cell == Some((row_idx, col_idx)),
-                cell_edit,
-                preview_op,
-                extra_pr,
-                col_nowrap,
-                span > 1 || merged_down,
-                cur_w,
-                pres_ctx,
-                theme,
-                sheet,
-                math_ctx,
-                media_ctx,
-                glossary,
-                selection,
-                callbacks,
-            ));
-        }
-        col_idx += span;
+    for col_idx in 0..columns {
+        let value = cells.get(col_idx).map_or("", String::as_str);
+        let spans = row_spans.get(col_idx).map_or(&[][..], Vec::as_slice);
+        let cell_math = row_math.get(col_idx).map_or(&[][..], Vec::as_slice);
+        let cell_images = row_images.get(col_idx).map_or(&[][..], Vec::as_slice);
+        let cell_safe_html = row_safe_html.get(col_idx).map_or(&[][..], Vec::as_slice);
+        let cell_edit = active_edit.filter(|e| e.cell == (row_idx, col_idx));
+        row_children.push(build_cell(
+            model,
+            row_idx,
+            col_idx,
+            is_header,
+            value,
+            spans,
+            cell_math,
+            cell_images,
+            cell_safe_html,
+            font,
+            active_cell == Some((row_idx, col_idx)),
+            cell_edit,
+            preview_op,
+            theme,
+            sheet,
+            math_ctx,
+            media_ctx,
+            glossary,
+            selection,
+            callbacks,
+        ));
     }
 
     row()
@@ -181,62 +126,19 @@ pub(super) fn build_row<S: 'static>(
         .role("row")
         .row_index(row_idx + 1)
         .w_full()
-        .grid_columns(&row_tracks)
+        .grid_columns(tracks)
         .fill(row_fill)
         .border_sides(
             [0.0, 0.0, bottom_rule, left_accent],
             if delete_row_hit {
                 theme.error
             } else if is_header {
-                sheet.table.accent_color.alpha(0.85)
+                sheet.table.accent_color.alpha(0.75)
             } else {
-                sheet.table.accent_color.alpha(0.45)
+                sheet.table.accent_color.alpha(0.38)
             },
         )
         .children(row_children)
-}
-
-#[allow(clippy::too_many_arguments)]
-pub(super) fn build_merged_continuation_cell<S: 'static>(
-    model: &TableModel,
-    row_idx: usize,
-    col_idx: usize,
-    anchor: (usize, usize),
-    font: TextStyle,
-    theme: WorkbenchTheme,
-    sheet: &DocumentStyleSheet,
-    callbacks: &TableCallbacks<S>,
-) -> El {
-    let cell_px = sheet.table.padding_x.max(8.0);
-    let cell_py = sheet.table.padding_y.max(5.0);
-    let range_click = model.range.clone();
-    let on_click = Rc::clone(&callbacks.on_cell_click);
-    let range_ctx = model.range.clone();
-    let on_ctx = Rc::clone(&callbacks.on_toggle_menu);
-    col()
-        .key(format!(
-            "{}-r{row_idx}-c{col_idx}-merged",
-            model.element_key()
-        ))
-        .role("cell")
-        .column_index(col_idx + 1)
-        .label(format!(
-            "Merged continuation of row {}, column {}",
-            anchor.0 + 1,
-            anchor.1 + 1
-        ))
-        .min_w(0.0)
-        .min_h((font.line_px() + cell_py * 2.0).max(32.0))
-        .px(cell_px)
-        .py(cell_py)
-        .fill(theme.accent.alpha(if theme.dark { 0.05 } else { 0.03 }))
-        .hover(theme.hover)
-        .on_press(move |s: &mut S, tx: &mut Tx| {
-            on_click(s, range_click.clone(), anchor.0, anchor.1, tx);
-        })
-        .on_secondary_press(move |s: &mut S, _pos, tx: &mut Tx| {
-            on_ctx(s, range_ctx.clone(), (row_idx, col_idx), tx);
-        })
 }
 
 pub(super) type RemappedCellWidgets = (

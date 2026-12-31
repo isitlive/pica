@@ -1853,7 +1853,6 @@ fn issue_466_live_to_reading_invalidates_table_memo_and_hides_ops() {
         let table_start = md.find("| 列A").unwrap();
         let table_end = md.find("值2 |").unwrap() + "值2 |".len();
         rt.with_tx(|s, tx| {
-            (cbs.on_live_resize.as_ref().unwrap())(s, Some(("stale".into(), 0, 122.0)), tx);
             (cbs.on_toggle_menu)(
                 s,
                 BufferOffset::new(table_start)..BufferOffset::new(table_end),
@@ -1866,9 +1865,13 @@ fn issue_466_live_to_reading_invalidates_table_memo_and_hides_ops() {
                 pica_editor::TableOp::InsertRow { at: 1 },
                 tx,
             );
+            (cbs.on_delete_table.as_ref().unwrap())(
+                s,
+                BufferOffset::new(table_start)..BufferOffset::new(table_end),
+                tx,
+            );
         });
         assert!(!rt.main_win().sub.table_menu.open);
-        assert!(rt.main_win().sub.table_resize_preview.is_none());
         assert_eq!(
             rt.state.workspace.document(id).unwrap().revision(),
             before_rev

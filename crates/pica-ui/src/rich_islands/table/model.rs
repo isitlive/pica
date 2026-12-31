@@ -3,9 +3,9 @@
 use std::ops::Range;
 
 use pica_buffer::{BufferOffset, Revision, Rope, TextSource};
-use pica_editor::{ColumnAlignment, PaneId, Run, RunStyle, SessionError, TableError, TableView};
 #[cfg(test)]
 use pica_editor::{Leaf, LeafKind};
+use pica_editor::{PaneId, Run, RunStyle, SessionError, TableError, TableView};
 use pica_markdown::{RedNode, SyntaxKind, SyntaxTree};
 
 use crate::rich_islands::math::{MathStore, inline_math_spans};
@@ -86,19 +86,6 @@ pub(crate) struct TableMediaContext<'a> {
     pub doc_rel: &'a str,
 }
 
-/// Optional fingerprint-guarded display overlay context from `pica_workspace::SidecarStore`.
-#[derive(Clone, Copy)]
-pub(crate) struct TablePresentationContext<'a> {
-    /// Deterministic CST table fingerprint key (`tbl:<hash>#<occ>`).
-    pub table_key: &'a str,
-    /// Resolved display-only presentation (`widths`, `nowrap`, `merges`).
-    pub presentation: Option<&'a pica_workspace::TablePresentation>,
-    /// Active drag-resize live preview `(col_idx, width_pt)` for this table.
-    pub live_resize: Option<(usize, f32)>,
-    /// Whether this window can persist display overlays (`true` only in Workspace mode).
-    pub can_persist: bool,
-}
-
 /// Safe inline HTML style range inside a projected table cell.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct CellSafeHtmlSpan {
@@ -135,8 +122,6 @@ pub(crate) struct TableModel {
     pub body_images: Vec<Vec<Vec<CellImageSpan>>>,
     /// Safe inline HTML style spans for each body cell, aligned with [`Self::body`].
     pub body_safe_html: Vec<Vec<Vec<CellSafeHtmlSpan>>>,
-    /// Column alignments parsed from the delimiter row.
-    pub alignments: Vec<ColumnAlignment>,
     /// Number of displayed columns (widest row across header and body).
     pub columns: usize,
     /// Number of GFM schema columns (header cell count, used to validate [`TableOp`]s).
@@ -256,7 +241,6 @@ impl TableModel {
             body_math,
             body_images,
             body_safe_html,
-            alignments: table.alignments().to_vec(),
             columns,
             schema_columns,
             cell_ranges,
@@ -267,12 +251,6 @@ impl TableModel {
     #[must_use]
     pub(crate) fn rows(&self) -> usize {
         1 + self.body.len()
-    }
-
-    /// Alignment of `column`, defaulting to [`ColumnAlignment::None`].
-    #[must_use]
-    pub(crate) fn alignment(&self, column: usize) -> ColumnAlignment {
-        self.alignments.get(column).copied().unwrap_or_default()
     }
 
     /// Stable Rune element key for this table at its revision and start offset.

@@ -7,9 +7,9 @@ use std::fs;
 
 use pica_editor::FindOptions;
 use pica_workspace::{
-    AnchorMatch, BlockPresentation, CellMerge, FoldBlockKind, SearchQuery, SidecarError,
-    SidecarStore, SidecarWorkspaceMode, TablePresentation, TextQuoteSelector, WorkspaceConfig,
-    WorkspaceSession, clean_orphaned_sidecars, compute_document_fingerprints, relocate_selector,
+    AnchorMatch, BlockPresentation, FoldBlockKind, SearchQuery, SidecarError, SidecarStore,
+    SidecarWorkspaceMode, TextQuoteSelector, WorkspaceConfig, WorkspaceSession,
+    clean_orphaned_sidecars, compute_document_fingerprints, relocate_selector,
     scan_orphaned_sidecars, shard_file_name,
 };
 use sha2::{Digest, Sha256};
@@ -21,14 +21,6 @@ fn sha256_bytes(bytes: &[u8]) -> String {
         let _ = write!(&mut hex, "{b:02x}");
     }
     hex
-}
-
-fn tbl(widths: &[Option<f32>], nowrap: &[bool], merges: Vec<CellMerge>) -> TablePresentation {
-    TablePresentation {
-        widths: widths.to_vec(),
-        nowrap: nowrap.to_vec(),
-        merges,
-    }
 }
 
 fn blk(code_wrap: bool, folded: bool) -> BlockPresentation {
@@ -62,27 +54,12 @@ fn sidecar_writes_never_mutate_markdown_sha256_bytes() {
 
     let mut store = SidecarStore::open(root, "dev-mac").expect("open store");
     let fps = compute_document_fingerprints(original);
-    assert_eq!(fps.tables.len(), 1);
     assert_eq!(fps.folds.len(), 4);
     assert_eq!(fps.folds[0].kind, FoldBlockKind::HeadingSection);
     assert_eq!(fps.folds[1].kind, FoldBlockKind::FencedCode);
     assert_eq!(fps.folds[2].kind, FoldBlockKind::Callout);
     assert_eq!(fps.folds[3].kind, FoldBlockKind::CustomFold);
 
-    let merge = CellMerge {
-        row: 1,
-        col: 0,
-        row_span: 1,
-        col_span: 2,
-    };
-    let t_pres = tbl(
-        &[Some(160.0), Some(120.0), Some(96.0)],
-        &[false, true, true],
-        vec![merge],
-    );
-    store
-        .set_table_presentation(doc_rel, fps.tables[0].table_key.clone(), t_pres)
-        .expect("set table");
     for fold in &fps.folds {
         store
             .set_block_presentation(doc_rel, fold.fold_key.clone(), blk(true, true))
@@ -96,7 +73,6 @@ fn sidecar_writes_never_mutate_markdown_sha256_bytes() {
     let resolved = store
         .resolve_document_sidecar(doc_rel, original)
         .expect("resolve");
-    assert_eq!(resolved.presentation.tables.len(), 1);
     assert_eq!(resolved.presentation.blocks.len(), 4);
     assert!(!resolved.presentation.has_stale_keys());
 
@@ -107,7 +83,7 @@ fn sidecar_writes_never_mutate_markdown_sha256_bytes() {
 }
 
 #[test]
-fn external_edits_relocate_selectors_and_safely_fallback_altered_tables() {
+fn external_edits_relocate_selectors_and_safely_fallback_altered_blocks() {
     let tmp = tempfile::tempdir().expect("tempdir");
     let root = tmp.path();
     let doc_rel = "spec.md";
@@ -117,41 +93,27 @@ fn external_edits_relocate_selectors_and_safely_fallback_altered_tables() {
         "First paragraph mentioning the exact anchor phrase for review.\n\n",
         "Second paragraph with the quick brown fox jumps over the lazy dog today.\n\n",
         "Third paragraph that will be removed entirely later.\n\n",
-        "| Metric | Target |\n| --- | --- |\n| Latency | 4ms |\n\n",
-        "| Unchanged | Owner |\n| --- | --- |\n| CST | Core |\n\n",
+        "```rust\nlet changing = 1;\n```\n\n",
         "```rust\nlet stable = 42;\n```\n"
     );
     fs::write(root.join(doc_rel), v1).expect("write v1");
 
     let mut store = SidecarStore::open(root, "dev-a").expect("open");
     let fp1 = compute_document_fingerprints(v1);
-    let table0_key = fp1.tables[0].table_key.clone();
-    let table1_key = fp1.tables[1].table_key.clone();
-    let code_key = fp1
+    let code_folds: Vec<_> = fp1
         .folds
         .iter()
-        .find(|f| f.kind == FoldBlockKind::FencedCode)
-        .expect("fenced code fold")
-        .fold_key
-        .clone();
+        .filter(|f| f.kind == FoldBlockKind::FencedCode)
+        .collect();
+    let changing_key = code_folds[0].fold_key.clone();
+    let stable_key = code_folds[1].fold_key.clone();
 
-    let m = CellMerge {
-        row: 1,
-        col: 0,
-        row_span: 1,
-        col_span: 2,
-    };
-    let t0 = tbl(&[Some(200.0), Some(150.0)], &[true, false], vec![m]);
-    let t1 = tbl(&[Some(110.0), Some(140.0)], &[false, true], Vec::new());
     store
-        .set_table_presentation(doc_rel, table0_key.clone(), t0)
-        .expect("set table0");
+        .set_block_presentation(doc_rel, changing_key.clone(), blk(true, true))
+        .expect("set changing code");
     store
-        .set_table_presentation(doc_rel, table1_key.clone(), t1)
-        .expect("set table1");
-    store
-        .set_block_presentation(doc_rel, code_key.clone(), blk(false, true))
-        .expect("set code");
+        .set_block_presentation(doc_rel, stable_key.clone(), blk(false, true))
+        .expect("set stable code");
 
     let sel_exact = {
         let s = v1.find("exact anchor phrase").unwrap();
@@ -167,13 +129,12 @@ fn external_edits_relocate_selectors_and_safely_fallback_altered_tables() {
     };
 
     // External editor shifts offsets, tweaks "brown" -> "silver", deletes para 3,
-    // alters Table 0 structure (new column + renamed header), keeps Table 1 & code.
+    // alters first code block, and keeps second code block intact.
     let v2 = concat!(
         "<!-- external edit prelude -->\n\n# Spec\n\n",
         "First paragraph mentioning the exact anchor phrase for review.\n\n",
         "Second paragraph with the quick silver fox jumps over the lazy dog today.\n\n",
-        "| Metric Name | Target | Actual |\n| --- | --- | --- |\n| Latency | 4ms | 2.1ms |\n\n",
-        "| Unchanged | Owner |\n| --- | --- |\n| CST | Core Team |\n\n",
+        "```rust\nlet changing = 2;\n```\n\n",
         "```rust\nlet stable = 42;\n```\n"
     );
     fs::write(root.join(doc_rel), v2).expect("write v2");
@@ -181,23 +142,14 @@ fn external_edits_relocate_selectors_and_safely_fallback_altered_tables() {
     let resolved = store
         .resolve_document_sidecar(doc_rel, v2)
         .expect("resolve v2");
-    assert_eq!(resolved.presentation.tables.len(), 1);
-    assert_eq!(
-        resolved.presentation.tables[0].fingerprint.table_key,
-        table1_key
-    );
-    assert_eq!(
-        resolved.presentation.tables[0].presentation.widths,
-        vec![Some(110.0), Some(140.0)]
-    );
-    assert_eq!(
-        resolved.presentation.stale_table_keys,
-        vec![table0_key.clone()]
-    );
     assert_eq!(resolved.presentation.blocks.len(), 1);
     assert_eq!(
         resolved.presentation.blocks[0].fingerprint.fold_key,
-        code_key
+        stable_key
+    );
+    assert_eq!(
+        resolved.presentation.stale_fold_keys,
+        vec![changing_key.clone()]
     );
 
     match relocate_selector(v2, &sel_exact) {
@@ -216,14 +168,13 @@ fn external_edits_relocate_selectors_and_safely_fallback_altered_tables() {
     let prune = store
         .prune_stale_presentation(doc_rel, v2)
         .expect("prune stale");
-    assert_eq!(prune.pruned_table_keys, vec![table0_key]);
-    assert!(prune.pruned_fold_keys.is_empty());
+    assert_eq!(prune.pruned_fold_keys, vec![changing_key]);
 
     let after_prune = store
         .resolve_document_sidecar(doc_rel, v2)
         .expect("after prune");
     assert!(!after_prune.presentation.has_stale_keys());
-    assert_eq!(after_prune.presentation.tables.len(), 1);
+    assert_eq!(after_prune.presentation.blocks.len(), 1);
 }
 
 #[test]
@@ -232,30 +183,27 @@ fn multi_device_concurrent_writes_converge_deterministically() {
     let root = tmp.path();
     let doc_rel = "team/roadmap.md";
     fs::create_dir_all(root.join("team")).expect("mkdir");
-    let doc = "| Task | Status |\n| --- | --- |\n| Sidecar | WIP |\n\n```sh\necho hi\n```\n";
+    let doc = "| Task | Status |\n| --- | --- |\n| Sidecar | WIP |\n\n```sh\necho hi\n```\n\n> [!NOTE] Info\n> Keep\n";
     fs::write(root.join(doc_rel), doc).expect("write");
 
     let mut dev_a = SidecarStore::open(root, "device-alpha").expect("dev a");
     let mut dev_b = SidecarStore::open(root, "device-beta").expect("dev b");
     let fps = compute_document_fingerprints(doc);
-    let table_key = fps.tables[0].table_key.clone();
-    let fold_key = fps.folds[0].fold_key.clone();
+    let fold_a = fps.folds[0].fold_key.clone();
+    let fold_b = fps.folds[1].fold_key.clone();
 
     dev_a.clock_mut().tick(1_000);
-    let t_init = tbl(&[Some(100.0), Some(100.0)], &[false, false], Vec::new());
     dev_a
-        .set_table_presentation(doc_rel, table_key.clone(), t_init)
-        .expect("a set table");
+        .set_block_presentation(doc_rel, fold_a.clone(), blk(false, false))
+        .expect("a set fold_a");
 
     // Concurrent updates across separate <device-id> directories.
     dev_a
-        .set_block_presentation(doc_rel, fold_key.clone(), blk(true, true))
-        .expect("a set fold");
-
-    let t_beta = tbl(&[Some(220.0), Some(180.0)], &[true, false], Vec::new());
+        .set_block_presentation(doc_rel, fold_b.clone(), blk(true, true))
+        .expect("a set fold_b");
     dev_b
-        .set_table_presentation(doc_rel, table_key.clone(), t_beta)
-        .expect("b set table");
+        .set_block_presentation(doc_rel, fold_a.clone(), blk(true, true))
+        .expect("b set fold_a");
 
     assert!(root.join(".pica-meta/device-alpha").is_dir());
     assert!(root.join(".pica-meta/device-beta").is_dir());
@@ -271,17 +219,17 @@ fn multi_device_concurrent_writes_converge_deterministically() {
     assert_eq!(
         view_a
             .presentation
-            .table(&table_key)
-            .expect("table")
+            .block(&fold_a)
+            .expect("block a")
             .presentation
-            .widths,
-        vec![Some(220.0), Some(180.0)]
+            .code_wrap,
+        Some(true)
     );
     assert_eq!(
         view_a
             .presentation
-            .block(&fold_key)
-            .expect("block")
+            .block(&fold_b)
+            .expect("block b")
             .presentation
             .folded,
         Some(true)

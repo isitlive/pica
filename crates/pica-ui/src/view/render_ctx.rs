@@ -111,7 +111,6 @@ pub(super) struct SharedDocMeta {
     pub(super) inline_review_gen: u64,
     pub(super) proposal_sig: u64,
     pub(super) diff_mode_tag: u8,
-    pub(super) sidecar_tables_sig: u64,
     pub(super) sidecar_blocks_sig: u64,
 }
 
@@ -432,11 +431,6 @@ impl SharedDocMeta {
                     .is_some_and(|e| e.toggled_heading_sections.contains(&blk_idx))
             },
         );
-        let mut sidecar_tables_sig = sidecar_doc.map_or(0, |s| s.tables_sig);
-        if let Some((ref tk, col, w)) = state.window.sub.table_resize_preview {
-            sidecar_tables_sig ^=
-                fast_hash_bytes(tk.as_bytes()) ^ ((col as u64) << 32) ^ u64::from(w.to_bits());
-        }
         let mut sidecar_blocks_sig = sidecar_doc.map_or(0, |s| s.blocks_sig);
         if let Some(eph) = state.window.sub.doc_ephemeral(id) {
             for &(blk, offset) in &eph.ephemeral_code_wrap {
@@ -492,7 +486,6 @@ impl SharedDocMeta {
             inline_review_gen,
             proposal_sig,
             diff_mode_tag,
-            sidecar_tables_sig,
             sidecar_blocks_sig,
         }
     }

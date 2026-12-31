@@ -1,7 +1,8 @@
-//! Top-level 2D table island view, column track layout, and overlay mounting.
+//! Top-level 2D table island view, stateless adaptive column layout, and overlay mounting.
 
 use std::ops::Range;
 use std::rc::Rc;
+use std::time::Duration;
 
 use pica_buffer::BufferOffset;
 use pica_editor::TableOp;
@@ -24,12 +25,10 @@ pub(super) type TableToggleMenuCb<S> =
 pub(super) type TableCloseMenuCb<S> = Rc<dyn Fn(&mut S, &mut Tx)>;
 pub(super) type TableHoverOpCb<S> = Rc<dyn Fn(&mut S, Option<TableOp>, &mut Tx)>;
 pub(super) type TableApplyOpCb<S> = Rc<dyn Fn(&mut S, Range<BufferOffset>, TableOp, &mut Tx)>;
+pub(super) type TableDeleteCb<S> = Rc<dyn Fn(&mut S, Range<BufferOffset>, &mut Tx)>;
 pub(super) type TableOpenDefinitionCb<S> =
     Rc<dyn Fn(&mut S, crate::definitions::DefinitionPopover, &mut Tx)>;
 pub(super) type TableFollowLinkCb<S> = Rc<dyn Fn(&mut S, &str, &mut Tx)>;
-pub(super) type TablePresentationCb<S> =
-    Rc<dyn Fn(&mut S, String, usize, usize, crate::sidecar_host::TableOverlayOp, &mut Tx)>;
-pub(super) type TableLiveResizeCb<S> = Rc<dyn Fn(&mut S, Option<(String, usize, f32)>, &mut Tx)>;
 pub(super) type TablePreviewImageCb<S> = Rc<dyn Fn(&mut S, &str, &str, &mut Tx)>;
 
 /// Event callbacks wired by the host view into [`table_island_view`].
@@ -46,14 +45,12 @@ pub(crate) struct TableCallbacks<S: 'static> {
     pub on_hover_op: TableHoverOpCb<S>,
     /// Fired when an enabled [`TableOp`] is committed from the menu.
     pub on_apply_op: TableApplyOpCb<S>,
+    /// Optional handler deleting the entire table as one undoable boundary transaction.
+    pub on_delete_table: Option<TableDeleteCb<S>>,
     /// Optional handler opening an anchored footnote/term popover from a table cell.
     pub on_open_definition: Option<TableOpenDefinitionCb<S>>,
     /// Optional handler following a Markdown link on `Cmd/Ctrl+Click` inside a non-active cell.
     pub on_follow_link: Option<TableFollowLinkCb<S>>,
-    /// Optional handler persisting display-only presentation overlays (never mutates `.md`).
-    pub on_presentation: Option<TablePresentationCb<S>>,
-    /// Optional handler updating transient live column-resize preview during header drag.
-    pub on_live_resize: Option<TableLiveResizeCb<S>>,
     /// Optional handler opening the card-style image preview when clicking a table-cell image.
     pub on_preview_image: Option<TablePreviewImageCb<S>>,
 }
@@ -85,11 +82,25 @@ pub(crate) struct ActiveCellDisplay {
     pub leaf_key: String,
 }
 
-/// Renders an interactive, accessible 2D CST-backed GFM table with:
-/// - `role="table"`, `row_count`, `column_count`, `row_index`, `column_index`
-/// - GFM alignments, header/zebra styling, cell click & right-click menu entry
-/// - Live geometric preview highlight bars/tints for hovered/focused [`TableOp`]s
-/// - Floating [`El::anchored_fit`] trigger button + [`rune_kit::Menu`] mounted in `overlay_layer`
+/// Computed stateless adaptive column geometry for a 2D table card.
+#[derive(Clone, Debug)]
+pub(super) struct AdaptiveTableLayout {
+    /// Allocated logical width per column (exposed for unit tests).
+    #[cfg(test)]
+    pub col_widths: Vec<f32>,
+    /// Grid tracks aligned 1:1 with `col_widths`.
+    pub tracks: Vec<GridTrack>,
+    /// Final width of the framed table card (content-hugging when narrow, page-fit when wide).
+    pub card_width: f32,
+    /// Total inner grid width (`> avail_w` only when `wide == true`).
+    pub grid_width: f32,
+    /// Whether horizontal scrolling is required (only when even compact readable floors exceed `avail_w`).
+    pub wide: bool,
+}
+
+/// Renders an interactive, accessible 2D CST-backed GFM table with adaptive card
+/// layout, cell click & right-click menu entry, live geometric preview bars,
+/// and anchored [`rune_kit::Menu`] mounted in `overlay_layer`.
 #[cfg(test)]
 #[must_use]
 pub(crate) fn table_island_view<S: 'static>(
@@ -103,7 +114,7 @@ pub(crate) fn table_island_view<S: 'static>(
 }
 
 /// Renders an interactive 2D CST-backed GFM table, optionally omitting the
-/// structural row/column operations trigger when `table_operations` is disabled.
+/// structural row/column operations toolbar when `table_operations` is disabled.
 #[cfg(test)]
 #[must_use]
 pub(crate) fn table_island_view_configured<S: 'static>(
@@ -128,12 +139,11 @@ pub(crate) fn table_island_view_configured<S: 'static>(
         None,
         None,
         None,
-        None,
     )
 }
 
-/// Renders an interactive 2D GFM table that remains a crisp 2D grid even while
-/// the caret or selection is actively editing one cell (`active_edit`).
+/// Renders an interactive 2D GFM table that remains a crisp centered 2D card
+/// even while the caret or selection is actively editing one cell (`active_edit`).
 #[must_use]
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn table_island_view_with_edit<S: 'static>(
@@ -150,7 +160,6 @@ pub(crate) fn table_island_view_with_edit<S: 'static>(
     glossary: Option<&Rc<pica_markdown::GlossaryIndex>>,
     stylesheet: Option<&DocumentStyleSheet>,
     selection: Option<&Range<BufferOffset>>,
-    pres_ctx: Option<TablePresentationContext<'_>>,
 ) -> El {
     let fallback_sheet;
     let sheet = match stylesheet {
@@ -174,55 +183,61 @@ pub(crate) fn table_island_view_with_edit<S: 'static>(
         .or_else(|| menu_state.active_cell_for(&model.range));
     let preview_op = menu_state.hovered_op_for(&model.range);
 
-    let outline_color = if is_open {
-        theme.accent.alpha(0.55)
+    let card_border = if is_open {
+        theme.accent.alpha(0.58)
+    } else if active_cell.is_some() {
+        theme.accent.alpha(0.45)
     } else {
-        Color::TRANSPARENT
+        theme.rule.alpha(if theme.dark { 0.48 } else { 0.56 })
     };
-    let merges = valid_merges(pres_ctx.as_ref(), rows, columns);
-    let (col_widths, tracks, total_min_w, _) =
-        compute_column_tracks(&model, pres_ctx.as_ref(), !merges.is_empty());
-    let inline_corner_trigger =
-        show_ops_menu && !callbacks.inspector_trigger && overlay_layer.is_none();
+    let card_radius = sheet.table.radius.max(8.0);
+    let layout = compute_adaptive_table_layout(&model, viewport[0], sheet);
+    let wide = layout.wide;
 
-    let wide = total_min_w > viewport[0];
     let mut grid = col().w_full();
     if wide {
-        grid = grid.min_w(total_min_w);
+        grid = grid.min_w(layout.grid_width);
     }
 
     if matches!(preview_op, Some(TableOp::InsertRow { at: 0 })) {
         grid = grid.child(insert_row_bar(&table_key, 0, theme));
     }
 
-    // Mount floating anchored trigger (`El::anchored_fit`) and `rune_kit::Menu` in `overlay_layer`.
-    if show_ops_menu && let Some(layer) = overlay_layer {
+    // Mount open `rune_kit::Menu` overlay when rendering non-virtualized documents.
+    if show_ops_menu
+        && is_open
+        && let Some(layer) = overlay_layer
+    {
         let ref_cell = active_cell.unwrap_or((0, 0));
-        mount_table_menu(
+        mount_table_menu_overlay(
             &model,
-            &table_key,
             &menu_key,
             ref_cell,
-            is_open,
             show_ops_menu,
             preview_op,
-            pres_ctx.as_ref(),
-            &col_widths,
             theme,
             &callbacks,
             layer,
         );
     }
 
+    let action_bar = (show_ops_menu && !callbacks.inspector_trigger).then(|| {
+        let ref_cell = active_cell.unwrap_or((0, 0));
+        build_table_action_bar(
+            &model,
+            &table_key,
+            &menu_key,
+            ref_cell,
+            is_open,
+            active_cell.is_some() || is_open,
+            theme,
+            &callbacks,
+        )
+    });
+
     let data = TableRows {
         model,
-        widths: col_widths,
-        tracks,
-        merges,
-        nowrap: pres_ctx
-            .and_then(|p| p.presentation)
-            .map(|p| p.nowrap.clone())
-            .unwrap_or_default(),
+        tracks: layout.tracks,
         active: active_cell,
         preview: preview_op.cloned(),
         theme,
@@ -233,13 +248,7 @@ pub(crate) fn table_island_view_with_edit<S: 'static>(
         selection: selection.cloned(),
         callbacks,
     };
-    let mut header_row = build_row(
-        &data,
-        0,
-        active_edit,
-        pres_ctx.as_ref(),
-        inline_corner_trigger,
-    );
+    let mut header_row = build_row(&data, 0, active_edit);
     if data.model.body.len() >= 6 {
         header_row = header_row.sticky_top(0.0).stuck_shadow(rune::Shadow {
             x: 0.0,
@@ -251,35 +260,16 @@ pub(crate) fn table_island_view_with_edit<S: 'static>(
         });
     }
     grid = grid.child(header_row);
-
-    if inline_corner_trigger {
-        let ref_cell = active_cell.unwrap_or((0, 0));
-        let trigger = build_table_menu_trigger(
-            &data.model,
-            &menu_key,
-            ref_cell,
-            is_open,
-            theme,
-            &data.callbacks,
-        );
-        grid = grid.child(
-            el().key(format!("{table_key}-corner-ops"))
-                .pin(None, Some(4.0), Some(6.0), None)
-                .child(trigger),
-        );
-    }
-
     grid = data.append(grid, active_edit);
 
     if matches!(preview_op, Some(TableOp::InsertRow { at }) if *at >= rows) {
         grid = grid.child(insert_row_bar(&table_key, rows, theme));
     }
 
-    // Keep `{table_key}-grid-frame` permanently mounted around `grid` so dragging a
-    // column across the viewport width threshold never changes keyed paths and
-    // cancels the active drag (#550). Mount `{table_key}-scroll` as a non-interactive
-    // overlay rect only when `wide` so Find-in-table centering only targets bounded
-    // scroll containers (never unbounded multi-thousand-pixel narrow tables).
+    // Keep `{table_key}-grid-frame` permanently mounted around `grid` so crossing
+    // viewport thresholds preserves keyed paths cleanly. Mount `{table_key}-scroll`
+    // as a non-interactive overlay rect only when `wide` so Find-in-table centering
+    // targets bounded scroll containers only.
     let scroll_shell = el()
         .key(format!("{table_key}-grid-frame"))
         .motion(rune::Spring::NONE)
@@ -302,14 +292,14 @@ pub(crate) fn table_island_view_with_edit<S: 'static>(
         .key(table_key.clone())
         .motion(rune::Spring::NONE)
         .role("table")
-        .label(crate::i18n::tr_fmt!("a11y.table",rows => rows, columns => columns))
+        .label(crate::i18n::tr_fmt!("a11y.table", rows => rows, columns => columns))
         .row_count(rows)
         .column_count(columns)
         .w_full()
         .fill(sheet.table.background.unwrap_or(theme.paper))
-        .border(if is_open { 1.0 } else { 0.0 }, outline_color)
-        .radius(sheet.table.radius)
-        .clip_rounded(sheet.table.radius)
+        .border(1.0, card_border)
+        .radius(card_radius)
+        .clip_rounded(card_radius)
         .child(grid);
     if wide {
         table_col = table_col.child(
@@ -318,7 +308,32 @@ pub(crate) fn table_island_view_with_edit<S: 'static>(
                 .a11y_hidden(),
         );
     }
-    table_col
+
+    let mut card_shell = col()
+        .key(format!("table-card-{table_key}"))
+        .motion(rune::Spring::NONE)
+        .hover_group()
+        .hover_delays(Duration::ZERO, Duration::from_millis(140));
+    card_shell = if wide {
+        card_shell.w_full().min_w(0.0)
+    } else {
+        card_shell.w(layout.card_width).max_w(viewport[0].max(88.0))
+    };
+    if action_bar.is_some() {
+        card_shell = card_shell.pt(25.0);
+    }
+    card_shell = card_shell.child(table_col);
+    if let Some(bar) = action_bar {
+        card_shell = card_shell.child(bar.pin(Some(0.0), Some(0.0), Some(0.0), None));
+    }
+
+    col()
+        .key(format!("table-wrap-{table_key}"))
+        .motion(rune::Spring::NONE)
+        .w_full()
+        .min_w(0.0)
+        .items_center()
+        .child(card_shell)
 }
 
 /// Mounts only the open `rune_kit::Menu` overlay for `model` (used by virtualized
@@ -328,7 +343,6 @@ pub(crate) fn mount_active_table_menu_overlay<S: 'static>(
     model: &TableModel,
     menu_state: &TableMenuState,
     show_ops_menu: bool,
-    pres_ctx: Option<TablePresentationContext<'_>>,
     theme: WorkbenchTheme,
     callbacks: &TableCallbacks<S>,
     overlay_layer: &mut Vec<El>,
@@ -340,16 +354,12 @@ pub(crate) fn mount_active_table_menu_overlay<S: 'static>(
     let menu_key = format!("{table_key}-actions");
     let ref_cell = menu_state.active_cell_for(&model.range).unwrap_or((0, 0));
     let preview_op = menu_state.hovered_op_for(&model.range);
-    let merges = valid_merges(pres_ctx.as_ref(), model.rows(), model.columns.max(1));
-    let (col_widths, _, _, _) = compute_column_tracks(model, pres_ctx.as_ref(), !merges.is_empty());
     mount_table_menu_overlay(
         model,
         &menu_key,
         ref_cell,
         show_ops_menu,
         preview_op,
-        pres_ctx.as_ref(),
-        &col_widths,
         theme,
         callbacks,
         overlay_layer,
@@ -364,116 +374,255 @@ pub(super) fn insert_row_bar(table_key: &str, at: usize, theme: WorkbenchTheme) 
         .a11y_hidden()
 }
 
-/// Validates persisted display-only cell merges against `(rows, columns)` and
-/// drops any out-of-bounds or overlapping spans so display layout never glitches.
-pub(super) fn valid_merges(
-    pres_ctx: Option<&TablePresentationContext<'_>>,
-    rows: usize,
-    columns: usize,
-) -> Vec<pica_workspace::CellMerge> {
-    let Some(pres) = pres_ctx.and_then(|p| p.presentation) else {
-        return Vec::new();
+/// Estimates natural cell pixel width from visible characters, inline math, and images.
+fn estimate_cell_content_px(
+    text: &str,
+    math: &[CellMathSpan],
+    images: &[CellImageSpan],
+    font_size: f32,
+    is_header: bool,
+) -> f32 {
+    let scale = if is_header {
+        font_size * 1.05
+    } else {
+        font_size
     };
-    let mut accepted: Vec<pica_workspace::CellMerge> = Vec::new();
-    for m in &pres.merges {
-        if !m.fits_columns(columns)
-            || (m.row_span == 1 && m.col_span == 1)
-            || m.row.checked_add(m.row_span).is_none_or(|end| end > rows)
-        {
-            continue;
+    let mut best_line = 0.0_f32;
+    for line in text.split('\n') {
+        let mut w = 0.0_f32;
+        for ch in line.chars() {
+            let factor = if (ch as u32) >= 0x1100 {
+                1.04
+            } else if matches!(
+                ch,
+                'i' | 'l' | 'I' | '|' | '!' | '.' | ',' | ':' | ';' | '\'' | ' '
+            ) {
+                0.38
+            } else if matches!(ch, 'W' | 'M' | '@' | '%' | '#') {
+                0.82
+            } else if ch.is_ascii_uppercase() {
+                0.68
+            } else {
+                0.57
+            };
+            w += factor * scale;
         }
-        let overlaps = accepted.iter().any(|e| {
-            e.row < m.row + m.row_span
-                && m.row < e.row + e.row_span
-                && e.col < m.col + m.col_span
-                && m.col < e.col + e.col_span
-        });
-        if !overlaps {
-            accepted.push(m.clone());
-        }
+        best_line = best_line.max(w);
     }
-    accepted
+    if !math.is_empty() {
+        let math_floor: f32 = math
+            .iter()
+            .map(|m| (m.source.chars().count().max(2) as f32 * 0.56 * scale + 10.0).max(32.0))
+            .sum();
+        best_line = best_line.max(math_floor);
+    }
+    if !images.is_empty() {
+        let img_w: f32 = images
+            .iter()
+            .map(|img| img.width_px.unwrap_or(72).clamp(36, 160) as f32 + 6.0)
+            .sum();
+        best_line = best_line.max(img_w);
+    }
+    best_line
 }
 
-/// Estimates proportional CSS grid tracks (`minmax(min, share fr)`) from cell
-/// contents plus any fingerprint-guarded sidecar `widths` / `nowrap` overlays.
-pub(super) fn compute_column_tracks(
+/// Computes stateless smart adaptive column widths and card sizing:
+///
+/// 1. **Content-hugging (`total_natural <= inner_avail`)**: the table card
+///    shrinks to frame its content cleanly and centers inside the document
+///    column instead of stretching full-width with empty whitespace.
+/// 2. **Fit-to-page wrap (`total_min <= inner_avail < total_natural`)**:
+///    short columns keep their exact natural width while remaining page width
+///    is distributed across long text columns via damped water-filling so they
+///    wrap inside the page with **zero horizontal scrolling**.
+/// 3. **Ultra-wide fallback (`total_min > inner_avail`)**: activates bounded
+///    horizontal scrolling only when column count genuinely exceeds compact
+///    readable floors.
+pub(super) fn compute_adaptive_table_layout(
     model: &TableModel,
-    pres_ctx: Option<&TablePresentationContext<'_>>,
-    has_merges: bool,
-) -> (Vec<f32>, Vec<GridTrack>, f32, bool) {
+    viewport_w: f32,
+    sheet: &DocumentStyleSheet,
+) -> AdaptiveTableLayout {
     let cols = model.columns.max(1);
-    let mut max_ems = vec![4.0_f32; cols];
-    let measure = |s: &str| -> f32 {
-        s.split('\n')
-            .map(|line| {
-                let mut width = 0.0_f32;
-                for ch in line.chars() {
-                    width += if (ch as u32) >= 0x1100 { 1.85 } else { 0.95 };
-                }
-                width
-            })
-            .fold(0.0_f32, f32::max)
+    let avail_w = if viewport_w.is_finite() && viewport_w >= 88.0 {
+        viewport_w
+    } else {
+        680.0
     };
-    for (c, cell) in model.header.iter().enumerate() {
-        if let Some(slot) = max_ems.get_mut(c) {
-            *slot = slot.max(measure(cell));
-            if model.header_images.get(c).is_some_and(|v| !v.is_empty()) {
-                *slot = slot.max(10.0);
-            }
+    let border_w = 2.0_f32;
+    let inner_avail = (avail_w - border_w).max(86.0);
+    let cell_px = sheet.table.padding_x.max(8.0);
+    let h_pad = cell_px * 2.0 + 8.0;
+    let header_size = sheet.table_header_font.size;
+    let body_size = sheet.table_body_font.size;
+
+    let mut max_px = vec![0.0_f32; cols];
+    let mut sum_px = vec![0.0_f32; cols];
+    let mut count_nonempty = vec![0_u32; cols];
+
+    for c in 0..cols {
+        let cell = model.header.get(c).map_or("", String::as_str);
+        let math = model.header_math.get(c).map_or(&[][..], Vec::as_slice);
+        let imgs = model.header_images.get(c).map_or(&[][..], Vec::as_slice);
+        let px = estimate_cell_content_px(cell, math, imgs, header_size, true);
+        if px > 0.0 {
+            max_px[c] = max_px[c].max(px);
+            sum_px[c] += px;
+            count_nonempty[c] += 1;
         }
     }
     for (r_idx, row_cells) in model.body.iter().enumerate() {
-        for (c, cell) in row_cells.iter().enumerate() {
-            if let Some(slot) = max_ems.get_mut(c) {
-                *slot = slot.max(measure(cell));
-                if model
-                    .body_images
-                    .get(r_idx)
-                    .and_then(|row| row.get(c))
-                    .is_some_and(|v| !v.is_empty())
-                {
-                    *slot = slot.max(10.0);
-                }
+        let row_math = model.body_math.get(r_idx);
+        let row_imgs = model.body_images.get(r_idx);
+        for c in 0..cols {
+            let cell = row_cells.get(c).map_or("", String::as_str);
+            let math = row_math
+                .and_then(|r| r.get(c))
+                .map_or(&[][..], Vec::as_slice);
+            let imgs = row_imgs
+                .and_then(|r| r.get(c))
+                .map_or(&[][..], Vec::as_slice);
+            let px = estimate_cell_content_px(cell, math, imgs, body_size, false);
+            if px > 0.0 {
+                max_px[c] = max_px[c].max(px);
+                sum_px[c] += px;
+                count_nonempty[c] += 1;
             }
         }
     }
-    let min_cap = if cols >= 6 { 180.0 } else { 220.0 };
-    let pres = pres_ctx.and_then(|p| p.presentation);
-    let live_resize = pres_ctx.and_then(|p| p.live_resize);
-    let mut has_custom = false;
-    let mut col_widths = Vec::with_capacity(cols);
-    for (c, &em) in max_ems.iter().enumerate() {
-        let explicit = live_resize
-            .filter(|(lc, _)| *lc == c)
-            .map(|(_, w)| w)
-            .or_else(|| pres.and_then(|p| p.widths.get(c).copied().flatten()));
-        let is_nowrap = pres.is_some_and(|p| p.nowrap.get(c).copied().unwrap_or(false));
-        let w = if let Some(ew) = explicit {
-            has_custom = true;
-            ew.clamp(
-                crate::sidecar_host::TABLE_COL_WIDTH_MIN,
-                crate::sidecar_host::TABLE_COL_WIDTH_MAX,
-            )
-        } else if is_nowrap {
-            has_custom = true;
-            (em * 8.4 + 34.0).clamp(96.0, 420.0)
+
+    let floor_cap = match cols {
+        1..=3 => 112.0_f32,
+        4 => 96.0_f32,
+        5 => 84.0_f32,
+        _ => 72.0_f32,
+    };
+    let mut natural_w = Vec::with_capacity(cols);
+    let mut min_w = Vec::with_capacity(cols);
+    let mut typical_w = Vec::with_capacity(cols);
+    for c in 0..cols {
+        let avg = if count_nonempty[c] > 0 {
+            sum_px[c] / count_nonempty[c] as f32
         } else {
-            (em * 7.8 + 28.0).clamp(72.0, min_cap)
+            0.0
         };
+        let nat = (max_px[c] + h_pad).max(52.0);
+        let typ = (avg * 0.45 + max_px[c] * 0.55 + h_pad).max(52.0);
+        let floor = nat.min(floor_cap).max(48.0);
+        natural_w.push(nat);
+        typical_w.push(typ);
+        min_w.push(floor);
+    }
+
+    let total_natural: f32 = natural_w.iter().sum();
+    let total_min: f32 = min_w.iter().sum();
+
+    if total_natural <= inner_avail {
+        // Regime 1: Snug content-hugging card centered in the page.
+        let mut col_widths = natural_w;
+        let min_card_inner = 86.0_f32.min(inner_avail);
+        let sum_now: f32 = col_widths.iter().sum();
+        if sum_now < min_card_inner && sum_now > 0.0 {
+            let scale = min_card_inner / sum_now;
+            for w in &mut col_widths {
+                *w *= scale;
+            }
+        }
+        let grid_width: f32 = col_widths.iter().sum();
+        let card_width = (grid_width + border_w).min(avail_w);
+        let tracks = col_widths
+            .iter()
+            .map(|&w| GridTrack::new(0.0, w.max(1.0)))
+            .collect();
+        return AdaptiveTableLayout {
+            #[cfg(test)]
+            col_widths,
+            tracks,
+            card_width,
+            grid_width,
+            wide: false,
+        };
+    }
+
+    if total_min <= inner_avail {
+        // Regime 2: Fit-to-page smart wrap (zero horizontal scroll).
+        // Water-fill remaining budget proportionally across unsaturated columns
+        // so short columns keep their exact natural width and long columns share
+        // remaining page space smoothly.
+        let mut col_widths = min_w.clone();
+        let mut remaining = (inner_avail - total_min).max(0.0);
+        for _ in 0..cols {
+            if remaining <= 0.25 {
+                break;
+            }
+            let mut weights = vec![0.0_f32; cols];
+            let mut weight_sum = 0.0_f32;
+            for c in 0..cols {
+                if col_widths[c] + 0.5 < natural_w[c] {
+                    let excess = (typical_w[c] - min_w[c]).max(8.0);
+                    let w = excess.powf(0.75);
+                    weights[c] = w;
+                    weight_sum += w;
+                }
+            }
+            if weight_sum <= 0.0 {
+                break;
+            }
+            let mut spent = 0.0_f32;
+            let mut hit_cap = false;
+            for c in 0..cols {
+                if weights[c] <= 0.0 {
+                    continue;
+                }
+                let share = remaining * (weights[c] / weight_sum);
+                let room = (natural_w[c] - col_widths[c]).max(0.0);
+                if share >= room {
+                    col_widths[c] = natural_w[c];
+                    spent += room;
+                    hit_cap = true;
+                } else {
+                    col_widths[c] += share;
+                    spent += share;
+                }
+            }
+            remaining = (remaining - spent).max(0.0);
+            if !hit_cap {
+                break;
+            }
+        }
+        let tracks = col_widths
+            .iter()
+            .map(|&w| GridTrack::new(0.0, w.max(1.0)))
+            .collect();
+        return AdaptiveTableLayout {
+            #[cfg(test)]
+            col_widths,
+            tracks,
+            card_width: avail_w,
+            grid_width: inner_avail,
+            wide: false,
+        };
+    }
+
+    // Regime 3: Ultra-wide fallback (many columns exceed even compact floors).
+    let mut col_widths = Vec::with_capacity(cols);
+    let mut grid_width = 0.0_f32;
+    for c in 0..cols {
+        let extra = ((natural_w[c] - min_w[c]).max(0.0).sqrt() * 3.5).min(110.0);
+        let w = min_w[c] + extra;
+        grid_width += w;
         col_widths.push(w);
     }
-    let proportional = has_custom || has_merges;
-    let mut tracks = Vec::with_capacity(cols);
-    let mut total_min = 0.0_f32;
-    for (&w, &em) in col_widths.iter().zip(max_ems.iter()) {
-        total_min += w;
-        let share = if proportional {
-            (w / 10.0).max(1.0)
-        } else {
-            em.clamp(4.0, 32.0)
-        };
-        tracks.push(GridTrack::new(w, share));
+    let tracks = col_widths
+        .iter()
+        .map(|&w| GridTrack::new(w, w.max(1.0)))
+        .collect();
+    AdaptiveTableLayout {
+        #[cfg(test)]
+        col_widths,
+        tracks,
+        card_width: avail_w,
+        grid_width,
+        wide: true,
     }
-    (col_widths, tracks, total_min, has_custom)
 }

@@ -32,8 +32,8 @@ fn first_table_model(doc: &DocumentSession) -> TableModel {
 
 #[test]
 fn table_action_guards_protect_header_row_and_last_column() {
-    let header_single = table_action_items(0, 0, 1, ColumnAlignment::None);
-    assert_eq!(header_single.len(), 10);
+    let header_single = table_action_items(0, 0, 1);
+    assert_eq!(header_single.len(), 6);
     // Insert Row Above & Delete Row disabled on header row.
     assert!(!header_single[0].enabled);
     assert!(header_single[1].enabled);
@@ -42,22 +42,18 @@ fn table_action_guards_protect_header_row_and_last_column() {
     assert!(header_single[3].enabled);
     assert!(header_single[4].enabled);
     assert!(!header_single[5].enabled);
-    assert!(header_single[6].checked);
 
-    let body_multi = table_action_items(1, 1, 3, ColumnAlignment::Right);
+    let body_multi = table_action_items(1, 1, 3);
     assert!(body_multi[0].enabled);
     assert!(body_multi[1].enabled);
     assert!(body_multi[2].enabled);
     assert!(body_multi[5].enabled);
-    assert!(body_multi[9].checked);
-    assert!(!body_multi[6].checked);
 
-    // Ragged extra column past header column_count disables column/alignment ops.
-    let ragged = table_action_items(1, 2, 2, ColumnAlignment::None);
+    // Ragged extra column past header column_count disables column ops.
+    let ragged = table_action_items(1, 2, 2);
     assert!(!ragged[3].enabled);
     assert!(!ragged[4].enabled);
     assert!(!ragged[5].enabled);
-    assert!(!ragged[6].enabled);
 }
 
 #[test]
@@ -76,24 +72,6 @@ fn apply_table_op_and_navigation_mutate_session_with_cjk_and_undo() {
             .unwrap()
             .body_row_count(),
         2
-    );
-
-    // Set alignment on column 0 to Center.
-    apply_table_op_at(
-        &mut doc,
-        pane,
-        BufferOffset::ZERO,
-        &TableOp::SetAlignment {
-            column: 0,
-            alignment: ColumnAlignment::Center,
-        },
-    )
-    .expect("set alignment");
-    assert_eq!(
-        TableView::at(doc.syntax(), BufferOffset::ZERO)
-            .unwrap()
-            .alignments()[0],
-        ColumnAlignment::Center
     );
 
     // Guarded header delete fails cleanly without corrupting buffer.
@@ -127,6 +105,7 @@ fn table_island_view_renders_accessible_grid_anchored_menu_and_preview_bars() {
         model: TableModel,
         menu: TableMenuState,
         applied: Vec<TableOp>,
+        deleted: usize,
     }
 
     fn view(s: &App, _cx: &mut Cx<App>) -> El {
@@ -148,10 +127,11 @@ fn table_island_view_renders_accessible_grid_anchored_menu_and_preview_bars() {
             on_apply_op: Rc::new(|app, _range, op, _| {
                 app.applied.push(op);
             }),
+            on_delete_table: Some(Rc::new(|app, _range, _| {
+                app.deleted += 1;
+            })),
             on_open_definition: None,
             on_follow_link: None,
-            on_presentation: None,
-            on_live_resize: None,
             on_preview_image: None,
         };
         let table = table_island_view(
@@ -169,6 +149,7 @@ fn table_island_view_renders_accessible_grid_anchored_menu_and_preview_bars() {
             model,
             menu: menu_state,
             applied: Vec::new(),
+            deleted: 0,
         },
         view,
         (900.0, 640.0),
@@ -189,11 +170,15 @@ fn table_island_view_renders_accessible_grid_anchored_menu_and_preview_bars() {
     );
     assert_eq!(elements.iter().filter(|e| e.role == "cell").count(), 4);
     assert!(elements.iter().any(|e| e.role == "menu"));
-    let menu_items = elements
-        .iter()
-        .filter(|e| e.role == "menuitem" || e.role == "menuitemradio")
-        .count();
-    assert_eq!(menu_items, 10, "all 10 TableOp menu items must be exposed");
+    let menu_items = elements.iter().filter(|e| e.role == "menuitem").count();
+    assert_eq!(
+        menu_items, 7,
+        "menu must expose only the 6 structural row/col ops + Delete Table (zero alignment/overlay bloat)"
+    );
+    assert!(
+        elements.iter().all(|e| e.role != "menuitemradio"),
+        "column alignment radio items must be removed"
+    );
 }
 
 #[test]
@@ -241,10 +226,9 @@ fn table_cells_render_inline_math_in_headers_and_body_cells() {
             on_close_menu: Rc::new(|_, _| {}),
             on_hover_op: Rc::new(|_, _, _| {}),
             on_apply_op: Rc::new(|_, _, _, _| {}),
+            on_delete_table: None,
             on_open_definition: None,
             on_follow_link: None,
-            on_presentation: None,
-            on_live_resize: None,
             on_preview_image: None,
         };
         table_island_view_with_edit(
@@ -260,7 +244,6 @@ fn table_cells_render_inline_math_in_headers_and_body_cells() {
                 store: &s.math,
                 scale: 2.0,
             }),
-            None,
             None,
             None,
             None,
@@ -555,42 +538,61 @@ fn table_long_rows_mount_near_viewport_and_edit_after_scrolling() {
 }
 
 #[test]
-fn table_ignores_overflowing_or_overlapping_merge_metadata() {
-    let valid = pica_workspace::CellMerge {
-        row: 1,
-        col: 1,
-        row_span: 2,
-        col_span: 2,
-    };
-    let presentation = pica_workspace::TablePresentation {
-        merges: vec![
-            pica_workspace::CellMerge {
-                row: usize::MAX,
-                ..valid.clone()
-            },
-            pica_workspace::CellMerge {
-                col: usize::MAX,
-                ..valid.clone()
-            },
-            pica_workspace::CellMerge {
-                row_span: usize::MAX,
-                ..valid.clone()
-            },
-            valid.clone(),
-            pica_workspace::CellMerge {
-                row: 2,
-                ..valid.clone()
-            },
-        ],
-        ..Default::default()
-    };
-    let ctx = TablePresentationContext {
-        table_key: "t",
-        presentation: Some(&presentation),
-        live_resize: None,
-        can_persist: false,
-    };
-    assert_eq!(valid_merges(Some(&ctx), 4, 4), [valid]);
+fn adaptive_table_layout_hugs_narrow_content_fits_medium_without_scroll_and_scrolls_ultra_wide() {
+    let theme = WorkbenchTheme::new(false);
+    let sheet = DocumentStyleSheet::resolve(
+        theme,
+        &pica_settings::TypographySettings::default(),
+        &pica_settings::SyntaxStylesSettings::default(),
+    );
+
+    // 1. Narrow 2-col table: shrinks snugly around content instead of stretching full page width.
+    let (narrow_doc, _) =
+        session("| 参数 | 值 |\n| --- | --- |\n| timeout | 30s |\n| retry | 3 |\n");
+    let narrow_model = first_table_model(&narrow_doc);
+    let narrow = compute_adaptive_table_layout(&narrow_model, 720.0, &sheet);
+    assert!(!narrow.wide);
+    assert!(
+        narrow.card_width < 320.0,
+        "narrow 2-col table should hug content snugly, got {}",
+        narrow.card_width
+    );
+
+    // 2. Medium 5-col table with short + long descriptions: fits inside 680px with ZERO horizontal scroll,
+    //    keeping short columns compact while allocating remaining width to the long description column.
+    let (med_doc, _) = session(concat!(
+        "| ID | 名称 | 状态 | 负责人 | 详细说明 |\n",
+        "| --- | --- | --- | --- | --- |\n",
+        "| 1 | 词法分析 | 完成 | 张三 | 将源代码字符流切分为规范的词法单元并记录行列位置信息以便后续语法分析阶段使用 |\n",
+        "| 2 | 语法分析 | 进行中 | 李四 | 根据上下文无关文法构建抽象语法树并在发现错误时执行恢复策略 |\n",
+    ));
+    let med_model = first_table_model(&med_doc);
+    let med = compute_adaptive_table_layout(&med_model, 680.0, &sheet);
+    assert!(
+        !med.wide,
+        "5-col docs table should wrap cleanly inside 680px without horizontal scroll"
+    );
+    assert!((med.card_width - 680.0).abs() <= 1.0);
+    assert!(
+        med.col_widths[4] > med.col_widths[0] * 2.5,
+        "long description column ({}) must get far more width than ID column ({})",
+        med.col_widths[4],
+        med.col_widths[0]
+    );
+
+    // 3. Ultra-wide 12-col table on a narrow 560px viewport: cleanly activates horizontal scroll fallback.
+    let (ultra_doc, _) = session(concat!(
+        "| C1 | C2 | C3 | C4 | C5 | C6 | C7 | C8 | C9 | C10 | C11 | C12 |\n",
+        "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |\n",
+        "| v1 | v2 | v3 | v4 | v5 | v6 | v7 | v8 | v9 | v10 | v11 | v12 |\n",
+    ));
+    let ultra_model = first_table_model(&ultra_doc);
+    let ultra = compute_adaptive_table_layout(&ultra_model, 560.0, &sheet);
+    assert!(
+        ultra.wide,
+        "12-col table at 560px should fall back to scroll_x"
+    );
+    assert!(ultra.grid_width > 560.0);
 }
 
 #[test]
@@ -688,12 +690,11 @@ fn table_rich_cells_support_br_multiline_links_images_sup_sub_math_display_and_s
             on_close_menu: Rc::new(|_, _| {}),
             on_hover_op: Rc::new(|_, _, _| {}),
             on_apply_op: Rc::new(|_, _, _, _| {}),
+            on_delete_table: None,
             on_open_definition: Some(Rc::new(|app, _, _| app.opened_defs += 1)),
             on_follow_link: Some(Rc::new(|app, dest, _| {
                 app.followed_links.push(dest.to_owned());
             })),
-            on_presentation: None,
-            on_live_resize: None,
             on_preview_image: None,
         };
         table_island_view_with_edit(
@@ -710,7 +711,6 @@ fn table_rich_cells_support_br_multiline_links_images_sup_sub_math_display_and_s
             Some(&s.glossary),
             None,
             s.selection.as_ref(),
-            None,
         )
     }
 
@@ -902,4 +902,132 @@ fn scrolling_to_document_end_keeps_the_final_table_row_visible() {
             "height {height}: row at {y}+{h}, viewport {top}+{span}"
         );
     }
+}
+
+#[test]
+fn live_table_centers_narrow_card_never_falls_back_to_raw_markdown_and_deletes_with_undo() {
+    use crate::test_support::TestWorkbench;
+    use rune::Key;
+
+    let md = concat!(
+        "前文段落。\n\n",
+        "| 参数 | 值 |\n",
+        "| :--- | ---: |\n",
+        "| timeout | 30s |\n",
+        "| retry | 3 |\n\n",
+        "后文段落。\n",
+    );
+    let mut rt = TestWorkbench::new()
+        .with_file("table.md", md)
+        .enable_all_plugins()
+        .open_markdown("table.md")
+        .live()
+        .boot_strict((1200., 800.), false);
+    rt.focus_editor();
+    rt.settle();
+
+    // 1. Narrow table card is snug (< half the page) and centered inside its wrapper.
+    let table_key = rt
+        .find_key_prefix("rich-table-r")
+        .expect("rendered 2D table");
+    let wrap_rect = rt.element_rect(&format!("table-wrap-{table_key}"));
+    let card_rect = rt.element_rect(&table_key);
+    assert!(
+        card_rect[2] < wrap_rect[2] * 0.65,
+        "narrow table width {} should snugly hug content inside page width {}",
+        card_rect[2],
+        wrap_rect[2]
+    );
+    let left_gap = card_rect[0] - wrap_rect[0];
+    let right_gap = (wrap_rect[0] + wrap_rect[2]) - (card_rect[0] + card_rect[2]);
+    assert!(
+        (left_gap - right_gap).abs() <= 2.5,
+        "narrow table card must be centered: left_gap={left_gap}, right_gap={right_gap}"
+    );
+    assert!(
+        rt.find_key_suffix("-col-resize-0").is_none(),
+        "manual column resize grips must be removed"
+    );
+
+    // 2. Placing caret directly on delimiter row `| :--- | ---: |` never falls back to raw Markdown,
+    //    and arrow navigation glides smoothly across cell boundaries without hitting the delimiter row.
+    let delim = md.find(":---").unwrap();
+    rt.place_caret(delim);
+    rt.settle();
+    assert!(
+        rt.has_key(&table_key),
+        "table must stay rendered as 2D card even if caret hits delimiter row"
+    );
+    assert!(
+        !rt.has_text(":---"),
+        "raw delimiter syntax must never leak into Live WYSIWYG"
+    );
+
+    // From end of header col 1 ("值"), pressing Right glides cleanly into body cell (1, 0) ("timeout").
+    let header_end = md.find("值").unwrap() + "值".len();
+    rt.place_caret(header_end);
+    rt.press_key(Key::Right);
+    rt.settle();
+    assert_eq!(rt.main_win().sub.table_menu.active_cell, Some((1, 0)));
+    // Pressing Left from start of body cell (1, 0) glides back to header col 1 without raw fallback.
+    rt.press_key(Key::Left);
+    rt.settle();
+    assert_eq!(rt.main_win().sub.table_menu.active_cell, Some((0, 1)));
+    assert!(rt.has_key(&table_key));
+
+    // 3. Top toolbar sits strictly above the table card border (zero overlap with header cells)
+    //    and geometry passes layout_audit cleanly.
+    let del_btn = format!("{table_key}-delete-button");
+    let trig_btn = format!("{table_key}-actions-trigger");
+    let del_rect = rt.element_rect(&del_btn);
+    let trig_rect = rt.element_rect(&trig_btn);
+    assert!(
+        del_rect[1] + del_rect[3] <= card_rect[1] + 0.5,
+        "delete button {del_rect:?} must sit strictly above table card {card_rect:?}"
+    );
+    assert!(
+        trig_rect[1] + trig_rect[3] <= card_rect[1] + 0.5,
+        "actions trigger {trig_rect:?} must sit strictly above table card {card_rect:?}"
+    );
+    crate::layout_audit::audit_runtime(&rt).assert_clean("adaptive-narrow-table-live");
+
+    // 4. One-click Delete Table button removes the table + paired blank line cleanly, and Cmd/Ctrl+Z restores verbatim.
+    assert!(
+        rt.has_key(&del_btn),
+        "top toolbar must expose Delete Table button"
+    );
+    rt.click_frame(&del_btn);
+    rt.settle();
+    assert_eq!(rt.active_text(), "前文段落。\n\n后文段落。\n");
+    assert!(rt.find_key_prefix("rich-table-r").is_none());
+
+    rt.press_cmd('z');
+    rt.settle();
+    assert_eq!(rt.active_text(), md);
+    let restored_key = rt
+        .find_key_prefix("rich-table-r")
+        .expect("undo must restore rendered 2D table");
+
+    // 5. Delete Table via `⋯` menu also works cleanly, and Reading mode hides both buttons.
+    rt.place_caret_at("timeout");
+    let trigger = format!("{restored_key}-actions-trigger");
+    rt.click_frame(&trigger);
+    let menu_del = format!("{restored_key}-actions-delete-table");
+    assert!(rt.has_key(&menu_del));
+    rt.click_frame(&menu_del);
+    rt.settle();
+    assert_eq!(rt.active_text(), "前文段落。\n\n后文段落。\n");
+    rt.press_cmd('z');
+    rt.settle();
+    assert_eq!(rt.active_text(), md);
+
+    let restored_key_2 = rt
+        .find_key_prefix("rich-table-r")
+        .expect("second undo must restore rendered 2D table");
+    rt.set_projection(ProjectionPolicy::Reading);
+    rt.settle();
+    assert!(!rt.has_key(&format!("{restored_key_2}-delete-button")));
+    assert!(!rt.has_key(&format!("{restored_key_2}-actions-trigger")));
+    assert_eq!(rt.active_text(), md);
+    crate::layout_audit::audit_runtime(&rt).assert_clean("adaptive-narrow-table-reading");
 }

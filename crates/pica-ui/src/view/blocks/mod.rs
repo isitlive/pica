@@ -33,7 +33,7 @@ pub(super) use self::math_wrappers::{
 };
 #[allow(unused_imports)]
 pub(super) use self::media_callbacks::make_media_callbacks;
-pub(super) use self::presentation::{BlockControl, DisplayChange, write_presentation};
+pub(super) use self::presentation::{BlockControl, DisplayChange};
 pub(crate) use self::review_media::range_anchor_block;
 #[allow(unused_imports)]
 pub(super) use self::review_media::{hunk_anchor_block, wrap_block_with_inline_review};

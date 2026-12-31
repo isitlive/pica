@@ -150,8 +150,7 @@ pub(in crate::view) fn make_table_callbacks(
     let wk_t1 = wk.clone();
     let wk_t3 = wk.clone();
     let wk_t4 = wk.clone();
-    let wk_pres = wk.clone();
-    let wk_live = wk.clone();
+    let wk_del = wk.clone();
     let wk_link = wk.clone();
     let wk_img = wk.clone();
     TableCallbacks::<WorkbenchState> {
@@ -227,25 +226,63 @@ pub(in crate::view) fn make_table_callbacks(
                 s.toast_error(&wk_t4, crate::i18n::tr("table.change_failed"), tx);
             }
         }),
+        on_delete_table: Some(Rc::new(move |s, range, tx| {
+            if !current(s, &wk_del, true) {
+                return;
+            }
+            let deleted = s.route(&wk_del, |w| {
+                w.window.sub.table_menu.close();
+                if let Some(doc) = w.workspace.document_mut(doc_id)
+                    && TableView::at(doc.syntax(), range.start)
+                        .is_some_and(|table| table.range() == range)
+                {
+                    let del = clean_table_delete_range(doc.text(), range);
+                    let rev = doc.revision();
+                    let tx_edit =
+                        pica_buffer::Transaction::new(vec![pica_buffer::TextEdit::delete(
+                            del.clone(),
+                        )])
+                        .with_selection(pica_buffer::SelectionSet::caret(del.start))
+                        .with_undo_policy(pica_buffer::UndoPolicy::Boundary);
+                    if doc
+                        .commit(
+                            Some(pane_id),
+                            &tx_edit,
+                            Some(rev),
+                            crate::state::monotonic_now_timestamp(),
+                        )
+                        .is_ok()
+                    {
+                        doc.break_undo_step();
+                        w.note_document_mutated(doc_id);
+                        return true;
+                    }
+                }
+                false
+            });
+            if deleted == Some(true) {
+                let modifier = if cfg!(any(target_os = "macos", target_os = "ios")) {
+                    "⌘"
+                } else {
+                    "Ctrl+"
+                };
+                if let Some(w) = s.windows.get_mut(wk_del.as_str()) {
+                    w.sub.toasts.push_info(
+                        crate::i18n::tr_fmt!("table.deleted", modifier => modifier),
+                        tx.clock(),
+                        Some(tx),
+                    );
+                }
+                tx.focus(s.active_editor_key(&wk_del), false);
+            } else if deleted == Some(false) {
+                s.toast_error(&wk_del, crate::i18n::tr("table.change_failed"), tx);
+            }
+        })),
         on_open_definition: Some(Rc::new(wk.on_action_tx(move |s, k, pop, _| {
             open_definition_popover(s, k, doc_id, pop);
         }))),
         on_follow_link: Some(Rc::new(move |s, dest, tx| {
             crate::workbench_host::follow_document_link(s, &wk_link, dest, tx);
-        })),
-        on_presentation: Some(Rc::new(move |s, table_key, cols, rows, op, tx| {
-            if current(s, &wk_pres, true) {
-                write_presentation(s, &wk_pres, doc_id, tx, |sidecar, target| {
-                    sidecar.apply_table_op(target, &table_key, cols, rows, op)
-                });
-            }
-        })),
-        on_live_resize: Some(Rc::new(move |s, preview, _tx| {
-            if preview.is_none() || current(s, &wk_live, true) {
-                s.with_window_mut(&wk_live, |w| {
-                    w.sub.table_resize_preview = preview;
-                });
-            }
         })),
         on_preview_image: Some(Rc::new(move |s, dest, alt, tx| {
             let _ = crate::rich_editor::open_image_preview_at(
@@ -351,7 +388,6 @@ pub(in crate::view) fn trailing_caret_element(
 mod tests {
     #![allow(clippy::unwrap_used)]
     use super::*;
-    use crate::sidecar_host::TableOverlayOp;
     use crate::state::MAIN_WINDOW_KEY;
     use crate::test_support::TestWorkbench;
     use pica_editor::TableOp;
@@ -381,19 +417,10 @@ mod tests {
             assert!(s.insert_text("test"));
         });
         rt.with_tx(|s, tx| {
-            (actions.on_apply_op)(s, range, TableOp::InsertRow { at: 1 }, tx);
-            (actions.on_live_resize.unwrap())(s, Some(("old".into(), 0, 99.0)), tx);
-            (actions.on_presentation.unwrap())(
-                s,
-                "old".into(),
-                2,
-                2,
-                TableOverlayOp::ToggleNowrap { col: 0 },
-                tx,
-            );
+            (actions.on_apply_op)(s, range.clone(), TableOp::InsertRow { at: 1 }, tx);
+            (actions.on_delete_table.as_ref().unwrap())(s, range, tx);
         });
         assert_eq!(rt.doc_text(id), raw.replace("lang", "test"));
-        assert!(rt.main_win().sub.table_resize_preview.is_none());
 
         // The newly rendered table still works after replacing the source.
         rt.place_caret_at("test");

@@ -297,6 +297,102 @@ fn caret_vrow_key(window: &WindowViewMut<'_>, offscreen_only: bool) -> Option<St
         .map(|k| format!("{prefix}{k}"))
 }
 
+/// Keeps Live WYSIWYG keyboard carets gliding cleanly between table cells
+/// without pausing invisibly on pipe delimiters or landing on the `| --- |`
+/// delimiter row.
+fn snap_live_table_motion(
+    document: &pica_editor::DocumentSession,
+    pane: &pica_editor::PaneState,
+    prev: Selection,
+    next: Selection,
+    motion: Motion,
+    extend: bool,
+) -> Option<Selection> {
+    if extend || !prev.is_empty() || pane.projection() != pica_editor::ProjectionPolicy::LiveWysiwyg
+    {
+        return None;
+    }
+    let syntax = document.syntax();
+    let text = document.text();
+
+    if let Some(table) = pica_editor::TableView::at(syntax, prev.head)
+        && let Some((row, col)) = table.cell_at(prev.head)
+        && let Some(cell_range) = table.cell_range(row, col)
+    {
+        match motion {
+            Motion::LineStart => {
+                return Some(Selection::caret(cell_range.start));
+            }
+            Motion::LineEnd => {
+                return Some(Selection::caret(cell_range.end));
+            }
+            Motion::Right if prev.head >= cell_range.end => {
+                let total_rows = table.body_row_count() + 1;
+                let cols = table.display_column_count();
+                let target = if row + 1 == total_rows && col + 1 >= cols {
+                    table.range().end
+                } else {
+                    let (nr, nc) = if col + 1 < cols {
+                        (row, col + 1)
+                    } else {
+                        (row + 1, 0)
+                    };
+                    table
+                        .cell_range(nr, nc)
+                        .map(|r| r.start)
+                        .unwrap_or_else(|| table.range().end)
+                };
+                return Some(Selection::caret(target));
+            }
+            Motion::Left if prev.head <= cell_range.start => {
+                let cols = table.display_column_count();
+                let target = if row == 0 && col == 0 {
+                    text.prev_grapheme_boundary(table.range().start)
+                } else {
+                    let (pr, pc) = if col > 0 {
+                        (row, col - 1)
+                    } else {
+                        (row - 1, cols.saturating_sub(1))
+                    };
+                    table
+                        .cell_range(pr, pc)
+                        .map(|r| r.end)
+                        .unwrap_or_else(|| text.prev_grapheme_boundary(table.range().start))
+                };
+                return Some(Selection::caret(target));
+            }
+            _ => {}
+        }
+    }
+
+    // Never leave a Live caret stranded on a table's delimiter row (`| --- |`).
+    if let Some(table) = pica_editor::TableView::at(syntax, next.head)
+        && table.cell_at(next.head).is_none()
+    {
+        let backward = matches!(
+            motion,
+            Motion::Left | Motion::WordLeft | Motion::LineStart | Motion::Up | Motion::PageUp(_)
+        );
+        let dest = if backward {
+            let last_col = table.column_count().saturating_sub(1);
+            table
+                .cell_range(0, last_col)
+                .map(|r| r.end)
+                .unwrap_or_else(|| table.range().start)
+        } else if table.body_row_count() > 0 {
+            table
+                .cell_range(1, 0)
+                .map(|r| r.start)
+                .unwrap_or_else(|| table.range().end)
+        } else {
+            table.range().end
+        };
+        return Some(Selection::caret(dest));
+    }
+
+    None
+}
+
 impl WindowViewMut<'_> {
     /// Moves every caret of the active pane by `motion` and remembers per-caret
     /// vertical goals between consecutive `Up`/`Down`/`PageUp`/`PageDown` presses.
@@ -452,6 +548,11 @@ impl WindowViewMut<'_> {
             .map(|(index, selection)| {
                 let goal = resolved_goals[index];
                 let mut next_sel = moved_selection(text, &map, *selection, motion, extend, goal);
+                if let Some(snapped) =
+                    snap_live_table_motion(document, pane, *selection, next_sel, motion, extend)
+                {
+                    next_sel = snapped;
+                }
                 if vertical
                     && let Some(skipped) = skip_collapsed_section_landing(
                         self.window,

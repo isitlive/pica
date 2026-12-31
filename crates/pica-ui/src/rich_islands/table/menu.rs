@@ -1,126 +1,132 @@
-//! Column resize grips and anchored table actions/presentation menus.
+//! Quiet card-style table action strip (`[⋯]` + `[🗑]`) and anchored structural
+//! row/column operations menu.
 
 use std::ops::Range;
 use std::rc::Rc;
 
 use pica_buffer::BufferOffset;
-use pica_editor::{ColumnAlignment, TableOp};
-use rune::{Align, Cursor, El, Phase, Side, Tx, el, icon, row, spacer, text};
-use rune_kit::{Button, ButtonVariant, ControlSize, Kit, Menu, Placement};
+use pica_editor::TableOp;
+use rune::{Cursor, El, Icon, Tx, el, icon, row, spacer, text};
+use rune_kit::{Menu, Placement};
 
 use crate::i18n::tr;
 use crate::theme::WorkbenchTheme;
+use crate::ui_kit::button_base;
 
 use super::model::*;
 use super::ops::*;
 use super::view::*;
 
-pub(super) fn build_col_resize_grip<S: 'static>(
+/// Clean three-dot overflow icon for the table structural operations menu.
+static ICON_TABLE_MORE: Icon = Icon {
+    name: "pica-table-more",
+    view: 16.0,
+    body: r#"<circle cx="3.5" cy="8" r="1.25" fill="currentColor"/><circle cx="8" cy="8" r="1.25" fill="currentColor"/><circle cx="12.5" cy="8" r="1.25" fill="currentColor"/>"#,
+};
+
+/// Clean stroke trash icon for one-click undoable table deletion.
+static ICON_TABLE_DELETE: Icon = Icon {
+    name: "pica-table-delete",
+    view: 16.0,
+    body: r#"<path d="M2.8 4.2H13.2M6 4.2V2.8H10V4.2M4.4 4.2L5 13.2H11L11.6 4.2" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round" fill="none"/>"#,
+};
+
+/// Builds the quiet top-right card action bar (`[⋯] | [🗑]`) sitting cleanly
+/// above the table card so it never collides with narrow column headers.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn build_table_action_bar<S: 'static>(
     model: &TableModel,
     table_key: &str,
-    col_idx: usize,
-    start_width: f32,
-    theme: WorkbenchTheme,
-    on_pres: &TablePresentationCb<S>,
-    on_live_resize: Option<&TableLiveResizeCb<S>>,
-) -> El {
-    let tk_owned = table_key.to_owned();
-    let cols = model.columns.max(1);
-    let rows = model.rows();
-    let pres_cb = Rc::clone(on_pres);
-    let live_cb = on_live_resize.cloned();
-    el().key(format!("{}-col-resize-{col_idx}", model.element_key()))
-        .role("separator")
-        .label(tr("table.resize_column"))
-        .w(6.0)
-        .h_full()
-        .cursor(Cursor::ResizeEw)
-        .hover(theme.accent.alpha(0.35))
-        .on_drag(move |s: &mut S, drag, tx: &mut Tx| {
-            let min_w = crate::sidecar_host::TABLE_COL_WIDTH_MIN;
-            let max_w = crate::sidecar_host::TABLE_COL_WIDTH_MAX;
-            match drag.phase {
-                Phase::Down if drag.clicks >= 2 => {
-                    drag.data = f32::NAN;
-                    if let Some(live) = &live_cb {
-                        live(s, None, tx);
-                    }
-                    pres_cb(
-                        s,
-                        tk_owned.clone(),
-                        cols,
-                        rows,
-                        crate::sidecar_host::TableOverlayOp::SetWidth {
-                            col: col_idx,
-                            width: None,
-                        },
-                        tx,
-                    );
-                }
-                Phase::Down => {
-                    drag.data = start_width.clamp(min_w, max_w);
-                    tx.live_only();
-                }
-                Phase::Move => {
-                    if drag.clicks >= 2 || !drag.data.is_finite() {
-                        tx.live_only();
-                        return;
-                    }
-                    let next = (drag.data + drag.dx).round().clamp(min_w, max_w);
-                    if let Some(live) = &live_cb {
-                        live(s, Some((tk_owned.clone(), col_idx, next)), tx);
-                    }
-                }
-                Phase::Up => {
-                    if let Some(live) = &live_cb {
-                        live(s, None, tx);
-                    }
-                    if !drag.cancelled() && drag.clicks < 2 && drag.data.is_finite() {
-                        let final_w = (drag.data + drag.dx).round().clamp(min_w, max_w);
-                        pres_cb(
-                            s,
-                            tk_owned.clone(),
-                            cols,
-                            rows,
-                            crate::sidecar_host::TableOverlayOp::SetWidth {
-                                col: col_idx,
-                                width: Some(final_w),
-                            },
-                            tx,
-                        );
-                    }
-                }
-            }
-        })
-}
-
-#[allow(clippy::too_many_arguments)]
-pub(super) fn build_table_menu_trigger<S: 'static>(
-    model: &TableModel,
     menu_key: &str,
     ref_cell: (usize, usize),
     is_open: bool,
+    visible_at_rest: bool,
     theme: WorkbenchTheme,
     callbacks: &TableCallbacks<S>,
 ) -> El {
     let kit = theme.kit();
     let toggle_range = model.range.clone();
     let on_toggle = Rc::clone(&callbacks.on_toggle_menu);
-    let trigger_btn = Button::new("⋯")
-        .variant(ButtonVariant::GhostMuted)
-        .control_size(ControlSize::Small)
+    let more_tip = tr("table.current_scope");
+    let mut more_btn = button_base(format!("{menu_key}-button"), more_tip.clone(), theme)
+        .motion(rune::Spring::NONE)
+        .help(more_tip)
+        .preserve_focus_on_press(true)
         .expanded(is_open)
-        .help(tr("table.current_scope"))
+        .size(22.0, 22.0)
+        .shrink_by(0.0)
+        .center()
+        .radius(4.0)
         .on_press(move |s: &mut S, tx: &mut Tx| {
             on_toggle(s, toggle_range.clone(), ref_cell, tx);
-        })
-        .build(&kit)
-        .key(format!("{menu_key}-button"));
+        });
+    if is_open {
+        more_btn = more_btn.fill(theme.accent.alpha(0.14));
+    } else if !visible_at_rest {
+        more_btn = more_btn.group_opacity(0.0, 1.0);
+    }
+    let more_btn = more_btn.child(
+        icon(&ICON_TABLE_MORE, 13.0)
+            .color(if is_open { theme.accent } else { theme.muted })
+            .a11y_hidden(),
+    );
 
-    Menu::new(menu_key)
-        .trigger(trigger_btn)
+    let trigger = Menu::new(menu_key)
+        .trigger(more_btn)
         .open(is_open)
-        .build_trigger(&kit)
+        .build_trigger(&kit);
+
+    let mut cluster = row()
+        .motion(rune::Spring::NONE)
+        .items_center()
+        .gap(2.0)
+        .shrink_by(0.0)
+        .child(trigger);
+
+    if let Some(on_delete) = &callbacks.on_delete_table {
+        let mut sep = el()
+            .w(1.0)
+            .h(12.0)
+            .mx(2.0)
+            .fill(theme.rule.alpha(0.55))
+            .a11y_hidden();
+        if !visible_at_rest {
+            sep = sep.group_opacity(0.0, 1.0);
+        }
+        let del_tip = tr("table.delete_table");
+        let del_range = model.range.clone();
+        let on_del = Rc::clone(on_delete);
+        let mut del_btn = button_base(format!("{table_key}-delete-button"), del_tip.clone(), theme)
+            .motion(rune::Spring::NONE)
+            .help(del_tip)
+            .preserve_focus_on_press(true)
+            .size(22.0, 22.0)
+            .shrink_by(0.0)
+            .center()
+            .radius(4.0)
+            .hover(theme.error.alpha(if theme.dark { 0.20 } else { 0.14 }))
+            .on_press(move |s: &mut S, tx: &mut Tx| {
+                on_del(s, del_range.clone(), tx);
+            });
+        if !visible_at_rest {
+            del_btn = del_btn.group_opacity(0.0, 1.0);
+        }
+        del_btn = del_btn.child(
+            icon(&ICON_TABLE_DELETE, 13.0)
+                .color(theme.muted)
+                .a11y_hidden(),
+        );
+        cluster = cluster.child(sep).child(del_btn);
+    }
+
+    row()
+        .key(format!("{table_key}-corner-ops"))
+        .motion(rune::Spring::NONE)
+        .w_full()
+        .pb(3.0)
+        .items_center()
+        .child(spacer())
+        .child(cluster)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -130,12 +136,13 @@ pub(super) fn mount_table_menu_overlay<S: 'static>(
     ref_cell: (usize, usize),
     show_ops_menu: bool,
     preview_op: Option<&TableOp>,
-    pres_ctx: Option<&TablePresentationContext<'_>>,
-    col_widths: &[f32],
     theme: WorkbenchTheme,
     callbacks: &TableCallbacks<S>,
     overlay_layer: &mut Vec<El>,
 ) {
+    if !show_ops_menu {
+        return;
+    }
     let kit = theme.kit();
     let (ref_row, ref_col) = ref_cell;
     let on_close = Rc::clone(&callbacks.on_close_menu);
@@ -143,174 +150,41 @@ pub(super) fn mount_table_menu_overlay<S: 'static>(
         .label(tr("table.actions"))
         .open(true)
         .placement(Placement::BottomEnd)
-        .min_width(256.0)
+        .min_width(240.0)
         .on_close_tx(move |s: &mut S, tx: &mut Tx| {
             on_close(s, tx);
         });
 
-    if show_ops_menu {
-        let items = table_action_items(
-            ref_row,
-            ref_col,
-            model.schema_columns,
-            model.alignment(ref_col),
-        );
-        for (idx, item) in items.into_iter().enumerate() {
-            if let Some(ref section) = item.section {
-                if idx > 0 {
-                    menu = menu.separator();
-                }
-                menu = menu.group_label(section);
+    let items = table_action_items(ref_row, ref_col, model.schema_columns);
+    for (idx, item) in items.into_iter().enumerate() {
+        if let Some(ref section) = item.section {
+            if idx > 0 {
+                menu = menu.separator();
             }
-            let is_previewed = preview_op == Some(&item.op);
-            let row_el = menu_action_row(
-                menu_key,
-                idx,
-                model.range.clone(),
-                item,
-                is_previewed,
-                &kit,
-                theme,
-                callbacks,
-            );
-            menu = menu.custom(row_el);
+            menu = menu.group_label(section);
         }
-    }
-
-    if let Some(pres) = pres_ctx.filter(|p| p.can_persist)
-        && let Some(on_pres) = &callbacks.on_presentation
-    {
-        if show_ops_menu {
-            menu = menu.separator();
-        }
-        menu = append_presentation_menu_items(
-            menu,
+        let is_previewed = preview_op == Some(&item.op);
+        let row_el = menu_action_row(
             menu_key,
-            model,
-            ref_cell,
-            pres,
-            col_widths,
-            &kit,
+            idx,
+            model.range.clone(),
+            item,
+            is_previewed,
             theme,
-            on_pres,
-            &callbacks.on_close_menu,
+            callbacks,
         );
+        menu = menu.custom(row_el);
     }
 
-    menu.build_overlay(&kit, overlay_layer);
-}
-
-#[allow(clippy::too_many_arguments)]
-pub(super) fn append_presentation_menu_items<S: 'static>(
-    mut menu: Menu,
-    menu_key: &str,
-    model: &TableModel,
-    ref_cell: (usize, usize),
-    pres_ctx: &TablePresentationContext<'_>,
-    col_widths: &[f32],
-    kit: &Kit,
-    theme: WorkbenchTheme,
-    on_pres: &TablePresentationCb<S>,
-    on_close: &TableCloseMenuCb<S>,
-) -> Menu {
-    use crate::sidecar_host::{TABLE_COL_WIDTH_MAX, TABLE_COL_WIDTH_MIN, TableOverlayOp};
-    let (ref_row, ref_col) = ref_cell;
-    let cols = model.columns.max(1);
-    let rows = model.rows();
-    let cur_w = col_widths.get(ref_col).copied().unwrap_or(140.0);
-    let pres = pres_ctx.presentation;
-    let is_nowrap = pres.is_some_and(|p| p.nowrap.get(ref_col).copied().unwrap_or(false));
-    let is_merged = pres.is_some_and(|p| {
-        p.merges
-            .iter()
-            .any(|m| crate::sidecar_host::merge_covers(m, ref_row, ref_col))
-    });
-    let has_overlay = pres.is_some_and(|p| !p.is_empty());
-
-    menu = menu.group_label(tr("table.display_overlay"));
-    let entries: Vec<(&str, String, bool, bool, TableOverlayOp)> = vec![
-        (
-            "widen",
-            tr("table.widen_column"),
-            ref_col < cols && cur_w < TABLE_COL_WIDTH_MAX,
-            false,
-            TableOverlayOp::SetWidth {
-                col: ref_col,
-                width: Some((cur_w + 48.0).clamp(TABLE_COL_WIDTH_MIN, TABLE_COL_WIDTH_MAX)),
-            },
-        ),
-        (
-            "narrow",
-            tr("table.narrow_column"),
-            ref_col < cols && cur_w > TABLE_COL_WIDTH_MIN,
-            false,
-            TableOverlayOp::SetWidth {
-                col: ref_col,
-                width: Some((cur_w - 48.0).clamp(TABLE_COL_WIDTH_MIN, TABLE_COL_WIDTH_MAX)),
-            },
-        ),
-        (
-            "nowrap",
-            tr("table.nowrap_column"),
-            ref_col < cols,
-            is_nowrap,
-            TableOverlayOp::ToggleNowrap { col: ref_col },
-        ),
-        (
-            "merge-right",
-            tr("table.merge_right"),
-            ref_col + 1 < cols,
-            false,
-            TableOverlayOp::AddMerge(pica_workspace::CellMerge {
-                row: ref_row,
-                col: ref_col,
-                row_span: 1,
-                col_span: 2,
-            }),
-        ),
-        (
-            "merge-down",
-            tr("table.merge_down"),
-            ref_row + 1 < rows,
-            false,
-            TableOverlayOp::AddMerge(pica_workspace::CellMerge {
-                row: ref_row,
-                col: ref_col,
-                row_span: 2,
-                col_span: 1,
-            }),
-        ),
-        (
-            "unmerge",
-            tr("table.unmerge_cell"),
-            is_merged,
-            false,
-            TableOverlayOp::UnmergeCell {
-                row: ref_row,
-                col: ref_col,
-            },
-        ),
-        (
-            "reset-display",
-            tr("table.reset_display"),
-            has_overlay,
-            false,
-            TableOverlayOp::Reset,
-        ),
-    ];
-
-    for (slug, label, enabled, checked, op) in entries {
-        let tk = pres_ctx.table_key.to_owned();
-        let cb = Rc::clone(on_pres);
-        let close = Rc::clone(on_close);
-        let is_check = slug == "nowrap";
-        let mut r = row()
-            .key(format!("{menu_key}-pres-{slug}"))
-            .role(if is_check {
-                "menuitemcheckbox"
-            } else {
-                "menuitem"
-            })
+    if let Some(on_delete) = &callbacks.on_delete_table {
+        menu = menu.separator();
+        let label = tr("table.delete_table");
+        let range = model.range.clone();
+        let del_cb = Rc::clone(on_delete);
+        let close_cb = Rc::clone(&callbacks.on_close_menu);
+        let del_row = row()
+            .key(format!("{menu_key}-delete-table"))
+            .role("menuitem")
             .label(label.clone())
             .min_h(28.0)
             .px(10.0)
@@ -318,78 +192,30 @@ pub(super) fn append_presentation_menu_items<S: 'static>(
             .gap(8.0)
             .items_center()
             .radius(4.0)
-            .disabled(!enabled)
-            .focusable(enabled);
-        if is_check {
-            r = r.checked(checked);
-        }
-        if enabled {
-            r = r
-                .cursor(Cursor::Pointer)
-                .hover(theme.hover)
-                .focus_ring(1.5, 1.0, theme.accent)
-                .on_press(move |s: &mut S, tx: &mut Tx| {
-                    cb(s, tk.clone(), cols, rows, op.clone(), tx);
-                    close(s, tx);
-                });
-        } else {
-            r = r.opacity(0.55);
-        }
-        r = r.child(
-            text(label)
-                .font(theme.ui)
-                .color(if enabled { theme.ink } else { theme.muted })
-                .shrink()
-                .a11y_hidden(),
-        );
-        if checked {
-            r = r.child(spacer()).child(
-                icon(kit.glyph.check_small, 14.0)
-                    .color(theme.accent)
+            .focusable(true)
+            .cursor(Cursor::Pointer)
+            .hover(theme.error.alpha(if theme.dark { 0.18 } else { 0.12 }))
+            .focus_ring(1.5, 1.0, theme.accent)
+            .on_press(move |s: &mut S, tx: &mut Tx| {
+                close_cb(s, tx);
+                del_cb(s, range.clone(), tx);
+            })
+            .child(
+                icon(&ICON_TABLE_DELETE, 13.0)
+                    .color(theme.error)
+                    .a11y_hidden(),
+            )
+            .child(
+                text(label)
+                    .font(theme.ui)
+                    .color(theme.error)
+                    .shrink()
                     .a11y_hidden(),
             );
-        }
-        menu = menu.custom(r);
-    }
-    menu
-}
-
-#[allow(clippy::too_many_arguments)]
-pub(super) fn mount_table_menu<S: 'static>(
-    model: &TableModel,
-    table_key: &str,
-    menu_key: &str,
-    ref_cell: (usize, usize),
-    is_open: bool,
-    show_ops_menu: bool,
-    preview_op: Option<&TableOp>,
-    pres_ctx: Option<&TablePresentationContext<'_>>,
-    col_widths: &[f32],
-    theme: WorkbenchTheme,
-    callbacks: &TableCallbacks<S>,
-    overlay_layer: &mut Vec<El>,
-) {
-    if !callbacks.inspector_trigger {
-        let trigger_anchor =
-            build_table_menu_trigger(model, menu_key, ref_cell, is_open, theme, callbacks)
-                .anchored_fit(table_key, Side::Top, Align::End, 4.0);
-        overlay_layer.push(trigger_anchor);
+        menu = menu.custom(del_row);
     }
 
-    if is_open {
-        mount_table_menu_overlay(
-            model,
-            menu_key,
-            ref_cell,
-            show_ops_menu,
-            preview_op,
-            pres_ctx,
-            col_widths,
-            theme,
-            callbacks,
-            overlay_layer,
-        );
-    }
+    menu.build_overlay(&kit, overlay_layer);
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -399,15 +225,9 @@ pub(super) fn menu_action_row<S: 'static>(
     table_range: Range<BufferOffset>,
     item: TableActionItem,
     is_previewed: bool,
-    kit: &Kit,
     theme: WorkbenchTheme,
     callbacks: &TableCallbacks<S>,
 ) -> El {
-    let role = if matches!(item.op, TableOp::SetAlignment { .. }) {
-        "menuitemradio"
-    } else {
-        "menuitem"
-    };
     let ink = if !item.enabled {
         theme.muted
     } else if item.danger {
@@ -418,7 +238,7 @@ pub(super) fn menu_action_row<S: 'static>(
 
     let mut row_el = row()
         .key(format!("{menu_key}-op-{idx}"))
-        .role(role)
+        .role("menuitem")
         .label(item.label.clone())
         .min_h(28.0)
         .px(10.0)
@@ -428,10 +248,6 @@ pub(super) fn menu_action_row<S: 'static>(
         .radius(4.0)
         .disabled(!item.enabled)
         .focusable(item.enabled);
-
-    if matches!(item.op, TableOp::SetAlignment { .. }) {
-        row_el = row_el.checked(item.checked);
-    }
 
     if is_previewed && item.enabled {
         row_el = row_el.fill(theme.hover);
@@ -461,29 +277,11 @@ pub(super) fn menu_action_row<S: 'static>(
         row_el = row_el.opacity(0.55);
     }
 
-    row_el = row_el.child(
+    row_el.child(
         text(item.label)
             .font(theme.ui)
             .color(ink)
             .shrink()
             .a11y_hidden(),
-    );
-
-    if item.checked {
-        row_el = row_el.child(spacer()).child(
-            icon(kit.glyph.check_small, 14.0)
-                .color(theme.accent)
-                .a11y_hidden(),
-        );
-    }
-
-    row_el
-}
-
-pub(super) fn align_of(alignment: ColumnAlignment) -> Align {
-    match alignment {
-        ColumnAlignment::None | ColumnAlignment::Left => Align::Start,
-        ColumnAlignment::Center => Align::Center,
-        ColumnAlignment::Right => Align::End,
-    }
+    )
 }
