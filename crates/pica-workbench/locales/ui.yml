@@ -340,6 +340,12 @@ editor:
   edit_object:
     en: "Edit"
     zh-CN: "编辑"
+  delete_object:
+    en: "Delete"
+    zh-CN: "删除"
+  deleted_block:
+    en: "Deleted (%{modifier}Z to undo)"
+    zh-CN: "已删除（%{modifier}Z 撤销）"
   copy_source:
     en: "Copy source"
     zh-CN: "复制源码"

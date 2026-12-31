@@ -35,7 +35,13 @@ pub(super) fn render_default_leaf(
         let media_cbs = make_media_callbacks(ctx);
         let (card, is_player) = render_media_embed_card(ctx, embed, &media_cbs);
         return if is_player {
-            card
+            wrap_player_delete_bar(
+                ctx,
+                embed,
+                format!("{}media-s{stable_id}-{}", ctx.key_prefix, leaf.index),
+                caret_here,
+                card,
+            )
         } else {
             let key = format!(
                 "{}{}",
@@ -92,6 +98,12 @@ pub(super) fn render_default_leaf(
         let ext = super::object_toolbar::code_language_extension(language.as_deref().unwrap_or(""));
         let export_name = format!("snippet-{}.{ext}", block.index + 1);
         let wk_export = ctx.wk.clone();
+        let wk_delete = ctx.wk.clone();
+        let can_delete_code = !ctx.policy.is_read_only();
+        let doc_id = ctx.id;
+        let pane_id = ctx.pane_id;
+        let doc_rev = ctx.document.revision();
+        let del_range = leaf.range.clone();
         let bar = super::object_toolbar::rich_object_icon_bar(
             super::object_toolbar::RichObjectBarSpec {
                 key_stem: format!("{}code-b{}-{}", ctx.key_prefix, block.index, leaf.index),
@@ -101,6 +113,7 @@ pub(super) fn render_default_leaf(
                 edit_tip: crate::i18n::tr("editor.edit_object"),
                 copy_tip: crate::i18n::tr("editor.copy_source"),
                 export_tip: crate::i18n::tr("editor.export_file"),
+                delete_tip: crate::i18n::tr("editor.delete_object"),
                 on_edit: None::<fn(&mut WorkbenchState, &mut rune::Tx)>,
                 on_copy: None::<fn(&mut WorkbenchState, &mut rune::Tx)>,
                 on_export: Some(wk_export.on_tx(move |_s, k, tx| {
@@ -112,6 +125,20 @@ pub(super) fn render_default_leaf(
                         tx,
                     );
                 })),
+                on_delete: can_delete_code.then(|| {
+                    wk_delete.on_tx(move |s, k, tx| {
+                        let _ = crate::rich_editor::delete_rich_range_in_window(
+                            s,
+                            k,
+                            doc_id,
+                            pane_id,
+                            doc_rev,
+                            del_range.clone(),
+                            true,
+                            tx,
+                        );
+                    })
+                }),
             },
             ctx.theme,
         );
@@ -189,7 +216,16 @@ pub(super) fn render_default_leaf(
         for (embed_idx, embed) in leaf_embeds.iter().enumerate() {
             let (card, is_player) = render_media_embed_card(ctx, embed, &media_cbs);
             if is_player {
-                stack = stack.child(card);
+                stack = stack.child(wrap_player_delete_bar(
+                    ctx,
+                    embed,
+                    format!(
+                        "{}media-b{}-{}-e{embed_idx}",
+                        ctx.key_prefix, block.index, leaf.index
+                    ),
+                    false,
+                    card,
+                ));
             } else {
                 let key = format!(
                     "{}embed-img-b{}-{}-{embed_idx}",
@@ -213,6 +249,60 @@ pub(super) fn render_default_leaf(
         base = stack;
     }
     base
+}
+
+fn wrap_player_delete_bar(
+    ctx: &BlockRenderCtx<'_>,
+    embed: &crate::rich_islands::MediaEmbed,
+    key_stem: String,
+    caret_here: bool,
+    card: El,
+) -> El {
+    if ctx.policy.is_read_only() {
+        return card;
+    }
+    let doc_id = ctx.id;
+    let pane_id = ctx.pane_id;
+    let doc_rev = ctx.document.revision();
+    let del_range = embed.node_range.clone();
+    let wk_del = ctx.wk.clone();
+    let del_btn = super::object_toolbar::rich_delete_icon_button_with_visibility(
+        format!("rich-obj-delete-{key_stem}"),
+        crate::i18n::tr("editor.delete_object"),
+        caret_here,
+        ctx.theme,
+        wk_del.on_tx(move |s, k, tx| {
+            let _ = crate::rich_editor::delete_rich_range_in_window(
+                s,
+                k,
+                doc_id,
+                pane_id,
+                doc_rev,
+                del_range.clone(),
+                true,
+                tx,
+            );
+        }),
+    );
+    col()
+        .hover_group()
+        .hover_delays(
+            std::time::Duration::ZERO,
+            std::time::Duration::from_millis(140),
+        )
+        .w_full()
+        .min_w(0.0)
+        .gap(2.0)
+        .child(
+            row()
+                .w_full()
+                .px(4.0)
+                .pt(2.0)
+                .items_center()
+                .child(rune::spacer())
+                .child(del_btn),
+        )
+        .child(card)
 }
 
 #[allow(clippy::too_many_arguments)]

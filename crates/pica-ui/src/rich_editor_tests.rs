@@ -1304,3 +1304,207 @@ fn reading_mode_mermaid_click_opens_card_preview_with_zoom_and_copy() {
     settle_rich(&mut rt);
     assert!(!rt.has_key("mermaid-preview-dialog"));
 }
+
+#[test]
+fn rich_block_delete_buttons_remove_blocks_cleanly_and_undo_restores_verbatim() {
+    let mut rt = boot_four_blocks((1240.0, 900.0), true);
+    let doc_id = rt.active_doc();
+    let original = rt.doc_text(doc_id);
+
+    // Every rich block type mounts its delete button in editable LiveWysiwyg mode.
+    for prefix in [
+        "rich-obj-delete-math-",
+        "rich-obj-delete-mermaid-",
+        "rich-obj-delete-code-",
+        "rich-obj-delete-image-",
+    ] {
+        assert!(
+            rt.has_key_prefix(prefix),
+            "expected delete icon button with prefix `{prefix}` in LiveWysiwyg"
+        );
+    }
+
+    // Deleting each block removes it cleanly (no stray triple newlines) and Cmd+Z restores verbatim.
+    for (prefix, needle) in [
+        ("rich-obj-delete-math-", "E = mc^2"),
+        ("rich-obj-delete-mermaid-", "A[Start]"),
+        ("rich-obj-delete-code-", "fn answer()"),
+        ("rich-obj-delete-image-", "diagram.svg"),
+    ] {
+        let key = rt
+            .find_key_prefix(prefix)
+            .unwrap_or_else(|| panic!("missing delete button `{prefix}`"));
+        rt.click_frame(&key);
+        settle_rich(&mut rt);
+
+        let after = rt.doc_text(doc_id);
+        assert!(
+            !after.contains(needle),
+            "clicking `{key}` must delete block containing {needle:?}, got:\n{after}"
+        );
+        assert!(
+            !after.contains("\n\n\n"),
+            "deleting `{key}` must not leave stray double blank lines, got:\n{after:?}"
+        );
+
+        assert!(rt.state.undo(), "deleting `{key}` must be undoable");
+        settle_rich(&mut rt);
+        assert_eq!(
+            rt.doc_text(doc_id),
+            original,
+            "undo after deleting `{key}` must restore exact original document"
+        );
+    }
+
+    // Reading mode must hide every block delete button.
+    rt.set_projection(ProjectionPolicy::Reading);
+    settle_rich(&mut rt);
+    assert!(
+        !rt.has_key_prefix("rich-obj-delete-"),
+        "Reading mode must never mount rich block delete buttons"
+    );
+}
+
+#[test]
+fn inline_math_and_overlay_delete_buttons_work_with_undo_and_reading_guard() {
+    let md = concat!(
+        "# Inline & Overlay Delete\n\n",
+        "Keep before $a^2 + b^2$ keep after.\n\n",
+        "$$\n",
+        "\\sum_{i=1}^n i\n",
+        "$$\n\n",
+        "![架构示意图](diagram.svg)\n",
+    );
+    let mut rt = TestWorkbench::new()
+        .with_file("diagram.svg", SAMPLE_SVG)
+        .with_file("del.md", md)
+        .enable_all_plugins()
+        .open_markdown("del.md")
+        .live()
+        .boot((1240.0, 860.0), true);
+    settle_rich(&mut rt);
+    assert!(
+        rt.settle_until(3_000, 8, |rt| {
+            rt.elements()
+                .iter()
+                .any(|e| !e.exiting && e.key.as_deref().is_some_and(|k| k.ends_with("-image")))
+        }),
+        "image must finish decoding"
+    );
+    let doc_id = rt.active_doc();
+    let original = rt.doc_text(doc_id);
+
+    // First verify layout & render cleanliness of all three overlays with their new delete buttons
+    // (before any timed toast progress bar begins ticking).
+    let math_edit = rt.find_key_prefix("rich-obj-edit-math-").unwrap();
+    rt.click_frame(&math_edit);
+    settle_rich(&mut rt);
+    assert!(rt.has_key("rich-editor-delete"));
+    audit_runtime(&rt).assert_clean("rich-editor-with-delete-button");
+    rt.press_key(Key::Escape);
+    settle_rich(&mut rt);
+
+    let img_edit = rt.find_key_prefix("rich-obj-edit-image-").unwrap();
+    rt.click_frame(&img_edit);
+    settle_rich(&mut rt);
+    assert!(rt.has_key("image-props-delete"));
+    audit_runtime(&rt).assert_clean("image-props-popover-with-delete-button");
+    rt.press_key(Key::Escape);
+    settle_rich(&mut rt);
+
+    let img_key_audit = rt
+        .elements()
+        .into_iter()
+        .filter(|e| !e.exiting)
+        .filter_map(|e| e.key)
+        .find(|k| k.ends_with("-image"))
+        .expect("image mounted");
+    rt.click_frame(&img_key_audit);
+    settle_rich(&mut rt);
+    assert!(rt.has_key("image-preview-delete"));
+    audit_runtime(&rt).assert_clean("image-preview-with-delete-button");
+    rt.press_key(Key::Escape);
+    settle_rich(&mut rt);
+
+    // 1. Inline `$a^2 + b^2$` live preview pill exposes one-click delete without touching prose.
+    rt.place_caret_at("a^2");
+    rt.focus_editor();
+    settle_rich(&mut rt);
+    let inline_del = rt
+        .find_key_prefix("math-live-delete-")
+        .expect("inline math live preview must mount delete button");
+    rt.click_frame(&inline_del);
+    settle_rich(&mut rt);
+    let after_inline = rt.doc_text(doc_id);
+    assert!(
+        !after_inline.contains("$a^2 + b^2$")
+            && after_inline.contains("Keep before")
+            && after_inline.contains("keep after."),
+        "inline math delete must remove only the formula span, got:\n{after_inline}"
+    );
+    assert!(rt.state.undo());
+    settle_rich(&mut rt);
+    assert_eq!(rt.doc_text(doc_id), original);
+
+    // 2. Floating Math editor header delete button removes block and dismisses dialog.
+    let math_edit = rt.find_key_prefix("rich-obj-edit-math-").unwrap();
+    rt.click_frame(&math_edit);
+    settle_rich(&mut rt);
+    rt.click_frame("rich-editor-delete");
+    settle_rich(&mut rt);
+    assert!(!rt.has_key("rich-editor-dialog"));
+    assert!(!rt.doc_text(doc_id).contains("\\sum_{i=1}^n i"));
+    assert!(rt.state.undo());
+    settle_rich(&mut rt);
+    assert_eq!(rt.doc_text(doc_id), original);
+
+    // 3. Image Properties popover footer delete button removes image and dismisses popover.
+    let img_edit = rt.find_key_prefix("rich-obj-edit-image-").unwrap();
+    rt.click_frame(&img_edit);
+    settle_rich(&mut rt);
+    rt.click_frame("image-props-delete");
+    settle_rich(&mut rt);
+    assert!(!rt.has_key("image-props-popover"));
+    assert!(!rt.doc_text(doc_id).contains("diagram.svg"));
+    assert!(rt.state.undo());
+    settle_rich(&mut rt);
+    assert_eq!(rt.doc_text(doc_id), original);
+
+    // 4. Editable Image Preview header delete button deletes image and closes preview.
+    let img_key = rt
+        .elements()
+        .into_iter()
+        .filter(|e| !e.exiting)
+        .filter_map(|e| e.key)
+        .find(|k| k.ends_with("-image"))
+        .expect("image mounted");
+    rt.click_frame(&img_key);
+    settle_rich(&mut rt);
+    rt.click_frame("image-preview-delete");
+    settle_rich(&mut rt);
+    assert!(!rt.has_key("image-preview-dialog"));
+    assert!(!rt.doc_text(doc_id).contains("diagram.svg"));
+    assert!(rt.state.undo());
+    settle_rich(&mut rt);
+    assert_eq!(rt.doc_text(doc_id), original);
+
+    // 5. Image Preview in Reading mode never mounts the delete button.
+    rt.set_projection(ProjectionPolicy::Reading);
+    settle_rich(&mut rt);
+    let reading_img = rt
+        .elements()
+        .into_iter()
+        .filter(|e| !e.exiting)
+        .filter_map(|e| e.key)
+        .find(|k| k.ends_with("-image"))
+        .expect("image mounted in Reading mode");
+    rt.click_frame(&reading_img);
+    settle_rich(&mut rt);
+    assert!(rt.has_key("image-preview-dialog"));
+    assert!(
+        !rt.has_key("image-preview-delete"),
+        "Reading-mode Image Preview must not mount delete button"
+    );
+    rt.press_key(Key::Escape);
+    settle_rich(&mut rt);
+}

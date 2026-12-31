@@ -135,15 +135,43 @@ pub(in crate::view) fn mount_live_math_edit_previews(
             "{}math-inline-anchor-b{block_index}-l{}-s{span_idx}",
             ctx.key_prefix, leaf.index
         );
+        let doc_id = ctx.id;
+        let pane_id = ctx.pane_id;
+        let doc_rev = ctx.document.revision();
+        let sp_range = sp.range.clone();
+        let wk_del = ctx.wk.clone();
+        let del_btn = super::object_toolbar::rich_delete_icon_button_with_visibility(
+            format!(
+                "{}math-live-delete-b{block_index}-l{}-s{span_idx}",
+                ctx.key_prefix, leaf.index
+            ),
+            crate::i18n::tr("editor.delete_object"),
+            true,
+            theme,
+            wk_del.on_tx(move |s, k, tx| {
+                let _ = crate::rich_editor::delete_rich_range_in_window(
+                    s,
+                    k,
+                    doc_id,
+                    pane_id,
+                    doc_rev,
+                    sp_range.clone(),
+                    false,
+                    tx,
+                );
+            }),
+        );
         let pill = row()
             .key(key)
-            .min_w(pill_min_w)
+            .min_w((pill_min_w + 26.0).min(max_pill_w))
             .max_w(max_pill_w)
             .min_h(pill_min_h)
             .px(8.0)
             .py(5.0)
+            .gap(6.0)
             .items_center()
-            .child(content);
+            .child(content)
+            .child(del_btn);
         overlays.push(
             crate::theme::frosted_surface(pill, theme, 6.0)
                 .clip_rounded(6.0)
@@ -187,6 +215,32 @@ fn mount_table_live_math_preview(
         if first_span_idx.is_none() {
             first_span_idx = Some(span_idx);
         }
+        let doc_id = ctx.id;
+        let pane_id = ctx.pane_id;
+        let doc_rev = ctx.document.revision();
+        let sp_range = sp.range.clone();
+        let wk_del = ctx.wk.clone();
+        let del_btn = super::object_toolbar::rich_delete_icon_button_with_visibility(
+            format!(
+                "{}math-live-delete-table-b{block_index}-l{}-s{span_idx}",
+                ctx.key_prefix, leaf.index
+            ),
+            crate::i18n::tr("editor.delete_object"),
+            true,
+            theme,
+            wk_del.on_tx(move |s, k, tx| {
+                let _ = crate::rich_editor::delete_rich_range_in_window(
+                    s,
+                    k,
+                    doc_id,
+                    pane_id,
+                    doc_rev,
+                    sp_range.clone(),
+                    false,
+                    tx,
+                );
+            }),
+        );
         if let Some((w, h, _, img_el)) = inline_math_box_sized_mode(
             &ctx.host.app.islands.math,
             trimmed,
@@ -196,7 +250,7 @@ fn mount_table_live_math_preview(
             ctx.scale,
             true,
         ) {
-            natural_w = natural_w.max(w);
+            natural_w = natural_w.max(w + 28.0);
             max_item_h = max_item_h.max(h + 12.0);
             let lane = row()
                 .w(w)
@@ -204,26 +258,32 @@ fn mount_table_live_math_preview(
                 .shrink_by(0.0)
                 .items_center()
                 .child(img_el.shrink_by(0.0));
-            if w > inner_max_w {
-                items.push(
-                    el().key(format!(
-                        "{}math-live-preview-scroll-x-b{block_index}-l{}-s{span_idx}",
-                        ctx.key_prefix, leaf.index
-                    ))
-                    .max_w(inner_max_w)
-                    .scroll_x()
-                    .child(lane),
-                );
+            let math_part = if w > (inner_max_w - 28.0).max(60.0) {
+                el().key(format!(
+                    "{}math-live-preview-scroll-x-b{block_index}-l{}-s{span_idx}",
+                    ctx.key_prefix, leaf.index
+                ))
+                .max_w((inner_max_w - 28.0).max(60.0))
+                .scroll_x()
+                .child(lane)
             } else {
-                items.push(lane);
-            }
-        } else {
-            natural_w = natural_w.max(60.0);
+                lane
+            };
             items.push(
                 row()
-                    .gap(4.0)
                     .items_center()
-                    .child(text("LaTeX …").font(theme.mono_sm).color(theme.muted)),
+                    .gap(6.0)
+                    .child(math_part)
+                    .child(del_btn),
+            );
+        } else {
+            natural_w = natural_w.max(88.0);
+            items.push(
+                row()
+                    .gap(6.0)
+                    .items_center()
+                    .child(text("LaTeX …").font(theme.mono_sm).color(theme.muted))
+                    .child(del_btn),
             );
         }
     }

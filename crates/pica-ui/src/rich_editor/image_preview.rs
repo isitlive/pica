@@ -30,9 +30,9 @@ use crate::rich_islands::svg_raster::{MAX_RASTER_SIDE as SVG_MAX_RASTER_SIDE, ra
 use crate::rich_islands::{MediaSlot, detect_for_projection, local_destination};
 use crate::state::{WinKey, WindowState, WindowView, WorkbenchState};
 use crate::theme::{TNUM, WorkbenchTheme};
-use crate::view::blocks::object_toolbar::{ICON_COPY_IMAGE, ICON_EXPORT_FILE};
+use crate::view::blocks::object_toolbar::{ICON_COPY_IMAGE, ICON_DELETE_TRASH, ICON_EXPORT_FILE};
 
-use super::actions::copy_image_to_clipboard;
+use super::actions::{copy_image_to_clipboard, delete_rich_range_in_window};
 
 /// Root dialog key for the floating card-style image preview.
 pub(crate) const IMAGE_PREVIEW_DIALOG_KEY: &str = "image-preview-dialog";
@@ -93,6 +93,8 @@ struct PreviewSvgOutcome {
 /// Active state for the floating card-style image preview modal.
 pub(crate) struct ImagePreviewState {
     pub(crate) doc_id: DocumentId,
+    pub(crate) pane_id: Option<pica_editor::PaneId>,
+    pub(crate) can_delete: bool,
     pub(crate) doc_rel: String,
     pub(crate) items: Vec<ImagePreviewItem>,
     pub(crate) current: usize,
@@ -572,12 +574,13 @@ pub(crate) fn open_image_preview_in_window(
     let doc_rel = doc_path
         .as_ref()
         .map_or_else(String::new, |p| p.as_str().to_owned());
-    let policy = window
-        .active_pane_id(doc_id)
+    let pane_id = window.active_pane_id(doc_id);
+    let policy = pane_id
         .and_then(|pid| doc.pane(pid))
         .map_or(pica_editor::ProjectionPolicy::LiveWysiwyg, |p| {
             p.projection()
         });
+    let can_delete = !policy.is_read_only();
 
     let resolve_abs = |dest: &str| -> Option<PathBuf> {
         let dp = doc_path.as_ref()?;
@@ -655,6 +658,8 @@ pub(crate) fn open_image_preview_in_window(
 
     let mut preview = ImagePreviewState {
         doc_id,
+        pane_id,
+        can_delete,
         doc_rel,
         items,
         current,
@@ -735,6 +740,33 @@ pub(crate) fn browse_image_preview(
     preview.current = next;
     preview.seed_from_media_store(Some(&state.app.islands.media));
     tx.instant();
+}
+
+/// Deletes the image currently viewed in `ImagePreview` (when editable and
+/// backed by a live buffer range) as one atomic undoable transaction.
+pub(crate) fn delete_current_preview_image(
+    state: &mut WorkbenchState,
+    window_key: &str,
+    tx: &mut Tx,
+) -> bool {
+    let target = state
+        .windows
+        .get(window_key)
+        .and_then(|w| w.sub.rich_editor.image_preview.as_ref())
+        .and_then(|p| {
+            if !p.can_delete {
+                return None;
+            }
+            let pane_id = p.pane_id?;
+            let range = p.current_item()?.node_range.clone()?;
+            let rev = state.workspace.document(p.doc_id)?.revision();
+            Some((p.doc_id, pane_id, rev, range))
+        });
+    if let Some((doc_id, pane_id, rev, range)) = target {
+        delete_rich_range_in_window(state, window_key, doc_id, pane_id, rev, range, true, tx)
+    } else {
+        false
+    }
 }
 
 /// Closes the image preview card and restores previous surface focus.
@@ -1205,6 +1237,28 @@ fn build_preview_header(
                 .build(&kit)
                 .key("image-preview-export")
                 .help(tr("editor.export_image")),
+        );
+    }
+
+    if preview.can_delete
+        && preview
+            .current_item()
+            .and_then(|i| i.node_range.as_ref())
+            .is_some()
+    {
+        let wk_del = wk.clone();
+        let delete_tip = tr("editor.delete_object");
+        right = right.child(
+            IconButton::new(&ICON_DELETE_TRASH)
+                .variant(IconButtonVariant::GhostMuted)
+                .control_size(ControlSize::Small)
+                .label(delete_tip.clone())
+                .on_press(wk_del.on_tx(|s, k, tx| {
+                    let _ = delete_current_preview_image(s, k, tx);
+                }))
+                .build(&kit)
+                .key("image-preview-delete")
+                .help(delete_tip),
         );
     }
 
