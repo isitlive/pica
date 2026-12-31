@@ -167,38 +167,6 @@ pub(super) fn memoized_block_row(
                 text_may_have_rich(&h.before_text) || text_may_have_rich(&h.after_text);
         }
     }
-    for c in &shared.inline_conflicts {
-        if range_anchor_block(document, &c.range) == block_index {
-            let target = crate::agent_inline_review::ReviewNavTarget::Conflict(c.id);
-            mix_review(c.id ^ 0x3003);
-            mix_review(c.range.start.get() as u64);
-            mix_review(c.range.end.get() as u64);
-            mix_review(c.variants.len() as u64);
-            mix_review(host.app.inline_review.target_view_sig(target));
-            review_has_rich |= text_may_have_rich(&c.ours_text)
-                || c.variants.iter().any(|v| text_may_have_rich(&v.text));
-        }
-    }
-    let active_prop_target = host.app.inline_review.active_proposal_target();
-    for p in &shared.inline_proposals {
-        if range_anchor_block(document, &p.range) == block_index {
-            let target = crate::agent_inline_review::ReviewNavTarget::ProposalEdit {
-                proposal_id: p.proposal_id,
-                edit_index: p.edit_index,
-            };
-            mix_review(p.proposal_id ^ ((p.edit_index as u64) << 32) ^ 0x4004);
-            mix_review(u64::from(p.stale));
-            mix_review(p.range.start.get() as u64);
-            mix_review(p.range.end.get() as u64);
-            mix_review(fast_hash_bytes(p.before_text.as_bytes()));
-            mix_review(fast_hash_bytes(p.after_text.as_bytes()));
-            mix_review(u64::from(active_prop_target == Some(target)));
-            mix_review(u64::from(shared.diff_mode_tag));
-            mix_review(host.app.inline_review.target_view_sig(target));
-            review_has_rich |=
-                text_may_have_rich(&p.block_before) || text_may_have_rich(&p.block_after);
-        }
-    }
     let has_agent_overlap = review_hash.is_some();
     let block_review_sig = review_hash.map(|h| {
         (
@@ -514,16 +482,6 @@ pub(in crate::view) fn semantic_document(
         );
         prev_buf_end = block_upper;
         blocks = blocks.child(block_el);
-    }
-
-    // Empty notes have a trailing caret but no block to host a proposal.
-    if document.syntax().top_level_count() == 0 && !ctx.inline_proposals.is_empty() {
-        blocks = blocks.child(wrap_block_with_staged_proposals(
-            &ctx,
-            0,
-            &(doc_end..doc_end),
-            el(),
-        ));
     }
 
     if (!snapshot.policy.is_read_only() && !caret_rendered) || trailing_empty_line {

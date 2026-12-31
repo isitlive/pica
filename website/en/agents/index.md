@@ -1,6 +1,6 @@
 # AI Agent Control Plane & Review
 
-Claude Code, Codex, OpenClaw and other tools can use the local `pica` CLI to read your workspace, edit Markdown and leave questions in the editor.
+Claude Code, Codex, OpenClaw and other tools can use the local `pica` CLI to read your workspace and edit Markdown while Pica Desktop stays the single authority for write permissions and human review.
 
 ---
 
@@ -26,22 +26,14 @@ If the Skill and binary diverge, `pica` returns a structured mismatch error with
 
 ---
 
-## 2. Review changes in context
+## 2. Review in Context & Bottom Drawer
 
-Open **Agent** in the status bar to inspect changes or temporarily lock writing. Unlocking restores the last writable mode used in this session.
+The floating bottom-centered review pill and the bottom **Agent Review** drawer have strictly orthogonal roles:
 
-- **Routine changes.** Hold to compare with the original. A single change has one set of actions. For multiple changes, use `Alt+↑/↓` to move, `Alt+Enter` to accept the current item and `Alt+Backspace` to discard it.
-- **Questions.** When information conflicts, an agent can submit a separate proposal. The question appears with the original. Bulk decisions about routine edits leave questions open. Only you can accept or reject a proposal with a question in the desktop app. If the note has changed, dismiss the outdated suggestion and ask for a fresh review.
-- **Saving.** If you already have unsaved edits, accepting a text proposal updates the draft. Save it when you are ready.
-
-This example assumes the `schedule` section contains a single sentence. Use the revision from the latest read. `--review-note` implies `--live --mode review-required` for text, section and frontmatter edits. The question stays with the proposal and takes one line of 1–160 characters.
-
-```bash
-pica doc read plan.md --live --json
-pica doc edit-section plan.md --revision 7 --section schedule --op replace \
-  --markdown 'Submit on Friday.' --review-note 'The draft says Wednesday and the minutes say Friday. Which date should stand?' --json
-pica proposal list --live --json
-```
+- **Inline text edits.** In the default `review` mode, edits to existing notes land in the live in-memory draft without touching disk. Hold **Hold for original** to peek at pre-agent text, switch **Clean | Inline**, accept/discard a lone change right on the pill, or use `Alt+↑/↓` to jump, `Alt+Enter` to accept, and `Alt+Backspace` to discard the active change.
+- **File operations (`Allow / Reject`).** Creating, renaming, or exporting files never silently writes to disk in `review` mode—each operation stages inside the bottom **Agent Review** drawer awaiting your explicit **Allow** or **Reject**.
+- **Batch & per-file actions.** Click the pill's left count trigger to open the bottom **Agent Review** drawer, switch **Read-only | Review | Auto**, or run **Accept all / Discard all** and per-file decisions.
+- **Handwritten draft safety.** Accepting or discarding an agent edit never silently writes your separate unsaved edits to disk.
 
 <PicaShot
   light="/images/agent-center-light.png"
@@ -53,20 +45,17 @@ pica proposal list --live --json
 
 ---
 
-## 3. Choose how agents can write
+## 3. Three-Tier Desktop Write Modes
 
-From your workspace, run `pica status --json` and check the directory, `write_mode` and `cli_mode_limit`. Use `--live` to stop when the desktop connection is unavailable. Standalone daemons and offline commands operate independently. A one-shot write saves directly by default. A review request without a persistent host fails with `review_host_required`.
+From your workspace, run `pica status --json` to check the active directory and `write_mode`. Pass `--live` so edits stop cleanly if the desktop disconnects. Pica Desktop is the single source of truth for permissions—CLI callers cannot escalate modes or accept/reject their own edits:
 
-| Settings → Permissions | Edits to existing text |
-| --- | --- |
-| Read-only `read-only` | Connected agents can read, search and preview. You can still edit and save in the app. |
-| Propose `review-required` | Returns a `proposal_id` and leaves the text unchanged until acceptance. Pica checks the revision again on acceptance. |
-| Inline `inline-review` (desktop default) | Edits enter the draft. A manual save writes them to disk. New files are saved immediately by default. Renames and export overwrites require approval. |
-| Auto-save `auto-apply` | Applies edits and requests a save, which can complete in the background. |
+| Settings → Permissions / Bottom Drawer | Text edits | Create / Rename / Export |
+| --- | --- | --- |
+| **Read-only** `read-only` | Blocked (reads, search, and `--dry-run` previews remain allowed). You can still edit and save manually. | Blocked. |
+| **Review** `review` (desktop default) | Applied into live in-memory draft for **Accept / Discard** (disk untouched). | Staged in bottom drawer for **Allow / Reject**. |
+| **Auto** `auto` | Applied and saved immediately with zero review queue. | Executed and saved immediately without approval prompts. |
 
-**Limit CLI writes to this mode** is off by default, so connected commands can override a writable mode with `--mode`. Turn it on to enforce Propose or Inline and reserve saving and review decisions for the desktop. Request `--mode review-required` to create files under that limit. Read-only always blocks connected CLI writes.
-
-Ask the agent to summarize routine edits by file, count, checks performed and save state. If `save_pending: true`, run `pica doc read plan.md --live --json` again. Report a save only when `saved: true` or a read of the same revision confirms `dirty: false`.
+Standalone offline commands (`--headless`) write directly to disk; always use `--dry-run` to preview first.
 
 ---
 
@@ -98,14 +87,14 @@ Pica equips agents with semantic tools far cleaner than brittle line numbers and
 
 ---
 
-## 5. Overview of All 34 Top-Level CLI Commands
+## 5. Overview of CLI Commands (28 Semantic Commands)
 
 | Group | Commands | Role |
 | --- | --- | --- |
 | **Session, Status & Skill** | `skill`, `status`, `open`, `ui`, `daemon`, `watch`, `update` | Version-locked Skill, live status & runtime error log, non-focus deep open, live context & Visual Co-Pilot, daemon (HTTP v1 / SSE), watch, updates |
-| **Semantic Docs & Inbox** | `doc`, `inbox`, `proposal`, `call`, `artifact` | Multimodal & `block_ref` read/apply, global Quick Note inbox triage/move/merge, proposals, and Artifact publishing (unified in Local History) |
+| **Semantic Docs & Inbox** | `doc`, `inbox`, `call`, `artifact` | Multimodal & `block_ref` read/apply, global Quick Note inbox triage/move/merge, direct RPC escape hatch, and Artifact publishing (unified in Local History) |
 | **Quality Gates & Search** | `check`, `format`, `verify`, `search` | Structural & `VML005` custom-rule diagnostics & safe fixes, Level 1/2 lossless formatting, render-guarantee verification (RaTeX/Mermaid), and workspace search |
 | **Live Style Reload** | `style` | Inspect/export `.pica-syntax.toml`, switch presets, and hot-reload desktop typography |
 | **Media, Backup & Cleanup** | `media`, `backup`, `clean` | `.pica-assets` collect/GC, `pica-sync` deduplicated backup/restore, safe empty-folder cleanup |
 | **Export & Publishing** | `export`, `export-site`, `publish-site` | Pandoc-free portable Markdown, offline multi-format single/batch export, static sites & publishing |
-| **Plugins & Op Router** | `plugins`, `op` | `plugins install/uninstall/doctor`, multi-agent `op cow` 3-way merge, and `op test` / `op mock` offline harness |
+| **Plugins & Op Router** | `plugins`, `op` | `plugins install/uninstall/doctor`, live capabilities manifest, and `op test` / `op mock` zero-disk validation |

@@ -221,142 +221,37 @@ fn live_flag_refuses_headless_fallback_when_desktop_is_offline() {
 }
 
 #[test]
-fn offline_review_edits_cannot_disappear_with_the_process() {
+fn retired_mode_and_review_note_and_proposal_flags_are_rejected_by_parser() {
+    use clap::Parser as _;
     let dir = workspace(&[("a.md", b"# A\n\nOriginal.\n")]);
-    let ipc = tempfile::tempdir().unwrap();
-    for mode in ["review-required", "inline-review"] {
-        for explicit in [true, false] {
-            let mut cmd = vec![
-                "doc",
-                "--workspace",
-                s(dir.path()),
-                "--ipc-dir",
-                s(ipc.path()),
-                "--mode",
-                mode,
-            ];
-            if explicit {
-                cmd.push("--headless");
-            }
-            let mut read = cmd.clone();
-            read.extend(["read", "a.md"]);
-            assert_eq!(run(&read).result.unwrap(), Outcome::Success);
-            cmd.extend([
-                "edit-section",
-                "a.md",
-                "--section",
-                "a",
-                "--op",
-                "replace",
-                "--markdown",
-                "New.",
-            ]);
-            let err = run(&cmd).result.unwrap_err().to_string();
-            assert!(
-                err.contains("review_host_required") && err.contains("--live"),
-                "{err}"
-            );
-            assert_eq!(
-                fs::read(dir.path().join("a.md")).unwrap(),
-                b"# A\n\nOriginal.\n"
-            );
-        }
-    }
-}
-
-#[test]
-fn review_note_requires_a_live_proposal_and_never_falls_back_to_disk() {
-    let dir = workspace(&[("a.md", b"# A\n\nOriginal.\n")]);
-    let ipc = tempfile::tempdir().unwrap();
-    let long = "问".repeat(161);
-    for (question, extra) in [
-        ("Which day?", &[][..]),
-        ("Which day?", &["--headless"]),
-        ("Which day?", &["--mode", "auto-apply"]),
-        ("Which day?", &["--mode", "inline-review"]),
-        ("Which day?", &["--dry-run"]),
-        ("   ", &[]),
-        ("line one\nline two", &[]),
-        (long.as_str(), &[]),
-    ] {
-        let mut cmd = vec![
+    assert!(
+        pica_cli::Cli::try_parse_from([
+            "pica",
+            "doc",
+            "--workspace",
+            s(dir.path()),
+            "--mode",
+            "auto-apply",
+            "read",
+            "a.md",
+        ])
+        .is_err()
+    );
+    assert!(
+        pica_cli::Cli::try_parse_from([
+            "pica",
             "doc",
             "edit-section",
             "a.md",
-            "--workspace",
-            s(dir.path()),
-            "--ipc-dir",
-            s(ipc.path()),
-            "--section",
-            "a",
-            "--revision",
-            "1",
-            "--op",
-            "replace",
-            "--markdown",
-            "Friday.",
             "--review-note",
-            question,
-        ];
-        cmd.extend_from_slice(extra);
-        let err = run(&cmd).result.unwrap_err().to_string();
-        assert!(
-            err.contains("live") || err.contains("review note") || err.contains("desktop"),
-            "{err}"
-        );
-        assert_eq!(
-            fs::read(dir.path().join("a.md")).unwrap(),
-            b"# A\n\nOriginal.\n"
-        );
-    }
-}
-
-#[test]
-fn one_shot_batch_review_refuses_writes_before_the_first_step_but_keeps_dry_runs() {
-    let dir = workspace(&[]);
-    let batch = serde_json::json!({
-        "operations": [{"command":"doc_create", "args":{"path":"a.md", "content":"A"}}],
-    })
-    .to_string();
-    let mut cmd = vec![
-        "call",
-        "pica_batch",
-        "--workspace",
-        s(dir.path()),
-        "--headless",
-        "--mode",
-        "review-required",
-        "--args-json",
-        &batch,
-    ];
-    let err = run(&cmd).result.unwrap_err().to_string();
-    assert!(err.contains("review_host_required"), "{err}");
-    assert!(!dir.path().join("a.md").exists());
-    cmd.push("--dry-run");
-    assert_eq!(run(&cmd).result.unwrap(), Outcome::Success);
-    assert!(!dir.path().join("a.md").exists());
-}
-
-#[test]
-fn read_only_mode_blocks_writes_in_headless_mode() {
-    let dir = workspace(&[("a.md", b"# A\n")]);
-    let ipc_dir = tempfile::tempdir().unwrap();
-    let r = run(&[
-        "doc",
-        "--workspace",
-        s(dir.path()),
-        "--ipc-dir",
-        s(ipc_dir.path()),
-        "--headless",
-        "--mode",
-        "read-only",
-        "create",
-        "b.md",
-        "--content",
-        "# B\n",
-    ]);
-    assert!(r.result.is_err());
-    assert!(!dir.path().join("b.md").exists());
+            "Which day?",
+        ])
+        .is_err()
+    );
+    assert!(pica_cli::Cli::try_parse_from(["pica", "proposal", "list"]).is_err());
+    assert!(pica_cli::Cli::try_parse_from(["pica", "ui", "keep"]).is_err());
+    assert!(pica_cli::Cli::try_parse_from(["pica", "ui", "revert"]).is_err());
+    assert!(pica_cli::Cli::try_parse_from(["pica", "op", "cow", "status"]).is_err());
 }
 
 #[cfg(unix)]
@@ -374,7 +269,7 @@ fn live_ipc_socket_round_trip_serves_status_and_in_memory_document_reads() {
         let mut mcp = McpServer::new(
             session,
             ServerConfig {
-                mode: WriteMode::AutoApply,
+                mode: WriteMode::Auto,
                 ..ServerConfig::default()
             },
         );
@@ -418,7 +313,7 @@ fn live_ipc_socket_round_trip_serves_status_and_in_memory_document_reads() {
                                 "active_document": "live.md",
                                 "active_document_dirty": true,
                                 "projection": "live",
-                                "write_mode": "auto-apply",
+                                "write_mode": "auto",
                                 "pending_proposals": 0,
                             }),
                         }
@@ -492,7 +387,7 @@ fn multiprocess_pica_cli_binary_roundtrips_status_style_reload_and_ui_audit_over
         let mut mcp = McpServer::new(
             session,
             ServerConfig {
-                mode: WriteMode::AutoApply,
+                mode: WriteMode::Auto,
                 ..ServerConfig::default()
             },
         );
@@ -527,7 +422,7 @@ fn multiprocess_pica_cli_binary_roundtrips_status_style_reload_and_ui_audit_over
                             "active_document": "spec.md",
                             "active_document_dirty": false,
                             "projection": "live",
-                            "write_mode": "auto-apply",
+                            "write_mode": "auto",
                             "pending_proposals": 0,
                         }),
                     },

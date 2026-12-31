@@ -16,12 +16,10 @@ use pica_workspace::{WorkspaceConfig, WorkspaceSession};
 use serde_json::{Map, Value, json};
 
 use crate::cli::{
-    CallArgs, ControlConnArgs, DocAction, DocArgs, MetadataAction, ModeArg, StatusArgs, UiAction,
-    UiArgs,
+    CallArgs, ControlConnArgs, DocAction, DocArgs, MetadataAction, StatusArgs, UiAction, UiArgs,
 };
 use crate::commands::Outcome;
 pub(crate) use crate::commands::control_verify::emit_stale_ref_value;
-pub use crate::commands::control_verify::run_proposal;
 use crate::commands::control_verify::{
     DocEditGuards, build_edit_range, doc_edits_payload_with_guards, emit_stale_ref,
     emit_verify_failed, parse_verify_failed_payload,
@@ -167,15 +165,6 @@ pub(crate) fn canonical_dir(path: &Path) -> PathBuf {
     fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
 }
 
-fn map_mode(mode: ModeArg) -> WriteMode {
-    match mode {
-        ModeArg::ReadOnly => WriteMode::ReadOnly,
-        ModeArg::InlineReview => WriteMode::InlineReview,
-        ModeArg::ReviewRequired => WriteMode::ReviewRequired,
-        ModeArg::AutoApply => WriteMode::AutoApply,
-    }
-}
-
 fn is_desktop_genuinely_absent(ipc_dir: Option<&Path>, err: &IpcError) -> bool {
     if let Ok(endpoint) = resolve_endpoint(ipc_dir)
         && endpoint.is_primary_running()
@@ -201,7 +190,6 @@ pub(crate) fn send_live_command(
     command: &str,
     args: Value,
     client_name: Option<&str>,
-    mode: Option<ModeArg>,
 ) -> Result<Value, LiveDispatchError> {
     let endpoint = resolve_endpoint(ipc_dir).map_err(|err| LiveDispatchError::Remote {
         code: "ipc_endpoint".to_owned(),
@@ -214,7 +202,7 @@ pub(crate) fn send_live_command(
         command,
         args,
         client_name.map(str::to_owned),
-        mode.map(|m| m.as_str().to_owned()),
+        None,
     ) {
         Ok(data) => Ok(data),
         Err(IpcError::Remote {
@@ -243,53 +231,14 @@ fn map_tool_failure(failure: pica_mcp::ToolFailure) -> ControlDispatchError {
     }
 }
 
-/// A one-shot server drops its in-memory proposals and edits on exit.
-/// An explicit review request must not report success for an unreachable change.
-fn require_review_host(
-    conn: &ControlConnArgs,
-    command: &str,
-    args: &Value,
-) -> Result<(), ControlDispatchError> {
-    let Some(mode @ (ModeArg::InlineReview | ModeArg::ReviewRequired)) = conn.mode else {
-        return Ok(());
-    };
-    let needs_review = |name: &str, params: &Value| {
-        (pica_mcp::is_write_command(name) || name == "doc_export")
-            && params.get("dry_run").and_then(Value::as_bool) != Some(true)
-    };
-    let batch_write = command == "pica_batch"
-        && args.get("dry_run").and_then(Value::as_bool) != Some(true)
-        && args
-            .get("operations")
-            .and_then(Value::as_array)
-            .is_some_and(|ops| {
-                ops.iter().any(|op| {
-                    op["command"]
-                        .as_str()
-                        .is_some_and(|c| needs_review(c, &op["args"]))
-                })
-            });
-    if needs_review(command, args) || batch_write {
-        return Err(ControlDispatchError::Cli(CliError::CommandFailed {
-            code: "review_host_required".to_owned(),
-            message: format!(
-                "--mode {} needs this workspace open in Pica desktop. Run with --live to keep the review available. No changes were made.",
-                mode.as_str()
-            ),
-        }));
-    }
-    Ok(())
-}
-
 fn run_headless_command(
     conn: &ControlConnArgs,
     command: &str,
     mut args: Value,
 ) -> Result<Value, ControlDispatchError> {
-    require_review_host(conn, command, &args)?;
     let session = WorkspaceSession::open_unwatched(&conn.workspace, WorkspaceConfig::default())
         .map_err(CliError::from)?;
-    let mode = conn.mode.map_or(WriteMode::AutoApply, map_mode);
+    let mode = WriteMode::Auto;
     let config = ServerConfig {
         mode,
         ..ServerConfig::default()
@@ -359,7 +308,6 @@ pub(crate) fn dispatch_live_only(
         command,
         args,
         Some(&client),
-        conn.mode,
     ) {
         Ok(data) => Ok(data),
         Err(LiveDispatchError::Offline(err)) => {
@@ -390,7 +338,6 @@ fn dispatch_daemon_or_headless(
         command,
         args.clone(),
         Some(&client),
-        conn.mode,
     ) {
         Ok(data) => Ok((data, false)),
         Err(IpcError::Remote {
@@ -434,7 +381,6 @@ fn dispatch_live_or_headless_detailed(
             "ui_status",
             json!({}),
             Some(&client),
-            None,
         ) {
             Ok(status)
                 if status.get("host_mode").and_then(Value::as_str) != Some("serve")
@@ -469,7 +415,6 @@ fn dispatch_live_or_headless_detailed(
         command,
         args.clone(),
         Some(&client),
-        conn.mode,
     ) {
         Ok(data) => Ok((data, true)),
         Err(LiveDispatchError::Offline(err)) => {
@@ -592,7 +537,6 @@ pub(crate) fn notify_settings_reloaded(ipc_dir: Option<&Path>, settings_toml: &s
         "ui_reload_settings",
         json!({ "settings_toml": settings_toml }),
         Some("pica-cli"),
-        None,
     )
     .is_ok()
 }
@@ -625,7 +569,6 @@ pub(crate) fn try_open_with_toast(
         "ui_open",
         payload,
         Some(&client),
-        None,
     )
     .is_ok()
 }
@@ -638,7 +581,6 @@ pub fn run_status(args: &StatusArgs, output: &mut dyn Write) -> Result<Outcome, 
         "ui_status",
         json!({}),
         Some("pica-cli"),
-        None,
     ) {
         Ok(data) => {
             if args.ipc.json {
@@ -672,7 +614,7 @@ pub fn run_status(args: &StatusArgs, output: &mut dyn Write) -> Result<Outcome, 
                 let mode = data
                     .get("write_mode")
                     .and_then(Value::as_str)
-                    .unwrap_or("review-required");
+                    .unwrap_or("review");
                 writeln!(output, "status: live").map_err(|e| CliError::io("writing output", e))?;
                 writeln!(output, "workspace: {ws}")
                     .map_err(|e| CliError::io("writing output", e))?;
@@ -686,10 +628,6 @@ pub fn run_status(args: &StatusArgs, output: &mut dyn Write) -> Result<Outcome, 
                     .map_err(|e| CliError::io("writing output", e))?;
                 writeln!(output, "write_mode: {mode}")
                     .map_err(|e| CliError::io("writing output", e))?;
-                if let Some(limit) = data.get("cli_mode_limit").and_then(Value::as_str) {
-                    writeln!(output, "cli_mode_limit: {limit}")
-                        .map_err(|e| CliError::io("writing output", e))?;
-                }
                 writeln!(output, "pending_proposals: {proposals}")
                     .map_err(|e| CliError::io("writing output", e))?;
                 if runtime_errors > 0 {
@@ -707,7 +645,6 @@ pub fn run_status(args: &StatusArgs, output: &mut dyn Write) -> Result<Outcome, 
                 "daemon_status",
                 json!({}),
                 Some("pica-cli"),
-                None,
             )
             .ok();
             let daemon_running = daemon.is_some();
@@ -774,22 +711,6 @@ pub fn run_ui(args: &UiArgs, output: &mut dyn Write) -> Result<Outcome, CliError
         UiAction::Context => ("editor_get_context", json!({}), Some(ws)),
         UiAction::Audit => ("ui_audit", json!({}), None),
         UiAction::Changes => ("ui_changes_list", json!({}), Some(ws)),
-        UiAction::Keep { file, id } => (
-            "ui_changes_keep",
-            JsonArgs::default()
-                .opt_str("path", file.as_ref())
-                .opt_json("id", id.as_ref())
-                .build(),
-            Some(ws),
-        ),
-        UiAction::Revert { file, id } => (
-            "ui_changes_revert",
-            JsonArgs::default()
-                .opt_str("path", file.as_ref())
-                .opt_json("id", id.as_ref())
-                .build(),
-            Some(ws),
-        ),
         UiAction::Reveal {
             path,
             section,
@@ -815,7 +736,7 @@ pub fn run_doc(
     input: &mut dyn BufRead,
     output: &mut dyn Write,
 ) -> Result<Outcome, CliError> {
-    let (command, mut payload) = match &args.action {
+    let (command, payload) = match &args.action {
         DocAction::List { dir } => (
             "workspace_list",
             JsonArgs::default().opt_str("dir", dir.as_ref()).build(),
@@ -1227,32 +1148,7 @@ pub fn run_doc(
         ),
     };
 
-    let review_conn;
-    let conn = if let Some(raw) = args.review_note.as_deref() {
-        let note = pica_mcp::validate_review_note(command, raw)
-            .map_err(|message| CliError::Usage(message.to_owned()))?;
-        if args.conn.headless
-            || args
-                .conn
-                .mode
-                .is_some_and(|mode| mode != ModeArg::ReviewRequired)
-            || payload["dry_run"] == true
-        {
-            return Err(CliError::Usage(
-                "--review-note requires a live proposal. Omit --headless, --dry-run and other --mode values.".into(),
-            ));
-        }
-        payload["review_note"] = json!(note);
-        review_conn = ControlConnArgs {
-            live: true,
-            mode: Some(ModeArg::ReviewRequired),
-            ..args.conn.clone()
-        };
-        &review_conn
-    } else {
-        &args.conn
-    };
-    let (data, _live) = match dispatch_live_or_headless_detailed(conn, command, payload) {
+    let (data, _live) = match dispatch_live_or_headless_detailed(&args.conn, command, payload) {
         Ok(res) => res,
         Err(ControlDispatchError::StaleRef(stale)) => {
             return emit_stale_ref(&stale, args.conn.json, output);

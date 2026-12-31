@@ -8,7 +8,7 @@ pub use crate::typography::{
 use crate::{AccentPalette, CustomSyntaxSettings, SettingsError, SyntaxStylesSettings};
 
 /// The current on-disk schema version.
-pub const SETTINGS_VERSION: u32 = 18;
+pub const SETTINGS_VERSION: u32 = 19;
 /// Minimum persisted sidebar width in logical pixels.
 pub const SIDEBAR_WIDTH_MIN: f32 = 180.0;
 /// Maximum persisted sidebar width in logical pixels.
@@ -211,6 +211,23 @@ impl Settings {
             }
             if let Some(mcp) = root.get_mut("mcp").and_then(toml::Value::as_table_mut) {
                 mcp.remove("credentials");
+                if version < 19 {
+                    mcp.remove("limit_cli_mode");
+                    mcp.remove("allow_agent_review");
+                    if let Some(mode) = mcp.get("write_mode").and_then(toml::Value::as_str) {
+                        let mapped = match mode {
+                            "inline_review" | "review_required" => Some("review"),
+                            "auto_apply" => Some("auto"),
+                            _ => None,
+                        };
+                        if let Some(next) = mapped {
+                            mcp.insert(
+                                "write_mode".to_owned(),
+                                toml::Value::String(next.to_owned()),
+                            );
+                        }
+                    }
+                }
             }
             // Drop retired `[ai_prompts]` and `[glossary]` tables from older settings files cleanly.
             root.remove("ai_prompts");
@@ -618,20 +635,18 @@ impl SettingsSectionModel for GitSettings {
     const KEY: &'static str = "git";
 }
 
-/// How a Live-Attached MCP/CLI server handles agent document writes.
+/// How a Live-Attached CLI/Agent server handles document writes (#730).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum McpWriteMode {
-    /// Refuse document writes.
+    /// Refuse all Agent writes (read, search, and `--dry-run` only).
     ReadOnly,
-    /// Apply routine text edits directly into live memory for zero-friction
-    /// inline Keep/Revert review; destructive renames/exports still confirm first.
+    /// Text edits enter live memory drafts for inline Accept/Discard review;
+    /// file operations (create/rename/export) wait for explicit Allow/Deny.
     #[default]
-    InlineReview,
-    /// Keep each write as a pre-commit proposal until a local human accepts it.
-    ReviewRequired,
-    /// Apply and save each valid write immediately.
-    AutoApply,
+    Review,
+    /// Apply and save all valid Agent writes immediately without review prompts.
+    Auto,
 }
 
 /// User choices keyed by stable plugin ID. The desktop selects the installed
@@ -704,30 +719,12 @@ impl SettingsSectionModel for FeishuSettings {
     }
 }
 
-/// Built-in Live MCP behaviour, separate from independent Headless processes.
+/// Built-in Live Agent behaviour, separate from independent Headless processes.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct McpSettings {
     /// The write policy shared by every Live client of the desktop.
     pub write_mode: McpWriteMode,
-    /// Prevent Live CLI clients from escalating beyond the desktop's review policy.
-    #[serde(skip_serializing_if = "std::ops::Not::not")]
-    pub limit_cli_mode: bool,
-    /// Whether registered Reviewers may decide proposals in review-required mode.
-    pub allow_agent_review: bool,
-}
-
-impl McpSettings {
-    /// Whether the desktop enforces a ceiling on CLI writes and reserves
-    /// review decisions for the local UI. Read-only is always a hard lock.
-    #[must_use]
-    pub fn cli_mode_limited(&self) -> bool {
-        match self.write_mode {
-            McpWriteMode::ReadOnly => true,
-            McpWriteMode::ReviewRequired | McpWriteMode::InlineReview => self.limit_cli_mode,
-            McpWriteMode::AutoApply => false,
-        }
-    }
 }
 
 impl SettingsSectionModel for McpSettings {

@@ -1,16 +1,14 @@
-//! Plan A: Live Optimistic Apply + Inline Changeset Review store.
+//! Live Optimistic Apply + Inline Changeset Review store (#730).
 //!
-//! Instead of blocking every small Agent edit behind a separate PR-style ticket
-//! queue (which fragments 20 small edits into 20 tedious approvals and stales
-//! sequential edits to the same file), routine Agent text edits commit directly
-//! into the canonical in-memory [`DocumentSession`] (`Rope` + lossless CST +
-//! single Undo stack) and register tracked hunks here.
+//! Routine Agent text edits in `review` mode commit directly into the canonical
+//! in-memory [`DocumentSession`] (`Rope` + lossless CST + single Undo stack) and
+//! register tracked hunks here without touching disk until accepted.
 //!
 //! Each hunk tracks its live UTF-8 range through [`DocumentSession::track`],
 //! automatically shifting across subsequent Agent or human edits, coalesces
 //! overlapping re-edits from the same Agent into one logical diff, and supports:
-//! - One-click per-hunk `Keep` / `Undo` directly inside the editor canvas,
-//! - One-click `Keep File` / `Revert File` and `Keep All` / `Revert All`,
+//! - One-click per-hunk `采纳` / `放弃` directly inside the editor canvas,
+//! - One-click per-file and global `全部采纳` / `全部放弃` in the bottom drawer,
 //! - Cross-file `Prev ↑` / `Next ↓` navigation.
 
 use std::cell::RefCell;
@@ -18,8 +16,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::ops::Range;
 
 use pica_buffer::{
-    BufferOffset, Selection, SelectionSet, TextEdit, TextSource as _, Timestamp, Transaction,
-    TransactionOrigin, UndoPolicy,
+    BufferOffset, TextEdit, TextSource as _, Timestamp, Transaction, TransactionOrigin, UndoPolicy,
 };
 use pica_editor::{DocumentSession, TrackId};
 use pica_mcp::AgentChange;
@@ -39,8 +36,6 @@ struct InlineChangeHunk {
     last_range: Range<BufferOffset>,
     before_text: String,
     after_text: String,
-    /// Last Agent transaction contributing to this hunk. A pending disk
-    /// write is not evidence that the user can already see it on disk.
     revision: pica_buffer::Revision,
 }
 
@@ -62,30 +57,12 @@ pub(crate) struct InlineHunkSnapshot {
     pub unsaved_in_memory: bool,
 }
 
-/// Storage and effect of keeping a single tracked edit.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum HunkStorage {
-    Saved,
-    Draft,
-    SaveOnKeep,
-}
-
-/// Questions and outdated suggestions require an individual decision.
-pub(crate) fn has_individual_decisions(workspace: &crate::ipc_mcp_host::LiveWorkspace) -> bool {
-    let server = workspace.mcp();
-    server
-        .proposals()
-        .any(|p| p.review_note.is_some() || server.is_stale_text_proposal(p))
-}
-
-/// Aggregated multi-file summary shown in the compact top Inline Review Bar.
+/// Aggregated multi-file summary of pending inline Agent hunks.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct InlineReviewSummary {
     pub total_hunks: usize,
     pub total_files: usize,
     pub active_doc_hunks: usize,
-    pub total_conflicts: usize,
-    pub active_doc_conflicts: usize,
     pub clients: Vec<String>,
     pub files: Vec<(DocumentId, WorkspacePath, usize)>,
 }
@@ -93,10 +70,8 @@ pub(crate) struct InlineReviewSummary {
 /// Presentation style for pending inline Agent diffs inside the editor canvas.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub(crate) enum InlineDiffViewMode {
-    /// Editorial word/CJK-level inline track-changes comparison above the live editable block.
+    /// Editorial word/CJK-level inline track-changes comparison with the live editable block.
     Inline,
-    /// Two-column side-by-side (`Before` vs `After`) comparison with word/CJK highlights.
-    Split,
     /// Clean final prose preview framed inside an unmistakable highlight border (default).
     #[default]
     Clean,
@@ -112,16 +87,12 @@ pub(crate) enum DiffOp {
 
 pub(crate) use block_diff::diff_editorial_tokens;
 
-/// Unified target address cycled by the editor review bar's `↑` / `↓` controls.
+/// Target address cycled by the editor review bar's `↑` / `↓` controls.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) enum ReviewNavTarget {
     /// One tracked inline Agent diff hunk (`agent-hunk-card-*`).
     Hunk(u64),
-    /// One unresolved multi-agent CoW merge conflict (`agent-conflict-card-*`).
-    Conflict(u64),
-    /// One staged `review-required` text edit (`agent-proposal-card-{proposal_id}-{edit_index}`).
-    ProposalEdit { proposal_id: u64, edit_index: usize },
-    /// One staged file-level proposal (`Create` / `Rename` / `Export`).
+    /// One pending file-level operation (`Create` / `Rename` / `Export`).
     ProposalFile(u64),
 }
 
@@ -143,20 +114,12 @@ pub(super) struct InsertedRangesCacheKey {
     pub(super) view_mode: InlineDiffViewMode,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub(super) struct ProposalHunksCacheKey {
-    pub(super) doc_id: DocumentId,
-    pub(super) revision: u64,
-    pub(super) proposal_sig: u64,
-}
-
 /// Process-wide store of active inline Agent changesets across all open documents.
 #[derive(Debug, Default)]
 pub(crate) struct InlineReviewStore {
     next_id: u64,
     generation: u64,
     active_hunk_id: Option<u64>,
-    active_conflict_id: Option<u64>,
     active_proposal_target: Option<ReviewNavTarget>,
     nav_cursor_visited: bool,
     view_mode: InlineDiffViewMode,
@@ -164,16 +127,10 @@ pub(crate) struct InlineReviewStore {
     peek_original: bool,
     view_prefs: block_diff::ReviewViewPrefs,
     hunks: Vec<InlineChangeHunk>,
-    conflicts: conflicts::InlineConflictStore,
-    /// Dynamically tracked `TrackId`s for staged `ProposalAction::Edits` ranges so
-    /// edits above/below a staged proposal shift its anchor cleanly (#599 G3).
-    tracked_proposals: HashMap<(u64, usize), (DocumentId, TrackId)>,
     /// Derived per-`(doc, rev, gen, mode)` cache for `inserted_buffer_ranges` (#599 L3).
     inserted_ranges_cache: RefCell<HashMap<InsertedRangesCacheKey, Vec<Range<BufferOffset>>>>,
-    /// Derived per-`(doc, rev, proposal_sig)` cache for `proposal_hunks_for_doc` (#599 L3).
-    proposal_hunks_cache: RefCell<HashMap<ProposalHunksCacheKey, Vec<InlineProposalHunkSnapshot>>>,
     /// Documents that had at least one `in_memory_only` Agent edit kept or pending
-    /// and should be persisted when the user confirms Keep / Keep All.
+    /// and should be persisted when the user confirms Accept / Accept All.
     docs_pending_save: HashSet<DocumentId>,
     /// Documents that already had unsaved user draft edits (or received manual user
     /// edits while hunks were pending), so reverting Agent hunks never force-saves
@@ -185,7 +142,7 @@ pub(crate) struct InlineReviewStore {
 }
 
 impl InlineReviewStore {
-    /// Active inline diff comparison style (`Inline`, `Split`, or `Clean`).
+    /// Active inline diff comparison style (`Clean` or `Inline`).
     #[must_use]
     pub(crate) const fn view_mode(&self) -> InlineDiffViewMode {
         self.view_mode
@@ -210,121 +167,9 @@ impl InlineReviewStore {
     pub(crate) const fn view_mode_tag(&self) -> u8 {
         let base = match self.view_mode {
             InlineDiffViewMode::Inline => 0,
-            InlineDiffViewMode::Split => 1,
             InlineDiffViewMode::Clean => 2,
         };
         base | if self.peek_original { 0x80 } else { 0 }
-    }
-
-    /// After deciding one edit, later siblings shift down in the proposal
-    /// array. Keep their live document tracks in step, including any intervening
-    /// human edits. A partial block decision may leave the array length intact.
-    pub(crate) fn reindex_proposal_tracks(
-        &mut self,
-        workspace: &mut crate::ipc_mcp_host::LiveWorkspace,
-        id: u64,
-        removed: usize,
-    ) {
-        let remaining = workspace.mcp().proposals().find_map(|proposal| {
-            let pica_mcp::ProposalAction::Edits { edits, .. } = &proposal.action else {
-                return None;
-            };
-            (proposal.id.get() == id).then_some(edits.len())
-        });
-        let Some(len) = remaining else { return };
-        if !self.tracked_proposals.contains_key(&(id, len)) {
-            return;
-        }
-        if let Some((doc_id, tid)) = self.tracked_proposals.remove(&(id, removed))
-            && let Some(doc) = workspace.document_mut(doc_id)
-        {
-            doc.untrack(tid);
-        }
-        for i in removed..len {
-            if let Some(track) = self.tracked_proposals.remove(&(id, i + 1)) {
-                self.tracked_proposals.insert((id, i), track);
-            }
-        }
-    }
-
-    /// Synchronizes dynamic `DocumentSession::track` anchors for staged `ProposalAction::Edits`
-    /// so intermediate buffer edits shift proposal offsets cleanly instead of slicing with
-    /// stale static `base_revision` coordinates (#599 G3).
-    pub(crate) fn sync_proposal_tracks(
-        &mut self,
-        workspace: &mut crate::ipc_mcp_host::LiveWorkspace,
-    ) {
-        let mut live_keys: HashSet<(u64, usize)> = HashSet::new();
-        let mut to_track: Vec<((u64, usize), DocumentId, Range<BufferOffset>)> = Vec::new();
-        for proposal in workspace.mcp().proposals() {
-            let pica_mcp::ProposalAction::Edits { path, edits, .. } = &proposal.action else {
-                continue;
-            };
-            let Some(doc_id) = workspace.find_open(path) else {
-                continue;
-            };
-            let pid = proposal.id.get();
-            for (edit_index, edit) in edits.iter().enumerate() {
-                let key = (pid, edit_index);
-                live_keys.insert(key);
-                if !self.tracked_proposals.contains_key(&key) {
-                    to_track.push((key, doc_id, edit.range.clone()));
-                }
-            }
-        }
-        let stale: Vec<((u64, usize), (DocumentId, TrackId))> = self
-            .tracked_proposals
-            .iter()
-            .filter(|(k, _)| !live_keys.contains(k))
-            .map(|(k, v)| (*k, *v))
-            .collect();
-        for (key, (doc_id, tid)) in stale {
-            self.tracked_proposals.remove(&key);
-            if let Some(doc) = workspace.document_mut(doc_id) {
-                doc.untrack(tid);
-            }
-        }
-        for (key, doc_id, raw_range) in to_track {
-            if let Some(doc) = workspace.document_mut(doc_id) {
-                let clamped = proposals::clamp_offset_range(doc, raw_range);
-                let tid = doc.track(SelectionSet::single(Selection::new(
-                    clamped.start,
-                    clamped.end,
-                )));
-                self.tracked_proposals.insert(key, (doc_id, tid));
-            }
-        }
-    }
-
-    /// Cached, dynamically tracked snapshot of staged `ProposalAction::Edits` for `doc_id` (#599 G3/L3).
-    #[must_use]
-    pub(crate) fn cached_proposal_hunks_for_doc(
-        &self,
-        workspace: &crate::ipc_mcp_host::LiveWorkspace,
-        doc_id: DocumentId,
-        document: &DocumentSession,
-        proposal_sig: u64,
-    ) -> Vec<InlineProposalHunkSnapshot> {
-        let key = ProposalHunksCacheKey {
-            doc_id,
-            revision: document.revision().get(),
-            proposal_sig,
-        };
-        if let Some(hit) = self.proposal_hunks_cache.borrow().get(&key) {
-            return hit.clone();
-        }
-        let computed = proposals::proposal_hunks_for_doc_with_tracks(
-            workspace,
-            doc_id,
-            document,
-            &self.tracked_proposals,
-        );
-        let mut cache = self.proposal_hunks_cache.borrow_mut();
-        if cache.len() >= 64 {
-            cache.clear();
-        }
-        cache.insert(key, computed.clone());
-        computed
     }
 
     /// Switches how pending inline Agent diffs render in the editor canvas.
@@ -353,15 +198,6 @@ impl InlineReviewStore {
         self.generation = self.generation.saturating_add(1);
     }
 
-    pub(crate) fn is_unchanged_expanded(&self, target: ReviewNavTarget, hunk_idx: usize) -> bool {
-        self.view_prefs.is_unchanged_expanded(target, hunk_idx)
-    }
-
-    pub(crate) fn toggle_unchanged(&mut self, target: ReviewNavTarget, hunk_idx: usize) {
-        self.view_prefs.toggle_unchanged(target, hunk_idx);
-        self.generation = self.generation.saturating_add(1);
-    }
-
     pub(crate) fn is_overflow_expanded(&self, target: ReviewNavTarget) -> bool {
         self.view_prefs.is_overflow_expanded(target)
     }
@@ -371,49 +207,22 @@ impl InlineReviewStore {
         self.generation = self.generation.saturating_add(1);
     }
 
-    /// Compact per-card view-preference hash (source toggle, overflow, expanded context)
-    /// for fine-grained block memoization (#599 L3).
+    /// Compact per-card view-preference hash for fine-grained block memoization (#599 L3).
     #[must_use]
     pub(crate) fn target_view_sig(&self, target: ReviewNavTarget) -> u64 {
         self.view_prefs.target_sig(target)
     }
-    /// Monotonic generation bumped on every hunk record, keep, or revert.
+
+    /// Monotonic generation bumped on every hunk record, accept, or discard.
     #[must_use]
     pub(crate) const fn generation(&self) -> u64 {
         self.generation
     }
 
-    /// Whether there are zero pending inline hunks across the workspace.
+    /// Whether `id` has pending in-memory Agent hunks awaiting review.
     #[must_use]
-    pub(crate) fn is_empty(&self) -> bool {
-        self.hunks.is_empty()
-    }
-
     pub(crate) fn has_pending_for(&self, id: DocumentId) -> bool {
         self.docs_pending_save.contains(&id) || self.hunks.iter().any(|h| h.document == id)
-    }
-
-    /// Only an otherwise clean document can be persisted by the last decision.
-    pub(crate) fn hunk_storage(
-        &self,
-        workspace: &WorkspaceSession,
-        id: u64,
-    ) -> Option<HunkStorage> {
-        let hunk = self.hunks.iter().find(|h| h.id == id)?;
-        let doc = workspace.document(hunk.document)?;
-        Some(if doc.saved_revision() >= hunk.revision {
-            HunkStorage::Saved
-        } else if self.docs_pending_save.contains(&hunk.document)
-            && !self.docs_had_user_draft.contains(&hunk.document)
-            && !self
-                .hunks
-                .iter()
-                .any(|h| h.document == hunk.document && h.id != id)
-        {
-            HunkStorage::SaveOnKeep
-        } else {
-            HunkStorage::Draft
-        })
     }
 
     /// Total number of pending hunks across all files.
@@ -422,68 +231,10 @@ impl InlineReviewStore {
         self.hunks.len()
     }
 
-    /// Total number of unresolved multi-agent merge conflicts across all files.
-    #[must_use]
-    pub(crate) fn total_conflicts(&self) -> usize {
-        self.conflicts.total_count()
-    }
-
-    /// Whether there are any pending inline hunks OR unresolved merge conflicts.
+    /// Whether there are any pending inline hunks.
     #[must_use]
     pub(crate) fn has_any_pending(&self) -> bool {
-        !self.hunks.is_empty() || !self.conflicts.is_empty()
-    }
-
-    /// Records structured multi-agent CoW merge conflicts directly into tracked
-    /// live ranges for unified in-editor resolution.
-    pub(crate) fn record_conflicts(
-        &mut self,
-        workspace: &mut WorkspaceSession,
-        conflicts: &[pica_mcp::PendingMergeConflict],
-    ) {
-        if self.conflicts.record_conflicts(workspace, conflicts) {
-            self.nav_cursor_visited = false;
-            self.generation = self.generation.saturating_add(1);
-        }
-    }
-
-    /// Resolves one in-editor merge conflict with `choice`.
-    pub(crate) fn resolve_conflict(
-        &mut self,
-        workspace: &mut WorkspaceSession,
-        conflict_id: u64,
-        choice: pica_mcp::MergeChoice,
-        ts: Timestamp,
-    ) -> Result<Option<DocumentId>, String> {
-        let doc = self.conflicts.resolve(workspace, conflict_id, choice, ts)?;
-        if let Some(doc_id) = doc {
-            if self.active_conflict_id == Some(conflict_id) {
-                self.active_conflict_id = None;
-                self.nav_cursor_visited = false;
-            }
-            self.docs_pending_save.insert(doc_id);
-            self.generation = self.generation.saturating_add(1);
-        }
-        Ok(doc)
-    }
-
-    /// Snapshots pending multi-agent merge conflicts for `doc_id`.
-    #[must_use]
-    pub(crate) fn conflict_snapshots_for_doc(
-        &self,
-        doc_id: DocumentId,
-        document: &DocumentSession,
-    ) -> Vec<InlineConflictSnapshot> {
-        self.conflicts.snapshots_for_doc(doc_id, document)
-    }
-
-    /// Snapshots every pending merge conflict across the workspace.
-    #[must_use]
-    pub(crate) fn all_conflict_snapshots(
-        &self,
-        workspace: &WorkspaceSession,
-    ) -> Vec<InlineConflictSnapshot> {
-        self.conflicts.all_snapshots(workspace)
+        !self.hunks.is_empty()
     }
 
     /// Currently focused/navigated hunk ID, if any.
@@ -492,25 +243,11 @@ impl InlineReviewStore {
         self.active_hunk_id
     }
 
-    /// Currently focused/navigated proposal target, if any.
-    #[must_use]
-    pub(crate) const fn active_proposal_target(&self) -> Option<ReviewNavTarget> {
-        self.active_proposal_target
-    }
-
-    /// Clears navigation focus if a resolved proposal was selected.
+    /// Clears navigation focus if a resolved file op was selected.
     pub(crate) fn note_proposal_resolved(&mut self, proposal_id: Option<u64>) {
         let should_clear = match (self.active_proposal_target, proposal_id) {
             (Some(_), None) => true,
-            (
-                Some(
-                    ReviewNavTarget::ProposalEdit {
-                        proposal_id: pid, ..
-                    }
-                    | ReviewNavTarget::ProposalFile(pid),
-                ),
-                Some(target),
-            ) => pid == target,
+            (Some(ReviewNavTarget::ProposalFile(pid)), Some(target)) => pid == target,
             _ => false,
         };
         if should_clear {
@@ -607,28 +344,12 @@ impl InlineReviewStore {
             }
         }
         self.hunks = remaining;
-        let stale_props: Vec<((u64, usize), TrackId)> = self
-            .tracked_proposals
-            .iter()
-            .filter(|(_, (did, _))| *did == doc_id)
-            .map(|(k, (_, tid))| (*k, *tid))
-            .collect();
-        for (key, tid) in stale_props {
-            self.tracked_proposals.remove(&key);
-            if let Some(doc) = workspace.document_mut(doc_id) {
-                doc.untrack(tid);
-            }
-        }
         self.docs_pending_save.remove(&doc_id);
         self.docs_had_user_draft.remove(&doc_id);
-        let cleared_conflicts = self.conflicts.clear_document(workspace, doc_id);
         self.inserted_ranges_cache
             .borrow_mut()
             .retain(|k, _| k.doc_id != doc_id);
-        self.proposal_hunks_cache
-            .borrow_mut()
-            .retain(|k, _| k.doc_id != doc_id);
-        if self.hunks.len() != before || cleared_conflicts {
+        if self.hunks.len() != before {
             self.generation = self.generation.saturating_add(1);
             if self.active_hunk_id.is_none() {
                 self.active_hunk_id = self.hunks.first().map(|h| h.id);
@@ -704,7 +425,7 @@ impl InlineReviewStore {
         out
     }
 
-    /// Builds the compact multi-file summary displayed in the editor's Inline Review Bar.
+    /// Builds the compact multi-file summary of pending inline hunks.
     #[must_use]
     pub(crate) fn summary(
         &self,
@@ -746,8 +467,6 @@ impl InlineReviewStore {
             total_hunks,
             total_files: files.len(),
             active_doc_hunks,
-            total_conflicts: self.conflicts.total_count(),
-            active_doc_conflicts: active_doc.map_or(0, |id| self.conflicts.count_for_doc(id)),
             clients,
             files,
         }
@@ -756,28 +475,14 @@ impl InlineReviewStore {
 
 pub(crate) mod adaptive;
 pub(crate) mod block_diff;
-mod collision;
-mod conflicts;
 mod diff_cache;
 mod inline_atoms;
 mod merge;
 mod proposals;
 mod resolution;
 
-pub(crate) use adaptive::{
-    AdaptiveDiffStrategy, SIDE_BY_SIDE_MIN_WIDTH, SIDE_BY_SIDE_VIEWPORT_MIN_WIDTH,
-    UnifiedFileChangeEntry, classify_adaptive_diff,
-};
-pub(crate) use collision::CollisionUiState;
-#[cfg(test)]
-pub(crate) use collision::{
-    PASSIVE_COLLISION_DISPLAY_TTL_MS, collision_alert_for_doc_at, evaluate_collision_alert_at,
-};
-pub(crate) use conflicts::InlineConflictSnapshot;
-pub(crate) use proposals::{
-    InlineProposalHunkSnapshot, clamp_offset_range, proposal_hunks_for_doc,
-    proposals_signature_for_doc, staged_file_proposals,
-};
+pub(crate) use adaptive::{AdaptiveDiffStrategy, UnifiedFileChangeEntry, classify_adaptive_diff};
+pub(crate) use proposals::{clamp_offset_range, staged_file_proposals};
 
 #[cfg(test)]
 #[path = "agent_inline_review/merge_prop_tests.rs"]

@@ -4,9 +4,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)] // Tests fail loudly.
 
 use crate::common::fixture;
-#[cfg(unix)]
-use pica_mcp::ProposalOutcome;
-use pica_mcp::{ErrorCode, McpError, WriteMode};
+use pica_mcp::WriteMode;
 use serde_json::json;
 
 fn edit_call(path: &str, revision: u64, at: usize, replacement: &str) -> serde_json::Value {
@@ -15,18 +13,9 @@ fn edit_call(path: &str, revision: u64, at: usize, replacement: &str) -> serde_j
 }
 
 #[test]
-fn accepting_after_the_file_changed_and_the_host_closed_the_document_conflicts() {
-    let mut f = fixture(
-        WriteMode::ReviewRequired,
-        &[("a.md", b"# A\n\nhello world\n")],
-    );
+fn editing_after_the_file_changed_and_the_host_closed_the_document_conflicts() {
+    let mut f = fixture(WriteMode::Review, &[("a.md", b"# A\n\nhello world\n")]);
     let revision = f.revision("a.md");
-    let reply = f.ok(
-        "doc_apply_edits",
-        json!({ "path": "a.md", "expected_revision": revision,
-                "edits": [{ "range": { "start": 5, "end": 10 }, "replacement": "bye" }] }),
-    );
-    assert_eq!(reply["status"], "pending_review");
 
     // The file changes outside, and the host closes the document (tab closed).
     let outside = "# Important\n\nDo not touch\n";
@@ -40,39 +29,28 @@ fn accepting_after_the_file_changed_and_the_host_closed_the_document_conflicts()
     for id in ids {
         f.server.workspace_mut().close_document(id);
     }
-    let pending = f.server.proposals().next().unwrap().id;
-    let McpError::Apply(failure) = f.accept(pending).unwrap_err() else {
-        panic!("expected an apply failure")
-    };
-    assert_eq!(failure.code, ErrorCode::RevisionConflict);
-    assert_eq!(f.read("a.md"), outside.as_bytes(), "the disk is untouched");
-    assert_eq!(
-        f.server.proposals().count(),
-        1,
-        "the proposal stays pending"
+    let reply = f.fail(
+        "doc_apply_edits",
+        json!({ "path": "a.md", "expected_revision": revision,
+                "edits": [{ "range": { "start": 5, "end": 10 }, "replacement": "bye" }] }),
     );
+    assert_eq!(reply.code(), "REVISION_CONFLICT");
+    assert_eq!(f.read("a.md"), outside.as_bytes(), "the disk is untouched");
 }
 
 #[test]
-fn accepting_after_an_outside_change_with_the_document_still_open_conflicts() {
-    let mut f = fixture(
-        WriteMode::ReviewRequired,
-        &[("a.md", b"# A\n\nhello world\n")],
-    );
+fn editing_after_an_outside_change_with_the_document_still_open_conflicts() {
+    let mut f = fixture(WriteMode::Review, &[("a.md", b"# A\n\nhello world\n")]);
     let revision = f.revision("a.md");
-    f.ok("doc_apply_edits", edit_call("a.md", revision, 0, "x"));
     std::fs::write(f.root.join("a.md"), "# Other\n\nlonger content here\n").unwrap();
-    let pending = f.server.proposals().next().unwrap().id;
-    let McpError::Apply(failure) = f.accept(pending).unwrap_err() else {
-        panic!("expected an apply failure")
-    };
-    assert_eq!(failure.code, ErrorCode::RevisionConflict);
+    let reply = f.fail("doc_apply_edits", edit_call("a.md", revision, 0, "x"));
+    assert_eq!(reply.code(), "REVISION_CONFLICT");
     assert_eq!(f.read("a.md"), b"# Other\n\nlonger content here\n");
 }
 
 #[test]
 fn a_path_rebound_by_rename_and_create_does_not_accept_old_revisions() {
-    let mut f = fixture(WriteMode::AutoApply, &[("a.md", b"# A\n\nhello world\n")]);
+    let mut f = fixture(WriteMode::Auto, &[("a.md", b"# A\n\nhello world\n")]);
     let old = f.revision("a.md");
     f.ok(
         "doc_rename",
@@ -98,38 +76,29 @@ fn a_path_rebound_by_rename_and_create_does_not_accept_old_revisions() {
 
 #[test]
 fn the_same_scenario_through_the_review_queue() {
-    let mut f = fixture(
-        WriteMode::ReviewRequired,
-        &[("a.md", b"# A\n\nhello world\n")],
-    );
+    let mut f = fixture(WriteMode::Review, &[("a.md", b"# A\n\nhello world\n")]);
     let old = f.revision("a.md");
-    f.ok("doc_apply_edits", edit_call("a.md", old, 0, "x"));
     f.ok(
         "doc_rename",
         json!({ "from_path": "a.md", "to_path": "b.md" }),
     );
-    let ids: Vec<_> = f.server.proposals().map(|p| p.id).collect();
-    f.accept(ids[1]).unwrap(); // the rename
+    let rename_id = f.server.proposals().next().unwrap().id;
+    f.accept(rename_id).unwrap();
     f.ok(
         "doc_create",
         json!({ "path": "a.md", "content": "# Other\n\nprecious data\n" }),
     );
-    let create = f.server.proposals().last().unwrap().id;
-    f.accept(create).unwrap();
+    let create_id = f.server.proposals().next().unwrap().id;
+    f.accept(create_id).unwrap();
 
-    let McpError::Apply(failure) = f.accept(ids[0]).unwrap_err() else {
-        panic!("expected an apply failure")
-    };
-    assert_eq!(failure.code, ErrorCode::RevisionConflict);
+    let stale = f.fail("doc_apply_edits", edit_call("a.md", old, 0, "x"));
+    assert_eq!(stale.code(), "REVISION_CONFLICT");
     assert_eq!(f.read("a.md"), b"# Other\n\nprecious data\n");
 }
 
 #[test]
 fn tokens_strictly_increase_across_edit_reload_and_reopen() {
-    let mut f = fixture(
-        WriteMode::AutoApply,
-        &[("a.md", b"# A\n"), ("b.md", b"# B\n")],
-    );
+    let mut f = fixture(WriteMode::Auto, &[("a.md", b"# A\n"), ("b.md", b"# B\n")]);
     let mut seen = vec![f.revision("a.md")];
     seen.push(f.revision("b.md"));
     assert_eq!(f.revision("a.md"), seen[0], "stable while unchanged");
@@ -157,50 +126,37 @@ fn tokens_strictly_increase_across_edit_reload_and_reopen() {
 
 #[cfg(unix)]
 #[test]
-fn a_commit_whose_save_fails_stands_and_the_proposal_is_consumed() {
+fn a_commit_whose_save_fails_stands_in_memory() {
     use std::os::unix::fs::PermissionsExt;
-    let mut f = fixture(WriteMode::ReviewRequired, &[("a.md", b"# A\n\nhello\n")]);
+    let mut f = fixture(WriteMode::Auto, &[("a.md", b"# A\n\nhello\n")]);
     let revision = f.revision("a.md");
-    f.ok(
+    let file = f.root.join("a.md");
+    std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o444)).unwrap();
+
+    let outcome = f.ok(
         "doc_apply_edits",
         json!({ "path": "a.md", "expected_revision": revision,
                 "edits": [{ "range": { "start": 0, "end": 3 }, "replacement": "# Z" }] }),
     );
-    let file = f.root.join("a.md");
-    std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o444)).unwrap();
-    let pending = f.server.proposals().next().unwrap().id;
-
-    let outcome = f.accept(pending).unwrap();
     std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o644)).unwrap();
-    let ProposalOutcome::Edited {
-        revision: after,
-        save_error,
-        ..
-    } = outcome
-    else {
-        panic!("expected an edit outcome")
-    };
-    assert!(after.get() > revision);
-    assert_eq!(save_error.unwrap().code, ErrorCode::ReadOnlyFile);
-    assert_eq!(f.server.proposals().count(), 0, "the proposal is consumed");
+    let after = outcome["revision"].as_u64().unwrap();
+    assert!(after > revision);
+    assert_eq!(outcome["saved"], false);
+    assert_eq!(outcome["save_error"]["code"], "READ_ONLY_FILE");
     assert_eq!(f.read("a.md"), b"# A\n\nhello\n", "the file is untouched");
     assert_eq!(
         f.text("a.md"),
         "# Z\n\nhello\n",
         "the commit stands in memory"
     );
-    assert_eq!(f.revision("a.md"), after.get());
-    assert_eq!(
-        f.accept(pending).unwrap_err(),
-        McpError::ProposalNotFound(pending)
-    );
+    assert_eq!(f.revision("a.md"), after);
 }
 
 #[cfg(unix)]
 #[test]
 fn an_unsaved_apply_is_reported_to_the_agent_in_auto_apply_mode() {
     use std::os::unix::fs::PermissionsExt;
-    let mut f = fixture(WriteMode::AutoApply, &[("a.md", b"abc")]);
+    let mut f = fixture(WriteMode::Auto, &[("a.md", b"abc")]);
     let revision = f.revision("a.md");
     let file = f.root.join("a.md");
     std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o444)).unwrap();
@@ -218,10 +174,7 @@ fn an_unsaved_apply_is_reported_to_the_agent_in_auto_apply_mode() {
 
 #[test]
 fn offsets_between_cr_and_lf_are_invalid() {
-    let mut f = fixture(
-        WriteMode::AutoApply,
-        &[("a.md", "你好\r\n😀x\n".as_bytes())],
-    );
+    let mut f = fixture(WriteMode::Auto, &[("a.md", "你好\r\n😀x\n".as_bytes())]);
     let revision = f.revision("a.md");
     let before = f.read("a.md");
     // Bytes: 你好 = 0..6, CR = 6, LF = 7, 😀 = 8..12, x = 12, LF = 13.

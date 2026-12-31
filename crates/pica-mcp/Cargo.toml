@@ -10,7 +10,6 @@ repository.workspace = true
 
 [dependencies]
 base64.workspace = true
-hex.workspace = true
 pica-buffer.workspace = true
 pica-editor.workspace = true
 pica-export.workspace = true
@@ -19,7 +18,6 @@ pica-workspace.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
-similar.workspace = true
 thiserror.workspace = true
 
 [dev-dependencies]

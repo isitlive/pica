@@ -5,7 +5,6 @@ use super::{
     SavedDocScroll, SiblingTitlesPayload, SidebarTab, UnsavedPrompt, WindowSessionMode,
     pending_open,
 };
-use crate::agent_inline_review::CollisionUiState;
 use crate::async_slot::{TaskSlot, WakerSlot};
 use crate::bookmarks::BookmarksPopoverState;
 use crate::comparison::ComparisonDialog;
@@ -217,8 +216,6 @@ pub(crate) struct WindowSubsystems {
     pub(crate) unsaved_prompt: Option<UnsavedPrompt>,
     /// Active crash-recovery draft awaiting Discard confirmation.
     pub(crate) discard_recovery_confirm: Option<RecoveryEntry>,
-    /// Multi-agent collision banner dismissal, toast dedup, and real-time expiry tracking (#535).
-    pub(crate) collision_ui: CollisionUiState,
     /// Last watcher degradation reason surfaced to Notification Center / Toast.
     pub(crate) watch_degraded_reported: Option<String>,
     /// Debounced OS window-frame save deadline & rectangle (full Workbench only).
@@ -463,7 +460,6 @@ impl WindowSubsystems {
             pending_initial_file: None,
             unsaved_prompt: None,
             discard_recovery_confirm: None,
-            collision_ui: CollisionUiState::default(),
             watch_degraded_reported: None,
             pending_frame_save: None,
             pending_notebook_size_save: None,
@@ -663,10 +659,6 @@ pub(crate) enum ActivePopover {
     Bookmarks(BookmarksPopoverState),
     ImageProps(Box<crate::image_popover::ImagePropsPopover>),
     Stats,
-    AgentCenter {
-        /// When true, anchor above the in-editor review pill; otherwise above the status bar Agent pill.
-        anchor_review_bar: bool,
-    },
     Definition(DefinitionPopover),
     QuickFix(QuickFixPopover),
     ProjectionMenu {
@@ -816,19 +808,6 @@ impl WindowSubsystems {
             Some(ActivePopover::ProjectionMenu { doc_id, pane_slot }) => Some((doc_id, pane_slot)),
             _ => None,
         }
-    }
-
-    pub(crate) fn agent_center_open(&self) -> bool {
-        matches!(self.active_popover, Some(ActivePopover::AgentCenter { .. }))
-    }
-
-    pub(crate) fn agent_center_anchor_review_bar(&self) -> bool {
-        matches!(
-            self.active_popover,
-            Some(ActivePopover::AgentCenter {
-                anchor_review_bar: true
-            })
-        )
     }
 
     pub(crate) fn doc_ephemeral(&self, id: DocumentId) -> Option<&DocEphemeralState> {

@@ -4,7 +4,6 @@
 
 use crate::error::{ErrorCode, McpError, ToolFailure};
 use crate::gate::DocGate;
-use crate::history::DecisionActor;
 use crate::proposal::{ProposalAction, ProposalId, ProposalOutcome};
 use crate::server::McpServer;
 use crate::tools::doc_export::{ExportJob, PreparedArtifact};
@@ -160,20 +159,18 @@ impl McpServer {
 // ── export.rs ─────────────────────────────────────────────────────────────────
 // Detached conversion and guarded publication for human-approved export proposals.
 
-/// Worker-side conversion for a human-approved export proposal.
+/// Worker-side conversion for a human-approved export operation.
 pub struct ExportApprovalJob {
     id: ProposalId,
-    expected_plan_hash: String,
     root: PathBuf,
     title: String,
     environment: Arc<dyn ExportEnvironment>,
     job: ExportJob,
 }
 
-/// A staged human-approved artifact awaiting the proposal and output gates.
+/// A staged human-approved artifact awaiting the output gate.
 pub struct ExportApprovalResult {
     id: ProposalId,
-    expected_plan_hash: String,
     root: PathBuf,
     artifact: Result<PreparedArtifact, ToolFailure>,
 }
@@ -190,7 +187,6 @@ impl ExportApprovalJob {
     pub fn run(self, cancel: &CancelToken) -> ExportApprovalResult {
         ExportApprovalResult {
             id: self.id,
-            expected_plan_hash: self.expected_plan_hash,
             root: self.root,
             artifact: self.job.run(&*self.environment, Some(cancel)),
         }
@@ -198,23 +194,19 @@ impl ExportApprovalJob {
 }
 
 impl McpServer {
-    /// Captures a pending export with the caller's exact reviewed plan hash.
+    /// Captures a pending export for background conversion.
     ///
     /// # Errors
     ///
-    /// Returns the proposal, hash, revision, disk or output validation failure.
+    /// Returns the proposal, revision, disk or output validation failure.
     pub fn prepare_export_approval(
         &mut self,
         id: ProposalId,
-        expected_plan_hash: &str,
     ) -> Result<Option<ExportApprovalJob>, McpError> {
         let proposal = self
             .proposals
             .get(id)
             .ok_or(McpError::ProposalNotFound(id))?;
-        if proposal.plan_hash() != expected_plan_hash {
-            return Err(McpError::PlanHashMismatch(id));
-        }
         let ProposalAction::Export(action) = &proposal.action else {
             return Ok(None);
         };
@@ -232,7 +224,6 @@ impl McpServer {
         )?;
         Ok(Some(ExportApprovalJob {
             id,
-            expected_plan_hash: expected_plan_hash.to_owned(),
             root,
             title,
             environment,
@@ -240,22 +231,17 @@ impl McpServer {
         }))
     }
 
-    /// Publishes a reviewed artifact only if its exact proposal is still pending.
+    /// Publishes a reviewed artifact only if its pending operation still exists.
     ///
     /// # Errors
     ///
-    /// Returns the proposal, hash or export failure. A failed conversion keeps the
-    /// proposal pending and a cancelled artifact is discarded by its owner.
+    /// Returns the proposal or export failure. A failed conversion keeps the
+    /// operation pending and a cancelled artifact is discarded by its owner.
     pub fn complete_export_approval(
         &mut self,
         prepared: ExportApprovalResult,
     ) -> Result<ProposalOutcome, McpError> {
-        let ExportApprovalResult {
-            id,
-            expected_plan_hash,
-            root,
-            artifact,
-        } = prepared;
+        let ExportApprovalResult { id, root, artifact } = prepared;
         if self.workspace.root() != root {
             return Err(ToolFailure::new(
                 ErrorCode::OutsideWorkspace,
@@ -271,8 +257,6 @@ impl McpServer {
                 &*self.export,
             ),
             id,
-            &expected_plan_hash,
-            DecisionActor::Human,
             |gate, proposal| artifact?.publish_reviewed(gate, &proposal.action),
         );
         self.tidy();

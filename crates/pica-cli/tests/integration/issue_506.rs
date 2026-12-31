@@ -154,7 +154,7 @@ fn cli_daemon_commands_converge_to_single_desktop_host_without_spawning_duplicat
         let mut mcp = McpServer::new(
             session,
             ServerConfig {
-                mode: WriteMode::AutoApply,
+                mode: WriteMode::Auto,
                 ..ServerConfig::default()
             },
         );

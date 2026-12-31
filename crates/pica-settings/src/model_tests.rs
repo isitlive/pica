@@ -67,7 +67,7 @@ fn plugin_migrations_preserve_opt_in_defaults_and_explicit_choices() {
     assert!(!v14.plugins.enabled("formatter"));
     assert!(!v14.plugins.enabled("live_mcp"));
     assert!(!v14.plugins.enabled("git"));
-    assert_eq!(v14.mcp.write_mode, McpWriteMode::AutoApply);
+    assert_eq!(v14.mcp.write_mode, McpWriteMode::Auto);
     let saved = v14.to_toml().expect("save v14");
     assert_eq!(Settings::from_toml(&saved).expect("reload v14"), v14);
 }
@@ -250,11 +250,18 @@ version = 18
 [mcp]
 write_mode = \"auto_apply\"
 allow_agent_review = true
+limit_cli_mode = true
 credentials = []
 ";
     let decoded = Settings::from_toml(legacy).expect("legacy credentials array");
-    assert_eq!(decoded.mcp.write_mode, McpWriteMode::AutoApply);
-    assert!(decoded.mcp.allow_agent_review);
+    assert_eq!(decoded.version, SETTINGS_VERSION);
+    assert_eq!(decoded.mcp.write_mode, McpWriteMode::Auto);
+
+    for old_review in ["inline_review", "review_required"] {
+        let legacy_review = format!("version = 18\n[mcp]\nwrite_mode = \"{old_review}\"\n");
+        let parsed = Settings::from_toml(&legacy_review).expect("legacy review mode");
+        assert_eq!(parsed.mcp.write_mode, McpWriteMode::Review);
+    }
 
     let legacy_table = "\
 version = 18
@@ -284,20 +291,25 @@ digest = \"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\"
             .expect("legacy [glossary] section should be dropped cleanly"),
         Settings::default()
     );
+    assert!(
+        Settings::from_toml("version = 19\n[mcp]\nwrite_mode = \"review_required\"\n").is_err(),
+        "v19 schema must reject retired write_mode variants"
+    );
+    assert!(
+        Settings::from_toml("version = 19\n[mcp]\nlimit_cli_mode = true\n").is_err(),
+        "v19 schema must reject retired limit_cli_mode field"
+    );
 }
 
 #[test]
 fn mcp_layout_language_theme_and_backup_round_trip_and_reject_bad_inputs() {
     let defaults = Settings::from_toml("version = 7\n[mcp]\n").expect("default MCP");
     assert!(defaults.plugins.enabled("live_mcp"));
-    assert_eq!(defaults.mcp.write_mode, McpWriteMode::InlineReview);
-    assert!(!defaults.mcp.limit_cli_mode);
-    assert!(!defaults.to_toml().unwrap().contains("limit_cli_mode"));
+    assert_eq!(defaults.mcp.write_mode, McpWriteMode::Review);
     for (mode, written) in [
         (McpWriteMode::ReadOnly, "read_only"),
-        (McpWriteMode::InlineReview, "inline_review"),
-        (McpWriteMode::ReviewRequired, "review_required"),
-        (McpWriteMode::AutoApply, "auto_apply"),
+        (McpWriteMode::Review, "review"),
+        (McpWriteMode::Auto, "auto"),
     ] {
         let mut s = Settings::default();
         s.plugins.set_enabled("live_mcp", false);
@@ -306,10 +318,6 @@ fn mcp_layout_language_theme_and_backup_round_trip_and_reject_bad_inputs() {
         assert!(encoded.contains("live_mcp = false"));
         assert!(encoded.contains(&format!("write_mode = \"{written}\"")));
         assert_eq!(Settings::from_toml(&encoded).expect("parse mcp"), s);
-        assert_eq!(s.mcp.cli_mode_limited(), mode == McpWriteMode::ReadOnly);
-        s.mcp.limit_cli_mode = true;
-        assert_eq!(s.mcp.cli_mode_limited(), mode != McpWriteMode::AutoApply);
-        assert_eq!(Settings::from_toml(&s.to_toml().unwrap()).unwrap(), s);
     }
 
     for (language, written) in [

@@ -4,7 +4,7 @@ use std::path::PathBuf;
 
 use clap::{Args, Subcommand, ValueEnum};
 
-use super::{ModeArg, OutputFormat, positive};
+use super::{OutputFormat, positive};
 
 /// Arguments of `pica check`.
 #[derive(Debug, Args)]
@@ -43,9 +43,6 @@ pub struct CheckArgs {
     /// Caller identity for `--live --fix` attribution.
     #[arg(long, value_name = "NAME")]
     pub client: Option<String>,
-    /// Write mode override for `--live --fix` (`read-only`, `inline-review`, `review-required`, `auto-apply`).
-    #[arg(long, value_enum)]
-    pub mode: Option<ModeArg>,
     /// Override the Unix IPC socket directory (for tests/isolated profiles).
     #[arg(long, value_name = "DIR", hide = true)]
     pub ipc_dir: Option<PathBuf>,
@@ -91,9 +88,6 @@ pub struct FormatArgs {
     /// Caller identity for `--live` attribution.
     #[arg(long, value_name = "NAME")]
     pub client: Option<String>,
-    /// Write mode override for `--live` formatting.
-    #[arg(long, value_enum)]
-    pub mode: Option<ModeArg>,
     /// Override the Unix IPC socket directory (for tests/isolated profiles).
     #[arg(long, value_name = "DIR", hide = true)]
     pub ipc_dir: Option<PathBuf>,

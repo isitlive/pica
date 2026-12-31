@@ -2,8 +2,6 @@
 
 mod callout_image;
 mod containers;
-mod cow_conflicts;
-mod editorial_diff;
 mod editorial_inline;
 mod leaf_islands;
 mod leaf_render;
@@ -14,7 +12,6 @@ mod presentation;
 mod review_media;
 pub(crate) mod revision;
 mod semantic;
-mod staged_proposals;
 mod state_compare;
 mod table_code;
 mod visual_diff;
@@ -23,8 +20,6 @@ mod visual_diff_islands;
 
 #[cfg(test)]
 pub(crate) use self::callout_image::commit_image_width_resize;
-#[allow(unused_imports)]
-pub(super) use self::cow_conflicts::wrap_block_with_merge_conflicts;
 #[allow(unused_imports)]
 pub(super) use self::math_wrappers::{
     block_math_body_from_text_runs, extract_fenced_code_body_with_start,
@@ -39,8 +34,6 @@ pub(crate) use self::review_media::range_anchor_block;
 pub(super) use self::review_media::{hunk_anchor_block, wrap_block_with_inline_review};
 #[allow(unused_imports)]
 pub(super) use self::semantic::render_semantic_block;
-#[allow(unused_imports)]
-pub(super) use self::staged_proposals::wrap_block_with_staged_proposals;
 #[allow(unused_imports)]
 pub(super) use self::table_code::{
     build_active_table_cell, callout_default_title, extract_code_body_text,

@@ -42,7 +42,7 @@ fn edit(f: &mut Fixture, index: usize, op: Value) -> common::Reply {
 /// Applies `op` to table `index` of `DOC`, checks that exactly the lines in
 /// `changes` (from, to) differ, and that one undo restores the document.
 fn check(index: usize, op: Value, changes: &[(&str, &str)]) {
-    let mut f = fixture(WriteMode::AutoApply, &[("n.md", DOC.as_bytes())]);
+    let mut f = fixture(WriteMode::Auto, &[("n.md", DOC.as_bytes())]);
     let reply = edit(&mut f, index, op.clone());
     assert!(!reply.is_error, "{op}: {}", reply.content);
     assert_eq!(reply.content["revision"], 2);
@@ -115,7 +115,7 @@ fn columns_are_inserted_deleted_and_aligned() {
 
 #[test]
 fn insert_column_touches_every_row() {
-    let mut f = fixture(WriteMode::AutoApply, &[("n.md", DOC.as_bytes())]);
+    let mut f = fixture(WriteMode::Auto, &[("n.md", DOC.as_bytes())]);
     let reply = edit(&mut f, 3, json!({ "type": "insert_column", "at": 1 }));
     assert!(!reply.is_error, "{}", reply.content);
     let text = f.text("n.md");
@@ -152,7 +152,7 @@ fn tables_in_quotes_second_tables_and_list_items_are_addressed_in_document_order
 
 #[test]
 fn bad_indexes_and_operations_fail_without_changing_anything() {
-    let mut f = fixture(WriteMode::AutoApply, &[("n.md", DOC.as_bytes())]);
+    let mut f = fixture(WriteMode::Auto, &[("n.md", DOC.as_bytes())]);
     let missing = edit(
         &mut f,
         4,
@@ -180,7 +180,7 @@ fn bad_indexes_and_operations_fail_without_changing_anything() {
 
 #[test]
 fn malformed_operations_are_invalid_params() {
-    let mut f = fixture(WriteMode::AutoApply, &[("n.md", DOC.as_bytes())]);
+    let mut f = fixture(WriteMode::Auto, &[("n.md", DOC.as_bytes())]);
     for op in [
         json!({ "type": "explode" }),
         json!({ "type": "delete_row" }),
@@ -198,7 +198,7 @@ fn malformed_operations_are_invalid_params() {
 
 #[test]
 fn stale_revisions_and_write_modes_apply() {
-    let mut f = fixture(WriteMode::AutoApply, &[("n.md", DOC.as_bytes())]);
+    let mut f = fixture(WriteMode::Auto, &[("n.md", DOC.as_bytes())]);
     let op = json!({ "type": "delete_row", "row": 1 });
     assert!(!edit(&mut f, 0, op.clone()).is_error);
     let stale = f.fail(
@@ -208,13 +208,13 @@ fn stale_revisions_and_write_modes_apply() {
     assert_eq!(stale.code(), "REVISION_CONFLICT");
     assert_eq!(stale.content["current_revision"], 2);
 
-    let mut r = fixture(WriteMode::ReviewRequired, &[("n.md", DOC.as_bytes())]);
+    let mut r = fixture(WriteMode::Review, &[("n.md", DOC.as_bytes())]);
     let reply = edit(&mut r, 0, op.clone());
-    assert_eq!(reply.content["status"], "pending_review");
-    assert_eq!(r.text("n.md"), DOC);
-    let id = r.server.proposals().next().unwrap().id;
-    r.accept(id).unwrap();
+    assert_eq!(reply.content["status"], "applied");
+    assert_eq!(reply.content["inline_review"], true);
+    assert_eq!(reply.content["saved"], false);
     assert!(!r.text("n.md").contains("| 你好 | x |"));
+    assert_eq!(r.read("n.md"), DOC.as_bytes());
 
     let mut ro = fixture(WriteMode::ReadOnly, &[("n.md", DOC.as_bytes())]);
     assert_eq!(edit(&mut ro, 0, op).code(), "WRITE_FORBIDDEN");

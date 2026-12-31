@@ -30,26 +30,10 @@ pub enum ErrorCode {
     DiskConflict,
     /// The review queue is full.
     TooManyProposals,
-    /// An exact immutable representation for human review could not be captured.
-    ReviewUnavailable,
     /// The file is read-only.
     ReadOnlyFile,
     /// The server runs in `read_only` mode.
     WriteForbidden,
-    /// The current Live connection cannot act as a Reviewer.
-    ReviewerRequired,
-    /// Live Agent decisions are disabled by the current workspace policy.
-    AgentReviewDisabled,
-    /// The current Reviewer principal submitted the proposal.
-    SelfReviewForbidden,
-    /// The proposal came from an unregistered Author and needs human review.
-    AuthorIdentityRequired,
-    /// A previous decision is already final.
-    AlreadyResolved,
-    /// The exact reviewed plan hash differs from the pending proposal.
-    PlanHashMismatch,
-    /// The current Reviewer session has not read the full exact diff.
-    ReviewIncomplete,
     /// An edit range is invalid or the edits overlap.
     InvalidEdit,
     /// An argument is semantically invalid.
@@ -90,16 +74,8 @@ impl ErrorCode {
             Self::DocumentOpen => "DOCUMENT_OPEN",
             Self::DiskConflict => "DISK_CONFLICT",
             Self::TooManyProposals => "TOO_MANY_PROPOSALS",
-            Self::ReviewUnavailable => "REVIEW_UNAVAILABLE",
             Self::ReadOnlyFile => "READ_ONLY_FILE",
             Self::WriteForbidden => "WRITE_FORBIDDEN",
-            Self::ReviewerRequired => "REVIEWER_REQUIRED",
-            Self::AgentReviewDisabled => "AGENT_REVIEW_DISABLED",
-            Self::SelfReviewForbidden => "SELF_REVIEW_FORBIDDEN",
-            Self::AuthorIdentityRequired => "AUTHOR_IDENTITY_REQUIRED",
-            Self::AlreadyResolved => "ALREADY_RESOLVED",
-            Self::PlanHashMismatch => "PLAN_HASH_MISMATCH",
-            Self::ReviewIncomplete => "REVIEW_INCOMPLETE",
             Self::InvalidEdit => "INVALID_EDIT",
             Self::InvalidArgument => "INVALID_ARGUMENT",
             Self::StaleRef => "STALE_REF",
@@ -320,21 +296,10 @@ impl<E: Into<ToolFailure>> From<E> for ToolError {
 /// Errors of the Rust-facing human-in-the-loop API.
 #[derive(Clone, Debug, PartialEq, thiserror::Error)]
 pub enum McpError {
-    /// No pending proposal has this id.
-    #[error("no pending proposal {0:?}")]
+    /// No pending file operation has this id.
+    #[error("no pending file operation {0:?}")]
     ProposalNotFound(ProposalId),
-    /// The reviewed hash is not the pending proposal's hash. This is checked
-    /// before revision, disk or any other apply gate.
-    #[error("expected_plan_hash does not match pending proposal {0:?}")]
-    PlanHashMismatch(ProposalId),
-    /// A preview cursor is malformed, invalid for its position, or bound to a
-    /// different plan hash.
-    #[error("preview cursor does not match pending proposal {0:?}")]
-    PreviewCursorMismatch(ProposalId),
-    /// The exact immutable review representation is no longer available.
-    #[error("REVIEW_UNAVAILABLE: exact review base for proposal {0:?} is unavailable")]
-    ReviewUnavailable(ProposalId),
-    /// Applying the proposal failed; it stays pending.
+    /// Applying the operation failed; it stays pending.
     #[error(transparent)]
     Apply(#[from] ToolFailure),
 }

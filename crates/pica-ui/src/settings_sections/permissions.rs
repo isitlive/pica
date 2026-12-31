@@ -1,6 +1,6 @@
 //! Settings -> Permissions section: combines OS / macOS TCC permissions
-//! (shared with the standalone Startup Permissions Page) with in-app Agent
-//! write-lock and external-plugin permission controls.
+//! (shared with the standalone Startup Permissions Page) with in-app 3-tier
+//! Agent write mode (`Read-only | Review | Auto`) and external-plugin controls.
 
 use std::rc::Rc;
 
@@ -26,55 +26,28 @@ pub(crate) fn permissions_section<S: 'static>(
     lens: PanelLens<S>,
 ) -> El {
     let kit = theme.kit();
-    const MODES: [McpWriteMode; 4] = [
+    const MODES: [McpWriteMode; 3] = [
         McpWriteMode::ReadOnly,
-        McpWriteMode::ReviewRequired,
-        McpWriteMode::InlineReview,
-        McpWriteMode::AutoApply,
+        McpWriteMode::Review,
+        McpWriteMode::Auto,
     ];
-    let policy = &panel.draft().mcp;
-    let mode = policy.write_mode;
+    let mode = panel.draft().mcp.write_mode;
     let agent_lens = Rc::clone(&lens);
     let agent_item = setting_item::segmented_item(
         SettingItemMeta::new(
             "settings-permissions-agent-write",
             tr("permissions.agent_write_title"),
         )
-        .description(agent_mode_detail(mode, policy.limit_cli_mode))
+        .description(agent_mode_detail(mode))
         .stacked(),
         &MODES.map(agent_mode_label),
         MODES.iter().position(|m| *m == mode),
-        Some(460.0),
+        Some(360.0),
         theme,
         move |host: &mut S, idx, _tx| {
             if let Some(next) = MODES.get(idx) {
                 agent_lens(host).set_mcp_write_mode(*next);
             }
-        },
-    );
-
-    let limit_lens = Rc::clone(&lens);
-    let limited = policy.cli_mode_limited();
-    let limit_desc = match mode {
-        McpWriteMode::ReadOnly => tr("permissions.cli_locked"),
-        McpWriteMode::AutoApply => tr("permissions.cli_auto"),
-        _ if limited => tr("permissions.cli_limit_on"),
-        _ => tr("permissions.cli_limit_off"),
-    };
-    let limit_item = setting_item::boolean_item(
-        SettingItemMeta::new(
-            "settings-permissions-agent-limit",
-            tr("permissions.cli_limit"),
-        )
-        .description(limit_desc)
-        .disabled(matches!(
-            mode,
-            McpWriteMode::ReadOnly | McpWriteMode::AutoApply
-        )),
-        limited,
-        theme,
-        move |host| {
-            limit_lens(host).set_limit_cli_mode(!limited);
         },
     );
 
@@ -129,7 +102,7 @@ pub(crate) fn permissions_section<S: 'static>(
     let app_perms_card = setting_item::setting_group_card(
         "settings-group-permissions-app",
         Some(tr("permissions.group_app")),
-        vec![agent_item, limit_item, plugins_row],
+        vec![agent_item, plugins_row],
         theme,
     );
 

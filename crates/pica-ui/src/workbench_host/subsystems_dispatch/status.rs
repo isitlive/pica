@@ -1,4 +1,4 @@
-//! Status bar and Agent Center action dispatch.
+//! Status bar and Agent Review dock action dispatch (#730).
 
 use rune::Tx;
 
@@ -10,8 +10,8 @@ use crate::menus::MenuCommand;
 use crate::state::WorkbenchState;
 use crate::status_chrome::{ResultAction, StatusAction};
 use crate::workbench_host::{
-    ActivePopover, dispatch_command_effect, dispatch_menu_command, mark_session_dirty,
-    set_agent_read_only,
+    ActivePopover, BottomDockTab, dispatch_command_effect, dispatch_menu_command,
+    mark_session_dirty, set_agent_write_mode,
 };
 
 /// Dispatches an action emitted by [`crate::status_chrome::status_bar_view`].
@@ -47,73 +47,40 @@ pub(crate) fn dispatch_status_action(
                 }
                 let locked = ctx.window.settings_panel.applied_settings().mcp.write_mode
                     == pica_settings::McpWriteMode::ReadOnly;
-                if pending_reviews > 0 || locked {
-                    ctx.window.sub.bottom_dock_tab =
-                        crate::workbench_host::BottomDockTab::AgentReview;
+                let prefer_review =
+                    !ctx.window.sub.session_mode.is_workspace() || pending_reviews > 0 || locked;
+                ctx.window.sub.bottom_dock_tab = if prefer_review {
+                    BottomDockTab::AgentReview
                 } else {
-                    ctx.window.sub.bottom_dock_tab = crate::workbench_host::BottomDockTab::Problems;
-                }
+                    BottomDockTab::Problems
+                };
                 ctx.window.sub.problems_drawer_open = true;
                 let h = crate::workbench_chrome::effective_bottom_dock_height(ctx.window);
                 ctx.window.bottom_dock_height_live.set(h);
                 ctx.window.sub.sync_visibility(ctx.workspace);
             });
         }
-        StatusAction::OpenReviewDock => {
+        StatusAction::ToggleReviewDock => {
             state.with_window_ctx(window_key, |ctx| {
                 ctx.window.sub.clear_popover();
-                ctx.window.sub.problems_drawer_open = true;
-                ctx.window.sub.bottom_dock_tab = crate::workbench_host::BottomDockTab::AgentReview;
-                let h = crate::workbench_chrome::effective_bottom_dock_height(ctx.window);
-                ctx.window.bottom_dock_height_live.set(h);
-                ctx.window.sub.sync_visibility(ctx.workspace);
-            });
-        }
-        StatusAction::ToggleAgentCenter => {
-            state.with_window_ctx(window_key, |ctx| {
-                if ctx.window.sub.session_mode.is_workspace() {
-                    ctx.window.sub.clear_popover();
-                    let closing = ctx.window.sub.problems_drawer_open
-                        && ctx.window.sub.bottom_dock_tab
-                            == crate::workbench_host::BottomDockTab::AgentReview;
-                    if closing {
-                        ctx.window.sub.problems_drawer_open = false;
-                        ctx.window.sub.bottom_dock_expanded = false;
-                        ctx.window.sub.sync_visibility(ctx.workspace);
-                        crate::window::shortcuts::restore_surface_focus(ctx.window, tx);
-                    } else {
-                        ctx.window.sub.problems_drawer_open = true;
-                        ctx.window.sub.bottom_dock_tab =
-                            crate::workbench_host::BottomDockTab::AgentReview;
-                        let h = crate::workbench_chrome::effective_bottom_dock_height(ctx.window);
-                        ctx.window.bottom_dock_height_live.set(h);
-                        ctx.window.sub.sync_visibility(ctx.workspace);
-                    }
-                    return;
-                }
-                let was_open = ctx.window.sub.agent_center_open()
-                    && !ctx.window.sub.agent_center_anchor_review_bar();
-                if was_open {
-                    ctx.window.sub.clear_popover();
+                let closing = ctx.window.sub.problems_drawer_open
+                    && ctx.window.sub.bottom_dock_tab == BottomDockTab::AgentReview;
+                if closing {
+                    ctx.window.sub.problems_drawer_open = false;
+                    ctx.window.sub.bottom_dock_expanded = false;
+                    ctx.window.sub.sync_visibility(ctx.workspace);
                     crate::window::shortcuts::restore_surface_focus(ctx.window, tx);
                 } else {
-                    ctx.prepare_overlay_mount(false, Some(tx));
-                    ctx.window.sub.set_popover(ActivePopover::AgentCenter {
-                        anchor_review_bar: false,
-                    });
+                    ctx.window.sub.problems_drawer_open = true;
+                    ctx.window.sub.bottom_dock_tab = BottomDockTab::AgentReview;
+                    let h = crate::workbench_chrome::effective_bottom_dock_height(ctx.window);
+                    ctx.window.bottom_dock_height_live.set(h);
+                    ctx.window.sub.sync_visibility(ctx.workspace);
                 }
             });
         }
-        StatusAction::CloseAgentCenter => {
-            state.with_window_mut(window_key, |w| {
-                if w.sub.agent_center_open() {
-                    w.sub.clear_popover();
-                    crate::window::shortcuts::restore_surface_focus(w, tx);
-                }
-            });
-        }
-        StatusAction::SetAgentReadOnly(locked) => {
-            set_agent_read_only(state, window_key, locked, tx);
+        StatusAction::SetAgentWriteMode(mode) => {
+            set_agent_write_mode(state, window_key, mode, tx);
         }
         StatusAction::OpenStatistics => {
             state.with_window_ctx(window_key, |ctx| {

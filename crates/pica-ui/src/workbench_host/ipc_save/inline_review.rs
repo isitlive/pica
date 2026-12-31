@@ -1,16 +1,16 @@
-//! Inline Agent review keep/revert actions, hunk navigation, and cross-window state sync.
+//! Inline Agent review accept/discard actions, pending file-op approval,
+//! hunk navigation, and cross-window state sync (#730).
 
 use pica_workspace::{DocumentId, WorkspaceError};
 use rune::Tx;
 
-use crate::agent_inline_review::InlineDiffViewMode;
+use crate::agent_inline_review::{InlineDiffViewMode, ReviewNavTarget};
 use crate::state::{WindowHost as _, WorkbenchState};
 use crate::workbench_host::open_workspace_path_for_reveal;
 
 /// Canonical cleanup hook invoked whenever a document's `DocumentSession::tracked`
 /// table is invalidated (disk reload via `replace_from_disk`, document close, etc.)
-/// so no zombie review bars, stale proposal tracks, or 5-second ghost highlights
-/// ever survive (#599 G2/G6/T3).
+/// so no zombie review bars or 5-second ghost highlights ever survive (#599 G2/G6/T3).
 pub(crate) fn invalidate_tracked_dependents(state: &mut WorkbenchState, doc_id: DocumentId) {
     state
         .app
@@ -69,8 +69,6 @@ fn apply_inline_review(
     scope: InlineReviewScope<'_>,
     keep: bool,
 ) -> Result<usize, String> {
-    // Explicit review decisions (Accept / Discard) work identically in Reading
-    // projection — Reading mode locks accidental typing, never review triage (#585 §5.3).
     let (count, touched) = match scope {
         InlineReviewScope::Hunks(ids) => {
             let mut order = ids.to_vec();
@@ -140,7 +138,7 @@ fn apply_inline_review(
     Ok(count)
 }
 
-/// Keeps one or more inline Agent hunks by ID, persisting approved edits when a
+/// Accepts one or more inline Agent hunks by ID, persisting approved edits when a
 /// document has no remaining unconfirmed hunks.
 pub(crate) fn inline_review_keep_hunks(state: &mut WorkbenchState, ids: &[u64]) -> usize {
     apply_inline_review(state, InlineReviewScope::Hunks(ids), true).unwrap_or(0)
@@ -177,51 +175,7 @@ pub(crate) fn inline_review_revert_all(state: &mut WorkbenchState) -> Result<usi
     apply_inline_review(state, InlineReviewScope::All, false)
 }
 
-/// Resolves one in-editor multi-agent CoW merge conflict (`KeepOurs`, `TakeVariant`,
-/// or `KeepBoth`) directly inside the live document.
-pub(crate) fn inline_review_resolve_conflict(
-    state: &mut WorkbenchState,
-    conflict_id: u64,
-    choice: pica_mcp::MergeChoice,
-) -> Result<bool, String> {
-    let ts = state.next_timestamp();
-    let doc =
-        state
-            .app
-            .inline_review
-            .resolve_conflict(&mut state.workspace, conflict_id, choice, ts)?;
-    if let Some(doc_id) = doc {
-        sync_windows_after_inline_review(state, &[doc_id]);
-        Ok(true)
-    } else {
-        Ok(false)
-    }
-}
-
-/// Merges all active Agent Copy-on-Write branches into the live editor's
-/// unified inline review layer via 3-way/N-branch merge.
-pub(crate) fn inline_review_merge_cow_branches(
-    state: &mut WorkbenchState,
-    window_key: &str,
-    tx: &mut Tx,
-) -> Result<pica_mcp::CowMergeReport, String> {
-    let report = state
-        .workspace
-        .mcp_mut()
-        .cow_merge_branches(None)
-        .map_err(|err| err.message)?;
-    super::save_effects::drain_live_workspace_effects(state, window_key, tx);
-    Ok(report)
-}
-
-/// Discards all active Agent Copy-on-Write branches without touching live buffers or disk.
-pub(crate) fn inline_review_discard_cow_branches(state: &mut WorkbenchState) -> usize {
-    let discarded = state.workspace.mcp_mut().cow_discard_branches(None);
-    discarded.len()
-}
-
-/// Accepts or rejects one staged proposal directly from the unified in-editor
-/// review surface (inline proposal diff card or file-op strip).
+/// Allows or rejects one pending file-level operation (`Create` / `Rename` / `Export`).
 pub(crate) fn inline_review_decide_proposal(
     state: &mut WorkbenchState,
     window_key: &str,
@@ -231,22 +185,12 @@ pub(crate) fn inline_review_decide_proposal(
 ) -> bool {
     let target_id = pica_mcp::ProposalId::new(proposal_id);
     let outcome: Result<(), String> = if accept {
-        let plan_hash = state
+        state
             .workspace
             .mcp_mut()
-            .review_manifests()
-            .into_iter()
-            .find(|m| m.id == target_id)
-            .map(|m| m.plan_hash);
-        match plan_hash {
-            Some(hash) => state
-                .workspace
-                .mcp_mut()
-                .accept_proposal(target_id, &hash)
-                .map(|_| ())
-                .map_err(|err| err.to_string()),
-            None => Err(format!("Proposal #{proposal_id} is no longer pending")),
-        }
+            .accept_proposal(target_id)
+            .map(|_| ())
+            .map_err(|err| err.to_string())
     } else {
         state
             .workspace
@@ -268,91 +212,18 @@ pub(crate) fn inline_review_decide_proposal(
                 }
             }
             super::save_effects::drain_live_workspace_effects_with_review(
-                state, window_key, tx, !accept,
+                state, window_key, tx, false,
             );
+            for window in state.windows.values_mut() {
+                window.sub.files_panel.sync_open_documents(&state.workspace);
+            }
             true
         }
         Err(err) => {
             let label = crate::i18n::tr(if accept {
-                "review.accept"
+                "review.allow_file_op"
             } else {
-                "review.reject"
-            });
-            state.toast_warning(window_key, format!("{label}: {err}"), tx);
-            false
-        }
-    }
-}
-
-pub(super) fn is_outdated_edit(state: &WorkbenchState, proposal_id: u64) -> bool {
-    let server = state.workspace.mcp();
-    server
-        .proposals()
-        .any(|p| p.id.get() == proposal_id && server.is_stale_text_proposal(p))
-}
-
-/// Accepts or rejects one edit (or one block sub-range) inside a staged proposal.
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn inline_review_decide_proposal_edit(
-    state: &mut WorkbenchState,
-    window_key: &str,
-    proposal_id: u64,
-    edit_index: usize,
-    accept: bool,
-    sub_edit: Option<pica_buffer::TextEdit>,
-    rejected_replacement: Option<String>,
-    tx: &mut Tx,
-) -> bool {
-    let target_id = pica_mcp::ProposalId::new(proposal_id);
-    // Keyboard navigation or a queued pointer press may outlive a preview.
-    if accept && is_outdated_edit(state, proposal_id) {
-        state.toast_warning(window_key, crate::i18n::tr("review.outdated_hint"), tx);
-        return false;
-    }
-    let outcome: Result<bool, String> = if accept {
-        state
-            .workspace
-            .mcp_mut()
-            .accept_proposal_edit(target_id, edit_index, sub_edit)
-            .map(|(_, resolved)| resolved)
-            .map_err(|err| err.to_string())
-    } else {
-        state
-            .workspace
-            .mcp_mut()
-            .reject_proposal_edit(target_id, edit_index, rejected_replacement)
-            .map_err(|err| err.to_string())
-    };
-    match outcome {
-        Ok(fully_resolved) => {
-            tx.instant();
-            if !fully_resolved {
-                state.app.inline_review.reindex_proposal_tracks(
-                    &mut state.workspace,
-                    proposal_id,
-                    edit_index,
-                );
-            }
-            state
-                .app
-                .inline_review
-                .note_proposal_resolved(Some(proposal_id));
-            if let Some(doc_id) = state.active_doc_id(window_key) {
-                for window in state.windows.values_mut() {
-                    let doc = state.workspace.document_mut(doc_id);
-                    window.sub.agent_decorations.clear_for_doc(doc_id, doc);
-                }
-            }
-            super::save_effects::drain_live_workspace_effects_with_review(
-                state, window_key, tx, !accept,
-            );
-            true
-        }
-        Err(err) => {
-            let label = crate::i18n::tr(if accept {
-                "review.accept_block"
-            } else {
-                "review.reject_block"
+                "review.reject_file_op"
             });
             state.toast_warning(window_key, format!("{label}: {err}"), tx);
             false
@@ -362,50 +233,38 @@ pub(crate) fn inline_review_decide_proposal_edit(
 
 pub(crate) fn inline_review_toggle_source_mode(
     state: &mut WorkbenchState,
-    target: crate::agent_inline_review::ReviewNavTarget,
+    target: ReviewNavTarget,
 ) {
     state.app.inline_review.toggle_source_mode(target);
 }
 
-pub(crate) fn inline_review_toggle_unchanged(
-    state: &mut WorkbenchState,
-    target: crate::agent_inline_review::ReviewNavTarget,
-    hunk_idx: usize,
-) {
-    state.app.inline_review.toggle_unchanged(target, hunk_idx);
-}
-
-pub(crate) fn inline_review_toggle_overflow(
-    state: &mut WorkbenchState,
-    target: crate::agent_inline_review::ReviewNavTarget,
-) {
+pub(crate) fn inline_review_toggle_overflow(state: &mut WorkbenchState, target: ReviewNavTarget) {
     state.app.inline_review.toggle_overflow(target);
 }
 
-/// Accepts or rejects every pending structural proposal directly from the unified
-/// in-editor review bar so users never have to hunt across a second review screen.
+/// Allows or rejects every pending file-level operation (`Create` / `Rename` / `Export`).
 pub(crate) fn inline_review_decide_all_proposals(
     state: &mut WorkbenchState,
     window_key: &str,
     accept: bool,
     tx: &mut Tx,
 ) -> usize {
-    let manifests = state.workspace.mcp_mut().review_manifests();
+    let ids: Vec<pica_mcp::ProposalId> = state.workspace.mcp().proposals().map(|p| p.id).collect();
     let mut handled = 0usize;
     let mut first_err: Option<String> = None;
-    for manifest in manifests {
+    for id in ids {
         let res = if accept {
             state
                 .workspace
                 .mcp_mut()
-                .accept_proposal(manifest.id, &manifest.plan_hash)
+                .accept_proposal(id)
                 .map(|_| ())
                 .map_err(|err| err.to_string())
         } else {
             state
                 .workspace
                 .mcp_mut()
-                .reject_proposal(manifest.id)
+                .reject_proposal(id)
                 .map_err(|err| err.to_string())
         };
         match res {
@@ -426,13 +285,16 @@ pub(crate) fn inline_review_decide_all_proposals(
                 window.sub.agent_decorations.clear_for_doc(doc_id, doc);
             }
         }
+        for window in state.windows.values_mut() {
+            window.sub.files_panel.sync_open_documents(&state.workspace);
+        }
     }
-    super::save_effects::drain_live_workspace_effects_with_review(state, window_key, tx, !accept);
+    super::save_effects::drain_live_workspace_effects_with_review(state, window_key, tx, false);
     if let Some(err) = first_err {
         let label = crate::i18n::tr(if accept {
-            "review.accept_all"
+            "review.inline_keep_all"
         } else {
-            "review.reject_all"
+            "review.inline_revert_all"
         });
         state.toast_warning(window_key, format!("{label}: {err}"), tx);
     }
@@ -442,10 +304,10 @@ pub(crate) fn inline_review_decide_all_proposals(
 fn block_anchor_first_hunk_id(
     state: &WorkbenchState,
     doc_id: DocumentId,
-    target: crate::agent_inline_review::ReviewNavTarget,
+    target: ReviewNavTarget,
     range: &std::ops::Range<pica_buffer::BufferOffset>,
 ) -> Option<u64> {
-    let crate::agent_inline_review::ReviewNavTarget::Hunk(_) = target else {
+    let ReviewNavTarget::Hunk(_) = target else {
         return None;
     };
     let doc = state.workspace.document(doc_id)?;
@@ -508,9 +370,8 @@ pub(super) fn reveal_review_destination(
     );
 }
 
-/// Jumps to the next (`forward = true`) or previous pending inline Agent hunk,
-/// multi-agent merge conflict, or staged proposal, opening its document tab
-/// when navigating across multiple edited files and reliably centering the block.
+/// Jumps to the next (`forward = true`) or previous pending inline Agent hunk
+/// or file operation, opening its document tab when navigating across multiple files.
 pub(crate) fn inline_review_navigate(
     state: &mut WorkbenchState,
     window_key: &str,
@@ -525,15 +386,16 @@ pub(crate) fn inline_review_navigate(
     else {
         return false;
     };
-    let is_create_proposal = matches!(dest.target, crate::agent_inline_review::ReviewNavTarget::ProposalFile(pid) if state.workspace.mcp().proposals().any(|p| p.id.get() == pid && matches!(p.action, pica_mcp::ProposalAction::Create { .. })));
+    let is_create_proposal = matches!(dest.target, ReviewNavTarget::ProposalFile(pid) if state.workspace.mcp().proposals().any(|p| p.id.get() == pid && matches!(p.action, pica_mcp::ProposalAction::Create { .. })));
     if is_create_proposal {
-        if state.active_doc_id(window_key).is_some() {
-            state.with_window_mut(window_key, |w| {
-                w.sub.active_surface = crate::workbench_host::ActiveSurface::Document;
-            });
-            return true;
-        }
-        return false;
+        state.with_window_ctx(window_key, |ctx| {
+            ctx.window.sub.problems_drawer_open = true;
+            ctx.window.sub.bottom_dock_tab = crate::workbench_host::BottomDockTab::AgentReview;
+            let h = crate::workbench_chrome::effective_bottom_dock_height(ctx.window);
+            ctx.window.bottom_dock_height_live.set(h);
+            ctx.window.sub.sync_visibility(ctx.workspace);
+        });
+        return true;
     }
     let already_showing = dest.document.is_some()
         && state.with_window(window_key, |w| {
@@ -557,7 +419,7 @@ pub(crate) fn inline_review_navigate(
     .is_ok()
 }
 
-/// Switches the inline diff presentation mode (`Inline` / `Split` / `Clean`) and
+/// Switches the inline diff presentation mode (`Clean` / `Inline`) and
 /// centers the active changed hunk in the middle of the viewport.
 pub(crate) fn inline_review_set_mode_and_center(
     state: &mut WorkbenchState,
@@ -577,7 +439,7 @@ pub(crate) fn inline_review_set_mode_and_center(
         .inline_review
         .active_hunk_in_doc(&state.workspace, doc_id)
     {
-        let target = crate::agent_inline_review::ReviewNavTarget::Hunk(hunk_id);
+        let target = ReviewNavTarget::Hunk(hunk_id);
         let first_hunk_id = block_anchor_first_hunk_id(state, doc_id, target, &range);
         crate::view::scroll_to_review_target(
             state,
@@ -586,32 +448,5 @@ pub(crate) fn inline_review_set_mode_and_center(
             first_hunk_id,
             tx,
         );
-    } else if let Some(doc) = state.workspace.document(doc_id) {
-        let proposals =
-            crate::agent_inline_review::proposal_hunks_for_doc(&state.workspace, doc_id, doc);
-        let active_target = state.app.inline_review.active_proposal_target();
-        let chosen = active_target
-            .and_then(|t| {
-                proposals.iter().find(|p| {
-                    t == crate::agent_inline_review::ReviewNavTarget::ProposalEdit {
-                        proposal_id: p.proposal_id,
-                        edit_index: p.edit_index,
-                    }
-                })
-            })
-            .or_else(|| proposals.first());
-        if let Some(prop) = chosen {
-            let target = crate::agent_inline_review::ReviewNavTarget::ProposalEdit {
-                proposal_id: prop.proposal_id,
-                edit_index: prop.edit_index,
-            };
-            crate::view::scroll_to_review_target(
-                state,
-                window_key,
-                Some((target, prop.range.clone())),
-                None,
-                tx,
-            );
-        }
     }
 }

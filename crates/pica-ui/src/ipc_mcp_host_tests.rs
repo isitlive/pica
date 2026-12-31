@@ -73,7 +73,6 @@ impl SharedWorkspaceHost {
         };
         let mut mcp = McpServer::new(session, config);
         mcp.enable_live();
-        mcp.set_agent_review(mcp_settings.allow_agent_review);
         Ok(Self {
             root: key,
             mcp,

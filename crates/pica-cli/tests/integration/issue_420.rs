@@ -440,7 +440,7 @@ fn unified_dry_run_guarantees_zero_mutation_across_all_write_commands() {
     let mut mcp = McpServer::new(
         session,
         ServerConfig {
-            mode: WriteMode::ReviewRequired,
+            mode: WriteMode::Review,
             ..ServerConfig::default()
         },
     );

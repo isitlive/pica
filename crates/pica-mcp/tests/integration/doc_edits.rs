@@ -34,7 +34,7 @@ fn assert_unchanged(f: &mut Fixture, revision: u64) {
 
 #[test]
 fn byte_ranges_apply_and_save_preserving_bom_and_crlf() {
-    let mut f = fixture(WriteMode::AutoApply, &[("n.md", &bom_file())]);
+    let mut f = fixture(WriteMode::Auto, &[("n.md", &bom_file())]);
     let revision = f.revision("n.md");
     let reply = edit(
         &mut f,
@@ -57,7 +57,7 @@ fn byte_ranges_apply_and_save_preserving_bom_and_crlf() {
 
 #[test]
 fn line_column_ranges_use_one_based_lines_and_byte_columns() {
-    let mut f = fixture(WriteMode::AutoApply, &[("n.md", &bom_file())]);
+    let mut f = fixture(WriteMode::Auto, &[("n.md", &bom_file())]);
     let revision = f.revision("n.md");
     let reply = edit(
         &mut f,
@@ -74,7 +74,7 @@ fn line_column_ranges_use_one_based_lines_and_byte_columns() {
 
 #[test]
 fn several_edits_in_any_order_are_one_atomic_undo_step() {
-    let mut f = fixture(WriteMode::AutoApply, &[("n.md", &bom_file())]);
+    let mut f = fixture(WriteMode::Auto, &[("n.md", &bom_file())]);
     let revision = f.revision("n.md");
     let reply = edit(
         &mut f,
@@ -100,7 +100,7 @@ fn several_edits_in_any_order_are_one_atomic_undo_step() {
 
 #[test]
 fn revisions_increment_and_stale_ones_conflict() {
-    let mut f = fixture(WriteMode::AutoApply, &[("n.md", &bom_file())]);
+    let mut f = fixture(WriteMode::Auto, &[("n.md", &bom_file())]);
     let revision = f.revision("n.md");
     let first = edit(
         &mut f,
@@ -130,7 +130,7 @@ fn revisions_increment_and_stale_ones_conflict() {
 
 #[test]
 fn missing_expected_revision_is_invalid_argument() {
-    let mut f = fixture(WriteMode::AutoApply, &[("n.md", &bom_file())]);
+    let mut f = fixture(WriteMode::Auto, &[("n.md", &bom_file())]);
     let response = f.fail(
         "doc_apply_edits",
         json!({ "path": "n.md", "edits": [{ "range": { "start": 0, "end": 0 }, "replacement": "x" }] }),
@@ -141,7 +141,7 @@ fn missing_expected_revision_is_invalid_argument() {
 
 #[test]
 fn malformed_edit_arguments_are_invalid_arguments() {
-    let mut f = fixture(WriteMode::AutoApply, &[("n.md", &bom_file())]);
+    let mut f = fixture(WriteMode::Auto, &[("n.md", &bom_file())]);
     for edits in [
         json!([]),
         json!([{ "range": { "start": 0, "end": 0 } }]),
@@ -162,7 +162,7 @@ fn malformed_edit_arguments_are_invalid_arguments() {
 
 #[test]
 fn invalid_edits_change_nothing() {
-    let mut f = fixture(WriteMode::AutoApply, &[("n.md", &bom_file())]);
+    let mut f = fixture(WriteMode::Auto, &[("n.md", &bom_file())]);
     let revision = f.revision("n.md");
     let cases = [
         // overlapping
@@ -194,7 +194,7 @@ fn invalid_edits_change_nothing() {
 
 #[test]
 fn same_offset_insertions_keep_their_order() {
-    let mut f = fixture(WriteMode::AutoApply, &[("n.md", b"ab")]);
+    let mut f = fixture(WriteMode::Auto, &[("n.md", b"ab")]);
     let revision = f.revision("n.md");
     let reply = f.tool(
         "doc_apply_edits",
@@ -208,7 +208,7 @@ fn same_offset_insertions_keep_their_order() {
 
 #[test]
 fn editing_a_missing_or_unreadable_document_fails_cleanly() {
-    let mut f = fixture(WriteMode::AutoApply, &[("bad.md", &[0xff, 0xfe, 0x00])]);
+    let mut f = fixture(WriteMode::Auto, &[("bad.md", &[0xff, 0xfe, 0x00])]);
     let missing = f.fail(
         "doc_apply_edits",
         json!({ "path": "nope.md", "expected_revision": 0,
@@ -226,7 +226,7 @@ fn editing_a_missing_or_unreadable_document_fails_cleanly() {
 #[cfg(unix)]
 #[test]
 fn a_failed_save_is_a_success_with_the_commit_kept_in_memory() {
-    let mut f = fixture(WriteMode::AutoApply, &[("n.md", b"abc")]);
+    let mut f = fixture(WriteMode::Auto, &[("n.md", b"abc")]);
     f.server.enable_live();
     let revision = f.revision("n.md");
     // A read-only directory: the atomic save cannot create its temporary file.

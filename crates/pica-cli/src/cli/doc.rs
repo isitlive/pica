@@ -73,10 +73,6 @@ pub struct DocArgs {
     /// Shared connection and output flags.
     #[command(flatten)]
     pub conn: ControlConnArgs,
-    /// Ask the user to decide a text edit. Adds a short note to its proposal
-    /// and implies --live --mode review-required. No document text is changed.
-    #[arg(long, global = true, value_name = "QUESTION")]
-    pub review_note: Option<String>,
     /// Document command to run.
     #[command(subcommand)]
     pub action: DocAction,

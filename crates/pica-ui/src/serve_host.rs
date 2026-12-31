@@ -352,7 +352,7 @@ impl ServeHostState {
             "workspace": primary_ws,
             "workspaces": ws_list,
             "cached_documents": cached_documents,
-            "write_mode": "auto-apply",
+            "write_mode": "auto",
             "agent_read_only": false,
             "pending_proposals": 0,
             "inline_changes": 0,

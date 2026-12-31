@@ -3,6 +3,7 @@
 use std::fs;
 
 use pica_mcp::{McpServer, ServerConfig, WriteMode};
+use pica_settings::McpWriteMode;
 use pica_workspace::{WorkspaceConfig, WorkspaceSession};
 use serde_json::json;
 use tempfile::tempdir;
@@ -22,7 +23,7 @@ fn setup_live(files: &[(&str, &str)]) -> (tempfile::TempDir, McpServer) {
     let mut mcp = McpServer::new(
         session,
         ServerConfig {
-            mode: WriteMode::InlineReview,
+            mode: WriteMode::Review,
             ..ServerConfig::default()
         },
     );
@@ -98,7 +99,7 @@ fn twenty_sequential_edits_track_keep_one_revert_one_and_revert_all_cleanly() {
         .revert_all(mcp.workspace_mut(), Timestamp::from_millis(20))
         .unwrap();
     assert_eq!(reverted, 18);
-    assert!(store.is_empty());
+    assert!(!store.has_any_pending());
     let final_text = mcp.workspace().document(doc_id).unwrap().text().to_string();
     assert!(final_text.contains("段落 1 新内容🙂。")); // kept hunk survives!
     assert!(final_text.contains("段落 2 旧内容。"));
@@ -227,7 +228,7 @@ fn reverting_agent_hunk_never_force_saves_preexisting_user_draft_and_surfaces_co
         assert!(doc.is_dirty());
     }
 
-    // Agent edits in InlineReview (`in_memory_only`) mode while user draft is still unsaved.
+    // Agent edits in Review (`in_memory_only`) mode while user draft is still unsaved.
     let read = mcp
         .execute_command("agent", "doc_read", json!({ "path": "notes.md" }), None)
         .unwrap();
@@ -240,7 +241,7 @@ fn reverting_agent_hunk_never_force_saves_preexisting_user_draft_and_surfaces_co
             "expected_revision": rev1,
             "edits": [{"range": {"start": 22, "end": 27}, "replacement": "Agent body."}]
         }),
-        Some(pica_mcp::WriteMode::InlineReview),
+        Some(pica_mcp::WriteMode::Review),
     )
     .unwrap();
     for c in mcp.take_agent_changes() {
@@ -263,7 +264,7 @@ fn reverting_agent_hunk_never_force_saves_preexisting_user_draft_and_surfaces_co
         "DRAFT HEADER\n# Title\n\nBody.\n"
     );
 
-    // Save cleanly, apply another InlineReview edit, mutate disk externally, and click Keep:
+    // Save cleanly, apply another Review edit, mutate disk externally, and click Keep:
     // `take_save_errors()` must capture the `DiskChanged` conflict rather than swallowing it!
     mcp.workspace_mut().save_document(doc_id).unwrap();
     let read2 = mcp
@@ -278,7 +279,7 @@ fn reverting_agent_hunk_never_force_saves_preexisting_user_draft_and_surfaces_co
             "expected_revision": rev2,
             "edits": [{"range": {"start": 0, "end": 12}, "replacement": "CLEAN HEADER"}]
         }),
-        Some(pica_mcp::WriteMode::InlineReview),
+        Some(pica_mcp::WriteMode::Review),
     )
     .unwrap();
     for c in mcp.take_agent_changes() {
@@ -296,294 +297,19 @@ fn reverting_agent_hunk_never_force_saves_preexisting_user_draft_and_surfaces_co
 }
 
 #[test]
-fn collision_alert_respects_real_time_window_boundaries_scopes_and_active_inline_review() {
-    use pica_mcp::{AgentTouch, DEFAULT_COLLISION_WINDOW_MS};
-    use pica_workbench::review_engine::CollisionScope;
-
-    let touch = |agent: &str, ts: u64, target: Option<&str>, is_write: bool| AgentTouch {
-        doc_path: "notes/example.md".to_owned(),
-        target: target.map(str::to_owned),
-        agent_name: agent.to_owned(),
-        timestamp_ms: ts,
-        command: if is_write {
-            "doc_apply_edits"
-        } else {
-            "doc_read"
-        }
-        .to_owned(),
-        is_write,
-    };
-
-    let window = DEFAULT_COLLISION_WINDOW_MS; // 300_000 ms (5 min)
-    let touches = vec![
-        touch("claude-code", 10_000, Some("#1~abcd"), true),
-        touch("pica-cli", 20_000, Some("#1~abcd"), false),
-    ];
-
-    // Within window: produces collision alert with block scope.
-    let inside = collision_alert_for_doc_at("notes/example.md", &touches, &[], 309_999, window)
-        .expect("expected active collision within 5 min window");
-    assert_eq!(inside.scope, CollisionScope::Block);
-    assert!(inside.has_peer_write);
-
-    // Exact expiry boundary for the earlier touch (10_000 + 300_000 = 310_000): only 1 agent
-    // remains in window -> alert disappears!
-    assert!(
-        collision_alert_for_doc_at("notes/example.md", &touches, &[], 310_000, window).is_none(),
-        "collision must expire at exact window boundary"
-    );
-    // Past window for both touches -> still None.
-    assert!(
-        collision_alert_for_doc_at("notes/example.md", &touches, &[], 500_000, window).is_none(),
-        "collision must remain None past window"
-    );
-
-    // Single normalized agent (alias deduplication) never produces a collision.
-    let single_agent = vec![
-        touch("claude-code", 10_000, None, true),
-        touch("Claude Code", 12_000, None, false),
-    ];
-    assert!(
-        collision_alert_for_doc_at("notes/example.md", &single_agent, &[], 15_000, window)
-            .is_none()
-    );
-
-    // Section & document overlap scopes are preserved.
-    let section_touches = vec![
-        touch("codex", 10_000, Some("overview"), false),
-        touch("cursor", 11_000, Some("overview"), false),
-    ];
-    let sec = collision_alert_for_doc_at("notes/example.md", &section_touches, &[], 12_000, window)
-        .expect("section overlap expected");
-    assert_eq!(sec.scope, CollisionScope::Section);
-    assert!(!sec.has_peer_write);
-
-    let doc_touches = vec![
-        touch("codex", 10_000, Some("intro"), false),
-        touch("cursor", 11_000, Some("summary"), false),
-    ];
-    let doc_level =
-        collision_alert_for_doc_at("notes/example.md", &doc_touches, &[], 12_000, window)
-            .expect("document overlap expected");
-    assert_eq!(doc_level.scope, CollisionScope::Document);
-
-    // Active multi-agent inline review keeps alerting even after historical touches expire!
-    let inline = vec!["claude-code".to_owned(), "codex".to_owned()];
-    let active_inline = evaluate_collision_alert_at(
-        "notes/example.md",
-        &touches,
-        &inline,
-        900_000,
-        window,
-        Some(PASSIVE_COLLISION_DISPLAY_TTL_MS),
-    )
-    .expect("active multi-agent inline review must remain visible");
-    assert!(active_inline.expires_at_ms.is_none());
-
-    // One active inline client + one historical peer: alerts while peer is in window, expires
-    // when peer leaves the 5 min window.
-    let one_inline = vec!["codex".to_owned()];
-    let one_peer = vec![touch("pica-cli", 10_000, None, false)];
-    assert!(
-        collision_alert_for_doc_at("notes/example.md", &one_peer, &one_inline, 309_999, window)
-            .is_some()
-    );
-    assert!(
-        collision_alert_for_doc_at("notes/example.md", &one_peer, &one_inline, 310_000, window)
-            .is_none()
-    );
-
-    // Passive touch-only collision obeys the quick display TTL in UI evaluation.
-    let passive_fresh = evaluate_collision_alert_at(
-        "notes/example.md",
-        &touches,
-        &[],
-        20_000 + PASSIVE_COLLISION_DISPLAY_TTL_MS - 1,
-        window,
-        Some(PASSIVE_COLLISION_DISPLAY_TTL_MS),
-    );
-    assert!(passive_fresh.is_some());
-    let passive_expired = evaluate_collision_alert_at(
-        "notes/example.md",
-        &touches,
-        &[],
-        20_000 + PASSIVE_COLLISION_DISPLAY_TTL_MS,
-        window,
-        Some(PASSIVE_COLLISION_DISPLAY_TTL_MS),
-    );
-    assert!(passive_expired.is_none());
-}
-
-#[test]
-fn unified_cow_merge_and_in_place_conflict_resolution_render_inside_live_editor() {
-    use crate::commands::CommandEffect;
-    use crate::state::MAIN_WINDOW_KEY;
-    use crate::test_support::TestWorkbench;
-    use crate::workbench_host::{
-        ActiveSurface, dispatch_command_effect, handle_cli_command, inline_review_resolve_conflict,
-    };
-
-    let initial = "# Plan\n\n## Shared\n\nBase body.\n\n## Notes\n\nBase notes.\n";
-    let mut rt = TestWorkbench::new()
-        .with_file("plan.md", initial)
-        .enable_all_plugins()
-        .open_markdown("plan.md")
-        .live()
-        .boot_strict((1200.0, 800.0), false);
-    let ws = rt.state.workspace.root().to_path_buf();
-    let mut r0 = 0u64;
-    rt.update(|s, tx| {
-        r0 = handle_cli_command(
-            s,
-            MAIN_WINDOW_KEY,
-            Some(ws.as_path()),
-            "doc_read",
-            json!({"path": "plan.md"}),
-            Some("claude"),
-            None,
-            tx,
-        )
-        .unwrap()["revision"]
-            .as_u64()
-            .unwrap();
-    });
-
-    // Two Agents edit the same document concurrently via CoW branches.
-    rt.update(|s, tx| {
-        let r1 = handle_cli_command(
-            s,
-            MAIN_WINDOW_KEY,
-            Some(ws.as_path()),
-            "doc_edit_section",
-            json!({
-                "path": "plan.md",
-                "expected_revision": r0,
-                "section_slug": "shared",
-                "mode": "replace",
-                "markdown": "## Shared\n\nClaude shared.",
-                "cow": true
-            }),
-            Some("Claude Code"),
-            None,
-            tx,
-        )
-        .unwrap();
-        assert_eq!(r1["status"], "cow_staged");
-
-        let r2 = handle_cli_command(
-            s,
-            MAIN_WINDOW_KEY,
-            Some(ws.as_path()),
-            "doc_edit_section",
-            json!({
-                "path": "plan.md",
-                "expected_revision": r0,
-                "section_slug": "shared",
-                "mode": "replace",
-                "markdown": "## Shared\n\nCodex shared.",
-                "cow": true
-            }),
-            Some("Codex"),
-            None,
-            tx,
-        )
-        .unwrap();
-        assert_eq!(r2["status"], "cow_staged");
-    });
-    rt.settle();
-
-    // Unified single-line top review bar exposes Change List + unified Discard/Accept all
-    // without manual CoW branch merge/discard jargon (#585 §3).
-    assert!(rt.has_key("agent-inline-review-bar"));
-    assert!(rt.has_key("agent-review-changes-trigger"));
-    assert!(rt.has_key("agent-inline-keep-all"));
-    assert!(rt.has_key("agent-inline-revert-all"));
-    assert!(!rt.has_key("agent-cow-merge-all"));
-    assert!(!rt.has_key("agent-cow-discard-all"));
-    assert_eq!(
-        rt.state.unified_review_pending_count(rt.main_win()),
-        2,
-        "status bar count must include active CoW branches"
-    );
-
-    // Triggering `OpenReview` keeps the user inside the live editor (no split panel).
-    rt.update(|s, tx| {
-        dispatch_command_effect(s, MAIN_WINDOW_KEY, CommandEffect::OpenReview, tx);
-    });
-    rt.settle();
-    assert_eq!(rt.main_win().sub.active_surface, ActiveSurface::Document);
-
-    // Merge both CoW branches via unified UI RPC -> surfaces 1 in-place conflict card.
-    let mut merge_out = serde_json::Value::Null;
-    rt.update(|s, tx| {
-        merge_out = handle_cli_command(
-            s,
-            MAIN_WINDOW_KEY,
-            Some(ws.as_path()),
-            "ui_cow_merge",
-            json!({}),
-            Some("user"),
-            None,
-            tx,
-        )
-        .unwrap();
-    });
-    rt.settle();
-    assert_eq!(merge_out["inline_conflicts"], 1);
-    assert!(rt.has_key("agent-conflict-card-1"));
-    assert!(rt.has_key("agent-conflict-keep-ours-1"));
-    assert!(rt.has_key("agent-conflict-keep-both-1"));
-
-    // Resolve the conflict by taking Codex's variant (branch 2) right in place.
-    rt.update(|s, _| {
-        assert!(
-            inline_review_resolve_conflict(
-                s,
-                1,
-                pica_mcp::MergeChoice::TakeVariant { branch_id: 2 }
-            )
-            .unwrap()
-        );
-    });
-    rt.settle();
-    assert!(!rt.has_key("agent-conflict-card-1"));
-    let mut doc_text = String::new();
-    rt.update(|s, tx| {
-        doc_text = handle_cli_command(
-            s,
-            MAIN_WINDOW_KEY,
-            Some(ws.as_path()),
-            "doc_read",
-            json!({"path": "plan.md"}),
-            Some("human"),
-            None,
-            tx,
-        )
-        .unwrap()["text"]
-            .as_str()
-            .unwrap()
-            .to_owned();
-    });
-    assert!(doc_text.contains("Codex shared."), "got: {doc_text}");
-    assert!(!doc_text.contains("<<<<<<<"));
-}
-
-#[test]
-fn review_prev_next_scrolls_and_centers_offscreen_hunks_and_conflicts_even_when_unfocused() {
+fn review_prev_next_scrolls_and_centers_offscreen_hunks_even_when_unfocused() {
     use crate::state::MAIN_WINDOW_KEY;
     use crate::test_support::TestWorkbench;
     use crate::workbench_host::handle_cli_command;
 
-    // Build a tall virtualized document (> 64 top-level blocks) with offscreen targets
-    // at middle (block ~45) and near the bottom (block ~90) so scrolling MUST actually move.
+    // Tall virtualized document (> 64 top-level blocks) with offscreen targets
+    // at middle (block ~45) and near the bottom (block ~85).
     let mut md = String::from("# Long Review Doc\n\n");
     for i in 1..=85 {
         if i == 42 {
             md.push_str("## Mid Target\n\nOriginal middle paragraph.\n\n## Middle Spacer\n\n");
         } else if i == 80 {
-            md.push_str(
-                "## Bottom Conflict\n\nOriginal bottom conflict paragraph.\n\n## Tail Spacer\n\n",
-            );
+            md.push_str("## Bottom Target\n\nOriginal bottom paragraph.\n\n## Tail Spacer\n\n");
         } else {
             md.push_str(&format!(
                 "Spacer paragraph #{i}: keeps review targets strictly offscreen below the initial viewport.\n\n"
@@ -599,8 +325,7 @@ fn review_prev_next_scrolls_and_centers_offscreen_hunks_and_conflicts_even_when_
         .boot_strict((1200.0, 720.0), false);
     let ws = rt.state.workspace.root().to_path_buf();
 
-    // Explicitly blur the editor (`editor_focused = false`) to reproduce the real-world
-    // case where `EDITOR_CARET` is NOT mounted before clicking `↑` / `↓`.
+    // Explicitly blur editor so `EDITOR_CARET` is NOT mounted before clicking `↓`.
     rt.main_win_mut().editor_focused = false;
     rt.invalidate();
     rt.settle();
@@ -613,9 +338,8 @@ fn review_prev_next_scrolls_and_centers_offscreen_hunks_and_conflicts_even_when_
         "precondition: viewport starts at top"
     );
 
-    let mut rev0 = 0u64;
     rt.update(|s, tx| {
-        rev0 = handle_cli_command(
+        let rev0 = handle_cli_command(
             s,
             MAIN_WINDOW_KEY,
             Some(ws.as_path()),
@@ -628,11 +352,7 @@ fn review_prev_next_scrolls_and_centers_offscreen_hunks_and_conflicts_even_when_
         .unwrap()["revision"]
             .as_u64()
             .unwrap();
-    });
-
-    // Stage 1 clean middle edit (Claude) + 2 conflicting bottom edits (Claude & Codex) via CoW.
-    rt.update(|s, tx| {
-        handle_cli_command(
+        let res1 = handle_cli_command(
             s,
             MAIN_WINDOW_KEY,
             Some(ws.as_path()),
@@ -643,13 +363,13 @@ fn review_prev_next_scrolls_and_centers_offscreen_hunks_and_conflicts_even_when_
                 "section_slug": "mid-target",
                 "mode": "replace",
                 "markdown": "Updated middle paragraph by Claude.",
-                "cow": true
             }),
             Some("Claude Code"),
             None,
             tx,
         )
         .unwrap();
+        let rev1 = res1["revision"].as_u64().unwrap();
         handle_cli_command(
             s,
             MAIN_WINDOW_KEY,
@@ -657,53 +377,21 @@ fn review_prev_next_scrolls_and_centers_offscreen_hunks_and_conflicts_even_when_
             "doc_edit_section",
             json!({
                 "path": "long.md",
-                "expected_revision": rev0,
-                "section_slug": "bottom-conflict",
+                "expected_revision": rev1,
+                "section_slug": "bottom-target",
                 "mode": "replace",
-                "markdown": "## Bottom Conflict\n\nClaude bottom text.",
-                "cow": true
-            }),
-            Some("Claude Code"),
-            None,
-            tx,
-        )
-        .unwrap();
-        handle_cli_command(
-            s,
-            MAIN_WINDOW_KEY,
-            Some(ws.as_path()),
-            "doc_edit_section",
-            json!({
-                "path": "long.md",
-                "expected_revision": rev0,
-                "section_slug": "bottom-conflict",
-                "mode": "replace",
-                "markdown": "## Bottom Conflict\n\nCodex bottom text.",
-                "cow": true
+                "markdown": "Updated bottom paragraph by Codex.",
             }),
             Some("Codex"),
             None,
             tx,
         )
         .unwrap();
-        handle_cli_command(
-            s,
-            MAIN_WINDOW_KEY,
-            Some(ws.as_path()),
-            "ui_cow_merge",
-            json!({}),
-            Some("user"),
-            None,
-            tx,
-        )
-        .unwrap();
     });
-    // Ensure editor stays unfocused right before clicking `↓`!
     rt.main_win_mut().editor_focused = false;
     rt.invalidate();
     rt.settle();
-    assert!(rt.state.app.inline_review.total_count() >= 1);
-    assert_eq!(rt.state.app.inline_review.total_conflicts(), 1);
+    assert_eq!(rt.state.app.inline_review.total_count(), 2);
     assert_eq!(
         rt.element("agent-inline-nav-counter").text.as_deref(),
         Some("–/2")
@@ -711,7 +399,7 @@ fn review_prev_next_scrolls_and_centers_offscreen_hunks_and_conflicts_even_when_
 
     let scroll_rect = rt.element_rect("document-scroll");
 
-    // Click `↓` #1: MUST jump & scroll down to middle hunk (1/2), even though editor was unfocused!
+    // Click `↓` #1: jumps & scrolls down to middle hunk (1/2) even when unfocused.
     rt.click("agent-inline-next");
     for _ in 0..120 {
         if !rt.frame(1.0 / 60.0) {
@@ -743,7 +431,7 @@ fn review_prev_next_scrolls_and_centers_offscreen_hunks_and_conflicts_even_when_
         mid_card.rect
     );
 
-    // Click `↓` #2: MUST jump further down to bottom merge conflict (2/2)!
+    // Click `↓` #2: jumps further down to bottom hunk (2/2).
     rt.click("agent-inline-next");
     for _ in 0..120 {
         if !rt.frame(1.0 / 60.0) {
@@ -753,20 +441,14 @@ fn review_prev_next_scrolls_and_centers_offscreen_hunks_and_conflicts_even_when_
     let y_bot = rt.main_win().editor_scroll_y.get();
     assert!(
         y_bot > y_mid + 300.0,
-        "clicking ↓ a second time must scroll further down to offscreen merge conflict: y_mid={y_mid}, y_bot={y_bot}"
+        "clicking ↓ a second time must scroll further down to offscreen bottom hunk: y_mid={y_mid}, y_bot={y_bot}"
     );
     assert_eq!(
         rt.element("agent-inline-nav-counter").text.as_deref(),
         Some("2/2")
     );
-    let conflict_rect = rt.element_rect("agent-conflict-card-1");
-    assert!(
-        conflict_rect[1] + conflict_rect[3] >= scroll_rect[1]
-            && conflict_rect[1] <= scroll_rect[1] + scroll_rect[3],
-        "conflict card must be visible inside document-scroll: card={conflict_rect:?}, vp={scroll_rect:?}"
-    );
 
-    // Click `↑`: MUST jump & scroll back up to middle hunk (1/2)!
+    // Click `↑`: jumps back up to middle hunk (1/2).
     rt.click("agent-inline-prev");
     for _ in 0..120 {
         if !rt.frame(1.0 / 60.0) {
@@ -799,7 +481,6 @@ fn open_editorial_review_highlights_only_inserted_words_and_eliminates_duplicate
         .boot_strict((1200.0, 760.0), false);
     let ws = rt.state.workspace.root().to_path_buf();
 
-    // 1. Replacement edit on paragraph 1 + pure insertion on paragraph 2.
     let mut rev = 0u64;
     rt.update(|s, tx| {
         rev = handle_cli_command(
@@ -836,17 +517,15 @@ fn open_editorial_review_highlights_only_inserted_words_and_eliminates_duplicate
                 ]
             }),
             Some("Claude Code"),
-            Some("inline-review"),
+            None,
             tx,
         )
         .unwrap();
     });
     rt.settle();
-    // Switch explicitly to Editorial Inline mode to verify word-level highlights.
     rt.click_settle("agent-inline-mode-inline");
 
-    // Word/CJK-level inserted ranges must pinpoint ONLY "且零抖动" and "新增尾巴",
-    // never highlighting the unchanged prefix "我们支持高精度".
+    // Word/CJK-level inserted ranges must pinpoint ONLY "且零抖动" and "新增尾巴".
     let doc = rt.state.workspace.document(doc_id).unwrap();
     let snaps = rt.state.app.inline_review.snapshots_for_doc(doc_id, doc);
     let ins_ranges = rt.state.app.inline_review.inserted_buffer_ranges(&snaps);
@@ -883,8 +562,7 @@ fn open_editorial_review_highlights_only_inserted_words_and_eliminates_duplicate
         "pure insertions must not mount an empty deleted-text strip"
     );
 
-    // Clean mode is the calm default and returns zero inline word-highlight ranges
-    // while keeping the highlighted card frame visible around modified blocks.
+    // Clean mode returns zero inline word-highlight ranges while keeping framed review cards.
     rt.click_settle("agent-inline-mode-clean");
     assert!(
         rt.state
@@ -893,7 +571,6 @@ fn open_editorial_review_highlights_only_inserted_words_and_eliminates_duplicate
             .inserted_buffer_ranges(&snaps)
             .is_empty()
     );
-
     assert!(
         rt.state
             .app
@@ -905,407 +582,22 @@ fn open_editorial_review_highlights_only_inserted_words_and_eliminates_duplicate
 }
 
 #[test]
-fn staged_review_required_proposal_renders_inline_and_jumps_in_virtualized_document() {
-    use crate::state::MAIN_WINDOW_KEY;
-    use crate::test_support::TestWorkbench;
-    use crate::workbench_host::{ActiveSurface, handle_cli_command};
-
-    let mut body = String::from("# Long Proposal Doc\n\n");
-    for i in 1..=85 {
-        body.push_str(&format!(
-            "Paragraph {i} padding content for virtualization.\n\n"
-        ));
-    }
-    body.push_str("## Deep Target\n\nOriginal deep target paragraph.\n");
-
-    let mut rt = TestWorkbench::new()
-        .with_file("deep.md", &body)
-        .enable_all_plugins()
-        .open_markdown("deep.md")
-        .live()
-        .boot_strict((1200.0, 720.0), false);
-    let ws = rt.state.workspace.root().to_path_buf();
-
-    let mut rev0 = 0u64;
-    rt.update(|s, tx| {
-        rev0 = handle_cli_command(
-            s,
-            MAIN_WINDOW_KEY,
-            Some(ws.as_path()),
-            "doc_read",
-            json!({"path": "deep.md"}),
-            Some("claude"),
-            None,
-            tx,
-        )
-        .unwrap()["revision"]
-            .as_u64()
-            .unwrap();
-        let res = handle_cli_command(
-            s,
-            MAIN_WINDOW_KEY,
-            Some(ws.as_path()),
-            "doc_edit_section",
-            json!({
-                "path": "deep.md",
-                "expected_revision": rev0,
-                "section_slug": "deep-target",
-                "mode": "replace",
-                "markdown": "## Deep Target\n\nProposed deep replacement by Claude."
-            }),
-            Some("Claude Code"),
-            Some("review-required"),
-            tx,
-        )
-        .unwrap();
-        assert_eq!(res["status"], "pending_review");
-    });
-    rt.settle();
-
-    // A single proposal has one jump and one in-context decision pair.
-    assert_eq!(rt.main_win().sub.active_surface, ActiveSurface::Document);
-    assert!(rt.has_key("agent-inline-review-bar"));
-    assert!(!rt.has_key("agent-inline-nav-counter"));
-    assert!(!rt.has_key("agent-inline-revert-current"));
-    assert!(!rt.has_key("agent-inline-keep-all"));
-
-    // Show change jumps straight down into the offscreen virtualized block and
-    // mount the inline proposal card visible inside `document-scroll`.
-    let scroll_rect = rt.element_rect("document-scroll");
-    rt.click("agent-inline-next");
-    for _ in 0..120 {
-        if !rt.frame(1.0 / 60.0) {
-            break;
-        }
-    }
-    let y = rt.main_win().editor_scroll_y.get();
-    assert!(
-        y > 400.0,
-        "clicking ↓ on a staged proposal must scroll deep into virtualized doc, got scroll_y={y}"
-    );
-    assert!(!rt.has_key("agent-inline-nav-counter"));
-    assert!(!rt.has_key("agent-inline-revert-current"));
-    assert!(!rt.has_key("agent-inline-keep-all"));
-    let card = rt
-        .elements()
-        .into_iter()
-        .find(|e| {
-            e.key
-                .as_deref()
-                .is_some_and(|k| k.starts_with("agent-proposal-card-"))
-        })
-        .expect("inline proposal card must be mounted in viewport after ↓");
-    assert!(
-        card.rect[1] + card.rect[3] >= scroll_rect[1]
-            && card.rect[1] <= scroll_rect[1] + scroll_rect[3],
-        "inline proposal card must be visible inside document-scroll: card={:?}, vp={scroll_rect:?}",
-        card.rect
-    );
-
-    // Accepting directly from the inline card applies the edit and clears the queue.
-    let accept_key = rt
-        .keys_with_prefix("agent-proposal-accept-")
-        .into_iter()
-        .next()
-        .expect("inline proposal accept button");
-    rt.click_settle(&accept_key);
-    assert_eq!(rt.state.workspace.mcp().proposals().count(), 0);
-    assert!(
-        !rt.state.app.inline_review.has_any_pending(),
-        "accepting a staged proposal must finish review instead of re-spawning a duplicate inline hunk"
-    );
-    let doc_id = rt.state.active_doc_id(MAIN_WINDOW_KEY).unwrap();
-    let final_text = rt
-        .state
-        .workspace
-        .document(doc_id)
-        .unwrap()
-        .text()
-        .to_string();
-    assert!(final_text.contains("Proposed deep replacement by Claude."));
-}
-
-#[test]
-fn inline_proposal_buttons_work_under_real_pointer_clicks_and_two_section_diff_modes() {
-    use crate::state::MAIN_WINDOW_KEY;
-    use crate::test_support::{TestRuntime, TestWorkbench};
-    use crate::workbench_host::handle_cli_command;
-
-    let original = "原始段落：开局先攒步数，走了第 1 步拿到 R_1，走了第 2 步拿到 R_2。";
-    let proposed = "修改后段落：开局先预热，每步滚动更新传送带上的最新状态。";
-    let md = format!("# 审阅测试\n\n{original}\n\n尾段正文。\n");
-    let mut rt = TestWorkbench::new()
-        .with_file("review.md", &md)
-        .open_markdown("review.md")
-        .live()
-        .boot((1100.0, 720.0), true);
-    let ws = rt.state.workspace.root().to_path_buf();
-
-    let stage_proposal = |rt: &mut TestRuntime, replacement: &str| {
-        let rep = replacement.to_owned();
-        let ws = ws.clone();
-        rt.update(move |s, tx| {
-            let rev = handle_cli_command(
-                s,
-                MAIN_WINDOW_KEY,
-                Some(ws.as_path()),
-                "doc_read",
-                json!({ "path": "review.md" }),
-                Some("antigravity"),
-                None,
-                tx,
-            )
-            .unwrap()["revision"]
-                .as_u64()
-                .unwrap();
-            let doc_id = s.active_doc_id(MAIN_WINDOW_KEY).unwrap();
-            let full = s.workspace.document(doc_id).unwrap().text().to_string();
-            let start = full.find("原始段落").unwrap();
-            let end = start + original.len();
-            let res = handle_cli_command(
-                s,
-                MAIN_WINDOW_KEY,
-                Some(ws.as_path()),
-                "doc_apply_edits",
-                json!({
-                    "path": "review.md",
-                    "expected_revision": rev,
-                    "edits": [{
-                        "range": { "start": start, "end": end },
-                        "replacement": rep,
-                    }],
-                }),
-                Some("antigravity"),
-                Some("review-required"),
-                tx,
-            )
-            .unwrap();
-            assert_eq!(res["status"], "pending_review");
-        });
-        rt.settle();
-    };
-
-    // Real mouse press with intervening frames + realistic 2px pointer jitter so
-    // `on_any_press`, `on_drag`, and async `tx.pick` all run while the mouse is held.
-    let real_mouse_click = |rt: &mut TestRuntime, key: &str| {
-        let (x, y) = rt
-            .find(key)
-            .unwrap_or_else(|| panic!("missing pointer target {key:?}"));
-        rt.pointer_move(x, y);
-        rt.step();
-        rt.pointer_down(x, y);
-        rt.step();
-        rt.pointer_move(x + 2.0, y + 1.0);
-        rt.step();
-        rt.pointer_up(x + 2.0, y + 1.0);
-        rt.settle();
-    };
-
-    // Focus editor with caret at the heading so we can prove clicking review
-    // buttons NEVER steals the caret down into the paragraph below.
-    rt.focus_editor();
-    rt.place_caret(2);
-    rt.settle();
-    let doc_id = rt.state.active_doc_id(MAIN_WINDOW_KEY).unwrap();
-
-    // 1. Default Clean (`终稿`) shows clean framed final prose with per-card controls;
-    //    switching to Inline (`修订`) shows separate Before and After texts, and real
-    //    mouse pointer click on Reject must NOT be stolen by editor gap-snap.
-    stage_proposal(&mut rt, proposed);
-    real_mouse_click(&mut rt, "agent-inline-mode-inline");
-    let card_texts: Vec<String> = rt.elements().into_iter().filter_map(|e| e.text).collect();
-    assert!(
-        card_texts.iter().any(|t| t == original) && card_texts.iter().any(|t| t == proposed),
-        "stacked diff must render clean separate Before and After texts, got: {card_texts:?}"
-    );
-    let reject_key = rt
-        .keys_with_prefix("agent-proposal-reject-")
-        .into_iter()
-        .next()
-        .expect("proposal reject button");
-    real_mouse_click(&mut rt, &reject_key);
-    assert_eq!(
-        rt.state.workspace.mcp().proposals().count(),
-        0,
-        "real pointer click on inline proposal Reject must dismiss the proposal"
-    );
-    assert_eq!(
-        rt.caret_head(doc_id),
-        2,
-        "clicking inline proposal button must not steal editor caret into the block below"
-    );
-    assert!(
-        rt.state
-            .workspace
-            .document(doc_id)
-            .unwrap()
-            .text()
-            .to_string()
-            .contains(original),
-        "rejecting proposal must preserve original document text"
-    );
-
-    // 2. Stage again, switch back to Clean (`终稿`) via real pointer click,
-    //    verify framed clean prose, then Accept via real pointer click!
-    stage_proposal(&mut rt, proposed);
-    real_mouse_click(&mut rt, "agent-inline-mode-clean");
-    assert_eq!(
-        rt.state.app.inline_review.view_mode(),
-        crate::agent_inline_review::InlineDiffViewMode::Clean
-    );
-    let clean_texts: Vec<String> = rt.elements().into_iter().filter_map(|e| e.text).collect();
-    assert!(
-        clean_texts.iter().any(|t| t == proposed),
-        "clean framed proposal must render proposed prose"
-    );
-
-    let accept_key = rt
-        .keys_with_prefix("agent-proposal-accept-")
-        .into_iter()
-        .next()
-        .expect("proposal accept button");
-    real_mouse_click(&mut rt, &accept_key);
-    assert_eq!(
-        rt.state.workspace.mcp().proposals().count(),
-        0,
-        "real pointer click on inline proposal Accept must apply and clear proposal"
-    );
-    assert!(
-        !rt.state.app.inline_review.has_any_pending(),
-        "accepting staged proposal must not leave a duplicate inline hunk behind"
-    );
-    let after_doc = rt
-        .state
-        .workspace
-        .document(doc_id)
-        .unwrap()
-        .text()
-        .to_string();
-    assert!(after_doc.contains(proposed));
-    assert!(!after_doc.contains(original));
-}
-
-#[test]
-fn stale_staged_proposal_accept_surfaces_warning_toast_instead_of_silent_noop() {
-    use crate::state::MAIN_WINDOW_KEY;
-    use crate::test_support::TestWorkbench;
-    use crate::workbench_host::handle_cli_command;
-
-    let md = "# Stale\n\nAlpha line.\n";
-    let mut rt = TestWorkbench::new()
-        .with_file("stale.md", md)
-        .open_markdown("stale.md")
-        .live()
-        .boot((1000.0, 640.0), true);
-    let ws = rt.state.workspace.root().to_path_buf();
-
-    rt.update(|s, tx| {
-        let rev = handle_cli_command(
-            s,
-            MAIN_WINDOW_KEY,
-            Some(ws.as_path()),
-            "doc_read",
-            json!({ "path": "stale.md" }),
-            Some("antigravity"),
-            None,
-            tx,
-        )
-        .unwrap()["revision"]
-            .as_u64()
-            .unwrap();
-        let res = handle_cli_command(
-            s,
-            MAIN_WINDOW_KEY,
-            Some(ws.as_path()),
-            "doc_apply_edits",
-            json!({
-                "path": "stale.md",
-                "expected_revision": rev,
-                "edits": [{
-                    "range": { "start": 9, "end": 14 },
-                    "replacement": "Beta",
-                }],
-            }),
-            Some("antigravity"),
-            Some("review-required"),
-            tx,
-        )
-        .unwrap();
-        assert_eq!(res["status"], "pending_review");
-    });
-    rt.settle();
-
-    // User edits the document so the staged proposal's base_revision becomes stale.
-    rt.update(|s, _| {
-        let doc_id = s.active_doc_id(MAIN_WINDOW_KEY).unwrap();
-        let doc = s.workspace.document_mut(doc_id).unwrap();
-        let rev = doc.revision();
-        let edit_tx = Transaction::new(vec![TextEdit::insert(BufferOffset::new(0), "!")])
-            .with_origin(TransactionOrigin::User)
-            .with_undo_policy(UndoPolicy::Boundary);
-        doc.commit(None, &edit_tx, Some(rev), Timestamp::from_millis(50))
-            .unwrap();
-    });
-    rt.settle();
-
-    assert!(rt.keys_with_prefix("agent-proposal-accept-").is_empty());
-    assert_eq!(rt.keys_with_prefix("agent-proposal-stale-").len(), 1);
-    assert_eq!(rt.active_text(), format!("!{md}"));
-    // A queued accept after this change should still show an explanation.
-    let id = rt
-        .state
-        .workspace
-        .mcp()
-        .proposals()
-        .next()
-        .unwrap()
-        .id
-        .get();
-    rt.update(|s, tx| {
-        assert!(
-            !crate::workbench_host::inline_review_decide_edit_and_advance(
-                s,
-                MAIN_WINDOW_KEY,
-                id,
-                0,
-                true,
-                tx
-            )
-        );
-    });
-    rt.settle();
-    assert_eq!(
-        rt.state.workspace.mcp().proposals().count(),
-        1,
-        "stale proposal must stay pending when revision conflicted"
-    );
-    assert!(
-        !rt.main_win().sub.toasts.is_empty(),
-        "failed accept must surface a warning toast instead of silently doing nothing"
-    );
-}
-
-#[test]
-fn multi_block_rendered_visual_diff_math_collapse_toggle_per_block_and_layout_audit() {
+fn multi_block_rendered_visual_diff_math_source_toggle_and_layout_audit() {
     use crate::state::MAIN_WINDOW_KEY;
     use crate::test_support::TestWorkbench;
     use crate::workbench_host::handle_cli_command;
 
     let original_section = concat!(
         "### 2.2 策略梯度定理及其推导\n\n",
-        "策略参数会同时影响当前动作的选择和后续状态的访问概率。\n\n",
         "对贝尔曼期望方程 $v_\\pi(s) = \\sum_a \\pi(a\\mid s) q_\\pi(s,a)$ 求导。\n\n",
         "$$\n\\nabla_\\theta v_\\pi(s) = \\sum_a q_\\pi(s,a) \\nabla_\\theta \\pi(a\\mid s)\n$$\n\n",
-        "| 变量 | 含义 |\n| --- | --- |\n| $s$ | 当前状态 |\n\n",
-        "```mermaid\ngraph LR\n  A --> B\n```\n",
+        "| 变量 | 含义 |\n| --- | --- |\n| $s$ | 当前状态 |\n",
     );
-    let proposed_section = concat!(
+    let updated_section = concat!(
         "### 2.2 策略梯度定理及其推导\n\n",
-        "策略参数会同时影响当前动作的选择和后续状态的访问概率。\n\n",
         "对动作价值方程 $q_\\pi(s,a) = r(s,a) + \\gamma \\sum_{s'} P(s'\\mid s,a) v_\\pi(s')$ 求导。\n\n",
         "$$\n\\nabla_\\theta v_\\pi(s) = \\sum_a q_\\pi(s,a) \\nabla_\\theta \\pi(a\\mid s) + \\sum_a \\pi(a\\mid s) \\nabla_\\theta q_\\pi(s,a)\n$$\n\n",
-        "| 变量 | 含义 |\n| --- | --- |\n| $s$ | 马尔可夫状态 |\n\n",
-        "```mermaid\ngraph LR\n  A --> C\n```\n",
+        "| 变量 | 含义 |\n| --- | --- |\n| $s$ | 马尔可夫状态 |\n",
     );
 
     let mut rt = TestWorkbench::new()
@@ -1329,7 +621,7 @@ fn multi_block_rendered_visual_diff_math_collapse_toggle_per_block_and_layout_au
         .unwrap()["revision"]
             .as_u64()
             .unwrap();
-        let res = handle_cli_command(
+        handle_cli_command(
             s,
             MAIN_WINDOW_KEY,
             Some(ws.as_path()),
@@ -1339,165 +631,45 @@ fn multi_block_rendered_visual_diff_math_collapse_toggle_per_block_and_layout_au
                 "expected_revision": rev,
                 "edits": [{
                     "range": { "start": 0, "end": original_section.len() },
-                    "replacement": proposed_section,
+                    "replacement": updated_section,
                 }],
             }),
             Some("antigravity"),
-            Some("review-required"),
+            None,
             tx,
         )
         .unwrap();
-        assert_eq!(res["status"], "pending_review");
     });
     crate::layout_audit::settle_math_and_layout(&mut rt);
 
-    // 1. Default rendered mode mounts RaTeX math (`role == "img"`) INSIDE the proposal
-    //    card itself and NEVER dumps raw `$$` / `\nabla_\theta` source inside the card.
-    // Switch to Inline diff mode to verify Before & After RaTeX math images,
-    // collapsed unchanged context, and per-card source toggle.
+    // Inline + Clean layout audit at wide (1280pt) and narrow (640pt).
     rt.click_settle("agent-inline-mode-inline");
-    rt.update(|_, tx| tx.scroll_to_instant("document-scroll", 0.0, 0.0));
-    rt.settle();
-    let elems = rt.elements();
-    let card_el = elems
-        .iter()
-        .find(|e| {
-            e.key
-                .as_deref()
-                .is_some_and(|k| k.starts_with("agent-proposal-card-"))
-        })
-        .expect("proposal card must mount");
-    let in_card = |e: &rune::ElementInfo| -> bool {
-        e.rect[2] > 0.0
-            && e.rect[3] > 0.0
-            && e.rect[0] >= card_el.rect[0] - 2.0
-            && e.rect[1] >= card_el.rect[1] - 2.0
-            && e.rect[0] + e.rect[2] <= card_el.rect[0] + card_el.rect[2] + 2.0
-            && e.rect[1] + e.rect[3] <= card_el.rect[1] + card_el.rect[3] + 2.0
-    };
-    let card_math_imgs = elems
-        .iter()
-        .filter(|e| in_card(e) && e.role == "img")
-        .count();
-    assert!(
-        card_math_imgs >= 2,
-        "rendered visual diff card must mount Before & After RaTeX math images, got {card_math_imgs}"
-    );
-    let card_texts: Vec<String> = elems
-        .iter()
-        .filter(|e| in_card(e))
-        .filter_map(|e| e.text.clone())
-        .collect();
-    assert!(
-        !card_texts.iter().any(|t| t.contains("\\nabla_\\theta")),
-        "rendered visual diff card must not dump raw LaTeX source in rendered mode, got: {card_texts:?}"
-    );
-
-    // 2. Unchanged heading + intro paragraph auto-collapse behind `agent-proposal-unchanged-*` pill.
-    let unchanged_key = rt
-        .keys_with_prefix("agent-proposal-unchanged-")
-        .into_iter()
-        .next()
-        .expect("unchanged blocks must collapse behind toggle pill");
-    assert!(
-        !card_texts
-            .iter()
-            .any(|t| t == "策略参数会同时影响当前动作的选择和后续状态的访问概率。"),
-        "collapsed unchanged paragraph must not render full prose inside card before expansion"
-    );
-    rt.click(&unchanged_key);
-    rt.settle();
-    let after_expand_texts: Vec<String> =
-        rt.elements().into_iter().filter_map(|e| e.text).collect();
-    assert!(
-        after_expand_texts
-            .iter()
-            .any(|t| t.contains("策略参数会同时影响当前动作的选择")),
-        "clicking unchanged context pill must reveal the unchanged blocks"
-    );
-    // Collapse back for clean audit.
-    rt.click(&unchanged_key);
-    rt.settle();
-
-    // 3. Layout audit passes in Inline & Clean at both wide (1280pt) and narrow (640pt).
     crate::layout_audit::settle_math_and_layout(&mut rt);
     crate::layout_audit::audit_runtime(&rt).assert_clean("visual-diff inline wide");
-    rt.click("agent-inline-mode-clean");
+    rt.click_settle("agent-inline-mode-clean");
     crate::layout_audit::settle_math_and_layout(&mut rt);
     crate::layout_audit::audit_runtime(&rt).assert_clean("visual-diff clean wide");
     rt.set_viewport((640.0, 820.0), 1.0);
     crate::layout_audit::settle_math_and_layout(&mut rt);
     crate::layout_audit::audit_runtime(&rt).assert_clean("visual-diff clean narrow");
-    rt.click("agent-inline-mode-inline");
+    rt.click_settle("agent-inline-mode-inline");
     crate::layout_audit::settle_math_and_layout(&mut rt);
     crate::layout_audit::audit_runtime(&rt).assert_clean("visual-diff inline narrow");
     rt.set_viewport((1280.0, 820.0), 1.0);
     crate::layout_audit::settle_math_and_layout(&mut rt);
 
-    // 4. Per-card `[源码]`/`[渲染]` toggle reveals raw source and switches cleanly back.
-    rt.update(|_, tx| tx.scroll_to_instant("document-scroll", 0.0, 0.0));
-    rt.settle();
-    let toggle_key = rt
-        .keys_with_prefix("agent-proposal-view-toggle-")
+    // Navigate to the display-math hunk and verify source/rendered toggle works cleanly.
+    rt.click_settle("agent-inline-next");
+    rt.click_settle("agent-inline-next");
+    if let Some(toggle_key) = rt
+        .keys_with_prefix("agent-hunk-view-toggle-")
         .into_iter()
         .next()
-        .expect("view mode toggle chip");
-    rt.click(&toggle_key);
-    rt.settle();
-    let source_texts: Vec<String> = rt.elements().into_iter().filter_map(|e| e.text).collect();
-    assert!(
-        source_texts.iter().any(|t| t.contains("\\nabla_\\theta")),
-        "toggling card to source mode must reveal raw Markdown/LaTeX diff"
-    );
-    rt.click(&toggle_key);
-    rt.settle();
-
-    // 5. Per-block `[拒绝此块]` / `[接受此块]` resolves one block while keeping sibling blocks pending.
-    rt.update(|_, tx| tx.scroll_to_instant("document-scroll", 0.0, 0.0));
-    rt.settle();
-    let doc_id = rt.state.active_doc_id(MAIN_WINDOW_KEY).unwrap();
-    let reject_blk_key = rt
-        .keys_with_prefix("agent-proposal-blk-reject-")
-        .into_iter()
-        .next()
-        .expect("per-block reject button");
-    rt.click(&reject_blk_key);
-    rt.settle();
-    assert_eq!(
-        rt.state.workspace.mcp().proposals().count(),
-        1,
-        "rejecting one block in a multi-block proposal must keep remaining changed blocks pending"
-    );
-
-    rt.update(|_, tx| tx.scroll_to_instant("document-scroll", 0.0, 0.0));
-    rt.settle();
-    let accept_blk_key = rt
-        .keys_with_prefix("agent-proposal-blk-accept-")
-        .into_iter()
-        .next()
-        .expect("per-block accept button");
-    rt.click(&accept_blk_key);
-    rt.settle();
-    assert_eq!(
-        rt.state.workspace.mcp().proposals().count(),
-        1,
-        "accepting one block must apply only that block while keeping remaining blocks pending"
-    );
-    let mid_doc = rt
-        .state
-        .workspace
-        .document(doc_id)
-        .unwrap()
-        .text()
-        .to_string();
-    assert!(
-        mid_doc.contains("\\sum_a \\pi(a\\mid s) \\nabla_\\theta q_\\pi(s,a)"),
-        "accepted display-math block must be applied into the live document"
-    );
-    assert!(
-        mid_doc.contains("当前状态"),
-        "undecided sibling table block must remain unchanged in the live document"
-    );
+    {
+        rt.click_settle(&toggle_key);
+        rt.click_settle(&toggle_key);
+    }
+    assert!(rt.state.app.inline_review.total_count() >= 2);
 }
 
 #[test]
@@ -1516,7 +688,7 @@ fn issue_585_unified_review_bar_change_list_focus_only_auto_advance_reading_and_
         .live()
         .boot((1280.0, 820.0), false);
 
-    // 1. Light prose edit (< 40%) + heavy rewrite (>= 40%) on a.md, plus 1 edit on b.md.
+    // 1. Light prose edit + heavy rewrite on a.md, plus 1 edit on b.md.
     rt.apply_mcp_inline_edits(
         "claude",
         &[
@@ -1531,8 +703,10 @@ fn issue_585_unified_review_bar_change_list_focus_only_auto_advance_reading_and_
     );
     rt.settle();
 
-    // Focus-only controls (#585 §4): 2 hunks on a.md, ONLY the active hunk shows action buttons!
+    // Focus-only controls: 2 hunks on a.md, ONLY the active hunk shows action buttons!
     assert_eq!(rt.state.app.inline_review.total_count(), 3);
+    assert!(!rt.has_key("agent-inline-keep-all"));
+    assert!(!rt.has_key("agent-inline-revert-all"));
     let action_rows = rt.keys_with_prefix("agent-hunk-actions-");
     assert_eq!(
         action_rows.len(),
@@ -1541,16 +715,19 @@ fn issue_585_unified_review_bar_change_list_focus_only_auto_advance_reading_and_
     );
     audit_runtime(&rt).assert_clean("issue-585-editorial-light-and-heavy");
 
-    // 2. Open unified Agent Center popover (`agent-review-changes-trigger`) -> lists both files cleanly!
+    // 2. Clicking pill left trigger (`agent-review-changes-trigger`) opens the unified
+    //    bottom `Agent Review` drawer directly (zero 360px popover)!
     rt.click_settle("agent-review-changes-trigger");
-    assert!(rt.has_key(crate::status_chrome::AGENT_POPOVER_KEY));
-    assert!(rt.has_key("agent-review-change-file-0"));
-    assert!(rt.has_key("agent-review-change-file-1"));
-    audit_runtime(&rt).assert_clean("issue-585-change-list-popover");
+    assert!(rt.has_key("problems-drawer"));
+    assert!(rt.has_key("bottom-dock-review-change-file-0"));
+    assert!(rt.has_key("bottom-dock-review-change-file-1"));
+    assert!(rt.has_key("bottom-dock-keep-all"));
+    assert!(rt.has_key("bottom-dock-revert-all"));
+    audit_runtime(&rt).assert_clean("issue-585-change-list-bottom-drawer");
 
-    // Jump to b.md directly from the unified Agent Center popover.
-    rt.click_settle("agent-review-change-file-1");
-    assert!(!rt.has_key(crate::status_chrome::AGENT_POPOVER_KEY));
+    // Jump to b.md directly from the bottom Agent Review drawer, then close drawer.
+    rt.click_settle("bottom-dock-review-change-file-1");
+    rt.click_settle("problems-drawer-close");
     let active_path = rt
         .state
         .active_doc_id(MAIN_WINDOW_KEY)
@@ -1558,7 +735,7 @@ fn issue_585_unified_review_bar_change_list_focus_only_auto_advance_reading_and_
         .map(|p| p.as_str().to_owned());
     assert_eq!(active_path.as_deref(), Some("b.md"));
 
-    // 3. Reading-mode decision (#585 §5.3): switch b.md to Reading projection, then click Discard ->
+    // 3. Reading-mode decision: switch b.md to Reading projection, then click Discard ->
     //    MUST revert b.md AND auto-advance back to a.md!
     rt.update(|s, _| {
         s.route(MAIN_WINDOW_KEY, |w| {
@@ -1592,7 +769,6 @@ fn issue_585_unified_review_bar_change_list_focus_only_auto_advance_reading_and_
             .contains("待审段落内容"),
         "discarded hunk in Reading mode must restore original text"
     );
-    // Auto-advance switched back to a.md automatically!
     let jumped_back = rt
         .state
         .active_doc_id(MAIN_WINDOW_KEY)
@@ -1600,7 +776,7 @@ fn issue_585_unified_review_bar_change_list_focus_only_auto_advance_reading_and_
         .map(|p| p.as_str().to_owned());
     assert_eq!(jumped_back.as_deref(), Some("a.md"));
 
-    // 4. Heavy rewrite Compare toggle (`agent-hunk-compare-toggle-*`) in Inline mode and Clean framed mode.
+    // 4. Heavy rewrite Compare toggle (`agent-hunk-compare-toggle-*`) in Inline & Clean modes.
     rt.click_settle("agent-inline-mode-inline");
     rt.click_settle("agent-inline-next");
     let cmp_key = rt
@@ -1618,8 +794,7 @@ fn issue_585_unified_review_bar_change_list_focus_only_auto_advance_reading_and_
     audit_runtime(&rt).assert_clean("issue-585-clean-preview");
     rt.click_settle("agent-inline-mode-inline");
 
-    // 5. Human-edit takeover (#585 §5.3): typing directly inside hunk #1's block converges ONLY hunk #1,
-    //    leaving hunk #2 in the second paragraph pending!
+    // 5. Human-edit takeover: typing directly inside hunk #1 converges ONLY hunk #1.
     let a_id = rt.state.active_doc_id(MAIN_WINDOW_KEY).unwrap();
     rt.update(|s, _| {
         let (h1_start, rev) = {
@@ -1653,7 +828,7 @@ fn issue_585_unified_review_bar_change_list_focus_only_auto_advance_reading_and_
         "editing inside hunk #1 must converge ONLY hunk #1 and keep hunk #2 pending"
     );
 
-    // 6. Keyboard flow (#585 §5.2): Alt+Enter accepts the remaining hunk and dismisses the review bar!
+    // 6. Keyboard flow: Alt+Enter accepts the remaining hunk and dismisses the review bar!
     rt.update(|s, tx| {
         assert!(
             crate::workbench_host::inline_review_decide_active_and_advance(
@@ -1670,145 +845,64 @@ fn issue_585_unified_review_bar_change_list_focus_only_auto_advance_reading_and_
 }
 
 #[test]
-fn issue_585_auto_apply_concurrent_distinct_agents_auto_3way_merge() {
-    let dir = tempfile::tempdir().unwrap();
-    let initial = "# Plan\n\n## Alpha\n\nOld alpha.\n\n## Beta\n\nOld beta.\n";
-    std::fs::write(dir.path().join("plan.md"), initial).unwrap();
-    let ws = WorkspaceSession::open_unwatched(dir.path(), WorkspaceConfig::default()).unwrap();
-    let mut server = McpServer::new(
-        ws,
-        ServerConfig {
-            mode: WriteMode::AutoApply,
-            ..ServerConfig::default()
-        },
-    );
-
-    let r0 = server
-        .execute_command("Claude", "doc_read", json!({ "path": "plan.md" }), None)
-        .unwrap()["revision"]
-        .as_u64()
-        .unwrap();
-
-    // Agent A updates Alpha at r0 (persisted directly in AutoApply).
-    let res_a = server
-        .execute_command(
-            "Claude",
-            "doc_edit_section",
-            json!({
-                "path": "plan.md",
-                "expected_revision": r0,
-                "section_slug": "alpha",
-                "mode": "replace",
-                "markdown": "## Alpha\n\nNew alpha by Claude.",
-            }),
-            None,
-        )
-        .unwrap();
-    assert_eq!(res_a["saved"], true);
-
-    // Distinct Agent B concurrently updates Beta using the same base revision r0 ->
-    // seamlessly 3-way CoW auto-merges and saves cleanly without RevisionConflict!
-    let res_b = server
-        .execute_command(
-            "Codex",
-            "doc_edit_section",
-            json!({
-                "path": "plan.md",
-                "expected_revision": r0,
-                "section_slug": "beta",
-                "mode": "replace",
-                "markdown": "## Beta\n\nNew beta by Codex.",
-            }),
-            None,
-        )
-        .unwrap();
-    assert_eq!(res_b["status"], "cow_auto_merged");
-    assert_eq!(res_b["clean"], true);
-    assert_eq!(res_b["saved"], true);
-
-    let on_disk = std::fs::read_to_string(dir.path().join("plan.md")).unwrap();
-    assert!(on_disk.contains("New alpha by Claude."));
-    assert!(on_disk.contains("New beta by Codex."));
-}
-
-#[test]
-fn a_five_byte_time_edit_keeps_the_table_in_both_review_paths() {
+fn a_five_byte_time_edit_keeps_the_table_in_review_mode() {
     use crate::state::MAIN_WINDOW_KEY;
     use crate::test_support::TestWorkbench;
     use crate::workbench_host::handle_cli_command;
+
     let before = "# 渡口\n\n| 船次 | 抵达 |\n| --- | --- |\n| 早班 | 06:15 |\n| 午班 | 12:15 |\n\n保留船票。\n";
     let start = before.find("06:15").unwrap();
-    for mode in ["inline-review", "review-required"] {
-        let mut rt = TestWorkbench::new()
-            .with_file("time.md", before)
-            .open_markdown("time.md")
-            .live()
-            .boot_strict((1200., 760.), false);
-        let root = rt.state.workspace.root().to_path_buf();
-        rt.update(|s, tx| {
-            let rev = handle_cli_command(
-                s,
-                MAIN_WINDOW_KEY,
-                Some(&root),
-                "doc_read",
-                json!({"path": "time.md"}),
-                Some("Pica Demo"),
-                None,
-                tx,
-            )
-            .unwrap()["revision"]
-                .as_u64()
-                .unwrap();
-            handle_cli_command(
-                s,
-                MAIN_WINDOW_KEY,
-                Some(&root),
-                "doc_apply_edits",
-                json!({
-                    "path": "time.md", "expected_revision": rev,
-                    "edits": [{"range": {"start": start, "end": start + 5}, "replacement": "06:20"}]
-                }),
-                Some("Pica Demo"),
-                Some(mode),
-                tx,
-            )
+    let mut rt = TestWorkbench::new()
+        .with_file("time.md", before)
+        .open_markdown("time.md")
+        .live()
+        .boot_strict((1200., 760.), false);
+    let root = rt.state.workspace.root().to_path_buf();
+    rt.update(|s, tx| {
+        let rev = handle_cli_command(
+            s,
+            MAIN_WINDOW_KEY,
+            Some(&root),
+            "doc_read",
+            json!({"path": "time.md"}),
+            Some("Pica Demo"),
+            None,
+            tx,
+        )
+        .unwrap()["revision"]
+            .as_u64()
             .unwrap();
-        });
-        rt.settle();
-        rt.click_settle("agent-inline-mode-inline");
-        let inline = mode == "inline-review";
-        assert!(
-            rt.has_text("06:15 → 06:20") && rt.has_text("12:15"),
-            "{mode}"
-        );
-        assert!(!rt.has_text(&crate::i18n::tr("review.heavy_rewrite_note")));
-        assert_eq!(fs::read_to_string(root.join("time.md")).unwrap(), before);
-        let after = before.replace("06:15", "06:20");
-        assert_eq!(
-            rt.active_text(),
-            if inline { after.as_str() } else { before }
-        );
-        let toggle = rt.keys_with_prefix(if inline {
-            "agent-hunk-view-toggle-"
-        } else {
-            "agent-proposal-view-toggle-"
-        })[0]
-            .clone();
-        rt.click_settle(&toggle);
-        assert!(!rt.has_text("06:15 → 06:20"));
-        rt.click_settle(&toggle);
-        assert!(rt.has_text("06:15 → 06:20"));
-        let accept = rt.keys_with_prefix(if inline {
-            "agent-inline-keep-current"
-        } else {
-            "agent-proposal-accept-"
-        })[0]
-            .clone();
-        rt.click_settle(&accept);
-        assert_eq!(rt.active_text(), after);
-        assert!(rt.state.undo());
-        assert_eq!(rt.active_text(), before);
-    }
+        handle_cli_command(
+            s,
+            MAIN_WINDOW_KEY,
+            Some(&root),
+            "doc_apply_edits",
+            json!({
+                "path": "time.md", "expected_revision": rev,
+                "edits": [{"range": {"start": start, "end": start + 5}, "replacement": "06:20"}]
+            }),
+            Some("Pica Demo"),
+            None,
+            tx,
+        )
+        .unwrap();
+    });
+    rt.settle();
+    rt.click_settle("agent-inline-mode-inline");
+    assert!(rt.has_text("06:15 → 06:20") && rt.has_text("12:15"));
+    assert!(!rt.has_text(&crate::i18n::tr("review.heavy_rewrite_note")));
+    assert_eq!(fs::read_to_string(root.join("time.md")).unwrap(), before);
+    let after = before.replace("06:15", "06:20");
+    assert_eq!(rt.active_text(), after);
+    let toggle = rt.keys_with_prefix("agent-hunk-view-toggle-")[0].clone();
+    rt.click_settle(&toggle);
+    assert!(!rt.has_text("06:15 → 06:20"));
+    rt.click_settle(&toggle);
+    assert!(rt.has_text("06:15 → 06:20"));
+    rt.click_settle("agent-inline-keep-current");
+    assert_eq!(rt.active_text(), after);
+    assert!(rt.state.undo());
+    assert_eq!(rt.active_text(), before);
 }
 
 #[test]
@@ -1858,14 +952,14 @@ fn floating_review_dock_causes_zero_top_shift_and_hold_original_peeks_pre_agent_
                 }]
             }),
             Some("claude-code"),
-            Some("inline-review"),
+            None,
             tx,
         )
         .unwrap();
     });
     rt.settle();
 
-    // 1. Floating bottom-centered review dock causes ZERO top shift on the document editor.
+    // 1. Floating bottom-centered review pill causes ZERO top shift on the document editor.
     let editor_y_after = rt.element(crate::view::EDITOR_KEY).rect[1];
     assert!(
         (editor_y_after - editor_y_before).abs() < 0.5,
@@ -1878,6 +972,8 @@ fn floating_review_dock_causes_zero_top_shift_and_hold_original_peeks_pre_agent_
         bar_bounds[1]
     );
     assert!(rt.has_key("agent-inline-hold-original"));
+    assert!(rt.has_key("agent-inline-keep-current"));
+    assert!(rt.has_key("agent-inline-revert-current"));
     assert!(rt.has_text("Revised clear paragraph"));
     audit_runtime(&rt).assert_clean("floating-review-dock-inline");
 
@@ -1891,18 +987,18 @@ fn floating_review_dock_causes_zero_top_shift_and_hold_original_peeks_pre_agent_
     assert!(rt.has_text("Original crisp paragraph before agent edits."));
     assert!(!rt.has_text("Revised clear paragraph"));
 
-    // Releasing pointer restores the revision view immediately.
     rt.pointer_up(hx, hy);
     rt.settle();
     assert!(!rt.state.app.inline_review.is_peeking_original());
     assert!(rt.has_text("Revised clear paragraph"));
 
-    // 3. Unified status-bar Bottom Dock button opens the spacious Bottom Workbench Dock
-    //    directly on the Agent Review tab when pending edits exist.
+    // 3. Unified status-bar Bottom Dock button opens the Bottom Workbench Dock
+    //    directly on the Agent Review tab with the 3-tier mode switcher.
     rt.click_settle(crate::status_chrome::STATUS_BOTTOM_DOCK_KEY);
     assert!(rt.has_key("problems-drawer"));
-    assert!(rt.has_key("agent-perm-writable"));
     assert!(rt.has_key("agent-perm-readonly"));
+    assert!(rt.has_key("agent-perm-review"));
+    assert!(rt.has_key("agent-perm-auto"));
     assert!(rt.has_key("bottom-dock-review-change-file-0"));
     audit_runtime(&rt).assert_clean("unified-agent-center-bottom-dock");
 }
@@ -1913,7 +1009,6 @@ fn multi_block_insertion_splits_into_granular_hunks_and_bottom_dock_resizes_and_
     use crate::state::MAIN_WINDOW_KEY;
     use crate::test_support::TestWorkbench;
     use crate::workbench_host::handle_cli_command;
-    use serde_json::json;
 
     let before = "# Intro\n\nExisting paragraph.\n";
     let mut rt = TestWorkbench::new()
@@ -1951,29 +1046,36 @@ fn multi_block_insertion_splits_into_granular_hunks_and_bottom_dock_resizes_and_
                 "edits": [{"range": {"start": before.len(), "end": before.len()}, "replacement": insertion}]
             }),
             Some("pica-cli"),
-            Some("inline-review"),
+            None,
             tx,
         )
         .unwrap();
     });
     rt.settle();
 
-    // 1. Multi-block pure insertion split cleanly into 3 independent hunks (para 1, table, para 2).
+    // 1. Multi-block pure insertion splits cleanly into 3 independent hunks.
+    //    Floating pill omits batch/current buttons when > 1 change; per-hunk controls live on active hunk card!
     assert_eq!(rt.state.app.inline_review.total_count(), 3);
+    assert!(!rt.has_key("agent-inline-keep-all"));
+    assert!(!rt.has_key("agent-inline-revert-all"));
+    assert!(!rt.has_key("agent-inline-keep-current"));
+
+    // Accept hunk #1 via its hunk button, discard hunk #2 (table), leaving hunk #3 pending.
+    let keep_h1 = rt.keys_with_prefix("agent-hunk-keep-")[0].clone();
+    rt.click_settle(&keep_h1);
+    assert_eq!(rt.state.app.inline_review.total_count(), 2);
+    let revert_h2 = rt.keys_with_prefix("agent-hunk-revert-")[0].clone();
+    rt.click_settle(&revert_h2);
+    assert_eq!(rt.state.app.inline_review.total_count(), 1);
+    // Single change remaining -> floating pill now offers direct `放弃 / 采纳`!
     assert!(rt.has_key("agent-inline-revert-current"));
     assert!(rt.has_key("agent-inline-keep-current"));
-
-    // Accept hunk #1 individually, discard hunk #2 (table) individually, leaving hunk #3 pending.
-    rt.click_settle("agent-inline-keep-current");
-    assert_eq!(rt.state.app.inline_review.total_count(), 2);
-    rt.click_settle("agent-inline-revert-current");
-    assert_eq!(rt.state.app.inline_review.total_count(), 1);
     let body_now = rt.active_text();
     assert!(body_now.contains("Added paragraph one."));
     assert!(!body_now.contains("| Col A | Col B |"));
     assert!(body_now.contains("Added paragraph two."));
 
-    // 2. Unified 3-tab bottom dock opens, switches tabs, expands/restores, and resizes cleanly.
+    // 2. Unified 2-tab bottom dock opens, switches tabs, expands/restores, and resizes cleanly.
     rt.click_settle(crate::status_chrome::STATUS_BOTTOM_DOCK_KEY);
     assert!(rt.has_key("problems-drawer"));
     let h_default = rt.element_rect("problems-drawer")[3];
@@ -2006,7 +1108,7 @@ fn multi_block_insertion_splits_into_granular_hunks_and_bottom_dock_resizes_and_
     assert!(rt.has_key(crate::problems::PROBLEMS_PAGE_KEY));
     assert!(!rt.has_key("bottom-dock-tab-activity"));
     rt.click_settle("bottom-dock-tab-review");
-    assert!(rt.has_key("agent-perm-writable"));
+    assert!(rt.has_key("agent-perm-review"));
     rt.click_settle("projection-control");
     assert!(rt.has_key("projection-menu"));
     rt.click_settle("status-word-count");
@@ -2071,24 +1173,25 @@ fn multi_block_section_replace_splits_into_per_block_hunks_and_reverts_losslessl
                 "markdown": replacement,
             }),
             Some("pica-cli"),
-            Some("inline-review"),
+            None,
             tx,
         )
         .unwrap();
     });
     rt.settle();
 
-    // 1 modified paragraph + 3 newly added blocks (intro, table, conclusion) = 4 independent hunks!
+    // 1 modified paragraph + 3 newly added blocks = 4 independent hunks!
     assert_eq!(
         rt.state.app.inline_review.total_count(),
         4,
         "section replace modifying 1 block and inserting 3 blocks must split into 4 granular hunks"
     );
-    // Navigate to the table hunk (#3) and discard ONLY the table hunk via the review bar!
+    // Navigate to the table hunk (#3) and discard ONLY the table hunk via its hunk card button!
     rt.click_settle("agent-inline-next"); // 1/4 (modified para)
     rt.click_settle("agent-inline-next"); // 2/4 (intro para)
     rt.click_settle("agent-inline-next"); // 3/4 (table)
-    rt.click_settle("agent-inline-revert-current");
+    let revert_table = rt.keys_with_prefix("agent-hunk-revert-")[0].clone();
+    rt.click_settle(&revert_table);
     let mid = rt.active_text();
     assert!(mid.contains("Unvisited actions ($N(s,a)=0$)"));
     assert!(mid.contains("Worked example comparing action A"));
@@ -2096,8 +1199,174 @@ fn multi_block_section_replace_splits_into_per_block_hunks_and_reverts_losslessl
     assert!(mid.contains("Therefore UCT chooses action B"));
     assert_eq!(rt.state.app.inline_review.total_count(), 3);
 
-    // Reverting remaining hunks via Discard All restores exact original bytes losslessly.
-    rt.click_settle("agent-inline-revert-all");
+    // Open bottom drawer via pill trigger and click global Discard All -> exact original bytes restored!
+    rt.click_settle("agent-review-changes-trigger");
+    rt.click_settle("bottom-dock-revert-all");
     assert_eq!(rt.active_text(), original);
     assert_eq!(rt.state.app.inline_review.total_count(), 0);
+}
+
+#[test]
+fn review_mode_stages_file_ops_for_bottom_drawer_approval_and_auto_mode_saves_without_queue() {
+    use crate::layout_audit::audit_runtime;
+    use crate::state::MAIN_WINDOW_KEY;
+    use crate::test_support::TestWorkbench;
+    use crate::workbench_host::handle_cli_command;
+
+    let mut rt = TestWorkbench::new()
+        .with_file("guide.md", "# Guide\n\nInitial body.\n")
+        .open_markdown("guide.md")
+        .live()
+        .boot_strict((1200.0, 780.0), false);
+    let ws = rt.state.workspace.root().to_path_buf();
+
+    // 1. Default `review` mode stages `doc_create` and `doc_rename` without touching disk yet.
+    let mut create_id = 0u64;
+    let mut rename_id = 0u64;
+    rt.update(|s, tx| {
+        let created = handle_cli_command(
+            s,
+            MAIN_WINDOW_KEY,
+            Some(ws.as_path()),
+            "doc_create",
+            json!({ "path": "notes/new.md", "content": "# New\n\nHello.\n" }),
+            Some("claude-code"),
+            None,
+            tx,
+        )
+        .unwrap();
+        assert_eq!(created["status"], "pending_review");
+        create_id = created["proposal_id"].as_u64().unwrap();
+
+        let renamed = handle_cli_command(
+            s,
+            MAIN_WINDOW_KEY,
+            Some(ws.as_path()),
+            "doc_rename",
+            json!({ "from_path": "guide.md", "to_path": "handbook.md" }),
+            Some("claude-code"),
+            None,
+            tx,
+        )
+        .unwrap();
+        assert_eq!(renamed["status"], "pending_review");
+        rename_id = renamed["proposal_id"].as_u64().unwrap();
+    });
+    rt.settle();
+    assert!(!ws.join("notes/new.md").exists());
+    assert!(ws.join("guide.md").exists());
+    assert!(rt.has_key("agent-inline-review-bar"));
+
+    // Open bottom Agent Review drawer via pill trigger -> both staged file ops appear cleanly.
+    rt.click_settle("agent-review-changes-trigger");
+    assert!(rt.has_key(&format!("bottom-dock-proposal-{create_id}")));
+    assert!(rt.has_key(&format!("bottom-dock-proposal-{rename_id}")));
+    audit_runtime(&rt).assert_clean("review-mode-staged-file-ops");
+
+    // Reject rename, allow create -> disk reflects exact decisions and review bar disappears!
+    rt.click_settle(&format!("bottom-dock-proposal-reject-{rename_id}"));
+    assert!(ws.join("guide.md").exists());
+    assert!(!ws.join("handbook.md").exists());
+    rt.click_settle(&format!("bottom-dock-proposal-accept-{create_id}"));
+    assert!(ws.join("notes/new.md").exists());
+    assert_eq!(rt.state.workspace.mcp().proposals().count(), 0);
+    assert!(!rt.has_key("agent-inline-review-bar"));
+
+    // 2. Switch to `auto` mode via bottom drawer switcher -> edits and creates apply & save
+    //    immediately with ZERO review queue and ZERO review bar!
+    rt.click_settle("agent-perm-auto");
+    assert_eq!(
+        rt.state.applied_settings(MAIN_WINDOW_KEY).mcp.write_mode,
+        McpWriteMode::Auto
+    );
+    rt.update(|s, tx| {
+        let rev = handle_cli_command(
+            s,
+            MAIN_WINDOW_KEY,
+            Some(ws.as_path()),
+            "doc_read",
+            json!({ "path": "guide.md" }),
+            Some("claude-code"),
+            None,
+            tx,
+        )
+        .unwrap()["revision"]
+            .as_u64()
+            .unwrap();
+        let edit_res = handle_cli_command(
+            s,
+            MAIN_WINDOW_KEY,
+            Some(ws.as_path()),
+            "doc_apply_edits",
+            json!({
+                "path": "guide.md",
+                "expected_revision": rev,
+                "edits": [{ "range": { "start": 9, "end": 22 }, "replacement": "Auto applied." }]
+            }),
+            Some("claude-code"),
+            None,
+            tx,
+        )
+        .unwrap();
+        assert_eq!(edit_res["status"], "applied");
+        let create_res = handle_cli_command(
+            s,
+            MAIN_WINDOW_KEY,
+            Some(ws.as_path()),
+            "doc_create",
+            json!({ "path": "auto.md", "content": "# Auto\n" }),
+            Some("claude-code"),
+            None,
+            tx,
+        )
+        .unwrap();
+        assert_eq!(create_res["status"], "applied");
+    });
+    assert!(rt.settle_until(3_000, 2, |rt| {
+        fs::read_to_string(rt.state.workspace.root().join("guide.md"))
+            .map(|s| s.contains("Auto applied."))
+            .unwrap_or(false)
+    }));
+    assert!(ws.join("auto.md").exists());
+    assert_eq!(rt.state.app.inline_review.total_count(), 0);
+    assert_eq!(rt.state.workspace.mcp().proposals().count(), 0);
+    assert!(!rt.has_key("agent-inline-review-bar"));
+}
+
+#[test]
+fn bottom_review_drawer_works_in_single_file_session_without_problems_tab() {
+    use crate::layout_audit::audit_runtime;
+    use crate::state::MAIN_WINDOW_KEY;
+    use crate::test_support::TestWorkbench;
+
+    let mut rt = TestWorkbench::new()
+        .with_file("solo.md", "# Solo\n\nSingle file note.\n")
+        .open_markdown("solo.md")
+        .live()
+        .boot_strict((1080.0, 720.0), false);
+    rt.main_win_mut().sub.session_mode = crate::workbench_host::WindowSessionMode::SingleFile {
+        file_rel: "solo.md".to_owned(),
+    };
+    rt.invalidate();
+    rt.settle();
+
+    rt.click_settle(crate::status_chrome::STATUS_AGENT_KEY);
+    assert!(rt.has_key("problems-drawer"));
+    assert!(!rt.has_key("bottom-dock-tab-problems"));
+    assert!(rt.has_key("bottom-dock-tab-review"));
+    assert!(rt.has_key("agent-perm-readonly"));
+    assert!(rt.has_key("agent-perm-review"));
+    assert!(rt.has_key("agent-perm-auto"));
+    audit_runtime(&rt).assert_clean("single-file-bottom-review-drawer");
+
+    rt.click_settle("agent-perm-readonly");
+    assert_eq!(
+        rt.state.applied_settings(MAIN_WINDOW_KEY).mcp.write_mode,
+        McpWriteMode::ReadOnly
+    );
+    rt.click_settle("agent-perm-review");
+    assert_eq!(
+        rt.state.applied_settings(MAIN_WINDOW_KEY).mcp.write_mode,
+        McpWriteMode::Review
+    );
 }

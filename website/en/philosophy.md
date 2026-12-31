@@ -55,5 +55,5 @@ Even the status-bar **IME / Caps Lock indicator** obeys this physical discipline
 A short summary is usually enough for typo corrections. When a note gives two different deadlines, you need to see the original, the suggestion and the reason for the question.
 
 - **CLI-First**: Any agent that can run shell commands and read a Skill (Claude Code, Codex, OpenClaw, and custom scripts) speaks the same `pica` CLI—no vendor lock-in.
-- Desktop uses `inline-review` for edits to existing text by default. Hold to view the original. An agent can submit a question with `--review-note` and leave the original intact until you decide. [Permissions](/en/agents/) control when connected agents can save directly.
+- Pica Desktop owns a simple 3-tier write policy (`Read-only / Review / Auto`): in the default `Review` mode, text edits land in the live draft with hold-to-peek original, while file create, rename, and export wait for explicit approval in the bottom **Agent Review** drawer. See [Permissions & Review](/en/agents/).
 - **First-principles convergence in the open**: Every intent domain and all eleven convergence waves are tracked transparently in [`docs/user-intent-ux.zh-CN.md`](https://github.com/isitlive/pica/blob/main/docs/user-intent-ux.zh-CN.md).

@@ -253,7 +253,7 @@ fn skill_mismatch_hint(expected: &str, actual: &str) -> String {
 fn hint_for_code(code: &str) -> Option<String> {
     match code.to_ascii_uppercase().as_str() {
         "REVISION_CONFLICT" | "STALE_REVISION" => Some(
-            "Run `pica doc read <PATH> --json` to fetch the latest revision, or use `pica op cow begin` / `cow: true` to branch and 3-way merge.".to_owned(),
+            "Run `pica doc read <PATH> --json` to fetch the latest revision and retry, or target stable blocks with `block_ref`.".to_owned(),
         ),
         "STALE_REF" => Some(
             "Run `pica doc outline <PATH> --json` to refresh `#<path>~<fp>` block references and retry.".to_owned(),
@@ -268,7 +268,7 @@ fn hint_for_code(code: &str) -> Option<String> {
             "Run `pica doc list --json` to inspect available workspace-relative Markdown paths.".to_owned(),
         ),
         "WRITE_FORBIDDEN" | "READ_ONLY" | "FORBIDDEN" => Some(
-            "Write is blocked by policy; preview with `--dry-run` or ask the user to change write mode.".to_owned(),
+            "Write is blocked by the desktop's write mode; preview with `--dry-run` or ask the user to switch Pica from read-only to review/auto.".to_owned(),
         ),
         "NO_WORKSPACE" | "WORKSPACE_MISMATCH" => Some(
             "Pass `--workspace <DIR>` matching the open workspace, or pass `--headless` for disk-only execution.".to_owned(),

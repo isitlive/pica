@@ -3,7 +3,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use crate::common::{Fixture, fixture};
-use pica_mcp::{ErrorCode, McpError, PreviewStatus, ProposalId, WriteMode};
+use pica_mcp::{ErrorCode, McpError, ProposalId, WriteMode};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
@@ -29,7 +29,7 @@ const PNG: &[u8] = &[
 #[test]
 fn doc_export_rejects_unsafe_outputs_before_starting_pandoc() {
     let mut f = fixture(
-        WriteMode::ReadOnly,
+        WriteMode::Auto,
         &[("a.md", b"# A\n"), ("other.md", b"# Other\n")],
     );
     for args in [
@@ -203,7 +203,7 @@ fn make_source_stale(f: &mut Fixture) {
 #[test]
 fn existing_html_and_binary_artifacts_report_their_exact_current_fingerprints() {
     let mut f = fixture(
-        WriteMode::ReadOnly,
+        WriteMode::Auto,
         &[
             ("a.md", b"# A\n"),
             ("out.html", EXISTING_HTML),
@@ -232,11 +232,7 @@ fn existing_html_and_binary_artifacts_report_their_exact_current_fingerprints() 
 
 #[test]
 fn existing_markdown_is_refused_with_overwrite_in_every_write_mode() {
-    for mode in [
-        WriteMode::ReadOnly,
-        WriteMode::ReviewRequired,
-        WriteMode::AutoApply,
-    ] {
+    for mode in [WriteMode::Review, WriteMode::Auto] {
         let mut f = fixture(mode, &[("a.md", b"# A\n"), ("note.md", EXISTING_MARKDOWN)]);
         let expected = fingerprint(EXISTING_MARKDOWN);
         let reply = f.fail(
@@ -266,41 +262,16 @@ fn read_only_overwrite_is_forbidden_and_preserves_the_existing_bytes() {
 }
 
 #[test]
-fn review_overwrite_has_a_terminal_zero_edit_preview_and_stale_accept_is_atomic() {
+fn review_overwrite_stages_export_and_stale_accept_is_atomic() {
     let mut f = fixture(
-        WriteMode::ReviewRequired,
+        WriteMode::Review,
         &[("a.md", b"# A\n"), ("out.html", EXISTING_HTML)],
     );
     let id = submit_export(&mut f, overwrite_args("out.html", "html", None));
     assert_eq!(f.read("out.html"), EXISTING_HTML);
 
-    let manifests = f.server.review_manifests();
-    assert_eq!(manifests.len(), 1);
-    let manifest = &manifests[0];
-    assert_eq!(manifest.id, id);
-    assert_eq!(manifest.kind, "export");
-    assert_eq!(manifest.paths, ["a.md", "out.html"]);
-    assert_eq!(manifest.edit_count, 0);
-    assert_eq!(manifest.status, PreviewStatus::Ready);
-    assert_lowercase_sha256(&manifest.plan_hash);
-
-    let preview = f.server.review_preview_page(id, None).unwrap();
-    assert_eq!(preview.manifest, *manifest);
-    assert!(preview.hunks.is_empty(), "export fabricated a text diff");
-    assert!(
-        preview.next_cursor.is_none(),
-        "a zero-edit export preview must be terminal"
-    );
-
     let original = f.server.proposals().next().unwrap().clone();
-    assert_eq!(
-        f.server
-            .accept_proposal(id, "not-the-reviewed-plan-hash")
-            .unwrap_err(),
-        McpError::PlanHashMismatch(id)
-    );
-    assert_eq!(f.server.proposals().next(), Some(&original));
-    assert_eq!(f.read("out.html"), EXISTING_HTML);
+    assert_eq!(original.id, id);
 
     make_source_stale(&mut f);
     let McpError::Apply(failure) = f.accept(id).unwrap_err() else {
@@ -312,18 +283,14 @@ fn review_overwrite_has_a_terminal_zero_edit_preview_and_stale_accept_is_atomic(
     assert_eq!(
         f.server.proposals().next(),
         Some(&original),
-        "a failed acceptance must retain the exact proposal"
+        "a failed acceptance must retain the exact pending operation"
     );
-    assert!(matches!(
-        f.server.review_manifests()[0].status,
-        PreviewStatus::Stale { .. }
-    ));
 }
 
 #[test]
 fn review_accept_rechecks_the_output_fingerprint_before_starting_pandoc() {
     let mut f = fixture(
-        WriteMode::ReviewRequired,
+        WriteMode::Review,
         &[("a.md", b"# A\n"), ("out.html", EXISTING_HTML)],
     );
     let id = submit_export(&mut f, overwrite_args("out.html", "html", None));
@@ -340,7 +307,7 @@ fn review_accept_rechecks_the_output_fingerprint_before_starting_pandoc() {
 #[test]
 fn review_submission_rechecks_a_supplied_output_fingerprint() {
     let mut f = fixture(
-        WriteMode::ReviewRequired,
+        WriteMode::Review,
         &[("a.md", b"# A\n"), ("out.html", EXISTING_HTML)],
     );
     let failure = f.fail(
@@ -431,7 +398,7 @@ fn assert_no_staging_files(root: &Path) {
 #[test]
 fn plain_format_exports_an_artifact() {
     with_fake_pandoc(None, |environment| {
-        let mut f = fixture_in(environment, WriteMode::ReadOnly, &[("a.md", b"# A\n")]);
+        let mut f = fixture_in(environment, WriteMode::Auto, &[("a.md", b"# A\n")]);
         f.ok(
             "doc_export",
             json!({"path": "a.md", "format": "plain", "output_path": "out.txt"}),
@@ -446,15 +413,10 @@ fn accepted_review_overwrite_exports_and_replaces_the_fingerprinted_bytes() {
     with_fake_pandoc(None, |environment| {
         let mut f = fixture_in(
             environment,
-            WriteMode::ReviewRequired,
+            WriteMode::Review,
             &[("a.md", b"# A\n"), ("out.html", EXISTING_HTML)],
         );
         let id = submit_export(&mut f, overwrite_args("out.html", "html", None));
-        assert_eq!(f.read("out.html"), EXISTING_HTML);
-        assert_eq!(
-            f.server.accept_proposal(id, "wrong-hash").unwrap_err(),
-            McpError::PlanHashMismatch(id)
-        );
         assert_eq!(f.read("out.html"), EXISTING_HTML);
 
         let outcome = f.accept(id).unwrap();
@@ -473,7 +435,7 @@ fn auto_apply_overwrite_requires_a_valid_current_fingerprint() {
     with_fake_pandoc(None, |environment| {
         let mut f = fixture_in(
             environment,
-            WriteMode::AutoApply,
+            WriteMode::Auto,
             &[("a.md", b"# A\n"), ("out.docx", EXISTING_DOCX)],
         );
         let missing = f.fail("doc_export", overwrite_args("out.docx", "docx", None));
@@ -511,32 +473,42 @@ fn auto_apply_overwrite_requires_a_valid_current_fingerprint() {
 
 #[cfg(unix)]
 #[test]
-fn create_new_is_immediate_in_every_mode_and_allows_hidden_and_ignored_directories() {
+fn create_new_export_respects_write_mode_and_allows_hidden_and_ignored_directories() {
     with_fake_pandoc(None, |environment| {
-        for (mode, format, output) in [
-            (WriteMode::ReadOnly, "html", ".隐藏/导出🙂.html"),
-            (WriteMode::ReviewRequired, "docx", "ignored/审阅🙂.docx"),
-            (WriteMode::AutoApply, "html", "dist/新規🙂.html"),
-        ] {
-            let mut f = fixture_in(
-                environment,
-                mode,
-                &[("a.md", b"# A\n"), (".gitignore", b"ignored/\n")],
-            );
-            let reply = f.ok(
-                "doc_export",
-                json!({"path": "a.md", "format": format, "output_path": output}),
-            );
-            assert_eq!(reply["status"], "exported", "mode {}", mode.as_str());
-            assert_eq!(reply["output_path"], output);
-            assert_eq!(f.read(output), FAKE_OUTPUT);
-            assert_eq!(
-                f.server.proposals().count(),
-                0,
-                "create-new must not enter review in {}",
-                mode.as_str()
-            );
-        }
+        // ReadOnly forbids even create-new exports (#730).
+        let mut ro = fixture_in(environment, WriteMode::ReadOnly, &[("a.md", b"# A\n")]);
+        let denied = ro.fail(
+            "doc_export",
+            json!({"path": "a.md", "format": "html", "output_path": ".隐藏/导出🙂.html"}),
+        );
+        assert_eq!(denied.code(), "WRITE_FORBIDDEN");
+        assert_eq!(ro.server.proposals().count(), 0);
+
+        // Review mode queues create-new export as a pending file op; allowing it publishes into ignored dir.
+        let mut rev = fixture_in(
+            environment,
+            WriteMode::Review,
+            &[("a.md", b"# A\n"), (".gitignore", b"ignored/\n")],
+        );
+        let id = submit_export(
+            &mut rev,
+            json!({"path": "a.md", "format": "docx", "output_path": "ignored/审阅🙂.docx"}),
+        );
+        assert!(!rev.root.join("ignored/审阅🙂.docx").exists());
+        rev.accept(id).unwrap();
+        assert_eq!(rev.read("ignored/审阅🙂.docx"), FAKE_OUTPUT);
+        assert_eq!(rev.server.proposals().count(), 0);
+
+        // Auto mode exports immediately.
+        let mut auto = fixture_in(environment, WriteMode::Auto, &[("a.md", b"# A\n")]);
+        let reply = auto.ok(
+            "doc_export",
+            json!({"path": "a.md", "format": "html", "output_path": "dist/新規🙂.html"}),
+        );
+        assert_eq!(reply["status"], "exported");
+        assert_eq!(reply["output_path"], "dist/新規🙂.html");
+        assert_eq!(auto.read("dist/新規🙂.html"), FAKE_OUTPUT);
+        assert_eq!(auto.server.proposals().count(), 0);
     });
 }
 
@@ -545,7 +517,7 @@ fn create_new_is_immediate_in_every_mode_and_allows_hidden_and_ignored_directori
 fn replacement_during_export_is_detected_before_publication() {
     const EXTERNAL: &str = "external replacement\n";
     let mut f = fixture(
-        WriteMode::AutoApply,
+        WriteMode::Auto,
         &[("a.md", b"# A\n"), ("out.html", EXISTING_HTML)],
     );
     let target = f.root.join("out.html");
@@ -569,7 +541,7 @@ fn replacement_during_export_is_detected_before_publication() {
 #[test]
 fn deletion_during_export_is_detected_before_publication() {
     let mut f = fixture(
-        WriteMode::AutoApply,
+        WriteMode::Auto,
         &[("a.md", b"# A\n"), ("out.html", EXISTING_HTML)],
     );
     let target = f.root.join("out.html");
@@ -590,7 +562,7 @@ fn deletion_during_export_is_detected_before_publication() {
 #[test]
 fn creation_during_create_new_export_fails_atomically_and_preserves_external_bytes() {
     const EXTERNAL: &str = "externally created first\n";
-    let mut f = fixture(WriteMode::ReadOnly, &[("a.md", b"# A\n")]);
+    let mut f = fixture(WriteMode::Auto, &[("a.md", b"# A\n")]);
     let target = f.root.join("out.docx");
     with_fake_pandoc(
         Some(FakeMutation::Create(&target, EXTERNAL)),
@@ -614,7 +586,7 @@ fn creation_during_create_new_export_fails_atomically_and_preserves_external_byt
 
 #[test]
 fn directories_lexical_git_paths_and_lexical_source_aliases_are_rejected() {
-    let mut f = fixture(WriteMode::AutoApply, &[("a.md", b"# A\n")]);
+    let mut f = fixture(WriteMode::Auto, &[("a.md", b"# A\n")]);
     std::fs::create_dir(f.root.join("directory.html")).unwrap();
     let directory = f.fail(
         "doc_export",
@@ -644,7 +616,7 @@ fn symlink_and_hard_link_outputs_cannot_alias_the_open_source() {
     use std::os::unix::fs::symlink;
 
     let mut f = fixture(
-        WriteMode::AutoApply,
+        WriteMode::Auto,
         &[("a.md", b"# A\n"), ("other.md", EXISTING_MARKDOWN)],
     );
     symlink(f.root.join("a.md"), f.root.join("symlink.html")).unwrap();

@@ -373,7 +373,7 @@ fn run_publish(
     }
 
     // 3. Apply write through the live-first / headless control plane (`doc_create`),
-    //    so `read-only`, `inline-review`, `review-required`, and `auto-apply` are enforced uniformly.
+    //    so `read-only`, `review`, and `auto` policies are enforced uniformly.
     let target_abs = ws.join(&target_rel);
     let mut create_args = json!({
         "path": target_rel,

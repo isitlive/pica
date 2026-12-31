@@ -628,7 +628,6 @@ fn closing_document_evicts_only_its_window_caches() {
             theme_epoch: 0,
             policy: ProjectionPolicy::LiveWysiwyg,
             inline_review_gen: 0,
-            proposal_sig: 0,
             diff_mode_tag: 0,
         };
         let w = state.windows.get_mut(MAIN_WINDOW_KEY).unwrap();
@@ -686,7 +685,6 @@ fn virtual_height_table_preserves_measured_heights_and_stable_ids_across_mid_doc
         theme_epoch: 1,
         policy: ProjectionPolicy::LiveWysiwyg,
         inline_review_gen: 0,
-        proposal_sig: 0,
         diff_mode_tag: 0,
     };
 

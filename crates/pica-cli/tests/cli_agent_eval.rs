@@ -203,14 +203,14 @@ fn task_2_block_ref_edit_and_stale_ref_self_recovery() {
 }
 
 #[test]
-fn task_3_and_4_concurrent_cow_merge_and_structured_conflict_mock() {
+fn task_3_and_4_review_sandbox_and_optimistic_lock_mock() {
     let (code, stdout, stderr) = run_pica(&["op", "test", "--json"], None);
     assert_eq!(code, 0, "stderr: {stderr}");
     let report: Value = serde_json::from_str(&stdout).expect("op test json");
     assert_eq!(report["ok"], true, "op test failed: {report}");
     assert!(
-        report["passed"].as_u64().unwrap_or(0) >= 2 && report["failed"].as_u64().unwrap_or(1) == 0,
-        "must pass CoW 3-way merge & structured conflict cases: {report}"
+        report["passed"].as_u64().unwrap_or(0) >= 5 && report["failed"].as_u64().unwrap_or(1) == 0,
+        "must pass review sandbox & optimistic lock cases: {report}"
     );
 }
 
@@ -302,7 +302,6 @@ fn task_7_zero_mutation_op_mock_scenario() {
             {
                 "agent": "AgentA",
                 "command": "doc_edit_section",
-                "cow": true,
                 "args": {
                     "path": "draft.md",
                     "section_slug": "alpha",
@@ -313,7 +312,6 @@ fn task_7_zero_mutation_op_mock_scenario() {
             {
                 "agent": "AgentB",
                 "command": "doc_edit_section",
-                "cow": true,
                 "args": {
                     "path": "draft.md",
                     "section_slug": "beta",
@@ -322,10 +320,8 @@ fn task_7_zero_mutation_op_mock_scenario() {
                 }
             }
         ],
-        "merge": true,
         "expect": {
-            "clean": true,
-            "conflicts": 0,
+            "pending_file_ops": 0,
             "contains": {
                 "draft.md": ["Edited by A.", "Edited by B."]
             }

@@ -1,6 +1,5 @@
 //! Save feedback, CLI/IPC control-plane command execution, and inline review actions.
 
-mod cli_proposals;
 mod cli_router;
 mod cli_ui;
 mod inline_review;
@@ -20,20 +19,18 @@ pub(crate) use self::cli_router::{
     handle_cli_command_tracked, handle_zero_redraw_probe, is_zero_redraw_probe_command,
     read_only_status_snapshot,
 };
+#[cfg(test)]
+pub(crate) use self::inline_review::inline_review_keep_all;
 pub(in crate::workbench_host) use self::inline_review::sync_windows_after_inline_review;
 pub(crate) use self::inline_review::{
-    inline_review_decide_proposal_edit, inline_review_navigate, inline_review_set_mode_and_center,
-    inline_review_toggle_overflow, inline_review_toggle_source_mode,
-    inline_review_toggle_unchanged, invalidate_tracked_dependents,
+    inline_review_navigate, inline_review_set_mode_and_center, inline_review_toggle_overflow,
+    inline_review_toggle_source_mode, invalidate_tracked_dependents,
 };
-#[cfg(test)]
-pub(crate) use self::inline_review::{inline_review_keep_all, inline_review_resolve_conflict};
 pub(crate) use self::inline_review_flow::{
     inline_review_decide_active_and_advance, inline_review_decide_all_unified,
-    inline_review_decide_edit_and_advance, inline_review_decide_file_unified,
-    inline_review_decide_proposal_and_advance, inline_review_exit_nav_focus,
-    inline_review_focus_target, inline_review_jump_to_file, inline_review_keep_hunks_and_advance,
-    inline_review_resolve_conflict_and_advance, inline_review_revert_hunks_and_advance,
+    inline_review_decide_file_unified, inline_review_decide_proposal_and_advance,
+    inline_review_exit_nav_focus, inline_review_focus_target, inline_review_jump_to_file,
+    inline_review_keep_hunks_and_advance, inline_review_revert_hunks_and_advance,
     inline_review_toggle_compare_expanded,
 };
 #[cfg(test)]
@@ -55,21 +52,6 @@ pub(super) fn opt_bool(args: &serde_json::Value, key: &str) -> bool {
     args.get(key)
         .and_then(serde_json::Value::as_bool)
         .unwrap_or(false)
-}
-
-pub(super) fn req_u64(
-    args: &serde_json::Value,
-    key: &str,
-    cmd: &str,
-) -> Result<u64, (String, String)> {
-    args.get(key)
-        .and_then(serde_json::Value::as_u64)
-        .ok_or_else(|| {
-            cli_err(
-                "invalid_argument",
-                format!("{cmd} requires numeric `{key}`"),
-            )
-        })
 }
 
 pub(super) fn resolve_open_doc(

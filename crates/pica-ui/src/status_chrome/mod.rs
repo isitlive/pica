@@ -15,8 +15,7 @@ use crate::theme::WorkbenchTheme;
 use crate::ui_kit::button_base;
 
 pub(crate) use agent_access::{
-    agent_access_hint, agent_access_toggle, agent_mode_detail, agent_mode_label,
-    review_batch_labels,
+    agent_access_hint, agent_mode_detail, agent_mode_label, agent_mode_switcher,
 };
 
 #[cfg(test)]
@@ -38,10 +37,8 @@ pub(crate) static ICON_CLOUD_SYNC: Icon = Icon {
 
 /// Element key of the bottom status bar container.
 pub(crate) const STATUS_BAR_KEY: &str = "status-bar";
-/// Element key of the unified Agent status/permission/review trigger button (standalone mode).
+/// Element key of the unified Agent review trigger button (standalone mode).
 pub(crate) const STATUS_AGENT_KEY: &str = "status-agent";
-/// Element key of the unified Agent popover dialog.
-pub(crate) const AGENT_POPOVER_KEY: &str = "agent-center-popover";
 /// Element key of the Feishu sync badge button.
 pub(crate) const STATUS_FEISHU_KEY: &str = "status-feishu";
 /// Element key of the clickable live document word count chip.

@@ -54,7 +54,7 @@ Use this workflow only for a requested artifact publication. For an ordinary not
      ```
 
 ### 4. Semantic Reading, Search, Tags & Metadata (`pica doc`)
-All `pica doc` commands accept `--workspace <DIR>`, `--json`, `--live | --headless`, `--mode <read-only|inline-review|review-required|auto-apply>`, and `--client <NAME>` (shown in the desktop's inline diff badge, Task Center `Agent · <name>`, and Review Center).
+All `pica doc` commands accept `--workspace <DIR>`, `--json`, `--live | --headless`, and `--client <NAME>` (shown in the desktop's inline diff attribution and bottom `Agent Review` drawer). Pica Desktop strictly controls the active write mode (`read-only`, `review`, or `auto`).
 
 ```bash
 # List workspace files and folders
@@ -143,27 +143,19 @@ pica inbox merge 2026-12-30-0915.md --workspace . --target notes/log.md --headin
 pica inbox merge 2026-12-30-0915.md --workspace . --target notes/log.md --heading "Inbox Notes" --json
 ```
 
-### 6. Live Desktop UI, Styles, Inline Review & Proposals (`pica ui`, `pica style`, `pica proposal`, `pica call`)
+### 6. Live Desktop UI, Styles & Escape Hatch (`pica ui`, `pica style`, `pica call`)
 ```bash
 # Inspect live editor context, reveal a heading/offset, switch projection, save, focus, close, audit
 pica ui context --workspace . --json
 pica ui reveal notes/guide.md --section setup --workspace . --json
 pica ui projection live --workspace . --json   # live | raw | reading | toggle
-pica ui save --workspace . --json              # or --all
+pica ui save --workspace . --json              # or --all (blocked in read-only or while drafts are pending)
 pica ui focus notes/guide.md --workspace . --json
 pica ui close notes/guide.md --workspace . --json
 pica ui audit --json
 
-# Inspect or resolve inline Agent changes (in inline-review mode)
+# Inspect pending inline text hunks & staged file operations (read-only; decisions happen in desktop)
 pica ui changes --workspace . --json
-pica ui keep --id "$ID" --workspace . --json
-pica ui revert --id "$ID" --workspace . --json
-
-# Inspect or resolve queued proposals (in review-required mode)
-pica proposal list --workspace . --json
-pica proposal show 1 --workspace . --json
-pica proposal accept 1 --workspace . --json
-pica proposal reject 1 --workspace . --json
 
 # Inspect & customize theme, accent, fonts, and [styles.*] overrides (auto-reloads live desktop)
 pica style get --json

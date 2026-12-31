@@ -1,13 +1,13 @@
 //! Agent skill injection (`pica skill`, `pica --skill`, `pica op skill`),
-//! capability discovery (`pica op capabilities`), ephemeral mock test runner
-//! (`pica op test` / `mock`), and live CoW branch operator commands (`pica op cow`).
+//! capability discovery (`pica op capabilities`), and ephemeral mock test runner
+//! (`pica op test` / `mock`).
 
 use std::fmt::Write as _;
 use std::io::{BufRead, Write};
 
 use serde_json::json;
 
-use crate::cli::{CallArgs, OpAction, OpArgs, OpCowAction, SkillArgs};
+use crate::cli::{OpAction, OpArgs, SkillArgs};
 use crate::commands::Outcome;
 use crate::error::{CliError, PICA_RELEASES_URL, PICA_REPOSITORY_URL};
 use crate::output::write_json_pretty;
@@ -46,7 +46,7 @@ pub fn render_skill_markdown() -> String {
     let _ = writeln!(out, "skill_fingerprint: \"{fingerprint}\"");
     let _ = writeln!(
         out,
-        "description: \"Pica v{version} lossless-CST Markdown workbench: Copy-on-Write multi-agent editing, 3-way merge, unified in-editor review, and zero-mutation mock testing.\""
+        "description: \"Pica v{version} lossless-CST Markdown workbench: 3-mode Agent review (read-only / review / auto), self-verifying block_ref edits, and zero-mutation mock testing.\""
     );
     let _ = writeln!(out, "---");
     let _ = writeln!(out);
@@ -100,7 +100,7 @@ pub fn render_skill_markdown() -> String {
     );
     let _ = writeln!(
         out,
-        "pica op test --json                            # Run built-in ephemeral CoW + 3-way merge mock suite"
+        "pica op test --json                            # Run built-in ephemeral review & optimistic-lock mock suite"
     );
     let _ = writeln!(
         out,
@@ -110,15 +110,15 @@ pub fn render_skill_markdown() -> String {
     let _ = writeln!(out);
     let _ = writeln!(
         out,
-        "- Always verify complex multi-agent edits or custom pipelines with `pica op mock --scenario -` (reads JSON from stdin) before touching a user's workspace."
+        "- Always verify complex edits or custom pipelines with `pica op mock --scenario -` (reads JSON from stdin) before touching a user's workspace."
     );
     let _ = writeln!(
         out,
-        "- Mock tests execute against an ephemeral in-memory Copy-on-Write workspace that is discarded automatically; real user files are never modified."
+        "- Mock tests execute against an ephemeral temporary workspace that is discarded automatically; real user files are never modified."
     );
     let _ = writeln!(out);
     out.push_str(
-        r#"For a desktop workspace, run `pica status --workspace DIR --json`. Check the workspace, `write_mode` and `cli_mode_limit`. Use `--live` in that directory for reads and writes. Stop if the workspace is disconnected or the action is denied. A standalone write can save to disk by default. Only change modes or switch to disk editing with the user's permission.
+        r#"For a desktop workspace, run `pica status --workspace DIR --json`. Check `workspace` and `write_mode` (`read-only`, `review`, or `auto`). Use `--live` in that directory for reads and writes. Stop if the workspace is disconnected or the action is denied. Standalone `--headless` writes save to disk immediately — only switch to disk editing with the user's permission.
 
 "#,
     );
@@ -166,7 +166,7 @@ pub fn render_skill_markdown() -> String {
     let _ = writeln!(out);
     let _ = writeln!(
         out,
-        "Use touched-block formatting and verification for routine edits. Check the result after each step. If it returns `pending_review`, wait for the user before making dependent edits."
+        "Use touched-block formatting and verification for routine edits. Check the result after each step. If a file operation (`doc_create`, `doc_rename`, `doc_export`) returns `pending_review`, wait for the user to allow or reject it in Pica's Agent Review drawer."
     );
     let _ = writeln!(out);
     let _ = writeln!(out, "```sh");
@@ -216,79 +216,36 @@ pub fn render_skill_markdown() -> String {
         "- With `--json`, runtime/usage failures emit `{{\"ok\":false,\"error\":{{\"code\":...,\"message\":...,\"hint\":...}}}}` on stderr; follow `error.hint` directly to self-correct."
     );
     let _ = writeln!(out);
-    let _ = writeln!(
-        out,
-        "## 2. Multi-Agent Concurrent Editing (Copy-on-Write + Merge)"
-    );
-    let _ = writeln!(out);
-    let _ = writeln!(
-        out,
-        "Use independent branches for concurrent edits. Preview the merge for conflicts before changing the live document."
-    );
-    let _ = writeln!(out);
-    let _ = writeln!(out, "```sh");
-    let _ = writeln!(
-        out,
-        "# 1. Start an isolated CoW branch (or pass `\"cow\": true` on any write command)"
-    );
-    let _ = writeln!(
-        out,
-        "pica op cow begin --live --label \"refine-intro\" --client \"Claude Code\""
-    );
-    let _ = writeln!(out);
-    let _ = writeln!(
-        out,
-        "# 2. Edit via lossless CST commands (staged in your CoW replica; disk untouched)"
-    );
-    let _ = writeln!(
-        out,
-        "pica call doc_edit_section --live --client \"Claude Code\" --args-json '{{\"path\":\"guide.md\",\"expected_revision\":1,\"section_slug\":\"intro\",\"mode\":\"replace\",\"markdown\":\"Revised.\",\"cow\":true}}'"
-    );
-    let _ = writeln!(out);
-    let _ = writeln!(out, "# 3. Inspect active branches");
-    let _ = writeln!(out, "pica op cow status --live --json");
-    let _ = writeln!(out);
-    let _ = writeln!(
-        out,
-        "# 4. Preview the merge. Merge only the intended branches with permission."
-    );
-    let _ = writeln!(out, "pica op cow merge --live --dry-run --json");
-    let _ = writeln!(out, "```");
-    let _ = writeln!(out);
-    let _ = writeln!(
-        out,
-        "- Non-overlapping edits across multiple Agents (and human live typing) auto-merge cleanly with per-hunk Agent attribution."
-    );
-    let _ = writeln!(
-        out,
-        "- Overlapping edits never inject raw `<<<<<<<` conflict markers into Markdown; Pica preserves live text and emits structured conflict choices (`Keep current`, `Use <Agent>`, `Keep both`) directly inside the editor."
-    );
-    let _ = writeln!(
-        out,
-        "- In default `inline-review` mode, concurrent edits referencing a recent shared base revision also auto-fork CoW and 3-way merge automatically."
-    );
-    let _ = writeln!(out);
     out.push_str(
-        r#"## 3. Unified Review Surface
+        r#"## 2. Three-Mode Agent Review Protocol (`read-only` / `review` / `auto`)
 
-- **Routine edits.** Follow the workspace mode. Group verified corrections in one short report with the file, count, checks actually run and save state. In `inline-review`, edits to existing text are drafts awaiting review. In `review-required`, a `proposal_id` means the text is still unchanged. In `auto-apply`, a save can be pending. `read-only` blocks edits.
-- **Questions.** Finish routine edits first. Read the current revision. Submit each ambiguous change separately with `--review-note` and a specific question (one line, 1–160 characters). This implies `--live --mode review-required` for text, section and frontmatter edits outside a CoW branch. The note stays out of the document. Leave the decision to the user. Wait for their decision and re-read the document before proposing another change to that file.
-- **Save state.** Report a save only when `saved` is true or a live read confirms the same revision with `dirty: false`. If `save_pending` is true, read back the document. Report any `save_error` or outstanding draft. Never accept your own proposals or save unrelated user edits.
+Pica Desktop is the single source of truth for Agent write permissions. The CLI cannot override the desktop's write mode and cannot accept or reject its own edits.
+
+- **`read-only`**: Refuses all document writes, creates, renames, and exports. Reads and `--dry-run` previews remain available.
+- **`review` (default)**:
+  - **Text edits to existing files** (`doc_apply_edits`, `doc_edit_section`, `doc_edit_table`, `doc_update_frontmatter`, `doc_apply_lint_fixes`, `doc_format`) apply directly into the live in-memory draft (`inline_review: true`, `saved: false`). Disk stays untouched until the user accepts them in Pica.
+  - **File-level operations** (`doc_create`, `doc_rename`, `doc_export`) stage as pending operations (`status: "pending_review"`, `proposal_id`) awaiting the user's **Allow / Reject** decision in the bottom `Agent Review` drawer.
+- **`auto`**: All text edits and file operations execute and save immediately without entering the review queue.
+- **Optimistic concurrency**: Always pass `--revision <REV>` (from `pica doc read --live --json`) or self-verifying `block_ref`. On `REVISION_CONFLICT` or `STALE_REF`, re-read the live document and retry against the fresh state.
+- **Read-only inspection**: Use `pica ui changes --live --json` to inspect pending inline hunks and pending file operations.
+- **Save state**: Report a save only when `saved` is `true` or a live read confirms the same revision with `dirty: false`. Report any `save_error` or pending draft honestly.
 
 ```sh
-pica doc read plan.md --live --json
-# Example for revision 7 and heading slug schedule
-pica doc edit-section plan.md --revision 7 --section schedule --op replace --markdown 'Submit on Friday.' --review-note 'The draft says Wednesday and the minutes say Friday. Which date should stand?' --json
+# Check desktop write mode and pending counts
+pica status --workspace . --json
+
+# Inspect pending inline hunks and staged file operations (read-only)
+pica ui changes --live --json
 ```
 
 "#,
     );
     let _ = writeln!(
         out,
-        "## 4. Core Semantic Operations (`pica call <cmd> --args-json '{{...}}'`)"
+        "## 3. Core Semantic Operations (`pica call <cmd> --args-json '{{...}}'`)"
     );
     let _ = writeln!(out);
-    let _ = writeln!(out, "| Command | Role | Supports CoW |");
+    let _ = writeln!(out, "| Command | Role | Review Behavior (`review` mode) |");
     let _ = writeln!(out, "| --- | --- | --- |");
     let _ = writeln!(
         out,
@@ -296,19 +253,19 @@ pica doc edit-section plan.md --revision 7 --section schedule --op replace --mar
     );
     let _ = writeln!(
         out,
-        "| `doc_outline` | Inspect heading slugs & ranges | read |"
+        "| `doc_outline` | Inspect heading slugs, ranges & `block_ref`s | read |"
     );
     let _ = writeln!(
         out,
-        "| `doc_edit_section` | Replace/append/prepend a heading section | yes (`cow: true`) |"
+        "| `doc_edit_section` | Replace/append/prepend a heading section | live draft (`in_memory_only`) |"
     );
     let _ = writeln!(
         out,
-        "| `doc_apply_edits` | Atomic byte-range or `block_ref` replacements (`format_touched`, `verify`) | yes (`cow: true`) |"
+        "| `doc_apply_edits` | Atomic byte-range or `block_ref` replacements (`format_touched`, `verify`) | live draft (`in_memory_only`) |"
     );
     let _ = writeln!(
         out,
-        "| `doc_format` | CST-verified Level 1/2 formatting (whole file or single `block_ref`) | yes (`cow: true`) |"
+        "| `doc_format` | CST-verified Level 1/2 formatting (whole file or single `block_ref`) | live draft (`in_memory_only`) |"
     );
     let _ = writeln!(
         out,
@@ -316,22 +273,22 @@ pica doc edit-section plan.md --revision 7 --section schedule --op replace --mar
     );
     let _ = writeln!(
         out,
-        "| `doc_edit_table` | Structural GFM table row/column edits | yes (`cow: true`) |"
+        "| `doc_edit_table` | Structural GFM table row/column edits | live draft (`in_memory_only`) |"
     );
     let _ = writeln!(
         out,
-        "| `doc_update_frontmatter` | Patch YAML/TOML frontmatter keys | yes (`cow: true`) |"
+        "| `doc_update_frontmatter` | Patch YAML/TOML frontmatter keys | live draft (`in_memory_only`) |"
+    );
+    let _ = writeln!(
+        out,
+        "| `doc_create` / `doc_rename` / `doc_export` | Create/overwrite, rename with link rewrite, or export document | staged pending file op (`pending_review`) |"
     );
     let _ = writeln!(
         out,
         "| `workspace_search` | Search workspace Markdown with byte ranges | read |"
     );
-    let _ = writeln!(
-        out,
-        "| `cow_begin` / `cow_read` / `cow_status` / `cow_merge` / `cow_discard` | Explicit multi-agent CoW branch lifecycle | native |"
-    );
     let _ = writeln!(out);
-    let _ = writeln!(out, "## 5. Global Quick Note Inbox & Runtime Diagnostics");
+    let _ = writeln!(out, "## 4. Global Quick Note Inbox & Runtime Diagnostics");
     let _ = writeln!(out);
     let _ = writeln!(out, "```sh");
     let _ = writeln!(
@@ -447,7 +404,7 @@ pub fn run_skill(args: &SkillArgs, output: &mut dyn Write) -> Result<Outcome, Cl
     Ok(Outcome::Success)
 }
 
-/// Dispatches `pica op <skill|capabilities|test|mock|cow>`.
+/// Dispatches `pica op <skill|capabilities|test|mock>`.
 pub fn run(
     args: &OpArgs,
     input: &mut dyn BufRead,
@@ -461,7 +418,6 @@ pub fn run(
             scenario,
             json: as_json,
         } => super::op_mock::run(*suite, scenario.as_deref(), *as_json, input, output),
-        OpAction::Cow { conn, action } => run_op_cow(conn, action, output),
     }
 }
 
@@ -473,7 +429,7 @@ fn run_op_capabilities(as_json: bool, output: &mut dyn Write) -> Result<Outcome,
     }
     writeln!(
         output,
-        "Pica Capabilities v{} ({} commands · CoW 3-way merge · unified inline review)",
+        "Pica Capabilities v{} ({} commands · 3-mode Agent review)",
         catalog["version"]
             .as_str()
             .unwrap_or(env!("CARGO_PKG_VERSION")),
@@ -484,55 +440,10 @@ fn run_op_capabilities(as_json: bool, output: &mut dyn Write) -> Result<Outcome,
         for item in list {
             let name = item["name"].as_str().unwrap_or("");
             let kind = item["kind"].as_str().unwrap_or("");
-            let cow = if item["supports_cow"].as_bool().unwrap_or(false) {
-                " [cow]"
-            } else {
-                ""
-            };
             let summary = item["summary"].as_str().unwrap_or("");
-            writeln!(output, "  {name:<28} ({kind}){cow}  {summary}")
+            writeln!(output, "  {name:<28} ({kind})  {summary}")
                 .map_err(|err| CliError::io("writing capability row", err))?;
         }
     }
     Ok(Outcome::Success)
-}
-
-fn run_op_cow(
-    conn: &crate::cli::ControlConnArgs,
-    action: &OpCowAction,
-    output: &mut dyn Write,
-) -> Result<Outcome, CliError> {
-    let (command, args_val) = match action {
-        OpCowAction::Status => ("cow_status", json!({})),
-        OpCowAction::Begin { label, new_branch } => (
-            "cow_begin",
-            json!({ "label": label, "new_branch": new_branch }),
-        ),
-        OpCowAction::Merge { branch_id, dry_run } => {
-            let mut map = serde_json::Map::new();
-            if let Some(id) = branch_id {
-                map.insert("branch_id".to_owned(), json!(id));
-            }
-            if *dry_run {
-                map.insert("dry_run".to_owned(), json!(true));
-            }
-            ("cow_merge", serde_json::Value::Object(map))
-        }
-        OpCowAction::Discard { branch_id } => {
-            let mut map = serde_json::Map::new();
-            if let Some(id) = branch_id {
-                map.insert("branch_id".to_owned(), json!(id));
-            }
-            ("cow_discard", serde_json::Value::Object(map))
-        }
-    };
-    let dry_run = matches!(action, OpCowAction::Merge { dry_run: true, .. });
-    let call_args = CallArgs {
-        conn: conn.clone(),
-        command: command.to_owned(),
-        args_json: Some(args_val.to_string()),
-        dry_run,
-        atomic: false,
-    };
-    super::control::run_call(&call_args, output)
 }

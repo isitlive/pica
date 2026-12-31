@@ -1,22 +1,21 @@
-//! Top-level CLI/IPC control-plane router, zero-redraw read-only probes, and status snapshot.
+//! Top-level CLI/IPC control-plane router, zero-redraw read-only probes, and
+//! desktop-authoritative 3-mode write policy enforcement (#730).
 
 use std::path::Path;
 
+use pica_mcp::WriteMode;
 use pica_settings::McpWriteMode;
 use rune::Tx;
 
-use super::cli_proposals::{
-    cli_mcp_command_tracked, cli_ui_proposal_accept, cli_ui_proposal_list, cli_ui_proposal_reject,
-    cli_ui_proposal_show,
-};
 use super::cli_ui::{
-    cli_ui_audit, cli_ui_changes_apply, cli_ui_changes_list, cli_ui_close_tab,
-    cli_ui_conflict_resolve, cli_ui_cow_discard, cli_ui_cow_merge, cli_ui_focus, cli_ui_open,
+    cli_ui_audit, cli_ui_changes_list, cli_ui_close_tab, cli_ui_focus, cli_ui_open,
     cli_ui_projection, cli_ui_reload_settings, cli_ui_save,
 };
-use super::save_effects::canonical_path_lossy;
+use super::save_effects::{
+    canonical_path_lossy, drain_live_workspace_effects, sync_live_editor_context,
+};
 use super::{CliResult, active_doc_projection, active_surface_slug, cli_err, opt_bool};
-use crate::ipc_mcp_host::SingleInstanceHost;
+use crate::ipc_mcp_host::{SingleInstanceHost, map_write_mode};
 use crate::state::WorkbenchState;
 use crate::workbench_host::{flush_session_now, open_recent_path};
 
@@ -141,7 +140,6 @@ pub(crate) fn handle_cli_command_tracked(
         );
     }
 
-    // Lifecycle & workspace-agnostic control commands.
     match command {
         "daemon_stop" | "ui_quit" | "shutdown" | "stop" => {
             flush_session_now(state, window_key);
@@ -161,7 +159,6 @@ pub(crate) fn handle_cli_command_tracked(
         _ => {}
     }
 
-    // Verify workspace alignment unless inspecting status/audit, reloading settings, or opening/focusing.
     if !matches!(
         command,
         "ui_status"
@@ -176,30 +173,77 @@ pub(crate) fn handle_cli_command_tracked(
         return (Err(err), false);
     }
 
-    // These Live CLI controls bypass MCP execution and can commit or discard
-    // edits directly. Local buttons and keyboard commands remain available.
-    let direct_write = matches!(
-        command,
-        "ui_save"
-            | "ui_changes_keep"
-            | "ui_changes_revert"
-            | "ui_conflict_resolve"
-            | "ui_cow_merge"
-            | "ui_cow_discard"
-            | "ui_proposal_accept"
-            | "ui_proposal_reject"
-    ) || (command == "ui_close_tab" && opt_bool(&args, "force"));
-    if direct_write
-        && (state.applied_settings(window_key).mcp.cli_mode_limited()
-            || mode.and_then(crate::ipc_mcp_host::parse_write_mode_override)
-                == Some(pica_mcp::WriteMode::ReadOnly))
+    // Desktop strictly owns write permissions. Clients cannot escalate mode or
+    // invoke removed self-approval/CoW commands.
+    let desktop_mode = state.applied_settings(window_key).mcp.write_mode;
+    let client_read_only = mode.map(str::trim).is_some_and(|raw| {
+        raw.eq_ignore_ascii_case("read-only") || raw.eq_ignore_ascii_case("read_only")
+    });
+    if let Some(raw) = mode.map(str::trim).filter(|s| !s.is_empty())
+        && !client_read_only
+        && !raw.eq_ignore_ascii_case(write_mode_slug(desktop_mode))
     {
         return (
             Err(cli_err(
                 "write_forbidden",
                 format!(
-                    "{command} requires a local decision under the current CLI write limit. Use the desktop to confirm"
+                    "desktop controls Agent write mode (currently `{}`); client override `{raw}` is not permitted",
+                    write_mode_slug(desktop_mode)
                 ),
+            )),
+            false,
+        );
+    }
+
+    let effective_mode = if client_read_only {
+        WriteMode::ReadOnly
+    } else {
+        map_write_mode(desktop_mode)
+    };
+
+    if matches!(
+        command,
+        "ui_changes_keep"
+            | "ui_changes_revert"
+            | "ui_conflict_resolve"
+            | "ui_cow_merge"
+            | "ui_cow_discard"
+            | "ui_proposal_list"
+            | "ui_proposal_show"
+            | "ui_proposal_accept"
+            | "ui_proposal_reject"
+    ) {
+        return (
+            Err(cli_err(
+                "unsupported_command",
+                format!(
+                    "`{command}` has been removed; human review decisions happen directly in Pica desktop"
+                ),
+            )),
+            false,
+        );
+    }
+
+    // Block CLI `ui_save` / force-close in read-only mode, and never let CLI
+    // `ui_save` flush unreviewed inline drafts while `review` mode is active.
+    let force_close = command == "ui_close_tab" && opt_bool(&args, "force");
+    if (command == "ui_save" || force_close) && effective_mode == WriteMode::ReadOnly {
+        return (
+            Err(cli_err(
+                "write_forbidden",
+                format!("{command} is blocked while Pica is in read-only mode"),
+            )),
+            false,
+        );
+    }
+    if command == "ui_save"
+        && effective_mode == WriteMode::Review
+        && state.app.inline_review.has_any_pending()
+    {
+        return (
+            Err(cli_err(
+                "write_forbidden",
+                "ui_save cannot flush pending Agent drafts in review mode; accept changes in Pica desktop",
             )),
             false,
         );
@@ -215,42 +259,129 @@ pub(crate) fn handle_cli_command_tracked(
         "ui_close_tab" => (cli_ui_close_tab(state, window_key, &args), true),
         "ui_projection" => (cli_ui_projection(state, window_key, &args), true),
         "ui_reload_settings" => (cli_ui_reload_settings(state, &args, tx), true),
-        "ui_changes_keep" => {
-            tx.instant();
-            (cli_ui_changes_apply(state, &args, true), true)
+        other => {
+            cli_mcp_command_tracked(state, window_key, other, args, client, effective_mode, tx)
         }
-        "ui_changes_revert" => {
-            tx.instant();
-            (cli_ui_changes_apply(state, &args, false), true)
-        }
-        "ui_conflict_resolve" => {
-            tx.instant();
-            (cli_ui_conflict_resolve(state, &args), true)
-        }
-        "ui_cow_merge" => {
-            tx.instant();
-            (cli_ui_cow_merge(state, window_key, tx), true)
-        }
-        "ui_cow_discard" => {
-            tx.instant();
-            (cli_ui_cow_discard(state), true)
-        }
-        "ui_proposal_list" => (cli_ui_proposal_list(state), false),
-        "ui_proposal_show" => (cli_ui_proposal_show(state, &args), false),
-        "ui_proposal_accept" => {
-            tx.instant();
-            (cli_ui_proposal_accept(state, window_key, &args, tx), true)
-        }
-        "ui_proposal_reject" => {
-            tx.instant();
-            (cli_ui_proposal_reject(state, window_key, &args, tx), true)
-        }
-        other => cli_mcp_command_tracked(state, window_key, other, args, client, mode, tx),
     };
     (
         result.map(|val| pica_ipc::redact_sensitive_json(&val)),
         ui_mutated,
     )
+}
+
+fn command_needs_live_editor_context(command: &str, args: &serde_json::Value) -> bool {
+    if matches!(command, "editor_get_context" | "doc_context") {
+        return true;
+    }
+    if command == "pica_batch" {
+        return args
+            .get("operations")
+            .and_then(serde_json::Value::as_array)
+            .is_some_and(|ops| {
+                ops.iter().any(|op| {
+                    op.get("command")
+                        .and_then(serde_json::Value::as_str)
+                        .is_some_and(|c| matches!(c, "editor_get_context" | "doc_context"))
+                })
+            });
+    }
+    false
+}
+
+fn cli_mcp_command_tracked(
+    state: &mut WorkbenchState,
+    window_key: &str,
+    command: &str,
+    args: serde_json::Value,
+    client: Option<&str>,
+    effective: WriteMode,
+    tx: &mut Tx,
+) -> (CliResult, bool) {
+    if command_needs_live_editor_context(command, &args) {
+        sync_live_editor_context(state, window_key);
+    }
+    if command == "pica_guide" {
+        let target = args
+            .get("command")
+            .and_then(serde_json::Value::as_str)
+            .map(str::to_owned);
+        let res = state
+            .workspace
+            .mcp()
+            .command_guide(target.as_deref())
+            .map_err(|failure| (failure.code.as_str().to_owned(), failure.message));
+        return (res, false);
+    }
+
+    let caller = client.unwrap_or("pica-cli");
+    let before_proposals = state.workspace.mcp().proposals().count();
+    let outcome = if command == "pica_batch" {
+        let dry_run = opt_bool(&args, "dry_run");
+        let atomic = args
+            .get("atomic")
+            .and_then(serde_json::Value::as_bool)
+            .unwrap_or(true);
+        let ops_val = args
+            .get("operations")
+            .cloned()
+            .unwrap_or(serde_json::Value::Null);
+        let operations: Vec<pica_mcp::BatchOperation> = match serde_json::from_value(ops_val) {
+            Ok(ops) => ops,
+            Err(err) => {
+                return (
+                    Err(cli_err(
+                        "invalid_argument",
+                        format!("invalid pica_batch operations: {err}"),
+                    )),
+                    false,
+                );
+            }
+        };
+        state.workspace.mcp_mut().execute_batch(
+            caller,
+            operations,
+            dry_run,
+            atomic,
+            Some(effective),
+        )
+    } else {
+        state
+            .workspace
+            .mcp_mut()
+            .execute_command(caller, command, args, Some(effective))
+    };
+    let ui_mutated = drain_live_workspace_effects(state, window_key, tx);
+    let after_proposals = state.workspace.mcp().proposals().count();
+    let proposals_changed = after_proposals != before_proposals;
+    if proposals_changed {
+        state.publish_host_event(
+            "review_updated",
+            serde_json::json!({
+                "pending_proposals": after_proposals,
+                "inline_changes": state.app.inline_review.total_count(),
+            }),
+        );
+    }
+    (
+        outcome.map_err(|failure| {
+            let code = failure.code.as_str().to_owned();
+            let msg = if failure.code == pica_mcp::ErrorCode::VerifyFailed {
+                failure.to_value().to_string()
+            } else {
+                failure.message
+            };
+            (code, msg)
+        }),
+        ui_mutated || proposals_changed,
+    )
+}
+
+const fn write_mode_slug(mode: McpWriteMode) -> &'static str {
+    match mode {
+        McpWriteMode::ReadOnly => "read-only",
+        McpWriteMode::Review => "review",
+        McpWriteMode::Auto => "auto",
+    }
 }
 
 fn cli_daemon_events(state: &WorkbenchState, args: &serde_json::Value) -> serde_json::Value {
@@ -346,12 +477,7 @@ fn cli_ui_status_value(state: &WorkbenchState, window_key: &str) -> serde_json::
         }
     }
     let settings = state.applied_settings(window_key);
-    let write_mode = match settings.mcp.write_mode {
-        McpWriteMode::ReadOnly => "read-only",
-        McpWriteMode::InlineReview => "inline-review",
-        McpWriteMode::ReviewRequired => "review-required",
-        McpWriteMode::AutoApply => "auto-apply",
-    };
+    let write_mode = write_mode_slug(settings.mcp.write_mode);
     let mut commands = vec![
         "ui_status",
         "daemon_status",
@@ -362,17 +488,11 @@ fn cli_ui_status_value(state: &WorkbenchState, window_key: &str) -> serde_json::
         "ui_audit",
         "ui_reload_settings",
         "ui_changes_list",
-        "ui_changes_keep",
-        "ui_changes_revert",
         "ui_open",
         "ui_focus",
         "ui_save",
         "ui_close_tab",
         "ui_projection",
-        "ui_proposal_list",
-        "ui_proposal_show",
-        "ui_proposal_accept",
-        "ui_proposal_reject",
         "pica_batch",
         "pica_guide",
     ];
@@ -481,7 +601,6 @@ fn cli_ui_status_value(state: &WorkbenchState, window_key: &str) -> serde_json::
         "inline_changes": state.app.inline_review.total_count(),
         "pending_proposals": state.workspace.mcp().proposals().count(),
         "write_mode": write_mode,
-        "cli_mode_limit": settings.mcp.cli_mode_limited().then_some(write_mode),
         "agent_read_only": write_mode == "read-only",
         "runtime_errors": {
             "count": runtime_error_entries.len(),

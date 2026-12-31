@@ -16,8 +16,4 @@ pub use artifacts::{
     ArtifactHistoryView, ArtifactRestorePlan, ArtifactRestoreResult, ArtifactRevisionDetail,
     ArtifactServiceError, ArtifactSummary,
 };
-pub use attribution::{
-    AgentAttribution, AgentSourceKind, CollisionAlertSummary, CollisionScope,
-    detect_workspace_collisions, normalize_workspace_path, summarize_collision_for_doc,
-    summarize_collision_warnings,
-};
+pub use attribution::{AgentAttribution, AgentSourceKind, normalize_workspace_path};

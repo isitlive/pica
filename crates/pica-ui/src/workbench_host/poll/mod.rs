@@ -359,14 +359,6 @@ pub(crate) fn poll_all(
     changed |= poll_tray_actions(state, window_key, tx);
     changed |= poll_staged_opens(state, window_key, now, tx);
     changed |= poll_session_restore_and_flush(state, window_key, now, now_inst, tx);
-    let has_merge_conflicts = state.app.inline_review.total_conflicts() > 0;
-    if state
-        .windows
-        .get_mut(window_key)
-        .is_some_and(|w| w.sub.collision_ui.sync_conflicts(has_merge_conflicts))
-    {
-        changed = true;
-    }
     let reduced_motion = state
         .with_window(window_key, |w| w.system_reduced_motion.get())
         .unwrap_or(false);

@@ -139,63 +139,7 @@ tags: [daily, pica]
     assert_eq!(dry_json["path"], "00-日报/2026-12-11-研发日报.md");
     assert!(!ws.path().join("00-日报/2026-12-11-研发日报.md").exists());
 
-    // 3. Respect write policy. An ephemeral process cannot retain a proposal.
-    let ro_err = run_cli(
-        &[
-            "artifact",
-            "publish",
-            "--template",
-            "daily-brief",
-            "--id",
-            "2026-12-11",
-            "--mode",
-            "read-only",
-            "--workspace",
-            ws_str,
-            "--headless",
-            "--json",
-            "--config-dir",
-            cfg,
-        ],
-        valid_v1,
-    )
-    .expect_err("read-only must fail");
-    assert!(
-        ro_err
-            .to_string()
-            .to_ascii_lowercase()
-            .contains("write_forbidden"),
-        "{ro_err}"
-    );
-    assert!(!ws.path().join("00-日报/2026-12-11-研发日报.md").exists());
-
-    let review_error = run_cli(
-        &[
-            "artifact",
-            "publish",
-            "--template",
-            "daily-brief",
-            "--id",
-            "2026-12-11",
-            "--mode",
-            "review-required",
-            "--workspace",
-            ws_str,
-            "--headless",
-            "--json",
-            "--config-dir",
-            cfg,
-        ],
-        valid_v1,
-    )
-    .expect_err("one-shot review must not advertise a lost proposal");
-    assert!(
-        review_error.to_string().contains("review_host_required"),
-        "{review_error}"
-    );
-    assert!(!ws.path().join("00-日报/2026-12-11-研发日报.md").exists());
-
-    // 4. Publish v1 cleanly via piped stdin (auto-apply default in headless mode).
+    // 3. Publish v1 cleanly via piped stdin (auto default in headless mode).
     let (outcome, pub_v1_out) = run_cli(
         &[
             "artifact",

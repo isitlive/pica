@@ -269,85 +269,6 @@ fn build_open_deleted_strip(
 }
 
 #[allow(clippy::too_many_arguments)]
-fn build_open_split_comparison(
-    ctx: &BlockRenderCtx<'_>,
-    first_id: u64,
-    before_md: &str,
-    after_md: &str,
-    ops: &[crate::agent_inline_review::DiffOp],
-    source_mode: bool,
-    block_el: El,
-    theme: WorkbenchTheme,
-) -> El {
-    let key_prefix = ctx.key_prefix;
-    let style = crate::diff_ui::EditorialDiffStyle::inline_review(theme);
-    let before_el = if before_md.trim().is_empty() {
-        text("—").font(style.split_font).color(theme.muted)
-    } else if source_mode {
-        render_before_prose_el(ops, style, false)
-            .unwrap_or_else(|| text("—").font(style.split_font).color(theme.muted))
-    } else {
-        let env = super::visual_diff_islands::VisualDiffEnv {
-            host: ctx.host,
-            sheet: &ctx.sheet,
-            theme,
-            scale: ctx.scale,
-            avail_width: ctx.avail_width,
-            key_prefix,
-        };
-        super::visual_diff::render_visual_side_blocks(
-            &env,
-            &format!("{key_prefix}review-hunk-s-{first_id}"),
-            before_md,
-            after_md,
-            super::visual_diff_islands::DiffSide::Before,
-            ((ctx.avail_width - 48.0) * 0.5).max(180.0),
-            style,
-            Some(crate::agent_inline_review::ReviewNavTarget::Hunk(first_id)),
-        )
-    };
-    let left_col = col()
-        .grow(1.0)
-        .shrink()
-        .min_w(0.0)
-        .pr(14.0)
-        .gap(4.0)
-        .child(
-            text(crate::i18n::tr("review.inline_before_label"))
-                .font(theme.micro)
-                .color(theme.muted)
-                .truncate()
-                .min_w(0.0),
-        )
-        .child(before_el);
-    let right_col = col()
-        .grow(1.0)
-        .shrink()
-        .min_w(0.0)
-        .pl(14.0)
-        .gap(4.0)
-        .border_sides([0.0, 0.0, 0.0, 1.0], theme.rule.alpha(0.42))
-        .child(
-            text(crate::i18n::tr("review.inline_after_label"))
-                .font(theme.micro)
-                .color(theme.muted)
-                .truncate()
-                .min_w(0.0),
-        )
-        .child(block_el);
-    row()
-        .key(format!("{key_prefix}agent-hunk-split-{first_id}"))
-        .motion(rune::Spring::NONE)
-        .instant_changes()
-        .w_full()
-        .min_w(0.0)
-        .items_start()
-        .pt(2.0)
-        .child(left_col)
-        .child(right_col)
-}
-
-#[allow(clippy::too_many_arguments)]
 pub(in crate::view) fn wrap_block_with_inline_review(
     ctx: &BlockRenderCtx<'_>,
     block_el: El,
@@ -358,8 +279,7 @@ pub(in crate::view) fn wrap_block_with_inline_review(
     theme: WorkbenchTheme,
 ) -> El {
     use crate::agent_inline_review::{
-        AdaptiveDiffStrategy, InlineDiffViewMode, ReviewNavTarget, SIDE_BY_SIDE_MIN_WIDTH,
-        SIDE_BY_SIDE_VIEWPORT_MIN_WIDTH, classify_adaptive_diff,
+        AdaptiveDiffStrategy, InlineDiffViewMode, ReviewNavTarget, classify_adaptive_diff,
     };
 
     let key_prefix = ctx.key_prefix;
@@ -444,7 +364,7 @@ pub(in crate::view) fn wrap_block_with_inline_review(
                     && ctx.selection_buffer.end >= h.range.start)
         });
 
-    let show_controls = is_active || mode == InlineDiffViewMode::Split || compare_expanded;
+    let show_controls = is_active || compare_expanded;
     let wk = ctx.wk;
     let wk_keep = wk.clone();
     let wk_rev = wk.clone();
@@ -502,8 +422,7 @@ pub(in crate::view) fn wrap_block_with_inline_review(
         }
 
         // Source / Rendered toggle when comparing or inspecting rich blocks.
-        if mode == InlineDiffViewMode::Split
-            || compare_expanded
+        if compare_expanded
             || matches!(
                 strategy,
                 AdaptiveDiffStrategy::VisualMedia
@@ -632,11 +551,6 @@ pub(in crate::view) fn wrap_block_with_inline_review(
             });
     }
 
-    let viewport_width = ctx
-        .host
-        .with_window(ctx.wk.as_str(), |w| w.sub.viewport_width)
-        .unwrap_or(ctx.avail_width);
-
     match mode {
         InlineDiffViewMode::Inline => {
             if compare_expanded || source_mode {
@@ -724,36 +638,6 @@ pub(in crate::view) fn wrap_block_with_inline_review(
                     }
                     wrap.child(block_el)
                 }
-            }
-        }
-        InlineDiffViewMode::Split => {
-            if viewport_width >= SIDE_BY_SIDE_VIEWPORT_MIN_WIDTH
-                && ctx.avail_width >= SIDE_BY_SIDE_MIN_WIDTH
-                && !spans_multiple_blocks
-            {
-                wrap.child(build_open_split_comparison(
-                    ctx,
-                    first_id,
-                    &before_md,
-                    &after_md,
-                    &ops,
-                    source_mode,
-                    block_el,
-                    theme,
-                ))
-            } else {
-                if let Some(deleted_strip) = build_open_deleted_strip(
-                    ctx,
-                    first_id,
-                    &before_md,
-                    &after_md,
-                    &ops,
-                    source_mode,
-                    theme,
-                ) {
-                    wrap = wrap.child(deleted_strip);
-                }
-                wrap.child(block_el)
             }
         }
         InlineDiffViewMode::Clean => wrap.child(block_el),

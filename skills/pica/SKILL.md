@@ -3,14 +3,14 @@ name: pica
 version: 1.9.0
 pica_version: "=1.9.0"
 repository: https://github.com/isitlive/pica
-command_count: 34
-skill_fingerprint: "v1.9.0-23155505164f0112"
-description: "Pica v1.9.0 lossless-CST Markdown workbench: Copy-on-Write multi-agent editing, 3-way merge, unified in-editor review, and zero-mutation mock testing."
+command_count: 28
+skill_fingerprint: "v1.9.0-9c984384fa4fe4c2"
+description: "Pica v1.9.0 lossless-CST Markdown workbench: 3-mode Agent review (read-only / review / auto), self-verifying block_ref edits, and zero-mutation mock testing."
 ---
 
 # Pica Agent Skill (pinned to Pica v1.9.0 · https://github.com/isitlive/pica)
 
-> **Version binding (`=1.9.0` · `v1.9.0-23155505164f0112` · https://github.com/isitlive/pica):** This skill contract is generated directly by `pica v1.9.0` and is valid **only** for Pica `v1.9.0`.
+> **Version binding (`=1.9.0` · `v1.9.0-9c984384fa4fe4c2` · https://github.com/isitlive/pica):** This skill contract is generated directly by `pica v1.9.0` and is valid **only** for Pica `v1.9.0`.
 
 ## 0. Mandatory Version Parity Check & Self-Update
 
@@ -28,15 +28,15 @@ Use Pica through injected semantic operations rather than hand-crafting ad-hoc f
 ```sh
 pica skill                                     # Print this version-pinned skill (aliases: `pica --skill`, `pica op skill`)
 pica skill --expect-version 1.9.0 --json   # Fail fast if installed CLI != v1.9.0
-pica op capabilities --json                    # Exact live command & schema manifest (34 commands)
-pica op test --json                            # Run built-in ephemeral CoW + 3-way merge mock suite
+pica op capabilities --json                    # Exact live command & schema manifest (28 commands)
+pica op test --json                            # Run built-in ephemeral review & optimistic-lock mock suite
 pica op mock --scenario plan.json              # Dry-run your multi-step edits in a zero-disk sandbox
 ```
 
-- Always verify complex multi-agent edits or custom pipelines with `pica op mock --scenario -` (reads JSON from stdin) before touching a user's workspace.
-- Mock tests execute against an ephemeral in-memory Copy-on-Write workspace that is discarded automatically; real user files are never modified.
+- Always verify complex edits or custom pipelines with `pica op mock --scenario -` (reads JSON from stdin) before touching a user's workspace.
+- Mock tests execute against an ephemeral temporary workspace that is discarded automatically; real user files are never modified.
 
-For a desktop workspace, run `pica status --workspace DIR --json`. Check the workspace, `write_mode` and `cli_mode_limit`. Use `--live` in that directory for reads and writes. Stop if the workspace is disconnected or the action is denied. A standalone write can save to disk by default. Only change modes or switch to disk editing with the user's permission.
+For a desktop workspace, run `pica status --workspace DIR --json`. Check `workspace` and `write_mode` (`read-only`, `review`, or `auto`). Use `--live` in that directory for reads and writes. Stop if the workspace is disconnected or the action is denied. Standalone `--headless` writes save to disk immediately — only switch to disk editing with the user's permission.
 
 ## 1b. Self-Verifying `block_ref`, Non-Focus `pica open` & Error Recovery
 
@@ -56,7 +56,7 @@ pica open 'notes/guide.md#L42' --focus --json   # Opt-in window focus
 
 ## 1c. Default Agent Quality Loop (`write -> verify -> auto-fix`)
 
-Use touched-block formatting and verification for routine edits. Check the result after each step. If it returns `pending_review`, wait for the user before making dependent edits.
+Use touched-block formatting and verification for routine edits. Check the result after each step. If a file operation (`doc_create`, `doc_rename`, `doc_export`) returns `pending_review`, wait for the user to allow or reject it in Pica's Agent Review drawer.
 
 ```sh
 # 1. Write with touched-block formatting and write-time error gate
@@ -78,56 +78,43 @@ pica format notes/guide.md --live --block-ref '#3~k7f2' --level 2 --write --json
 
 - With `--json`, runtime/usage failures emit `{"ok":false,"error":{"code":...,"message":...,"hint":...}}` on stderr; follow `error.hint` directly to self-correct.
 
-## 2. Multi-Agent Concurrent Editing (Copy-on-Write + Merge)
+## 2. Three-Mode Agent Review Protocol (`read-only` / `review` / `auto`)
 
-Use independent branches for concurrent edits. Preview the merge for conflicts before changing the live document.
+Pica Desktop is the single source of truth for Agent write permissions. The CLI cannot override the desktop's write mode and cannot accept or reject its own edits.
 
-```sh
-# 1. Start an isolated CoW branch (or pass `"cow": true` on any write command)
-pica op cow begin --live --label "refine-intro" --client "Claude Code"
-
-# 2. Edit via lossless CST commands (staged in your CoW replica; disk untouched)
-pica call doc_edit_section --live --client "Claude Code" --args-json '{"path":"guide.md","expected_revision":1,"section_slug":"intro","mode":"replace","markdown":"Revised.","cow":true}'
-
-# 3. Inspect active branches
-pica op cow status --live --json
-
-# 4. Preview the merge. Merge only the intended branches with permission.
-pica op cow merge --live --dry-run --json
-```
-
-- Non-overlapping edits across multiple Agents (and human live typing) auto-merge cleanly with per-hunk Agent attribution.
-- Overlapping edits never inject raw `<<<<<<<` conflict markers into Markdown; Pica preserves live text and emits structured conflict choices (`Keep current`, `Use <Agent>`, `Keep both`) directly inside the editor.
-- In default `inline-review` mode, concurrent edits referencing a recent shared base revision also auto-fork CoW and 3-way merge automatically.
-
-## 3. Unified Review Surface
-
-- **Routine edits.** Follow the workspace mode. Group verified corrections in one short report with the file, count, checks actually run and save state. In `inline-review`, edits to existing text are drafts awaiting review. In `review-required`, a `proposal_id` means the text is still unchanged. In `auto-apply`, a save can be pending. `read-only` blocks edits.
-- **Questions.** Finish routine edits first. Read the current revision. Submit each ambiguous change separately with `--review-note` and a specific question (one line, 1–160 characters). This implies `--live --mode review-required` for text, section and frontmatter edits outside a CoW branch. The note stays out of the document. Leave the decision to the user. Wait for their decision and re-read the document before proposing another change to that file.
-- **Save state.** Report a save only when `saved` is true or a live read confirms the same revision with `dirty: false`. If `save_pending` is true, read back the document. Report any `save_error` or outstanding draft. Never accept your own proposals or save unrelated user edits.
+- **`read-only`**: Refuses all document writes, creates, renames, and exports. Reads and `--dry-run` previews remain available.
+- **`review` (default)**:
+  - **Text edits to existing files** (`doc_apply_edits`, `doc_edit_section`, `doc_edit_table`, `doc_update_frontmatter`, `doc_apply_lint_fixes`, `doc_format`) apply directly into the live in-memory draft (`inline_review: true`, `saved: false`). Disk stays untouched until the user accepts them in Pica.
+  - **File-level operations** (`doc_create`, `doc_rename`, `doc_export`) stage as pending operations (`status: "pending_review"`, `proposal_id`) awaiting the user's **Allow / Reject** decision in the bottom `Agent Review` drawer.
+- **`auto`**: All text edits and file operations execute and save immediately without entering the review queue.
+- **Optimistic concurrency**: Always pass `--revision <REV>` (from `pica doc read --live --json`) or self-verifying `block_ref`. On `REVISION_CONFLICT` or `STALE_REF`, re-read the live document and retry against the fresh state.
+- **Read-only inspection**: Use `pica ui changes --live --json` to inspect pending inline hunks and pending file operations.
+- **Save state**: Report a save only when `saved` is `true` or a live read confirms the same revision with `dirty: false`. Report any `save_error` or pending draft honestly.
 
 ```sh
-pica doc read plan.md --live --json
-# Example for revision 7 and heading slug schedule
-pica doc edit-section plan.md --revision 7 --section schedule --op replace --markdown 'Submit on Friday.' --review-note 'The draft says Wednesday and the minutes say Friday. Which date should stand?' --json
+# Check desktop write mode and pending counts
+pica status --workspace . --json
+
+# Inspect pending inline hunks and staged file operations (read-only)
+pica ui changes --live --json
 ```
 
-## 4. Core Semantic Operations (`pica call <cmd> --args-json '{...}'`)
+## 3. Core Semantic Operations (`pica call <cmd> --args-json '{...}'`)
 
-| Command | Role | Supports CoW |
+| Command | Role | Review Behavior (`review` mode) |
 | --- | --- | --- |
 | `doc_read` | Read document text & revision token | read |
-| `doc_outline` | Inspect heading slugs & ranges | read |
-| `doc_edit_section` | Replace/append/prepend a heading section | yes (`cow: true`) |
-| `doc_apply_edits` | Atomic byte-range or `block_ref` replacements (`format_touched`, `verify`) | yes (`cow: true`) |
-| `doc_format` | CST-verified Level 1/2 formatting (whole file or single `block_ref`) | yes (`cow: true`) |
+| `doc_outline` | Inspect heading slugs, ranges & `block_ref`s | read |
+| `doc_edit_section` | Replace/append/prepend a heading section | live draft (`in_memory_only`) |
+| `doc_apply_edits` | Atomic byte-range or `block_ref` replacements (`format_touched`, `verify`) | live draft (`in_memory_only`) |
+| `doc_format` | CST-verified Level 1/2 formatting (whole file or single `block_ref`) | live draft (`in_memory_only`) |
 | `doc_verify` | Unified Markdown + LaTeX + Mermaid + local links + custom syntax + format gate | read |
-| `doc_edit_table` | Structural GFM table row/column edits | yes (`cow: true`) |
-| `doc_update_frontmatter` | Patch YAML/TOML frontmatter keys | yes (`cow: true`) |
+| `doc_edit_table` | Structural GFM table row/column edits | live draft (`in_memory_only`) |
+| `doc_update_frontmatter` | Patch YAML/TOML frontmatter keys | live draft (`in_memory_only`) |
+| `doc_create` / `doc_rename` / `doc_export` | Create/overwrite, rename with link rewrite, or export document | staged pending file op (`pending_review`) |
 | `workspace_search` | Search workspace Markdown with byte ranges | read |
-| `cow_begin` / `cow_read` / `cow_status` / `cow_merge` / `cow_discard` | Explicit multi-agent CoW branch lifecycle | native |
 
-## 5. Global Quick Note Inbox & Runtime Diagnostics
+## 4. Global Quick Note Inbox & Runtime Diagnostics
 
 ```sh
 # List, inspect, and capture notes in the global Quick Note Inbox (Documents/Pica/Inbox)

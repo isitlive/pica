@@ -101,15 +101,9 @@ impl Fixture {
         reply
     }
 
-    /// Accepts through the human-only API using the proposal's current manifest hash.
+    /// Allows a pending file operation through the human-only API.
     pub fn accept(&mut self, id: ProposalId) -> Result<ProposalOutcome, McpError> {
-        let hash = self
-            .server
-            .proposals()
-            .find(|proposal| proposal.id == id)
-            .map(|proposal| proposal.plan_hash().to_owned())
-            .unwrap_or_default();
-        self.server.accept_proposal(id, &hash)
+        self.server.accept_proposal(id)
     }
 
     pub fn read(&self, name: &str) -> Vec<u8> {

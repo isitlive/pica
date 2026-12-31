@@ -1,10 +1,9 @@
-//! Write modes and the human-in-the-loop proposal API.
+//! Write modes (`read-only`, `review`, `auto`) and pending file operation approvals (#730).
 
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)] // Tests fail loudly.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use crate::common::{Fixture, fixture};
-use pica_buffer::{BufferOffset, TextEdit, Transaction};
-use pica_mcp::{ErrorCode, McpError, ProposalAction, ProposalOutcome, RevisionToken, WriteMode};
+use pica_mcp::{McpError, ProposalAction, ProposalOutcome, WriteMode};
 use serde_json::{Value, json};
 
 fn write_calls() -> Vec<(&'static str, Value)> {
@@ -34,9 +33,6 @@ fn root_listing(f: &Fixture) -> Vec<String> {
 #[test]
 fn read_only_rejects_every_write_tool() {
     let mut f = fixture(WriteMode::ReadOnly, &[("a.md", b"abc")]);
-    // Non-read-only tools include doc_export's independent ArtifactWrite. Its
-    // target-dependent read_only rules are covered in export.rs; this list checks
-    // the document-write gate across every registered write command.
     let available = f.server.available_commands();
     for writer in [
         "doc_apply_edits",
@@ -81,6 +77,10 @@ fn read_only_rejects_every_write_tool() {
         "workspace_apply_safe_fixes",
         json!({ "files": [{ "path": "a.md", "expected_revision": 0 }] }),
     ));
+    calls.push((
+        "doc_export",
+        json!({ "path": "a.md", "format": "html", "output_path": "a.html" }),
+    ));
     for (name, args) in calls {
         let reply = f.fail(name, args);
         assert_eq!(reply.code(), "WRITE_FORBIDDEN", "{name}");
@@ -92,237 +92,83 @@ fn read_only_rejects_every_write_tool() {
 }
 
 #[test]
-fn review_required_is_the_default_mode() {
-    assert_eq!(WriteMode::default(), WriteMode::ReviewRequired);
-    assert_eq!(
-        pica_mcp::ServerConfig::default().mode,
-        WriteMode::ReviewRequired
-    );
+fn review_is_the_default_mode() {
+    assert_eq!(WriteMode::default(), WriteMode::Review);
+    assert_eq!(pica_mcp::ServerConfig::default().mode, WriteMode::Review);
+    assert_eq!(WriteMode::parse("read-only"), Some(WriteMode::ReadOnly));
+    assert_eq!(WriteMode::parse("review"), Some(WriteMode::Review));
+    assert_eq!(WriteMode::parse("auto"), Some(WriteMode::Auto));
+    assert_eq!(WriteMode::parse("review-required"), None);
+    assert_eq!(WriteMode::parse("inline-review"), None);
+    assert_eq!(WriteMode::parse("auto-apply"), None);
 }
 
 #[test]
-fn review_required_stores_proposals_and_changes_nothing() {
-    let mut f = fixture(WriteMode::ReviewRequired, &[("a.md", b"abc")]);
-    let edits = f.ok("doc_apply_edits", write_calls()[0].1.clone());
-    assert_eq!(edits["status"], "pending_review");
+fn review_applies_text_in_memory_and_stages_file_operations() {
+    let mut f = fixture(WriteMode::Review, &[("a.md", b"abc")]);
+    f.server.enable_live();
+    let rev = f.revision("a.md");
+    let edit_reply = f.ok(
+        "doc_apply_edits",
+        json!({
+            "path": "a.md",
+            "expected_revision": rev,
+            "edits": [{ "range": { "start": 0, "end": 1 }, "replacement": "X" }],
+        }),
+    );
+    assert_eq!(edit_reply["status"], "applied");
+    assert_eq!(edit_reply["inline_review"], true);
+    assert_eq!(edit_reply["saved"], false);
+    assert_eq!(f.text("a.md"), "Xbc");
+    assert_eq!(
+        f.read("a.md"),
+        b"abc",
+        "disk stays untouched in review mode"
+    );
+
     let create = f.ok("doc_create", write_calls()[1].1.clone());
     let rename = f.ok("doc_rename", write_calls()[2].1.clone());
-    assert_eq!(
-        [&edits, &create, &rename].map(|reply| reply["proposal_id"].as_u64().unwrap()),
-        [0, 1, 2]
-    );
-
+    assert_eq!(create["status"], "pending_review");
+    assert_eq!(create["kind"], "create");
+    assert_eq!(rename["status"], "pending_review");
+    assert_eq!(rename["kind"], "rename");
     assert_eq!(root_listing(&f), ["a.md"]);
-    assert_eq!(f.read("a.md"), b"abc");
-    let doc = f.ok("doc_read", json!({ "path": "a.md" }));
-    assert_eq!(
-        (
-            doc["text"].as_str().unwrap(),
-            doc["revision"].as_u64().unwrap()
-        ),
-        ("abc", 1)
-    );
 
     let proposals: Vec<_> = f.server.proposals().cloned().collect();
-    assert_eq!(proposals.len(), 3);
+    assert_eq!(proposals.len(), 2);
+    assert!(proposals.iter().all(|p| p.client == "test-agent"));
     assert!(
-        proposals
-            .iter()
-            .all(|proposal| proposal.client == "test-agent")
+        matches!(&proposals[0].action, ProposalAction::Create { content, .. } if content == "hi")
     );
     let path = f.server.workspace().resolve("a.md").unwrap();
-    assert_eq!(
-        proposals[0].action,
-        ProposalAction::Edits {
-            path: path.clone(),
-            base_revision: RevisionToken::new(1),
-            edits: vec![TextEdit::replace(
-                BufferOffset::new(0)..BufferOffset::new(1),
-                "X"
-            )],
-        }
-    );
-    assert!(
-        matches!(&proposals[1].action, ProposalAction::Create { content, .. } if content == "hi")
-    );
-    assert!(matches!(&proposals[2].action, ProposalAction::Rename { from, .. } if *from == path));
-}
+    assert!(matches!(&proposals[1].action, ProposalAction::Rename { from, .. } if *from == path));
 
-#[test]
-fn review_notes_require_an_explicit_proposal_and_stay_out_of_the_document() {
-    let mut f = fixture(WriteMode::ReviewRequired, &[("a.md", b"abc")]);
-    let (cmd, mut args) = write_calls().remove(0);
-    args["review_note"] = json!("  Confirm the meeting date?  ");
-    for mode in [WriteMode::InlineReview, WriteMode::AutoApply] {
-        let err = f
-            .server
-            .execute_command("agent", cmd, args.clone(), Some(mode))
-            .unwrap_err();
-        assert_eq!(err.code, ErrorCode::InvalidArgument);
-    }
-    for key in ["dry_run", "cow"] {
-        let mut preview = args.clone();
-        preview[key] = json!(true);
-        assert!(
-            f.server
-                .execute_command("agent", cmd, preview, None)
-                .is_err()
-        );
-    }
-    assert_eq!(f.server.proposals().count(), 0);
-    assert_eq!(f.server.cow_branch_count(), 0);
-    f.ok(cmd, args);
-    let manifest = f.server.review_manifests().remove(0);
-    assert_eq!(
-        manifest.review_note.as_deref(),
-        Some("Confirm the meeting date?")
-    );
-    assert_eq!(f.read("a.md"), b"abc");
-    f.accept(manifest.id).unwrap();
-    assert_eq!(f.read("a.md"), b"Xbc");
-}
-
-#[test]
-fn accepting_applies_exactly_like_auto_apply_and_removes_the_proposal() {
-    let mut f = fixture(WriteMode::ReviewRequired, &[("a.md", b"abc")]);
-    let calls = write_calls();
-    let ids: Vec<u64> = calls
-        .iter()
-        .map(|(name, args)| f.ok(name, args.clone())["proposal_id"].as_u64().unwrap())
-        .collect();
-    let proposal_ids: Vec<_> = f.server.proposals().map(|proposal| proposal.id).collect();
-    assert_eq!(
-        proposal_ids.iter().map(|id| id.get()).collect::<Vec<_>>(),
-        ids
-    );
-
-    let outcome = f.accept(proposal_ids[0]).unwrap();
-    assert!(
-        matches!(&outcome, ProposalOutcome::Edited { revision, save_error: None, .. } if *revision > RevisionToken::new(1))
-    );
-    assert_eq!(f.read("a.md"), b"Xbc");
-    assert_eq!(f.server.proposals().count(), 2);
-
+    // Allow create, then allow rename.
     assert!(matches!(
-        f.accept(proposal_ids[1]).unwrap(),
+        f.accept(proposals[0].id).unwrap(),
         ProposalOutcome::Created { .. }
     ));
     assert_eq!(f.read("new.md"), b"hi");
-
     assert!(matches!(
-        f.accept(proposal_ids[2]).unwrap(),
+        f.accept(proposals[1].id).unwrap(),
         ProposalOutcome::Renamed { .. }
     ));
-    assert_eq!(f.read("b.md"), b"Xbc");
+    assert!(f.root.join("b.md").exists());
     assert_eq!(f.server.proposals().count(), 0);
     assert_eq!(
-        f.accept(proposal_ids[0]).unwrap_err(),
-        McpError::ProposalNotFound(proposal_ids[0])
+        f.accept(proposals[0].id).unwrap_err(),
+        McpError::ProposalNotFound(proposals[0].id)
     );
 }
 
 #[test]
-fn accepting_after_the_document_changed_conflicts_and_keeps_the_proposal() {
-    let mut f = fixture(WriteMode::ReviewRequired, &[("a.md", b"abc")]);
-    f.ok("doc_apply_edits", write_calls()[0].1.clone());
-    let id = f.server.proposals().next().unwrap().id;
-
-    // The user types in the editor meanwhile.
-    let path = f.server.workspace().resolve("a.md").unwrap();
-    let doc = f.server.workspace().find_open(&path).unwrap();
-    let typing = Transaction::new(vec![TextEdit::insert(BufferOffset::new(3), "!")]);
-    f.server
-        .workspace_mut()
-        .document_mut(doc)
-        .unwrap()
-        .commit(None, &typing, None, pica_buffer::Timestamp::from_millis(1))
-        .unwrap();
-
-    let error = f.accept(id).unwrap_err();
-    let McpError::Apply(failure) = error else {
-        panic!("expected an apply failure")
-    };
-    assert_eq!(failure.code, ErrorCode::RevisionConflict);
-    assert_eq!(failure.extra["current_revision"], 2);
-    assert_eq!(f.server.proposals().count(), 1);
-    assert_eq!(f.read("a.md"), b"abc");
-    let document = f.server.workspace().document(doc).unwrap();
-    assert_eq!(document.text().to_string(), "abc!");
-}
-
-#[test]
-fn declining_one_stale_edit_keeps_the_exact_base_and_status_of_its_sibling() {
-    let mut f = fixture(WriteMode::ReviewRequired, &[("a.md", b"abc")]);
-    f.ok(
-        "doc_apply_edits",
-        json!({
-            "path":"a.md", "expected_revision":1,
-            "edits":[
-                {"range":{"start":0,"end":1},"replacement":"One"},
-                {"range":{"start":2,"end":3},"replacement":"Three"}
-            ]
-        }),
-    );
-    let pending = f.server.proposals().next().unwrap();
-    let id = pending.id;
-    let hash = pending.plan_hash().to_owned();
-    assert!(!f.server.is_stale_text_proposal(pending));
-    let doc = f
-        .server
-        .workspace()
-        .find_open(&f.server.workspace().resolve("a.md").unwrap())
-        .unwrap();
-    let typing = Transaction::new(vec![TextEdit::insert(BufferOffset::ZERO, "手写")]);
-    f.server
-        .workspace_mut()
-        .document_mut(doc)
-        .unwrap()
-        .commit(None, &typing, None, pica_buffer::Timestamp::from_millis(1))
-        .unwrap();
-    assert!(
-        f.server
-            .is_stale_text_proposal(f.server.proposals().next().unwrap())
-    );
-    assert!(!f.server.reject_proposal_edit(id, 0, None).unwrap());
-    let remaining = f.server.proposals().next().unwrap();
-    assert_ne!(remaining.plan_hash(), hash);
-    assert!(f.server.is_stale_text_proposal(remaining));
-    let ProposalAction::Edits {
-        edits,
-        base_revision,
-        ..
-    } = &remaining.action
-    else {
-        panic!("expected an edit proposal")
-    };
-    assert_eq!(base_revision.get(), 1);
-    assert_eq!(edits.len(), 1);
-    assert_eq!(edits[0].replacement, "Three");
-    assert!(
-        matches!(f.accept(id),Err(McpError::Apply(e)) if e.code == ErrorCode::RevisionConflict)
-    );
-    assert!(f.server.reject_proposal_edit(id, 0, None).unwrap());
-    assert_eq!(f.server.proposals().count(), 0);
-    assert_eq!(
-        f.server
-            .workspace()
-            .document(doc)
-            .unwrap()
-            .text()
-            .to_string(),
-        "手写abc"
-    );
-    assert_eq!(f.read("a.md"), b"abc");
-}
-
-#[test]
-fn rejecting_discards_the_proposal() {
-    let mut f = fixture(WriteMode::ReviewRequired, &[("a.md", b"abc")]);
-    f.ok("doc_create", write_calls()[1].1.clone());
-    let id = f.server.proposals().next().unwrap().id;
+fn rejecting_pending_file_op_drops_it_without_touching_disk() {
+    let mut f = fixture(WriteMode::Review, &[("a.md", b"abc")]);
+    let reply = f.ok("doc_create", json!({ "path": "new.md", "content": "hi" }));
+    let id = pica_mcp::ProposalId::new(reply["proposal_id"].as_u64().unwrap());
     f.server.reject_proposal(id).unwrap();
     assert_eq!(f.server.proposals().count(), 0);
-    assert_eq!(root_listing(&f), ["a.md"]);
+    assert!(!f.root.join("new.md").exists());
     assert_eq!(
         f.server.reject_proposal(id).unwrap_err(),
         McpError::ProposalNotFound(id)
@@ -330,119 +176,50 @@ fn rejecting_discards_the_proposal() {
 }
 
 #[test]
-fn review_required_validates_before_storing() {
-    let mut f = fixture(
-        WriteMode::ReviewRequired,
-        &[("a.md", b"abc"), ("b.md", b"")],
-    );
-    let stale = f.fail(
+fn auto_mode_applies_and_saves_everything_immediately() {
+    let mut f = fixture(WriteMode::Auto, &[("a.md", b"abc")]);
+    let rev = f.revision("a.md");
+    let edited = f.ok(
         "doc_apply_edits",
-        json!({ "path": "a.md", "expected_revision": 5,
-                "edits": [{ "range": { "start": 0, "end": 1 }, "replacement": "X" }] }),
+        json!({
+            "path": "a.md",
+            "expected_revision": rev,
+            "edits": [{ "range": { "start": 0, "end": 1 }, "replacement": "X" }],
+        }),
     );
-    assert_eq!(stale.code(), "REVISION_CONFLICT");
-    assert_eq!(stale.content["current_revision"], 1);
+    assert_eq!(edited["status"], "applied");
+    assert_eq!(edited["saved"], true);
+    assert_eq!(f.read("a.md"), b"Xbc");
 
-    let invalid = f.fail(
-        "doc_apply_edits",
-        json!({ "path": "a.md", "expected_revision": 1,
-                "edits": [{ "range": { "start": 0, "end": 99 }, "replacement": "X" }] }),
-    );
-    assert_eq!(invalid.code(), "INVALID_EDIT");
+    let created = f.ok("doc_create", json!({ "path": "new.md", "content": "hi" }));
+    assert_eq!(created["status"], "applied");
+    assert_eq!(f.read("new.md"), b"hi");
 
-    assert_eq!(
-        f.fail("doc_create", json!({ "path": "b.md", "content": "" }))
-            .code(),
-        "ALREADY_EXISTS"
+    let renamed = f.ok(
+        "doc_rename",
+        json!({ "from_path": "a.md", "to_path": "b.md" }),
     );
-    assert_eq!(
-        f.fail("doc_create", json!({ "path": "x.txt", "content": "" }))
-            .code(),
-        "INVALID_ARGUMENT"
-    );
-    assert_eq!(
-        f.fail(
-            "doc_rename",
-            json!({ "from_path": "zzz.md", "to_path": "c.md" })
-        )
-        .code(),
-        "NOT_FOUND"
-    );
-    assert_eq!(
-        f.fail(
-            "doc_rename",
-            json!({ "from_path": "a.md", "to_path": "b.md" })
-        )
-        .code(),
-        "ALREADY_EXISTS"
-    );
+    assert_eq!(renamed["status"], "applied");
+    assert_eq!(f.read("b.md"), b"Xbc");
     assert_eq!(f.server.proposals().count(), 0);
 }
 
 #[test]
-fn creating_over_an_open_document_needs_overwrite_and_its_revision() {
-    let mut f = fixture(WriteMode::ReviewRequired, &[("a.md", b"abc")]);
-    let revision = f.revision("a.md");
-    let plain = f.fail("doc_create", json!({ "path": "a.md", "content": "x" }));
-    assert_eq!(plain.code(), "DOCUMENT_OPEN");
-    let blind = f.fail(
-        "doc_create",
-        json!({ "path": "a.md", "content": "x", "overwrite": true }),
+fn dry_run_validates_without_mutating_state_even_in_read_only() {
+    let mut f = fixture(WriteMode::ReadOnly, &[("a.md", b"abc")]);
+    let rev = f.revision("a.md");
+    let preview = f.ok(
+        "doc_apply_edits",
+        json!({
+            "path": "a.md",
+            "expected_revision": rev,
+            "edits": [{ "range": { "start": 0, "end": 1 }, "replacement": "X" }],
+            "dry_run": true,
+        }),
     );
-    assert_eq!(blind.code(), "INVALID_ARGUMENT");
+    assert_eq!(preview["dry_run"], true);
+    assert_eq!(preview["applied"], false);
+    assert_eq!(preview["edit_count"], 1);
+    assert_eq!(f.text("a.md"), "abc");
     assert_eq!(f.server.proposals().count(), 0);
-
-    // With the revision it is an ordinary whole-text edit proposal.
-    let reply = f.ok(
-        "doc_create",
-        json!({ "path": "a.md", "content": "x", "overwrite": true,
-                "expected_revision": revision }),
-    );
-    assert_eq!(reply["status"], "pending_review");
-    let proposal = f.server.proposals().next().unwrap().clone();
-    let path = f.server.workspace().resolve("a.md").unwrap();
-    assert_eq!(
-        proposal.action,
-        ProposalAction::Edits {
-            path,
-            base_revision: RevisionToken::new(revision),
-            edits: vec![TextEdit::replace(
-                BufferOffset::new(0)..BufferOffset::new(3),
-                "x"
-            )],
-        }
-    );
-    assert_eq!(f.read("a.md"), b"abc");
-    f.accept(proposal.id).unwrap();
-    assert_eq!(f.read("a.md"), b"x");
-}
-
-#[test]
-fn unknown_commands_and_unknown_arguments_are_invalid_arguments() {
-    let mut f = fixture(WriteMode::AutoApply, &[("a.md", b"x")]);
-    assert_eq!(f.fail("nope", json!({})).code(), "INVALID_ARGUMENT");
-    assert_eq!(
-        f.fail("doc_read", json!({ "path": "a.md", "surprise": 1 }))
-            .code(),
-        "INVALID_ARGUMENT"
-    );
-    assert_eq!(f.fail("doc_read", json!({})).code(), "INVALID_ARGUMENT");
-}
-
-#[test]
-fn no_registered_command_can_accept_or_reject_a_proposal() {
-    let mut f = fixture(WriteMode::ReviewRequired, &[]);
-    for name in f.server.available_commands() {
-        // `proposal_get` is the author's read-only record; it decides nothing.
-        if name == "proposal_get" {
-            continue;
-        }
-        for word in ["proposal", "accept", "reject", "review", "approve"] {
-            assert!(!name.contains(word), "{name}");
-        }
-    }
-    assert_eq!(
-        f.fail("accept_proposal", json!({ "id": 0 })).code(),
-        "INVALID_ARGUMENT"
-    );
 }

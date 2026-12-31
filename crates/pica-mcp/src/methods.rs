@@ -1,6 +1,6 @@
 //! Semantic command execution: direct `execute_command`, transactional
 //! `execute_batch` (with `dry_run`, `atomic` rollback, and response budgeting),
-//! on-demand `command_guide`, and multi-agent collision tracking.
+//! and on-demand `command_guide`.
 
 use std::collections::HashSet;
 use std::path::PathBuf;
@@ -10,8 +10,6 @@ use pica_workspace::WorkspacePath;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use crate::activity::{AgentTouch, ConcurrentAgentWarning, workspace_touch};
-use crate::clock;
 use crate::command_docs::command_doc;
 use crate::error::{ErrorCode, ToolFailure};
 use crate::identity::resolve_client_identity;
@@ -84,7 +82,7 @@ impl McpServer {
         arguments: Value,
         mode_override: Option<WriteMode>,
     ) -> Result<Value, ToolFailure> {
-        self.execute_command_with_options(client, name, arguments, mode_override, false, None)
+        self.execute_command_with_options(client, name, arguments, mode_override, false)
     }
 
     fn execute_command_with_options(
@@ -94,14 +92,11 @@ impl McpServer {
         arguments: Value,
         mode_override: Option<WriteMode>,
         dry_run_override: bool,
-        mut deferred_touches: Option<&mut Vec<AgentTouch>>,
     ) -> Result<Value, ToolFailure> {
-        let (tool_index, tool_kind) = self
+        let tool_index = self
             .tools
             .iter()
-            .enumerate()
-            .find(|(_, tool)| tool.name() == name && (self.live || !tool.live_only()))
-            .map(|(idx, tool)| (idx, tool.kind()))
+            .position(|tool| tool.name() == name && (self.live || !tool.live_only()))
             .ok_or_else(|| {
                 ToolFailure::new(
                     ErrorCode::InvalidArgument,
@@ -110,71 +105,20 @@ impl McpServer {
             })?;
         let effective_mode = mode_override.unwrap_or(self.config.mode);
         let effective_client = Self::resolve_effective_client(client);
-        let is_dry_run = dry_run_override
-            || arguments
-                .get("dry_run")
-                .and_then(Value::as_bool)
-                .unwrap_or(false);
-        let is_write = tool_kind != ToolKind::Read && !is_dry_run;
-        let arg_path = extract_arg_path(&arguments);
-        let arg_targets = extract_arg_targets(&arguments);
 
-        let res = self.run_tool_in_context(
+        match self.run_tool_in_context(
             tool_index,
             effective_mode,
             &effective_client,
             arguments,
             dry_run_override,
-        );
-        let mut value = match res {
-            Ok(value) => value,
-            Err(crate::error::ToolError::Failed(failure)) => return Err(failure),
+        ) {
+            Ok(value) => Ok(value),
+            Err(crate::error::ToolError::Failed(failure)) => Err(failure),
             Err(crate::error::ToolError::InvalidParams(message)) => {
-                return Err(ToolFailure::new(ErrorCode::InvalidArgument, message));
+                Err(ToolFailure::new(ErrorCode::InvalidArgument, message))
             }
-        };
-
-        // Track document/section/block activity and surface raw non-CoW overlaps.
-        // CoW-isolated staging, clean 3-way auto-merges, and live InlineReview edits
-        // (backed by CoW base-snapshot merge) resolve multi-agent concurrency without
-        // collisions, so they must not emit noisy collision warnings.
-        let cow_clean = (matches!(
-            value.get("status").and_then(Value::as_str),
-            Some("cow_staged" | "cow_auto_merged" | "merged")
-        ) || value.get("inline_review").and_then(Value::as_bool) == Some(true))
-            && value.get("clean").and_then(Value::as_bool) != Some(false);
-        if !cow_clean
-            && let Some(doc_path) =
-                self.canonical_doc_path(extract_result_path(&value).or(arg_path))
-        {
-            let targets = resolve_touch_targets(&value, arg_targets);
-            let now_ms = clock::now_millis();
-            let mut all_warnings: Vec<ConcurrentAgentWarning> = Vec::new();
-            for target in targets {
-                let touch = AgentTouch {
-                    doc_path: doc_path.clone(),
-                    target,
-                    agent_name: effective_client.clone(),
-                    timestamp_ms: now_ms,
-                    command: name.to_owned(),
-                    is_write,
-                };
-                let record_now = !is_dry_run && deferred_touches.is_none();
-                let warnings = workspace_touch(
-                    self.workspace.root(),
-                    self.config.collision_window_ms,
-                    touch.clone(),
-                    record_now,
-                );
-                all_warnings.extend(warnings);
-                if !is_dry_run && let Some(pending) = deferred_touches.as_deref_mut() {
-                    pending.push(touch);
-                }
-            }
-            attach_concurrent_warnings(&mut value, all_warnings);
         }
-
-        Ok(value)
     }
 
     /// Executes a sequence of commands with optional `dry_run` preview,
@@ -215,8 +159,6 @@ impl McpServer {
         let mut rollback_stack: Vec<RollbackStep> = Vec::new();
         let pre_batch_proposals: HashSet<ProposalId> =
             self.proposals.iter().map(|p| p.id).collect();
-        let mut pending_touches: Vec<AgentTouch> = Vec::new();
-        let mut collected_warnings: Vec<Value> = Vec::new();
         let agent_changes_start = self.agent_changes.len();
         let mut completed = 0usize;
         let mut all_succeeded = true;
@@ -274,31 +216,16 @@ impl McpServer {
                 (Vec::new(), None)
             };
 
-            let outcome = if atomic && !dry_run {
-                self.execute_command_with_options(
-                    client,
-                    &op.command,
-                    args,
-                    mode_override,
-                    dry_run,
-                    Some(&mut pending_touches),
-                )
-            } else {
-                self.execute_command_with_options(
-                    client,
-                    &op.command,
-                    args,
-                    mode_override,
-                    dry_run,
-                    None,
-                )
-            };
+            let outcome = self.execute_command_with_options(
+                client,
+                &op.command,
+                args,
+                mode_override,
+                dry_run,
+            );
 
             match outcome {
                 Ok(res) => {
-                    if let Some(warnings) = res.get("concurrent_agents").and_then(Value::as_array) {
-                        collected_warnings.extend(warnings.iter().cloned());
-                    }
                     if atomic && !dry_run {
                         rollback_stack.push(RollbackStep {
                             command: op.command.clone(),
@@ -346,18 +273,7 @@ impl McpServer {
             }
         }
 
-        if atomic && !dry_run {
-            for touch in pending_touches {
-                let _ = workspace_touch(
-                    self.workspace.root(),
-                    self.config.collision_window_ms,
-                    touch,
-                    true,
-                );
-            }
-        }
-
-        let mut payload = json!({
+        let payload = json!({
             "status": if dry_run { "dry_run" } else if all_succeeded { "applied" } else { "partial" },
             "dry_run": dry_run,
             "atomic": atomic,
@@ -366,14 +282,6 @@ impl McpServer {
             "total": total,
             "results": results,
         });
-        if !collected_warnings.is_empty()
-            && let Some(obj) = payload.as_object_mut()
-        {
-            obj.insert(
-                "concurrent_agents".to_owned(),
-                Value::Array(collected_warnings),
-            );
-        }
         Ok(self.cap_response(payload))
     }
 
@@ -447,17 +355,6 @@ impl McpServer {
 
     fn resolve_effective_client(explicit: &str) -> String {
         resolve_client_identity(Some(explicit), "pica-cli")
-    }
-
-    fn canonical_doc_path(&self, raw: Option<String>) -> Option<String> {
-        let raw = raw?;
-        if let Ok(resolved) = self.workspace.resolve(&raw) {
-            Some(resolved.as_str().to_owned())
-        } else if !raw.trim().is_empty() {
-            Some(raw)
-        } else {
-            None
-        }
     }
 
     fn snapshot_pre_op(&self, command: &str, args: &Value) -> Vec<PreOpFileState> {
@@ -616,91 +513,5 @@ fn normalize_object_args(args: Value) -> Result<Value, ToolFailure> {
             ErrorCode::InvalidArgument,
             "args must be a JSON object",
         )),
-    }
-}
-
-fn extract_arg_path(args: &Value) -> Option<String> {
-    args.get("path")
-        .or_else(|| args.get("from_path"))
-        .and_then(Value::as_str)
-        .map(str::to_owned)
-}
-
-fn extract_result_path(result: &Value) -> Option<String> {
-    result
-        .get("path")
-        .or_else(|| result.get("to"))
-        .and_then(Value::as_str)
-        .map(str::to_owned)
-}
-
-fn extract_arg_targets(args: &Value) -> Vec<String> {
-    let mut targets = Vec::new();
-    if let Some(block_ref) = args.get("block_ref").and_then(Value::as_str) {
-        targets.push(block_ref.to_owned());
-    }
-    if let Some(edits) = args.get("edits").and_then(Value::as_array) {
-        for edit in edits {
-            if let Some(block_ref) = edit.get("block_ref").and_then(Value::as_str)
-                && !targets.iter().any(|t| t == block_ref)
-            {
-                targets.push(block_ref.to_owned());
-            }
-        }
-    }
-    if let Some(slug) = args.get("section_slug").and_then(Value::as_str)
-        && !targets.iter().any(|t| t == slug)
-    {
-        targets.push(slug.to_owned());
-    }
-    targets
-}
-
-fn resolve_touch_targets(result: &Value, arg_targets: Vec<String>) -> Vec<Option<String>> {
-    let mut resolved: Vec<String> = Vec::new();
-    if let Some(block_ref) = result.get("block_ref").and_then(Value::as_str) {
-        resolved.push(block_ref.to_owned());
-    }
-    if let Some(tracked) = result.get("tracked_refs").and_then(Value::as_array) {
-        for item in tracked {
-            if let Some(r) = item.get("resolved").and_then(Value::as_str)
-                && !resolved.iter().any(|existing| existing == r)
-            {
-                resolved.push(r.to_owned());
-            }
-        }
-    }
-    if resolved.is_empty() {
-        resolved = arg_targets;
-    }
-    if resolved.is_empty() {
-        vec![None]
-    } else {
-        resolved.into_iter().map(Some).collect()
-    }
-}
-
-fn attach_concurrent_warnings(result: &mut Value, warnings: Vec<ConcurrentAgentWarning>) {
-    if warnings.is_empty() {
-        return;
-    }
-    let Some(obj) = result.as_object_mut() else {
-        return;
-    };
-    let mut seen = HashSet::new();
-    let mut encoded = Vec::new();
-    for warning in warnings {
-        let key = (
-            warning.agent.clone(),
-            warning.doc_path.clone(),
-            warning.target.clone(),
-            warning.overlap,
-        );
-        if seen.insert(key) {
-            encoded.push(warning.to_value());
-        }
-    }
-    if !encoded.is_empty() {
-        obj.insert("concurrent_agents".to_owned(), Value::Array(encoded));
     }
 }

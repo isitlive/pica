@@ -18,10 +18,7 @@ pub(crate) const BOTTOM_DOCK_MIN_H: f32 = 176.0;
 /// is currently visible inside `workspace-stage-col`.
 #[must_use]
 pub(crate) fn bottom_dock_visible(window: &crate::state::WindowState) -> bool {
-    window.sub.problems_drawer_open
-        && !window.syntax_studio.is_open()
-        && !actions::focused(window)
-        && window.sub.session_mode.is_workspace()
+    window.sub.problems_drawer_open && !window.syntax_studio.is_open() && !actions::focused(window)
 }
 
 /// Maximum interactive height (points) allowed for the bottom dock given the

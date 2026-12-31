@@ -1,11 +1,8 @@
-//! Agent skill injection, capability discovery, ephemeral CoW mock test suite,
-//! and Copy-on-Write branch operations (`pica op ...`).
+//! Agent skill injection, capability discovery, and ephemeral mock test suite (`pica op ...`).
 
 use std::path::PathBuf;
 
 use clap::{Args, Subcommand, ValueEnum};
-
-use super::ControlConnArgs;
 
 /// Arguments of `pica op`.
 #[derive(Debug, Args)]
@@ -18,16 +15,12 @@ pub struct OpArgs {
 /// Built-in mock test suite filter for `pica op test` / `pica op mock`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, ValueEnum)]
 pub enum OpTestSuite {
-    /// Run every built-in skill, CoW isolation, merge, conflict, and unified review test.
+    /// Run every built-in skill and Agent review sandbox test.
     #[default]
     All,
     /// Verify the emitted `SKILL.md` contract against the live command registry.
     Skill,
-    /// Verify Copy-on-Write branch isolation (zero disk or live buffer mutation).
-    Cow,
-    /// Verify multi-agent 3-way / N-branch merge and conflict resolution.
-    Merge,
-    /// Verify unified single-surface inline review routing (no split queue).
+    /// Verify 3-mode Agent review routing, optimistic locking, and staged file ops.
     Review,
 }
 
@@ -55,13 +48,13 @@ pub enum OpAction {
     /// Emit or install the canonical version-pinned `SKILL.md` for AI Agents
     /// (same source of truth as `pica skill` and `pica --skill`).
     Skill(SkillArgs),
-    /// Emit the live machine-readable capability & CoW schema manifest.
+    /// Emit the live machine-readable capability & command schema manifest.
     Capabilities {
         /// Emit formatted JSON (default when piped; pass explicitly for guaranteed JSON).
         #[arg(long)]
         json: bool,
     },
-    /// Run the built-in ephemeral CoW mock test suite (or a custom JSON scenario)
+    /// Run the built-in ephemeral mock test suite (or a custom JSON scenario)
     /// without ever mutating real user files on disk.
     #[command(visible_alias = "mock")]
     Test {
@@ -74,45 +67,5 @@ pub enum OpAction {
         /// Emit structured JSON test results.
         #[arg(long)]
         json: bool,
-    },
-    /// Inspect, open, merge, or discard live Agent Copy-on-Write branches.
-    Cow {
-        /// Live control-plane connection options.
-        #[command(flatten)]
-        conn: ControlConnArgs,
-        /// CoW branch action.
-        #[command(subcommand)]
-        action: OpCowAction,
-    },
-}
-
-/// Live Copy-on-Write branch subcommands (`pica op cow ...`).
-#[derive(Debug, Subcommand)]
-pub enum OpCowAction {
-    /// List active Agent CoW branches and preview 3-way merge conflicts.
-    Status,
-    /// Open or reuse an isolated CoW branch for this Agent.
-    Begin {
-        /// Optional human-readable label for the branch.
-        #[arg(long)]
-        label: Option<String>,
-        /// Always open a fresh branch even if this client already has one.
-        #[arg(long)]
-        new_branch: bool,
-    },
-    /// 3-way / N-branch merge one or all CoW branches into unified inline review.
-    Merge {
-        /// Specific branch ID to merge (omit to merge all active branches).
-        #[arg(long)]
-        branch_id: Option<u64>,
-        /// Preview merge outcome and conflicts without mutating documents.
-        #[arg(long)]
-        dry_run: bool,
-    },
-    /// Discard one or all CoW branches without modifying live buffers or disk.
-    Discard {
-        /// Specific branch ID to discard (omit to discard caller's active branch).
-        #[arg(long)]
-        branch_id: Option<u64>,
     },
 }

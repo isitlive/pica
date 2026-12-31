@@ -8,7 +8,7 @@ use serde_json::json;
 
 #[test]
 fn doc_create_writes_exact_bytes_and_parent_directories() {
-    let mut f = fixture(WriteMode::AutoApply, &[]);
+    let mut f = fixture(WriteMode::Auto, &[]);
     let content = "\u{FEFF}# 新建\r\n内容 🙂\r\n";
     let reply = f.ok(
         "doc_create",
@@ -28,7 +28,7 @@ fn doc_create_writes_exact_bytes_and_parent_directories() {
 
 #[test]
 fn doc_create_rejects_non_markdown_paths() {
-    let mut f = fixture(WriteMode::AutoApply, &[]);
+    let mut f = fixture(WriteMode::Auto, &[]);
     for path in ["a.txt", "a", "a.md.bak", ".md"] {
         assert_eq!(
             f.fail("doc_create", json!({ "path": path, "content": "x" }))
@@ -42,7 +42,7 @@ fn doc_create_rejects_non_markdown_paths() {
 
 #[test]
 fn doc_create_overwrite_is_a_revision_checked_whole_text_replacement() {
-    let mut f = fixture(WriteMode::AutoApply, &[("a.md", b"old"), ("b.md", b"open")]);
+    let mut f = fixture(WriteMode::Auto, &[("a.md", b"old"), ("b.md", b"open")]);
     assert_eq!(
         f.fail("doc_create", json!({ "path": "a.md", "content": "new" }))
             .code(),
@@ -107,7 +107,7 @@ fn doc_create_overwrite_is_a_revision_checked_whole_text_replacement() {
 
 #[test]
 fn doc_rename_moves_the_file_and_open_documents_follow() {
-    let mut f = fixture(WriteMode::AutoApply, &[("old.md", b"abc")]);
+    let mut f = fixture(WriteMode::Auto, &[("old.md", b"abc")]);
     f.ok(
         "doc_apply_edits",
         json!({ "path": "old.md", "expected_revision": 1,
@@ -148,7 +148,7 @@ fn doc_rename_moves_the_file_and_open_documents_follow() {
 
 #[test]
 fn doc_rename_failures() {
-    let mut f = fixture(WriteMode::AutoApply, &[("a.md", b"a"), ("b.md", b"b")]);
+    let mut f = fixture(WriteMode::Auto, &[("a.md", b"a"), ("b.md", b"b")]);
     assert_eq!(
         f.fail(
             "doc_rename",
@@ -188,7 +188,7 @@ fn doc_rename_failures() {
 #[test]
 fn doc_rename_updates_incoming_and_moved_document_outgoing_links_by_default() {
     let mut f = fixture(
-        WriteMode::AutoApply,
+        WriteMode::Auto,
         &[
             ("notes/a.md", "[B](../dir/b.md)\n".as_bytes()),
             ("dir/b.md", "[A](../notes/a.md?keep=%31#part)\n".as_bytes()),
@@ -221,10 +221,7 @@ fn doc_rename_updates_incoming_and_moved_document_outgoing_links_by_default() {
 
 #[test]
 fn doc_rename_can_explicitly_leave_links_untouched() {
-    let mut f = fixture(
-        WriteMode::AutoApply,
-        &[("a.md", b"a"), ("b.md", b"[A](a.md)\n")],
-    );
+    let mut f = fixture(WriteMode::Auto, &[("a.md", b"a"), ("b.md", b"[A](a.md)\n")]);
     let reply = f.ok(
         "doc_rename",
         json!({ "from_path": "a.md", "to_path": "new.md", "update_links": false }),
@@ -236,7 +233,7 @@ fn doc_rename_can_explicitly_leave_links_untouched() {
 #[test]
 fn review_rename_contains_all_edits_and_stale_open_references_conflict_safely() {
     let mut f = fixture(
-        WriteMode::ReviewRequired,
+        WriteMode::Review,
         &[("a.md", b"[B](b.md)\n"), ("b.md", b"# B\n")],
     );
     let reference_revision = f.revision("a.md");
@@ -290,7 +287,7 @@ fn review_rename_contains_all_edits_and_stale_open_references_conflict_safely() 
 #[test]
 fn accepted_reference_updates_return_new_tokens_and_one_undo_step() {
     let mut f = fixture(
-        WriteMode::ReviewRequired,
+        WriteMode::Review,
         &[("a.md", b"[B](b.md)\n"), ("b.md", b"# B\n")],
     );
     let old = f.revision("a.md");

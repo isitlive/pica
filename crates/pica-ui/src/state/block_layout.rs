@@ -30,7 +30,6 @@ pub(crate) struct HeightEnvStamp {
     pub theme_epoch: u64,
     pub policy: ProjectionPolicy,
     pub inline_review_gen: u64,
-    pub proposal_sig: u64,
     pub diff_mode_tag: u8,
 }
 

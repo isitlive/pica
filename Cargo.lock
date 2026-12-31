@@ -2884,7 +2884,6 @@ name = "pica-mcp"
 version = "1.9.0"
 dependencies = [
  "base64 0.23.1",
- "hex",
  "pica-buffer",
  "pica-editor",
  "pica-export",
@@ -2893,7 +2892,6 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2 0.11.3",
- "similar",
  "tempfile",
  "thiserror 2.0.21",
 ]

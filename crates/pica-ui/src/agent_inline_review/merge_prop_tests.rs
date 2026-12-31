@@ -80,8 +80,7 @@ proptest! {
         let mut ws = LiveWorkspace::open_unwatched(
             tmp.path(),
             WorkspaceConfig::default(),
-            WriteMode::InlineReview,
-            true,
+            WriteMode::Review,
         )
         .unwrap();
         let path = ws.resolve("prop.md").unwrap();
@@ -144,7 +143,7 @@ proptest! {
                             "replacement": replacement,
                         }],
                     }),
-                    Some(WriteMode::InlineReview),
+                    Some(WriteMode::Review),
                 )
                 .unwrap();
             let changes = ws.mcp_mut().take_agent_changes();
@@ -212,7 +211,6 @@ proptest! {
             theme_epoch: 1,
             policy: ProjectionPolicy::LiveWysiwyg,
             inline_review_gen: 0,
-            proposal_sig: 0,
             diff_mode_tag: 0,
         };
         let mut tbl = VirtualHeightTable::default();
@@ -293,13 +291,9 @@ fn disk_reload_clears_all_tracked_dependents_without_zombies() {
         "reload.md",
         "# Title\n\nAlpha line.\n\nBeta line.\n",
     );
-    let mut ws = LiveWorkspace::open_unwatched(
-        tmp.path(),
-        WorkspaceConfig::default(),
-        WriteMode::InlineReview,
-        true,
-    )
-    .unwrap();
+    let mut ws =
+        LiveWorkspace::open_unwatched(tmp.path(), WorkspaceConfig::default(), WriteMode::Review)
+            .unwrap();
     let path = ws.resolve("reload.md").unwrap();
     let doc_id = ws.open_document(&path).unwrap();
     let mut review = InlineReviewStore::default();
@@ -327,7 +321,7 @@ fn disk_reload_clears_all_tracked_dependents_without_zombies() {
                     "expected_revision": rev,
                     "edits": [{ "range": { "start": 0, "end": 0 }, "replacement": format!("Line {i}\n") }],
                 }),
-                Some(WriteMode::InlineReview),
+                Some(WriteMode::Review),
             )
             .unwrap();
         for ch in ws.mcp_mut().take_agent_changes() {

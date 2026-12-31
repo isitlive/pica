@@ -22,10 +22,6 @@ pub(super) fn poll_ipc_and_appearance(
         .workspace
         .mcp_mut()
         .set_mode(map_write_mode(applied_settings.mcp.write_mode));
-    state
-        .workspace
-        .mcp_mut()
-        .set_agent_review(applied_settings.mcp.allow_agent_review);
     let ipc_events = state
         .app
         .single_instance

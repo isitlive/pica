@@ -1,132 +1,34 @@
-//! The write gate (docs §6.1): every `Write` tool passes through [`submit`]
-//! before its effect runs, and [`apply`] is the one place effects happen.
+//! The write gate: every `Write` tool passes through [`submit`] before its
+//! effect runs, and [`apply`] is the one place effects happen (#730).
 
 use pica_buffer::{TextEdit, TextSource as _, Transaction, TransactionOrigin, UndoPolicy};
+use pica_export::ExportTheme;
+use pica_workspace::{RenameReferences, WorkspacePath};
 use serde_json::{Value, json};
 
 use crate::clock;
 use crate::error::{ErrorCode, ToolError, ToolFailure};
 use crate::gate::{DocGate, missing_document, revision_conflict};
-use pica_workspace::{RenameReferences, WorkspacePath};
-
-use crate::preview::{PreviewStatus, ProposalPreviewPage};
-use crate::proposal::{
-    PendingAgentProposal, ProposalAction, ProposalId, ProposalOutcome, ProposalReview,
-    RenameUpdateOutcome,
-};
+use crate::proposal::{ProposalAction, ProposalOutcome, RenameUpdateOutcome};
 use crate::revision::RevisionToken;
 use crate::server::WriteMode;
 use crate::tools::ToolContext;
 
 /// Runs a write request under the server's [`WriteMode`].
-///
-/// `prepare` resolves the request against the workspace through the document
-/// gate, validates it completely and returns what would be done. It runs only
-/// when the mode allows writes. In `review_required` mode the action is stored
-/// as a proposal; in `auto_apply` mode it is applied immediately.
 pub(crate) fn submit(
     ctx: &mut ToolContext<'_>,
     prepare: impl FnOnce(&mut DocGate<'_>) -> Result<ProposalAction, ToolFailure>,
 ) -> Result<Value, ToolError> {
     if ctx.dry_run {
         let action = prepare(&mut ctx.gate)?;
-        let _ = ctx.gate.take_used_cow_snapshot();
-        let review = ProposalReview::capture(&mut ctx.gate, &action)?;
-        let synthetic = PendingAgentProposal {
-            id: ProposalId::new(0),
-            review_note: None,
-            client: ctx.client.to_owned(),
-            action,
-            owner: ctx.owner.clone(),
-            review,
-        };
-        let page = ProposalPreviewPage::build(&synthetic, PreviewStatus::Ready, None)
-            .map_err(|err| ToolFailure::new(ErrorCode::Internal, err.to_string()))?;
-        let mut preview = page.to_value(&synthetic);
-        if let Some(obj) = preview.as_object_mut() {
-            obj.remove("proposal_id");
-            obj.insert("dry_run".to_owned(), Value::Bool(true));
-            obj.insert("applied".to_owned(), Value::Bool(false));
-            obj.insert("saved".to_owned(), Value::Bool(false));
-        }
-        return Ok(preview);
+        return Ok(dry_run_preview(&ctx.gate, &action));
     }
-    if ctx.mode == WriteMode::ReadOnly {
-        return Err(write_forbidden().into());
-    }
-
-    // Explicit Copy-on-Write branch staging (`cow: true` or active `cow_begin` branch):
-    // fork & mutate only the Agent's private replica; never touch live buffers or disk.
-    let active_cow_branch = if ctx.cow_requested {
-        Some(ctx.cow.begin_branch(ctx.client, None, false))
-    } else {
-        ctx.cow.active_branch_for(ctx.client)
-    };
-    if let Some(branch_id) = active_cow_branch {
-        let action = prepare(&mut ctx.gate)?;
-        let used_snapshot = ctx.gate.take_used_cow_snapshot();
-        return stage_action_in_cow(ctx, branch_id, action, used_snapshot);
-    }
-
     match ctx.mode {
         WriteMode::ReadOnly => Err(write_forbidden().into()),
-        WriteMode::InlineReview => {
+        WriteMode::Review => {
             let action = prepare(&mut ctx.gate)?;
-            let used_snapshot = ctx.gate.take_used_cow_snapshot();
             match &action {
-                ProposalAction::Edits {
-                    path,
-                    base_revision,
-                    edits,
-                } => {
-                    if used_snapshot
-                        && let Some((rev, merged)) = ctx.cow.auto_merge_concurrent_edits(
-                            &mut ctx.gate,
-                            ctx.client,
-                            path,
-                            *base_revision,
-                            edits,
-                            ctx.agent_changes,
-                            ctx.new_base_snapshots,
-                            false,
-                        )?
-                    {
-                        return Ok(json!({
-                            "status": if merged.clean {
-                                "cow_auto_merged"
-                            } else {
-                                "cow_merged_with_conflicts"
-                            },
-                            "path": path.as_str(),
-                            "revision": rev.get(),
-                            "merged_from_revision": base_revision.get(),
-                            "saved": false,
-                            "inline_review": true,
-                            "auto_merged_hunks": merged.hunks.len(),
-                            "conflicts": merged.conflicts,
-                            "clean": merged.clean,
-                        }));
-                    }
-                    // Record pre-Agent canonical text before committing so concurrent
-                    // Agents that read `base_revision` can auto-merge via 3-way merge.
-                    // Skip copying the entire document when this `(path, base_revision)`
-                    // snapshot is already recorded (#599 L4).
-                    let already_recorded =
-                        ctx.gate.cow_base_snapshot(path, *base_revision).is_some()
-                            || ctx
-                                .new_base_snapshots
-                                .iter()
-                                .any(|(p, r, _)| p == path && r == base_revision);
-                    if !already_recorded
-                        && let Ok(opened) = ctx.gate.open(path.as_str())
-                        && let Ok(doc) = ctx.gate.session(opened.id)
-                    {
-                        ctx.new_base_snapshots.push((
-                            path.clone(),
-                            *base_revision,
-                            doc.text().to_string(),
-                        ));
-                    }
+                ProposalAction::Edits { .. } => {
                     let outcome = apply_inner(
                         &mut ctx.gate,
                         ctx.client,
@@ -140,106 +42,21 @@ pub(crate) fn submit(
                     }
                     Ok(val)
                 }
-                ProposalAction::Create { .. } => {
-                    let outcome = apply_inner(
-                        &mut ctx.gate,
-                        ctx.client,
-                        &action,
-                        ctx.agent_changes,
-                        EditSave::Immediate,
-                    )?;
-                    Ok(outcome.to_value())
-                }
-                ProposalAction::Rename { .. } | ProposalAction::Export(_) => {
-                    let review = ProposalReview::capture(&mut ctx.gate, &action)?;
-                    let id = ctx.proposals.add(
-                        ctx.client,
-                        ctx.owner.clone(),
-                        action,
-                        review,
-                        ctx.review_note.take(),
-                    )?;
-                    Ok(json!({ "status": "pending_review", "proposal_id": id.get() }))
+                ProposalAction::Create { .. }
+                | ProposalAction::Rename { .. }
+                | ProposalAction::Export(_) => {
+                    let kind = action_kind_label(&action);
+                    let id = ctx.proposals.add(ctx.client, action)?;
+                    Ok(json!({
+                        "status": "pending_review",
+                        "proposal_id": id.get(),
+                        "kind": kind,
+                    }))
                 }
             }
         }
-        WriteMode::ReviewRequired => {
+        WriteMode::Auto => {
             let action = prepare(&mut ctx.gate)?;
-            let _ = ctx.gate.take_used_cow_snapshot();
-            let review = ProposalReview::capture(&mut ctx.gate, &action)?;
-            let id = ctx.proposals.add(
-                ctx.client,
-                ctx.owner.clone(),
-                action,
-                review,
-                ctx.review_note.take(),
-            )?;
-            Ok(json!({ "status": "pending_review", "proposal_id": id.get() }))
-        }
-        WriteMode::AutoApply => {
-            let action = prepare(&mut ctx.gate)?;
-            let used_snapshot = ctx.gate.take_used_cow_snapshot();
-            if let ProposalAction::Edits {
-                path,
-                base_revision,
-                edits,
-            } = &action
-            {
-                let persist = !ctx.defer_auto_apply_save;
-                let before = ctx.agent_changes.len();
-                if used_snapshot
-                    && let Some((rev, merged)) = ctx.cow.auto_merge_concurrent_edits(
-                        &mut ctx.gate,
-                        ctx.client,
-                        path,
-                        *base_revision,
-                        edits,
-                        ctx.agent_changes,
-                        ctx.new_base_snapshots,
-                        persist,
-                    )?
-                {
-                    // A clean automatic merge needs the same asynchronous save as
-                    // a regular desktop edit. Leave unresolved changes for review.
-                    let changes = &mut ctx.agent_changes[before..];
-                    let pending = !persist && merged.clean && !changes.is_empty();
-                    if pending {
-                        for change in changes.iter_mut() {
-                            change.in_memory_only = false;
-                        }
-                    }
-                    return Ok(json!({
-                        "status": if merged.clean {
-                            "cow_auto_merged"
-                        } else {
-                            "cow_merged_with_conflicts"
-                        },
-                        "path": path.as_str(),
-                        "revision": rev.get(),
-                        "merged_from_revision": base_revision.get(),
-                        "saved": persist && merged.clean && changes.iter().all(|change| change.saved),
-                        "save_pending": pending,
-                        "auto_merged_hunks": merged.hunks.len(),
-                        "conflicts": merged.conflicts,
-                        "clean": merged.clean,
-                    }));
-                }
-                let already_recorded = ctx.gate.cow_base_snapshot(path, *base_revision).is_some()
-                    || ctx
-                        .new_base_snapshots
-                        .iter()
-                        .any(|(p, r, _)| p == path && r == base_revision);
-                if !already_recorded
-                    && let Ok(opened) = ctx.gate.open(path.as_str())
-                    && let Ok(doc) = ctx.gate.session(opened.id)
-                {
-                    ctx.new_base_snapshots.push((
-                        path.clone(),
-                        *base_revision,
-                        doc.text().to_string(),
-                    ));
-                }
-            }
             let outcome = apply_inner(
                 &mut ctx.gate,
                 ctx.client,
@@ -260,91 +77,87 @@ pub(crate) fn submit(
     }
 }
 
-/// Stages a validated [`ProposalAction`] into an Agent's isolated CoW branch
-/// without modifying the canonical buffer or on-disk files.
-fn stage_action_in_cow(
-    ctx: &mut ToolContext<'_>,
-    branch_id: crate::cow::CowBranchId,
-    action: ProposalAction,
-    used_snapshot: bool,
-) -> Result<Value, ToolError> {
+fn action_kind_label(action: &ProposalAction) -> &'static str {
+    match action {
+        ProposalAction::Edits { .. } => "edits",
+        ProposalAction::Create { .. } => "create",
+        ProposalAction::Rename { .. } => "rename",
+        ProposalAction::Export(_) => "export",
+    }
+}
+
+fn dry_run_preview(gate: &DocGate<'_>, action: &ProposalAction) -> Value {
     match action {
         ProposalAction::Edits {
             path,
             base_revision,
             edits,
         } => {
-            let base_text = if used_snapshot {
-                ctx.gate
-                    .cow_base_snapshot(&path, base_revision)
-                    .map(str::to_owned)
-                    .ok_or_else(|| {
-                        ToolFailure::new(
-                            ErrorCode::RevisionConflict,
-                            "CoW base snapshot is no longer available",
-                        )
-                    })?
-            } else {
-                let opened = ctx.gate.open(path.as_str())?;
-                ctx.gate.session(opened.id)?.text().to_string()
-            };
-            let (edit_count, cow_bytes) =
-                ctx.cow
-                    .stage_edits(branch_id, path.clone(), base_revision, &base_text, &edits)?;
-            Ok(json!({
-                "status": "cow_staged",
-                "cow": true,
-                "branch_id": branch_id.get(),
-                "client": ctx.client,
+            let doc_text = gate
+                .workspace
+                .find_open(path)
+                .and_then(|id| gate.workspace.document(id))
+                .map(|doc| doc.text());
+            let hunks: Vec<Value> = edits
+                .iter()
+                .map(|edit| {
+                    let before = doc_text
+                        .map(|t| t.slice(edit.range.clone()).into_owned())
+                        .unwrap_or_default();
+                    json!({
+                        "start": edit.range.start.get(),
+                        "end": edit.range.end.get(),
+                        "before": before,
+                        "after": edit.replacement,
+                    })
+                })
+                .collect();
+            json!({
+                "dry_run": true,
+                "applied": false,
+                "saved": false,
+                "kind": "edits",
                 "path": path.as_str(),
                 "base_revision": base_revision.get(),
-                "edit_count": edit_count,
-                "cow_bytes": cow_bytes,
-                "saved": false,
-                "applied": false,
-            }))
+                "edit_count": edits.len(),
+                "hunks": hunks,
+            })
         }
-        ProposalAction::Create { path, content } => {
-            ctx.gate.check_new_target(&path)?;
-            ctx.cow.stage_create(branch_id, path.clone(), content)?;
-            Ok(json!({
-                "status": "cow_staged",
-                "cow": true,
-                "branch_id": branch_id.get(),
-                "client": ctx.client,
-                "path": path.as_str(),
-                "kind": "create",
-                "saved": false,
-                "applied": false,
-            }))
-        }
-        ProposalAction::Rename { from, to, .. } => {
-            ctx.gate.check_existing_source(&from)?;
-            ctx.gate.check_new_target(&to)?;
-            ctx.cow.stage_rename(branch_id, from.clone(), to.clone())?;
-            Ok(json!({
-                "status": "cow_staged",
-                "cow": true,
-                "branch_id": branch_id.get(),
-                "client": ctx.client,
-                "from": from.as_str(),
-                "to": to.as_str(),
-                "kind": "rename",
-                "saved": false,
-                "applied": false,
-            }))
-        }
-        ProposalAction::Export(_) => {
-            let review = ProposalReview::capture(&mut ctx.gate, &action)?;
-            let id = ctx.proposals.add(
-                ctx.client,
-                ctx.owner.clone(),
-                action,
-                review,
-                ctx.review_note.take(),
-            )?;
-            Ok(json!({ "status": "pending_review", "proposal_id": id.get() }))
-        }
+        ProposalAction::Create { path, content } => json!({
+            "dry_run": true,
+            "applied": false,
+            "saved": false,
+            "kind": "create",
+            "path": path.as_str(),
+            "bytes": content.len(),
+        }),
+        ProposalAction::Rename {
+            from,
+            to,
+            references,
+        } => json!({
+            "dry_run": true,
+            "applied": false,
+            "saved": false,
+            "kind": "rename",
+            "from_path": from.as_str(),
+            "to_path": to.as_str(),
+            "updated_files": references.as_ref().map_or(0, |r| r.updates().len()),
+        }),
+        ProposalAction::Export(export) => json!({
+            "dry_run": true,
+            "applied": false,
+            "saved": false,
+            "kind": "export",
+            "path": export.path.as_str(),
+            "output_path": export.output_path.as_str(),
+            "format": export.format.as_pandoc_writer(),
+            "theme": match export.theme {
+                ExportTheme::Light => "light",
+                ExportTheme::Dark => "dark",
+            },
+            "overwrite": export.expected_output_fingerprint.is_some(),
+        }),
     }
 }
 
@@ -356,8 +169,6 @@ pub(crate) fn write_forbidden() -> ToolFailure {
     )
 }
 
-/// The transaction an agent's edits are committed as: one undo step,
-/// attributed to the agent `client`.
 fn agent_transaction(client: &str, edits: &[TextEdit]) -> Transaction {
     Transaction::new(edits.to_vec())
         .with_undo_policy(UndoPolicy::Boundary)
@@ -366,20 +177,7 @@ fn agent_transaction(client: &str, edits: &[TextEdit]) -> Transaction {
         })
 }
 
-/// Performs `action` for the agent `client`: the single code path behind
-/// `auto_apply` and a human's accept.
-///
-/// The document is passed through the gate again, so a file that changed or a
-/// document that was closed and reopened since the proposal was made is a
-/// revision conflict. Accepting a proposal on an unsaved document updates
-/// its draft without implicitly saving unrelated work. On a clean document,
-/// save the edit atomically. A commit that succeeded stands: when only the save fails
-/// the outcome carries `save_error` and the document stays dirty in memory.
-///
-/// # Errors
-///
-/// Returns the failure of the underlying operation; nothing has been changed
-/// then.
+/// Executes a pending file operation once allowed by the user.
 pub(crate) fn apply(
     gate: &mut DocGate<'_>,
     client: &str,
@@ -471,9 +269,6 @@ fn apply_inner(
     }
 }
 
-/// Moves `from` to `to` and applies the reference plan, reporting every
-/// referencing document separately. A late failure is a partial outcome that
-/// carries the unapplied remainder, never an error that hides what moved.
 fn apply_rename(
     gate: &mut DocGate<'_>,
     client: &str,
@@ -498,8 +293,6 @@ fn apply_rename(
             retry: None,
         });
     };
-    // Reconcile and compare every open document before the rename. Only
-    // opaque tokens are exposed if one is stale.
     for update in plan.updates() {
         if update.revision.is_none() {
             continue;
@@ -518,7 +311,6 @@ fn apply_rename(
             return Err(revision_conflict(opened.revision));
         }
     }
-    // Capture pre-edit slices for open referencing documents before the rename applies.
     let mut rename_before_slices: Vec<Vec<String>> = Vec::with_capacity(plan.updates().len());
     for update in plan.updates() {
         let mut slices = Vec::new();
@@ -599,8 +391,6 @@ fn apply_rename(
     })
 }
 
-/// Saves an open document updated by a rename and returns its new token and
-/// the save failure, if any; the committed edit is never rolled back.
 fn saved_revision(
     gate: &mut DocGate<'_>,
     path: &WorkspacePath,

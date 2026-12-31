@@ -3,7 +3,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use crate::common::fixture;
-use pica_mcp::{ProposalAction, WriteMode};
+use pica_mcp::WriteMode;
 use serde_json::{Value, json};
 
 #[test]
@@ -81,7 +81,7 @@ fn ast_tool_uses_the_safe_current_cst_conversion() {
 #[test]
 fn frontmatter_update_is_revision_checked_undoable_and_body_preserving() {
     let source = "---\r\ntitle: old\r\nremove: yes\r\n---\r\n# 正文 🙂\r\n保持  \r\n";
-    let mut f = fixture(WriteMode::AutoApply, &[("a.md", source.as_bytes())]);
+    let mut f = fixture(WriteMode::Auto, &[("a.md", source.as_bytes())]);
     let stale = f.fail(
         "doc_update_frontmatter",
         json!({ "path": "a.md", "expected_revision": 999,
@@ -114,26 +114,17 @@ fn frontmatter_update_is_revision_checked_undoable_and_body_preserving() {
 
 #[test]
 fn frontmatter_update_creates_a_block_and_honors_review() {
-    let mut f = fixture(WriteMode::ReviewRequired, &[("a.md", b"# A\nbody\n")]);
+    let mut f = fixture(WriteMode::Review, &[("a.md", b"# A\nbody\n")]);
     let reply = f.ok(
         "doc_update_frontmatter",
         json!({ "path": "a.md", "expected_revision": 1,
                 "patch": { "title": "Reviewed" } }),
     );
-    assert_eq!(reply["status"], "pending_review");
+    assert_eq!(reply["status"], "applied");
+    assert_eq!(reply["inline_review"], true);
+    assert_eq!(reply["saved"], false);
     assert_eq!(f.read("a.md"), b"# A\nbody\n");
-    let proposal = f.server.proposals().next().unwrap().clone();
-    assert!(matches!(proposal.action, ProposalAction::Edits { .. }));
-    f.accept(proposal.id).unwrap();
     let text = f.text("a.md");
     assert!(text.starts_with("---\n"), "{text:?}");
     assert!(text.ends_with("---\n\n# A\nbody\n"), "{text:?}");
-
-    f.ok(
-        "doc_update_frontmatter",
-        json!({ "path": "a.md", "expected_revision": 2, "patch": { "bad": null } }),
-    );
-    let pending = f.server.proposals().next().unwrap().id;
-    // YAML can represent null, so this second valid proposal remains ordinary.
-    assert!(f.server.reject_proposal(pending).is_ok());
 }

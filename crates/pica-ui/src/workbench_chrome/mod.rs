@@ -49,6 +49,7 @@ pub(crate) use self::{
     modals::*,
     overlays::*,
     tab_deck::{mount_tab_overflow_popover, tab_deck_trigger_button},
+    width::bottom_dock_visible,
 };
 
 pub(crate) const ACTIVITY_BAR_WIDTH: f32 = 48.0;
@@ -528,17 +529,14 @@ pub(crate) fn status_bar_section(
         })?
     });
     let active_popover = crate::ui_layers::resolve_active_popover(state, window, window_key);
-    let allow_agent_popover =
-        active_popover == Some(crate::ui_layers::ActivePopoverLayer::AgentCenter);
     let allow_stats_popover =
         active_popover == Some(crate::ui_layers::ActivePopoverLayer::StatsPopover);
     let allow_projection_popover =
         active_popover == Some(crate::ui_layers::ActivePopoverLayer::ProjectionMenu);
     let dock_open = width::bottom_dock_visible(window);
     let workspace_bottom_dock = window.sub.session_mode.is_workspace();
-    let agent_expanded = allow_agent_popover
-        || (dock_open
-            && window.sub.bottom_dock_tab == crate::workbench_host::BottomDockTab::AgentReview);
+    let agent_expanded = dock_open
+        && window.sub.bottom_dock_tab == crate::workbench_host::BottomDockTab::AgentReview;
     let props = StatusBarProps {
         viewport_width: window.sub.viewport_width,
         document_save: save_kind,

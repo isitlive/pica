@@ -1,5 +1,5 @@
-//! The quick lock names the mode that will be restored on unlock. Full mode
-//! selection belongs to Settings, away from the document review controls.
+//! Unified 3-tier Agent write-permission switcher (`Read-only | Review | Auto`)
+//! shared by the bottom `Agent Review` drawer and `Settings -> Permissions` (#730).
 
 use pica_settings::{McpSettings, McpWriteMode};
 use rune::{Color, Cursor, El, icon, row, text};
@@ -13,80 +13,46 @@ use crate::theme::WorkbenchTheme;
 pub(crate) fn agent_mode_label(mode: McpWriteMode) -> String {
     match mode {
         McpWriteMode::ReadOnly => tr("agent_center.read_only"),
-        McpWriteMode::ReviewRequired => tr("agent_center.propose"),
-        McpWriteMode::InlineReview => tr("agent_center.inline"),
-        McpWriteMode::AutoApply => tr("agent_center.auto_save"),
+        McpWriteMode::Review => tr("agent_center.review"),
+        McpWriteMode::Auto => tr("agent_center.auto"),
     }
 }
 
-pub(crate) fn agent_mode_detail(mode: McpWriteMode, limit_cli_mode: bool) -> String {
+pub(crate) fn agent_mode_detail(mode: McpWriteMode) -> String {
     match mode {
-        McpWriteMode::ReadOnly => tr("agent_center.empty_locked"),
-        McpWriteMode::ReviewRequired => tr("agent_center.propose_detail"),
-        McpWriteMode::InlineReview if limit_cli_mode => tr("agent_center.inline_limited_detail"),
-        McpWriteMode::InlineReview => tr("agent_center.inline_detail"),
-        McpWriteMode::AutoApply => tr("agent_center.auto_save_detail"),
+        McpWriteMode::ReadOnly => tr("agent_center.read_only_detail"),
+        McpWriteMode::Review => tr("agent_center.review_detail"),
+        McpWriteMode::Auto => tr("agent_center.auto_detail"),
     }
 }
 
 pub(crate) fn agent_access_hint(policy: &McpSettings) -> String {
-    let mut detail = agent_mode_detail(policy.write_mode, policy.limit_cli_mode);
-    if matches!(
-        policy.write_mode,
-        McpWriteMode::InlineReview | McpWriteMode::ReviewRequired
-    ) {
-        let limit = if policy.limit_cli_mode {
-            tr("agent_center.limited")
-        } else {
-            tr("agent_center.override")
-        };
-        detail.push(' ');
-        detail.push_str(&limit);
-    }
-    detail
+    agent_mode_detail(policy.write_mode)
 }
 
-/// Both change lists must describe exactly what a bulk decision can affect.
-pub(crate) fn review_batch_labels(
-    state: &WorkbenchState,
-    pending: usize,
-) -> Option<(String, String)> {
-    if crate::agent_inline_review::has_individual_decisions(&state.workspace) {
-        (!state.app.inline_review.is_empty())
-            .then(|| (tr("review.revert_edits"), tr("review.keep_edits")))
-    } else {
-        (pending > 1 || state.workspace.mcp().cow_branch_count() > 0)
-            .then(|| (tr("review.inline_revert_all"), tr("review.inline_keep_all")))
-    }
-}
-
-pub(crate) fn agent_access_toggle(
+/// Compact 3-tier segmented switcher (`🔒 只读 | 审阅 | 自动`) mounted in the
+/// bottom `Agent Review` drawer header.
+pub(crate) fn agent_mode_switcher(
     state: &WorkbenchState,
     wk: &WinKey,
     theme: WorkbenchTheme,
     prefix: &str,
 ) -> El {
-    let settings = state.applied_settings(wk.as_str());
-    let locked = settings.mcp.write_mode == McpWriteMode::ReadOnly;
-    let writable = if locked {
-        state.app.last_writable_mcp_mode
-    } else {
-        settings.mcp.write_mode
-    };
+    let active = state.applied_settings(wk.as_str()).mcp.write_mode;
     let choice = |mode: McpWriteMode, key: &str| {
-        let lock = mode == McpWriteMode::ReadOnly;
-        let selected = lock == locked;
+        let selected = active == mode;
+        let is_ro = mode == McpWriteMode::ReadOnly;
         let label = agent_mode_label(mode);
         let fill = if !selected {
             Color::TRANSPARENT
-        } else if lock {
+        } else if is_ro {
             theme.warning.alpha(if theme.dark { 0.22 } else { 0.16 })
         } else {
             theme.paper
         };
         let color = if !selected {
             theme.muted
-        } else if lock {
+        } else if is_ro {
             theme.warning
         } else {
             theme.ink
@@ -95,7 +61,7 @@ pub(crate) fn agent_access_toggle(
             .key(format!("{prefix}-{key}"))
             .role("radio")
             .label(label.clone())
-            .help(agent_mode_detail(mode, settings.mcp.limit_cli_mode))
+            .help(agent_mode_detail(mode))
             .checked(selected)
             .focusable(true)
             .preserve_focus_on_press(true)
@@ -111,11 +77,11 @@ pub(crate) fn agent_access_toggle(
                 crate::workbench_host::dispatch_status_action(
                     s,
                     k,
-                    StatusAction::SetAgentReadOnly(lock),
+                    StatusAction::SetAgentWriteMode(mode),
                     tx,
                 );
             }));
-        if lock {
+        if is_ro {
             button = button.child(
                 icon(&glyphs::LOCK, 10.5)
                     .color(color)
@@ -145,6 +111,7 @@ pub(crate) fn agent_access_toggle(
         .radius(6.0)
         .fill(theme.canvas)
         .shrink_by(0.0)
-        .child(choice(writable, "writable"))
         .child(choice(McpWriteMode::ReadOnly, "readonly"))
+        .child(choice(McpWriteMode::Review, "review"))
+        .child(choice(McpWriteMode::Auto, "auto"))
 }
