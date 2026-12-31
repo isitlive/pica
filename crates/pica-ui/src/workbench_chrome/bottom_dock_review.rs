@@ -1,12 +1,10 @@
 //! Spacious, full-width Agent Review panel rendered inside the unified bottom
-//! workbench dock.
+//! workbench dock (#730).
 //!
-//! Displays all pending Agent edits grouped cleanly by file (bold filename +
-//! muted relative directory, client badges, per-hunk before/after inline diff
-//! previews, direct jump-to-editor above without closing the dock, per-hunk and
-//! per-file Discard/Keep controls), plus structural proposals and CoW branches.
+//! Displays exactly two clear categories when pending items exist:
+//! 1. Modified files & inline text hunks (`采纳 / 放弃`, `采纳此文件 / 放弃此文件`)
+//! 2. Pending file operations (`Create` / `Rename` / `Export` -> `允许 / 拒绝`)
 
-use pica_workbench::review_engine::AgentAttribution;
 use rune::{Color, Cursor, El, ScrollSpec, col, el, icon, row, spacer, text};
 use rune_kit::{Badge, BadgeVariant, ScrollBar as _, glyphs};
 
@@ -34,10 +32,9 @@ pub(super) fn agent_review_panel_view(
         .inline_review
         .unified_file_changes(&state.workspace);
     let file_proposals = staged_file_proposals(&state.workspace);
-    let cow_branches = state.workspace.mcp().cow_summaries();
     let compact = stage_w < 680.0;
 
-    if file_changes.is_empty() && file_proposals.is_empty() && cow_branches.is_empty() {
+    if file_changes.is_empty() && file_proposals.is_empty() {
         return col()
             .key("bottom-dock-review-empty")
             .w_full()
@@ -66,21 +63,13 @@ pub(super) fn agent_review_panel_view(
         let is_current = active_doc.is_some() && entry.document == active_doc;
         let full_rel = entry.path.as_str().to_owned();
         let (dir_prefix, file_name) = split_rel_path(&full_rel);
-        let count_text = if entry.has_stale {
-            crate::i18n::tr("review.outdated")
-        } else if entry.questions.is_empty() {
-            tr_fmt!("review.changes_file_count", count => entry.change_count)
-        } else {
-            tr_fmt!("review.question_count", count => entry.questions.len())
-        };
+        let count_text = tr_fmt!("review.changes_file_count", count => entry.hunk_count);
 
         let jump_path = entry.path.clone();
         let jump_doc = entry.document;
         let jump_target = entry.first_target;
         let jump_range = entry.first_range.clone();
         let dec_doc = entry.document;
-        let dec_props_rej = entry.proposal_ids.clone();
-        let dec_props_acc = entry.proposal_ids.clone();
 
         let mut file_title = row()
             .grow(1.0)
@@ -163,103 +152,48 @@ pub(super) fn agent_review_panel_view(
             .fill(theme.sunken)
             .border_sides([0.0, 0.0, 1.0, 0.0], theme.rule.alpha(0.55))
             .child(file_jump_btn)
-            .children(
-                (!entry.has_stale
-                    && entry.questions.is_empty()
-                    && (entry.change_count > 1 || !entry.proposal_ids.is_empty()))
-                .then(|| {
-                    row()
-                        .shrink_by(0.0)
-                        .items_center()
-                        .gap(5.0)
-                        .child(
-                            action_chip_tx(
-                                format!("bottom-dock-review-file-discard-{idx}"),
-                                tr("bottom_dock.file_revert"),
-                                Tone::Danger,
-                                false,
-                                false,
-                                theme,
-                                wk.on_tx(move |s, k, tx| {
-                                    crate::workbench_host::inline_review_decide_file_unified(
-                                        s,
-                                        k,
-                                        dec_doc,
-                                        &dec_props_rej,
-                                        false,
-                                        tx,
-                                    );
-                                }),
-                            )
-                            .h(22.0)
-                            .preserve_focus_on_press(true),
+            .children((entry.hunk_count > 1).then(|| {
+                row()
+                    .shrink_by(0.0)
+                    .items_center()
+                    .gap(5.0)
+                    .child(
+                        action_chip_tx(
+                            format!("bottom-dock-review-file-discard-{idx}"),
+                            tr("bottom_dock.file_revert"),
+                            Tone::Danger,
+                            false,
+                            false,
+                            theme,
+                            wk.on_tx(move |s, k, tx| {
+                                crate::workbench_host::inline_review_decide_file_unified(
+                                    s, k, dec_doc, false, tx,
+                                );
+                            }),
                         )
-                        .child(
-                            action_chip_tx(
-                                format!("bottom-dock-review-file-keep-{idx}"),
-                                tr("bottom_dock.file_keep"),
-                                Tone::Subtle,
-                                true,
-                                false,
-                                theme,
-                                wk.on_tx(move |s, k, tx| {
-                                    crate::workbench_host::inline_review_decide_file_unified(
-                                        s,
-                                        k,
-                                        dec_doc,
-                                        &dec_props_acc,
-                                        true,
-                                        tx,
-                                    );
-                                }),
-                            )
-                            .h(22.0)
-                            .preserve_focus_on_press(true),
+                        .h(22.0)
+                        .preserve_focus_on_press(true),
+                    )
+                    .child(
+                        action_chip_tx(
+                            format!("bottom-dock-review-file-keep-{idx}"),
+                            tr("bottom_dock.file_keep"),
+                            Tone::Subtle,
+                            true,
+                            false,
+                            theme,
+                            wk.on_tx(move |s, k, tx| {
+                                crate::workbench_host::inline_review_decide_file_unified(
+                                    s, k, dec_doc, true, tx,
+                                );
+                            }),
                         )
-                }),
-            );
+                        .h(22.0)
+                        .preserve_focus_on_press(true),
+                    )
+            }));
         content = content.child(file_header);
-        for (note, destination) in entry.questions {
-            let ReviewNavTarget::ProposalEdit { proposal_id, .. } = destination.target else {
-                continue;
-            };
-            let label = tr_fmt!("review.question", note => note);
-            content = content.child(
-                button_base(
-                    format!("bottom-dock-question-{proposal_id}"),
-                    label.clone(),
-                    theme,
-                )
-                .preserve_focus_on_press(true)
-                .help(tr("bottom_dock.open_in_editor"))
-                .w_full()
-                .min_w(0.0)
-                .px(16.0)
-                .py(7.0)
-                .hover(theme.hover)
-                .on_press(wk.on_tx(move |s, k, tx| {
-                    crate::workbench_host::inline_review_jump_to_file(
-                        s,
-                        k,
-                        destination.path.clone(),
-                        destination.document,
-                        destination.target,
-                        destination.range.clone(),
-                        tx,
-                    );
-                }))
-                .child(
-                    text(label)
-                        .font(theme.label_sm)
-                        .color(theme.ink)
-                        .min_w(0.0)
-                        .wrap_anywhere()
-                        .a11y_hidden(),
-                ),
-            );
-        }
 
-        // Render individual hunks for this document with real before/after previews
         if let Some(doc_id) = entry.document
             && let Some(doc) = state.workspace.document(doc_id)
         {
@@ -274,67 +208,6 @@ pub(super) fn agent_review_panel_view(
                     theme,
                     &kit,
                 ));
-            }
-            let conflicts = state
-                .app
-                .inline_review
-                .conflict_snapshots_for_doc(doc_id, doc);
-            for conflict in conflicts {
-                let cid = conflict.id;
-                let jump_p = entry.path.clone();
-                let jump_r = conflict.range.clone();
-                let conflict_clients = conflict
-                    .variants
-                    .iter()
-                    .map(|v| v.client.as_str())
-                    .collect::<Vec<_>>()
-                    .join(" ↔ ");
-                let c_row = row()
-                    .key(format!("bottom-dock-conflict-{cid}"))
-                    .w_full()
-                    .min_w(0.0)
-                    .px(16.0)
-                    .py(6.0)
-                    .gap(8.0)
-                    .items_center()
-                    .border_sides([0.0, 0.0, 1.0, 0.0], theme.rule.alpha(0.45))
-                    .child(
-                        Badge::new(tr("bottom_dock.conflict_badge"))
-                            .variant(BadgeVariant::Warning)
-                            .build(&kit),
-                    )
-                    .child(
-                        button_base(
-                            format!("bottom-dock-conflict-jump-{cid}"),
-                            conflict_clients.clone(),
-                            theme,
-                        )
-                        .preserve_focus_on_press(true)
-                        .grow(1.0)
-                        .min_w(0.0)
-                        .py(3.0)
-                        .px(4.0)
-                        .radius(4.0)
-                        .on_press(wk.on_tx(move |s, k, tx| {
-                            crate::workbench_host::inline_review_jump_to_file(
-                                s,
-                                k,
-                                jump_p.clone(),
-                                Some(doc_id),
-                                ReviewNavTarget::Conflict(cid),
-                                jump_r.clone(),
-                                tx,
-                            );
-                        }))
-                        .child(
-                            text(conflict_clients)
-                                .font(theme.detail)
-                                .color(theme.ink)
-                                .truncate()
-                                .min_w(0.0),
-                        ),
-                    );
-                content = content.child(c_row);
             }
         }
     }
@@ -355,6 +228,12 @@ pub(super) fn agent_review_panel_view(
         );
         for item in file_proposals {
             let pid = item.proposal_id;
+            let kind_label = match item.kind {
+                "create" => tr("review.file_op_create"),
+                "rename" => tr("review.file_op_rename"),
+                "export" => tr("review.file_op_export"),
+                other => other.to_owned(),
+            };
             content = content.child(
                 row()
                     .key(format!("bottom-dock-proposal-{pid}"))
@@ -366,9 +245,8 @@ pub(super) fn agent_review_panel_view(
                     .items_center()
                     .border_sides([0.0, 0.0, 1.0, 0.0], theme.rule.alpha(0.45))
                     .child(
-                        Badge::new(item.kind)
+                        Badge::new(kind_label)
                             .variant(BadgeVariant::Subtle)
-                            .mono()
                             .build(&kit),
                     )
                     .child(
@@ -389,7 +267,7 @@ pub(super) fn agent_review_panel_view(
                     .child(
                         action_chip_tx(
                             format!("bottom-dock-proposal-reject-{pid}"),
-                            tr("review.inline_undo"),
+                            tr("review.reject_file_op"),
                             Tone::Danger,
                             false,
                             false,
@@ -408,7 +286,7 @@ pub(super) fn agent_review_panel_view(
                     .child(
                         action_chip_tx(
                             format!("bottom-dock-proposal-accept-{pid}"),
-                            tr("review.inline_keep"),
+                            tr("review.allow_file_op"),
                             Tone::Primary,
                             true,
                             false,
@@ -423,54 +301,6 @@ pub(super) fn agent_review_panel_view(
                         )
                         .h(22.0)
                         .preserve_focus_on_press(true),
-                    ),
-            );
-        }
-    }
-
-    if !cow_branches.is_empty() {
-        content = content.child(
-            row()
-                .w_full()
-                .px(14.0)
-                .py(6.0)
-                .fill(theme.sunken)
-                .border_sides([0.0, 0.0, 1.0, 0.0], theme.rule.alpha(0.55))
-                .child(
-                    text(tr("bottom_dock.cow_section"))
-                        .font(theme.caption_strong)
-                        .color(theme.muted),
-                ),
-        );
-        for branch in cow_branches {
-            let client = AgentAttribution::from_client(&branch.client).display_name;
-            let summary = branch.label.unwrap_or_else(
-                || tr_fmt!("review.changes_file_count", count => branch.edit_count.max(1)),
-            );
-            content = content.child(
-                row()
-                    .key(format!("bottom-dock-cow-{}", branch.branch_id))
-                    .w_full()
-                    .min_w(0.0)
-                    .px(16.0)
-                    .py(7.0)
-                    .gap(8.0)
-                    .items_center()
-                    .border_sides([0.0, 0.0, 1.0, 0.0], theme.rule.alpha(0.45))
-                    .child(
-                        text(client)
-                            .font(theme.ui_strong)
-                            .color(theme.ink)
-                            .single_line()
-                            .shrink_by(0.0),
-                    )
-                    .child(
-                        text(summary)
-                            .font(theme.detail)
-                            .color(theme.muted)
-                            .truncate()
-                            .grow(1.0)
-                            .min_w(0.0),
                     ),
             );
         }
@@ -627,11 +457,7 @@ fn render_hunk_row(
                 .child(
                     action_chip_tx(
                         format!("bottom-dock-hunk-revert-{hid}"),
-                        tr(if hunk.unsaved_in_memory {
-                            "review.inline_undo"
-                        } else {
-                            "review.undo_saved"
-                        }),
+                        tr("review.inline_undo"),
                         Tone::Danger,
                         false,
                         false,
@@ -651,11 +477,7 @@ fn render_hunk_row(
                 .child(
                     action_chip_tx(
                         format!("bottom-dock-hunk-keep-{hid}"),
-                        tr(if hunk.unsaved_in_memory {
-                            "review.inline_keep"
-                        } else {
-                            "review.mark_reviewed"
-                        }),
+                        tr("review.inline_keep"),
                         Tone::Subtle,
                         true,
                         false,

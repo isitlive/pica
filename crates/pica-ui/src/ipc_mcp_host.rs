@@ -41,10 +41,9 @@ impl LiveWorkspace {
         root: &Path,
         config: WorkspaceConfig,
         write_mode: WriteMode,
-        allow_agent_review: bool,
     ) -> Result<Self, WorkspaceError> {
         let session = WorkspaceSession::open(root, config)?;
-        Ok(Self::from_session(session, write_mode, allow_agent_review))
+        Ok(Self::from_session(session, write_mode))
     }
 
     /// Opens an unwatched placeholder workspace (for the Welcome launcher screen) without
@@ -53,19 +52,14 @@ impl LiveWorkspace {
         root: &Path,
         config: WorkspaceConfig,
         write_mode: WriteMode,
-        allow_agent_review: bool,
     ) -> Result<Self, WorkspaceError> {
         let session = WorkspaceSession::open_unwatched(root, config)?;
-        Ok(Self::from_session(session, write_mode, allow_agent_review))
+        Ok(Self::from_session(session, write_mode))
     }
 
     /// Wraps an already-opened [`WorkspaceSession`] in a live control-plane server.
     #[must_use]
-    pub(crate) fn from_session(
-        session: WorkspaceSession,
-        write_mode: WriteMode,
-        allow_agent_review: bool,
-    ) -> Self {
+    pub(crate) fn from_session(session: WorkspaceSession, write_mode: WriteMode) -> Self {
         let server_cfg = ServerConfig {
             mode: write_mode,
             defer_auto_apply_save: true,
@@ -73,7 +67,6 @@ impl LiveWorkspace {
         };
         let mut server = McpServer::new(session, server_cfg);
         server.enable_live();
-        server.set_agent_review(allow_agent_review);
         Self { server }
     }
 
@@ -110,21 +103,8 @@ impl DerefMut for LiveWorkspace {
 pub(crate) fn map_write_mode(mode: McpWriteMode) -> WriteMode {
     match mode {
         McpWriteMode::ReadOnly => WriteMode::ReadOnly,
-        McpWriteMode::InlineReview => WriteMode::InlineReview,
-        McpWriteMode::ReviewRequired => WriteMode::ReviewRequired,
-        McpWriteMode::AutoApply => WriteMode::AutoApply,
-    }
-}
-
-/// Parses an optional CLI write-mode string (`read-only`, `inline-review`, `review-required`, `auto-apply`).
-#[must_use]
-pub(crate) fn parse_write_mode_override(raw: &str) -> Option<WriteMode> {
-    match raw.trim().to_ascii_lowercase().as_str() {
-        "read-only" | "read_only" | "ro" => Some(WriteMode::ReadOnly),
-        "inline-review" | "inline_review" | "inline" => Some(WriteMode::InlineReview),
-        "review-required" | "review_required" | "review" => Some(WriteMode::ReviewRequired),
-        "auto-apply" | "auto_apply" | "auto" => Some(WriteMode::AutoApply),
-        _ => None,
+        McpWriteMode::Review => WriteMode::Review,
+        McpWriteMode::Auto => WriteMode::Auto,
     }
 }
 
@@ -147,7 +127,7 @@ pub(crate) enum IpcEvent {
         args: serde_json::Value,
         /// Caller identifier shown in Agent highlights / review history.
         client: Option<String>,
-        /// Optional write-mode override (`read-only`, `review-required`, `auto-apply`).
+        /// Optional client write-mode tag (desktop enforces its own `read-only` / `review` / `auto` setting).
         mode: Option<String>,
         /// One-shot channel delivering the computed [`Response`] back to the socket worker thread.
         reply_tx: SyncSender<Response>,

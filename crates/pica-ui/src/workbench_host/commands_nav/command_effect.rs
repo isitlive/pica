@@ -262,45 +262,18 @@ pub(crate) fn dispatch_command_effect(
             });
             tx.focus_when_shown(crate::problems::PROBLEMS_PAGE_KEY, false);
         }
-        CommandEffect::OpenReview if state.is_workspace_session(window_key) => {
-            // Unified review presentation: whenever ANY pending inline hunk,
-            // merge conflict, staged proposal, or CoW branch exists, jump
-            // directly in the live editor AND reveal the spacious Agent Review
-            // tab in the bottom workbench dock (staying on ActiveSurface::Document).
-            if crate::workbench_host::inline_review_navigate(state, window_key, true, tx) {
-                state.with_window_ctx(window_key, |ctx| {
-                    ctx.window.sub.clear_popover();
-                    ctx.window.sub.problems_drawer_open = true;
-                    ctx.window.sub.bottom_dock_tab =
-                        crate::workbench_host::BottomDockTab::AgentReview;
-                    let h = crate::workbench_chrome::effective_bottom_dock_height(ctx.window);
-                    ctx.window.bottom_dock_height_live.set(h);
-                    ctx.window.sub.sync_visibility(ctx.workspace);
-                });
-            } else if let Some(first_path) = state
-                .workspace
-                .mcp()
-                .cow_summaries()
-                .into_iter()
-                .find_map(|b| b.paths.into_iter().next())
-            {
-                let _ = crate::workbench_host::open_workspace_path_for_reveal(
-                    state,
-                    window_key,
-                    &first_path,
-                    tx,
-                    |_, _, _| {},
-                );
-                state.with_window_ctx(window_key, |ctx| {
-                    ctx.window.sub.clear_popover();
-                    ctx.window.sub.problems_drawer_open = true;
-                    ctx.window.sub.bottom_dock_tab =
-                        crate::workbench_host::BottomDockTab::AgentReview;
-                    let h = crate::workbench_chrome::effective_bottom_dock_height(ctx.window);
-                    ctx.window.bottom_dock_height_live.set(h);
-                    ctx.window.sub.sync_visibility(ctx.workspace);
-                });
-            } else {
+        CommandEffect::OpenReview => {
+            let navigated =
+                crate::workbench_host::inline_review_navigate(state, window_key, true, tx);
+            state.with_window_ctx(window_key, |ctx| {
+                ctx.window.sub.clear_popover();
+                ctx.window.sub.problems_drawer_open = true;
+                ctx.window.sub.bottom_dock_tab = crate::workbench_host::BottomDockTab::AgentReview;
+                let h = crate::workbench_chrome::effective_bottom_dock_height(ctx.window);
+                ctx.window.bottom_dock_height_live.set(h);
+                ctx.window.sub.sync_visibility(ctx.workspace);
+            });
+            if !navigated {
                 state.toast_info(window_key, crate::i18n::tr("review.empty"), tx);
             }
         }
@@ -430,7 +403,6 @@ pub(crate) fn dispatch_command_effect(
         CommandEffect::OpenFolders
         | CommandEffect::FocusWriting
         | CommandEffect::OpenProblems
-        | CommandEffect::OpenReview
         | CommandEffect::OpenArtifacts
         | CommandEffect::OpenSync
         | CommandEffect::BackupNow
@@ -457,36 +429,38 @@ fn dispatch_split_right(state: &mut WorkbenchState, key: &str, tx: &mut Tx) {
 }
 
 /// Toggles the persistent Agent/MCP Read-Only Safety Lock (`settings.mcp.write_mode`),
-/// remembering the prior writable mode for instant unlock and syncing `McpServer` live.
+/// remembering the prior writable mode (`Review` or `Auto`) for instant unlock.
 pub(crate) fn toggle_agent_read_only(state: &mut WorkbenchState, window_key: &str, tx: &mut Tx) {
-    let locked = state.applied_settings(window_key).mcp.write_mode != McpWriteMode::ReadOnly;
-    set_agent_read_only(state, window_key, locked, tx);
+    let current = state.applied_settings(window_key).mcp.write_mode;
+    let next = if current == McpWriteMode::ReadOnly {
+        match state.app.last_writable_mcp_mode {
+            McpWriteMode::ReadOnly => McpWriteMode::Review,
+            other => other,
+        }
+    } else {
+        state.app.last_writable_mcp_mode = current;
+        McpWriteMode::ReadOnly
+    };
+    set_agent_write_mode(state, window_key, next, tx);
 }
 
-/// Explicitly sets the Agent/MCP Read-Only Safety Lock (`locked = true` -> `ReadOnly`,
-/// `locked = false` -> restores the prior writable mode) and syncs `McpServer` live.
-pub(crate) fn set_agent_read_only(
+/// Explicitly sets the Agent/MCP write mode (`ReadOnly`, `Review`, or `Auto`),
+/// persists it to settings, and syncs `McpServer` live across all windows.
+pub(crate) fn set_agent_write_mode(
     state: &mut WorkbenchState,
     window_key: &str,
-    locked: bool,
+    next: McpWriteMode,
     _tx: &mut Tx,
 ) {
     let current = state.applied_settings(window_key).mcp.write_mode;
-    let next = if locked {
-        if current == McpWriteMode::ReadOnly {
-            return;
-        }
+    if current == next {
+        return;
+    }
+    if next != McpWriteMode::ReadOnly {
+        state.app.last_writable_mcp_mode = next;
+    } else if current != McpWriteMode::ReadOnly {
         state.app.last_writable_mcp_mode = current;
-        McpWriteMode::ReadOnly
-    } else {
-        if current != McpWriteMode::ReadOnly {
-            return;
-        }
-        match state.app.last_writable_mcp_mode {
-            McpWriteMode::ReadOnly => McpWriteMode::InlineReview,
-            other => other,
-        }
-    };
+    }
     state.with_window_mut(window_key, |window| {
         window.settings_panel.set_mcp_write_mode(next);
         let _ = window.settings_panel.save();

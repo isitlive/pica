@@ -30,7 +30,7 @@ fn too_many_pending_proposals_are_refused_until_some_are_resolved() {
     let mut f = fixture_with(
         ServerConfig {
             max_pending_proposals: 2,
-            ..config(WriteMode::ReviewRequired)
+            ..config(WriteMode::Review)
         },
         &[],
     );
@@ -50,7 +50,7 @@ fn the_payload_limit_counts_all_text_arguments_of_a_call() {
     let mut f = fixture_with(
         ServerConfig {
             max_payload_bytes: 100,
-            ..config(WriteMode::AutoApply)
+            ..config(WriteMode::Auto)
         },
         &[("a.md", b"abc\n\n| h |\n|---|\n| c |\n")],
     );
@@ -134,7 +134,7 @@ fn a_stale_token_after_eviction_is_a_conflict_never_a_wrong_write() {
     let mut f = fixture_with(
         ServerConfig {
             max_cached_documents: 2,
-            ..config(WriteMode::AutoApply)
+            ..config(WriteMode::Auto)
         },
         &FIVE,
     );
@@ -160,7 +160,7 @@ fn documents_with_pending_proposals_unsaved_edits_panes_or_a_host_owner_survive(
     let mut f = fixture_with(
         ServerConfig {
             max_cached_documents: 1,
-            ..config(WriteMode::ReviewRequired)
+            ..config(WriteMode::Review)
         },
         &files,
     );
@@ -169,12 +169,11 @@ fn documents_with_pending_proposals_unsaved_edits_panes_or_a_host_owner_survive(
     let host_path = workspace.resolve("e.md").unwrap();
     workspace.open_document(&host_path).unwrap();
 
-    // A pending proposal pins a.md.
-    let token = f.revision("a.md");
+    // A pending file operation (rename) pins a.md.
+    f.revision("a.md");
     f.ok(
-        "doc_apply_edits",
-        json!({ "path": "a.md", "expected_revision": token,
-                "edits": [{ "range": { "start": 0, "end": 0 }, "replacement": "x" }] }),
+        "doc_rename",
+        json!({ "from_path": "a.md", "to_path": "a-renamed.md" }),
     );
     // Unsaved edits pin b.md; a pane pins c.md.
     f.revision("b.md");
@@ -213,8 +212,8 @@ fn documents_with_pending_proposals_unsaved_edits_panes_or_a_host_owner_survive(
         !open.contains(&"d.md".to_owned()),
         "d.md is evictable: {open:?}"
     );
-    // The pending proposal still applies.
+    // The pending rename still applies cleanly.
     let id = f.server.proposals().next().unwrap().id;
     f.accept(id).unwrap();
-    assert_eq!(f.read("a.md"), b"x# a\n");
+    assert!(f.root.join("a-renamed.md").exists());
 }

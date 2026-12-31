@@ -81,7 +81,7 @@ fn snapshot(f: &Fixture) -> Vec<(String, Vec<u8>)> {
 
 #[test]
 fn files_the_tree_does_not_list_are_unreachable_through_every_tool() {
-    let mut f = fixture(WriteMode::AutoApply, FILES);
+    let mut f = fixture(WriteMode::Auto, FILES);
     let before = snapshot(&f);
     for path in ["secret.md", "build/x.md", ".hidden/h.md", ".git/notes.md"] {
         for (name, args) in doc_calls(path) {
@@ -111,7 +111,7 @@ fn files_the_tree_does_not_list_are_unreachable_through_every_tool() {
 
 #[test]
 fn non_markdown_files_are_refused_with_invalid_path() {
-    let mut f = fixture(WriteMode::AutoApply, FILES);
+    let mut f = fixture(WriteMode::Auto, FILES);
     let before = snapshot(&f);
     for path in [".git/config", ".env", ".gitignore"] {
         for (name, args) in doc_calls(path) {
@@ -149,7 +149,7 @@ fn workspace_search_never_returns_unlisted_files() {
 
 #[test]
 fn create_and_rename_targets_must_be_listed_markdown() {
-    let mut f = fixture(WriteMode::AutoApply, FILES);
+    let mut f = fixture(WriteMode::Auto, FILES);
     let before = snapshot(&f);
     for path in ["build/new.md", ".hidden/new.md", ".dot.md", "secret.md"] {
         assert_eq!(
@@ -185,7 +185,7 @@ fn create_and_rename_targets_must_be_listed_markdown() {
 
 #[test]
 fn an_external_change_reloads_a_clean_document_with_a_fresh_revision() {
-    let mut f = fixture(WriteMode::AutoApply, FILES);
+    let mut f = fixture(WriteMode::Auto, FILES);
     let before = f.revision("a.md");
     let workspace = f.server.workspace_mut();
     let path = workspace.resolve("a.md").unwrap();
@@ -208,7 +208,7 @@ fn an_external_change_reloads_a_clean_document_with_a_fresh_revision() {
 
 #[test]
 fn an_external_change_under_unsaved_work_is_a_disk_conflict() {
-    let mut f = fixture(WriteMode::AutoApply, FILES);
+    let mut f = fixture(WriteMode::Auto, FILES);
     f.revision("a.md");
     let workspace = f.server.workspace_mut();
     let path = workspace.resolve("a.md").unwrap();

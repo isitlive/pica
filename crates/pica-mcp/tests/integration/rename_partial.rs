@@ -9,7 +9,7 @@ use serde_json::json;
 #[test]
 fn unreadable_markdown_refuses_the_plan_unless_explicitly_allowed() {
     let mut f = fixture(
-        WriteMode::ReviewRequired,
+        WriteMode::Review,
         &[
             ("目标.md", b"# t\n"),
             ("ref.md", b"[t](%E7%9B%AE%E6%A0%87.md)\n"),
@@ -29,8 +29,16 @@ fn unreadable_markdown_refuses_the_plan_unless_explicitly_allowed() {
         json!({ "from_path": "目标.md", "to_path": "新.md", "allow_incomplete": true }),
     );
     assert_eq!(reply["status"], "pending_review");
-    let manifest = f.server.review_manifests().remove(0);
-    assert_eq!(manifest.skipped, ["bad.md"]);
+    let pending = f.server.proposals().next().unwrap();
+    let pica_mcp::ProposalAction::Rename {
+        references: Some(plan),
+        ..
+    } = &pending.action
+    else {
+        panic!("expected rename proposal with references");
+    };
+    let skipped: Vec<&str> = plan.skipped().iter().map(|s| s.as_str()).collect();
+    assert_eq!(skipped, ["bad.md"]);
 }
 
 #[cfg(unix)]
@@ -39,7 +47,7 @@ fn partial_accept_reports_each_file_and_requeues_only_the_failed_updates() {
     use std::os::unix::fs::PermissionsExt;
 
     let mut f = fixture(
-        WriteMode::ReviewRequired,
+        WriteMode::Review,
         &[
             ("t.md", b"# t\n"),
             ("a/one.md", b"[t](../t.md)\n"),

@@ -338,58 +338,6 @@ pub(super) fn mount_floating_find_bar(
     ));
 }
 
-/// Mounts the unified Agent Center popover (permission toggle + pending changes list),
-/// anchored above the floating review dock when triggered from there, or above the
-/// status bar's Agent button otherwise.
-pub(super) fn mount_agent_center_popover(
-    state: &WorkbenchState,
-    window_view: &WindowView<'_>,
-    window_key: &str,
-    wk: &WinKey,
-    theme: WorkbenchTheme,
-    overlays: &mut Vec<El>,
-) {
-    let window = window_view.window;
-    let on_doc = !is_primary_overlay_open(window)
-        && effective_surface(window) == ActiveSurface::Document
-        && window.pane.tabs().active().is_some();
-    let anchor_review = window.sub.agent_center_anchor_review_bar()
-        && on_doc
-        && crate::view::should_show_unified_review_bar(state);
-    let (anchor_key, align) = if anchor_review {
-        (crate::view::REVIEW_CHANGES_TRIGGER_KEY, rune::Align::Start)
-    } else {
-        (crate::status_chrome::STATUS_AGENT_KEY, rune::Align::End)
-    };
-    let k_close = wk.clone();
-    if anchor_review {
-        overlays.push(
-            rune_kit::scrim_tx("agent-center-scrim", move |s: &mut WorkbenchState, tx| {
-                s.with_window_mut(&k_close, |w| {
-                    w.sub.clear_popover();
-                    crate::window::shortcuts::restore_surface_focus(w, tx);
-                });
-            })
-            .anchored_backdrop(anchor_key)
-            .transition(rune::Transition::none())
-            .motion_intent(rune::MotionIntent::CUT),
-        );
-    } else {
-        overlays.push(crate::ui_kit::status_bar_popover_scrim(
-            "agent-center-scrim",
-            move |s: &mut WorkbenchState, tx| {
-                s.with_window_mut(&k_close, |w| {
-                    w.sub.clear_popover();
-                    crate::window::shortcuts::restore_surface_focus(w, tx);
-                });
-            },
-        ));
-    }
-    overlays.push(crate::view::build_agent_center_popover(
-        state, window_key, anchor_key, align, theme,
-    ));
-}
-
 pub(super) fn mount_editor_popovers_and_bars(
     state: &WorkbenchState,
     window_view: &WindowView<'_>,

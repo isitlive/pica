@@ -295,7 +295,6 @@ fn run_live(args: &FormatArgs, out: &mut dyn Write) -> Result<Outcome, CliError>
         workspace: args.workspace.clone(),
         headless: false,
         live: true,
-        mode: args.mode,
         client: args.client.clone(),
         json: args.json,
         ipc_dir: args.ipc_dir.clone(),

@@ -1,12 +1,13 @@
-//! Keep, revert and navigate pending inline changes.
+//! Keep, revert, and navigate pending inline changes (#730).
+
 use super::*;
 
 /// Position in the workspace list and the decision available in this pane.
-/// An off-screen file, file operation, or merge conflict needs an explicit visit.
 pub(crate) struct ReviewNavigation {
     pub(crate) total: usize,
+    pub(crate) hunks: usize,
     pub(crate) files: usize,
-    pub(crate) proposals: usize,
+    pub(crate) file_ops: usize,
     pub(crate) position: Option<usize>,
     pub(crate) current: Option<ReviewNavTarget>,
 }
@@ -131,8 +132,6 @@ impl InlineReviewStore {
             self.docs_pending_save.remove(&hunk.document);
             self.docs_had_user_draft.remove(&hunk.document);
         }
-        // Reverting a previously saved edit must never flush newer handwriting
-        // or a different, still pending, in-memory edit along with it.
         if !had_user_draft && (!still_has_hunks || !self.docs_pending_save.contains(&hunk.document))
         {
             self.try_save_document(workspace, hunk.document);
@@ -142,10 +141,6 @@ impl InlineReviewStore {
     }
 
     /// Reverts every pending hunk inside `doc_id` back to pre-Agent text.
-    ///
-    /// When all hunks in `doc_id` are disjoint (the common case for 20+ section/paragraph
-    /// edits), commits ONE atomic undoable `Transaction` so even reverting a whole batch
-    /// can be undone in a single `Cmd+Z`. Overlapping hunks revert in exact reverse ID order.
     pub(crate) fn revert_file(
         &mut self,
         workspace: &mut WorkspaceSession,
@@ -205,27 +200,19 @@ impl InlineReviewStore {
         Ok(total)
     }
 
-    /// Lightweight navigation list collecting ONLY `(target, doc, path, range)`
+    /// Lightweight navigation list collecting `(target, doc, path, range)`
     /// without cloning full `before_text` / `after_text` strings on every frame (#599 L3).
     fn collect_nav_entries(
         &self,
         workspace: &crate::ipc_mcp_host::LiveWorkspace,
         active_doc: Option<DocumentId>,
     ) -> Vec<ReviewNavDestination> {
-        let conflicts = self.all_conflict_snapshots(workspace);
         let mut all: Vec<ReviewNavDestination> = self
             .hunks
             .iter()
             .filter_map(|h| {
                 let doc = workspace.document(h.document)?;
                 let range = doc.tracked(h.track)?.primary().range();
-                if conflicts.iter().any(|c| {
-                    c.document == h.document
-                        && range.start <= c.range.end
-                        && range.end >= c.range.start
-                }) {
-                    return None;
-                }
                 let path = workspace
                     .document_path(h.document)
                     .cloned()
@@ -238,27 +225,13 @@ impl InlineReviewStore {
                 })
             })
             .collect();
-        all.extend(conflicts.into_iter().map(|c| ReviewNavDestination {
-            target: ReviewNavTarget::Conflict(c.id),
-            document: Some(c.document),
-            path: c.path,
-            range: c.range,
-        }));
-        all.extend(proposals::collect_proposal_nav_entries_with_tracks(
-            workspace,
-            &self.tracked_proposals,
-        ));
+        all.extend(proposals::collect_proposal_nav_entries(workspace));
         all.sort_by(|a, b| {
             let a_cur = active_doc.is_some_and(|cur| a.document != Some(cur));
             let b_cur = active_doc.is_some_and(|cur| b.document != Some(cur));
             let kind_id = |t: ReviewNavTarget| match t {
-                ReviewNavTarget::Conflict(id) => (0u8, id, 0usize),
-                ReviewNavTarget::Hunk(id) => (1u8, id, 0usize),
-                ReviewNavTarget::ProposalEdit {
-                    proposal_id,
-                    edit_index,
-                } => (2u8, proposal_id, edit_index),
-                ReviewNavTarget::ProposalFile(id) => (3u8, id, 0usize),
+                ReviewNavTarget::Hunk(id) => (0u8, id),
+                ReviewNavTarget::ProposalFile(id) => (1u8, id),
             };
             a_cur
                 .cmp(&b_cur)
@@ -273,57 +246,20 @@ impl InlineReviewStore {
     #[must_use]
     pub(crate) const fn has_active_nav_focus(&self) -> bool {
         self.nav_cursor_visited
-            && (self.active_hunk_id.is_some()
-                || self.active_conflict_id.is_some()
-                || self.active_proposal_target.is_some())
-    }
-
-    /// Show the first question's controls instead of expanding a routine edit.
-    /// Preserve a review already in progress, the caret and scroll position.
-    pub(crate) fn prefer_question(
-        &mut self,
-        workspace: &crate::ipc_mcp_host::LiveWorkspace,
-        active_doc: DocumentId,
-    ) {
-        if self.has_active_nav_focus() || self.active_conflict_id.is_some() {
-            return;
-        }
-        let Some(path) = workspace.document_path(active_doc) else {
-            return;
-        };
-        let question = workspace.mcp().proposals().find(|p| {
-            p.review_note.is_some()
-                && matches!(&p.action,
-                pica_mcp::ProposalAction::Edits { path: candidate, edits, .. }
-                    if candidate == path && !edits.is_empty())
-        });
-        if let Some(proposal) = question {
-            self.focus_target(ReviewNavTarget::ProposalEdit {
-                proposal_id: proposal.id.get(),
-                edit_index: 0,
-            });
-            self.nav_cursor_visited = false;
-        }
+            && (self.active_hunk_id.is_some() || self.active_proposal_target.is_some())
     }
 
     /// Explicitly focuses one review target (e.g. clicking a pending block or
-    /// selecting a file from the Change List dropdown).
+    /// selecting a file from the bottom `Agent Review` drawer).
     pub(crate) fn focus_target(&mut self, target: ReviewNavTarget) {
         match target {
             ReviewNavTarget::Hunk(id) => {
                 self.active_hunk_id = Some(id);
-                self.active_conflict_id = None;
                 self.active_proposal_target = None;
             }
-            ReviewNavTarget::Conflict(id) => {
-                self.active_conflict_id = Some(id);
-                self.active_hunk_id = None;
-                self.active_proposal_target = None;
-            }
-            prop @ (ReviewNavTarget::ProposalEdit { .. } | ReviewNavTarget::ProposalFile(_)) => {
+            prop @ ReviewNavTarget::ProposalFile(_) => {
                 self.active_proposal_target = Some(prop);
                 self.active_hunk_id = None;
-                self.active_conflict_id = None;
             }
         }
         self.nav_cursor_visited = true;
@@ -335,7 +271,6 @@ impl InlineReviewStore {
         let had = self.has_active_nav_focus();
         self.nav_cursor_visited = false;
         self.active_hunk_id = None;
-        self.active_conflict_id = None;
         self.active_proposal_target = None;
         if had {
             self.generation = self.generation.saturating_add(1);
@@ -362,7 +297,6 @@ impl InlineReviewStore {
         };
         let Some(dest) = chosen else {
             self.active_hunk_id = None;
-            self.active_conflict_id = None;
             self.active_proposal_target = None;
             self.nav_cursor_visited = false;
             return None;
@@ -371,27 +305,13 @@ impl InlineReviewStore {
         Some(dest)
     }
 
-    /// Unified per-file summary for the single-line Review Bar's Change List dropdown:
-    /// merges inline hunks, merge conflicts, and staged text-edit proposals per file.
+    /// Per-file summary of pending inline hunks for the bottom `Agent Review` drawer.
     #[must_use]
     pub(crate) fn unified_file_changes(
         &self,
         workspace: &crate::ipc_mcp_host::LiveWorkspace,
     ) -> Vec<UnifiedFileChangeEntry> {
         let mut by_path: BTreeMap<WorkspacePath, UnifiedFileChangeEntry> = BTreeMap::new();
-        let decisions: BTreeMap<_, _> = workspace
-            .mcp()
-            .proposals()
-            .map(|p| {
-                (
-                    p.id.get(),
-                    (
-                        p.review_note.as_deref(),
-                        workspace.mcp().is_stale_text_proposal(p),
-                    ),
-                )
-            })
-            .collect();
         for entry in self.collect_nav_entries(workspace, None) {
             if matches!(entry.target, ReviewNavTarget::ProposalFile(_)) {
                 continue;
@@ -402,39 +322,14 @@ impl InlineReviewStore {
                     .or_insert_with(|| UnifiedFileChangeEntry {
                         path: entry.path.clone(),
                         document: entry.document,
-                        change_count: 0,
                         hunk_count: 0,
-                        conflict_count: 0,
-                        proposal_ids: Vec::new(),
-                        questions: Vec::new(),
-                        has_stale: false,
                         first_target: entry.target,
                         first_range: entry.range.clone(),
                     });
             if item.document.is_none() {
                 item.document = entry.document;
             }
-            item.change_count += 1;
-            match entry.target {
-                ReviewNavTarget::Hunk(_) => item.hunk_count += 1,
-                ReviewNavTarget::Conflict(_) => item.conflict_count += 1,
-                ReviewNavTarget::ProposalEdit { proposal_id, .. } => {
-                    if !item.proposal_ids.contains(&proposal_id) {
-                        item.proposal_ids.push(proposal_id);
-                        let (note, stale) =
-                            decisions.get(&proposal_id).copied().unwrap_or_default();
-                        item.has_stale |= stale;
-                        if let Some(note) = note {
-                            if item.questions.is_empty() {
-                                item.first_target = entry.target;
-                                item.first_range = entry.range.clone();
-                            }
-                            item.questions.push((note.to_owned(), entry));
-                        }
-                    }
-                }
-                ReviewNavTarget::ProposalFile(_) => {}
-            }
+            item.hunk_count += 1;
         }
         by_path.into_values().collect()
     }
@@ -502,17 +397,11 @@ impl InlineReviewStore {
     }
 
     fn active_nav_target(&self) -> Option<ReviewNavTarget> {
-        if let Some(cid) = self.active_conflict_id {
-            Some(ReviewNavTarget::Conflict(cid))
-        } else if let Some(prop) = self.active_proposal_target {
-            Some(prop)
-        } else {
-            self.active_hunk_id.map(ReviewNavTarget::Hunk)
-        }
+        self.active_proposal_target
+            .or_else(|| self.active_hunk_id.map(ReviewNavTarget::Hunk))
     }
 
-    /// Resolve toolbar actions and keyboard decisions against the same live
-    /// list. The last visited change can belong to a different window or tab.
+    /// Resolve toolbar actions and keyboard decisions against the live pending list.
     #[must_use]
     pub(crate) fn navigation(
         &self,
@@ -520,7 +409,11 @@ impl InlineReviewStore {
         active_doc: DocumentId,
     ) -> ReviewNavigation {
         let all = self.collect_nav_entries(workspace, Some(active_doc));
-
+        let hunks = all
+            .iter()
+            .filter(|e| matches!(e.target, ReviewNavTarget::Hunk(_)))
+            .count();
+        let file_ops = all.len().saturating_sub(hunks);
         let active = self.active_nav_target();
         let index = all
             .iter()
@@ -531,32 +424,22 @@ impl InlineReviewStore {
         });
         ReviewNavigation {
             total: all.len(),
+            hunks,
             files: all
                 .iter()
                 .map(|e| &e.path)
                 .collect::<std::collections::BTreeSet<_>>()
                 .len(),
-            proposals: all
-                .iter()
-                .filter(|e| {
-                    matches!(
-                        e.target,
-                        ReviewNavTarget::ProposalEdit { .. } | ReviewNavTarget::ProposalFile(_)
-                    )
-                })
-                .count(),
+            file_ops,
             position: index.filter(|_| self.nav_cursor_visited).map(|i| i + 1),
-            current: chosen.map(|e| e.target).filter(|t| {
-                matches!(
-                    t,
-                    ReviewNavTarget::Hunk(_) | ReviewNavTarget::ProposalEdit { .. }
-                )
-            }),
+            current: chosen
+                .map(|e| e.target)
+                .filter(|t| matches!(t, ReviewNavTarget::Hunk(_))),
         }
     }
 
     /// Advances (`forward = true`) or rewinds (`forward = false`) across all pending
-    /// inline hunks AND multi-agent merge conflicts across open documents.
+    /// inline hunks and pending file operations.
     pub(crate) fn navigate(
         &mut self,
         workspace: &crate::ipc_mcp_host::LiveWorkspace,
@@ -566,7 +449,6 @@ impl InlineReviewStore {
         let all = self.collect_nav_entries(workspace, active_doc);
         if all.is_empty() {
             self.active_hunk_id = None;
-            self.active_conflict_id = None;
             self.active_proposal_target = None;
             self.nav_cursor_visited = false;
             return None;
@@ -645,8 +527,7 @@ impl InlineReviewStore {
         computed
     }
 
-    /// Precise, pending changes take precedence over the short-lived full
-    /// edit flash. A separate navigation highlight elsewhere may still show.
+    /// Precise, pending changes take precedence over the short-lived full edit flash.
     pub(crate) fn visible_highlights(
         &self,
         id: DocumentId,
@@ -659,7 +540,6 @@ impl InlineReviewStore {
             return ranges;
         }
         ranges.extend(transient.into_iter().map(|s| s.range).filter(|range| {
-            // snapshots_for_doc returns sorted, non-overlapping live hunks.
             let i = hunks.partition_point(|h| h.range.end <= range.start);
             hunks.get(i).is_none_or(|h| h.range.start >= range.end)
         }));
@@ -668,9 +548,6 @@ impl InlineReviewStore {
 
     /// Maps each pending inline hunk in `hunks` to its exact word/CJK-level
     /// newly inserted/replaced byte ranges inside the live buffer.
-    ///
-    /// Returns an empty list in [`InlineDiffViewMode::Clean`] so final-draft
-    /// preview shows completely unhighlighted prose.
     #[must_use]
     pub(crate) fn inserted_buffer_ranges(
         &self,
@@ -689,12 +566,10 @@ impl InlineReviewStore {
                 continue;
             }
             let ops = diff_editorial_tokens(&hunk.before_text, &hunk.after_text);
-            // A rewrite has a margin marker and a separate original. Tinting
-            // every word in the editable text defeats the clean reading view.
             if self.view_mode == InlineDiffViewMode::Inline
                 && ops
                     .iter()
-                    .any(|op| matches!(op,DiffOp::Delete(s) if !s.trim().is_empty()))
+                    .any(|op| matches!(op, DiffOp::Delete(s) if !s.trim().is_empty()))
                 && super::adaptive::change_ratio(&ops) >= super::adaptive::HEAVY_REWRITE_THRESHOLD
             {
                 continue;
@@ -746,7 +621,6 @@ impl InlineReviewStore {
         let Some(doc) = workspace.document_mut(doc_id) else {
             return Ok(());
         };
-        // Check whether all live tracked ranges are strictly disjoint.
         let mut indexed: Vec<(Range<BufferOffset>, usize)> = hunks
             .iter()
             .enumerate()
@@ -776,7 +650,6 @@ impl InlineReviewStore {
             return Ok(());
         }
 
-        // Fallback for overlapping hunks: revert in strict reverse chronological order.
         hunks.sort_by_key(|a| std::cmp::Reverse(a.id));
         for hunk in hunks {
             if let Some(range) = doc.tracked(hunk.track).map(|s| s.primary().range()) {

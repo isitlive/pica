@@ -14,18 +14,12 @@ use pica_workspace::{DocumentId, WorkspacePath};
 use super::block_diff::{BlockFamily, diff_editorial_tokens, parse_review_blocks};
 use super::{DiffOp, ReviewNavTarget};
 
-/// One file row inside the single-line Review Bar's Change List dropdown (#585 §3).
+/// One modified-file row inside the bottom `Agent Review` drawer.
 #[derive(Clone, Debug)]
 pub(crate) struct UnifiedFileChangeEntry {
     pub path: WorkspacePath,
     pub document: Option<DocumentId>,
-    pub change_count: usize,
     pub hunk_count: usize,
-    pub conflict_count: usize,
-    pub proposal_ids: Vec<u64>,
-    pub has_stale: bool,
-    /// One explicit question per proposal, linked to its first remaining edit.
-    pub questions: Vec<(String, super::ReviewNavDestination)>,
     pub first_target: ReviewNavTarget,
     pub first_range: Range<BufferOffset>,
 }
@@ -34,15 +28,6 @@ pub(crate) struct UnifiedFileChangeEntry {
 /// in-place word strikethrough/highlight to clean new-prose preview with an
 /// on-demand "Compare original" toggle (#585 research synthesis).
 pub(crate) const HEAVY_REWRITE_THRESHOLD: f32 = 0.40;
-
-/// Minimum window viewport width (pt) required to expand side-by-side (`Compare`)
-/// columns (`#585 §4`); narrower viewports gracefully degrade to equal-typography
-/// stacked `Before / After`.
-pub(crate) const SIDE_BY_SIDE_VIEWPORT_MIN_WIDTH: f32 = 960.0;
-
-/// Minimum editor content column width (pt) required for side-by-side columns
-/// (protects narrow split panes inside a wide window).
-pub(crate) const SIDE_BY_SIDE_MIN_WIDTH: f32 = 520.0;
 
 /// Visual presentation strategy chosen automatically for one pending review block.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

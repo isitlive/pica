@@ -56,7 +56,6 @@ pub(crate) enum ActivePopoverLayer {
     Spell,
     QuickFix,
     SlashMenu,
-    AgentCenter,
     StatsPopover,
     ProjectionMenu,
     TableMenu,

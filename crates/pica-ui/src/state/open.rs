@@ -87,20 +87,13 @@ pub(super) fn open_live_workspace(
     watch: bool,
 ) -> Result<crate::ipc_mcp_host::LiveWorkspace, WorkbenchError> {
     let write_mode = crate::ipc_mcp_host::map_write_mode(applied.mcp.write_mode);
-    let allow_review = applied.mcp.allow_agent_review;
     let ws = if watch {
-        crate::ipc_mcp_host::LiveWorkspace::open(
-            root,
-            WorkspaceConfig::default(),
-            write_mode,
-            allow_review,
-        )?
+        crate::ipc_mcp_host::LiveWorkspace::open(root, WorkspaceConfig::default(), write_mode)?
     } else {
         crate::ipc_mcp_host::LiveWorkspace::open_unwatched(
             root,
             WorkspaceConfig::default(),
             write_mode,
-            allow_review,
         )?
     };
     Ok(ws)

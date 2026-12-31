@@ -573,12 +573,6 @@ history:
   source:
     en: "Source"
     zh-CN: "源码"
-  show_original:
-    en: "Show original"
-    zh-CN: "查看原段"
-  show_changes:
-    en: "Show changes"
-    zh-CN: "返回修订"
   hold_original:
     en: "Hold for original"
     zh-CN: "按住看原文"
@@ -757,9 +751,6 @@ activity:
   folders:
     en: "Folders"
     zh-CN: "文件夹"
-  close:
-    en: "Close"
-    zh-CN: "关闭"
 files:
   nav_up:
     en: "Up"
@@ -1204,66 +1195,18 @@ review:
   plain_text:
     en: "Plain"
     zh-CN: "常规"
-  accept:
-    en: "Accept proposal"
-    zh-CN: "接受整份提案"
-  reject:
-    en: "Reject proposal"
-    zh-CN: "拒绝整份提案"
-  accept_all:
-    en: "Accept all"
-    zh-CN: "全部接受"
-  reject_all:
-    en: "Reject all"
-    zh-CN: "全部拒绝"
   inline_prev:
     en: "Previous change"
     zh-CN: "上一处改动"
   inline_next:
     en: "Next change"
     zh-CN: "下一处改动"
-  outdated:
-    en: "Outdated"
-    zh-CN: "提案已过期"
-  outdated_count:
-    en: "%{count} changes · %{outdated} outdated"
-    zh-CN: "%{count} 处改动 · %{outdated} 处已过期"
-  outdated_hint:
-    en: "Text changed. Ask the agent to check this edit again."
-    zh-CN: "正文已改动，请让 Agent 重新核对。"
-  dismiss_outdated:
-    en: "Dismiss edit"
-    zh-CN: "移除此项"
-  question:
-    en: "Please confirm · %{note}"
-    zh-CN: "待你确认 · %{note}"
-  question_count:
-    en: "%{count} to confirm"
-    zh-CN: "%{count} 处待确认"
-  keep_original:
-    en: "Keep original"
-    zh-CN: "保留原文"
-  accept_draft:
-    en: "Accept in draft"
-    zh-CN: "采纳到草稿"
-  keep_edits:
-    en: "Keep edits"
-    zh-CN: "保留已改内容"
-  revert_edits:
-    en: "Undo edits"
-    zh-CN: "撤销已改内容"
   inline_keep:
     en: "Accept"
     zh-CN: "采纳"
   inline_undo:
     en: "Discard"
     zh-CN: "放弃"
-  inline_keep_current:
-    en: "Accept this"
-    zh-CN: "采纳此项"
-  inline_undo_current:
-    en: "Discard this"
-    zh-CN: "放弃此项"
   inline_keep_all:
     en: "Accept all"
     zh-CN: "全部采纳"
@@ -1283,44 +1226,44 @@ review:
     en: "Clean"
     zh-CN: "终稿"
   single_draft:
-    en: "1 unsaved change"
-    zh-CN: "1 处未保存"
-  single_saved:
-    en: "1 saved change"
-    zh-CN: "1 处已保存"
-  single_decision:
-    en: "Review proposal"
-    zh-CN: "1 处待确认"
-  mixed_decisions:
-    en: "%{edits} edited · %{pending} to review"
-    zh-CN: "已改 %{edits} 处 · 待确认 %{pending} 处"
+    en: "1 change"
+    zh-CN: "1 处待审"
   locate:
     en: "Show change"
     zh-CN: "定位"
-  save_on_keep:
-    en: "Accept and save"
-    zh-CN: "采纳并保存"
-  mark_reviewed:
-    en: "Mark reviewed"
-    zh-CN: "标为已阅"
-  undo_saved:
-    en: "Undo change"
-    zh-CN: "撤销改动"
   changes_trigger_singular:
     en: "1 change"
-    zh-CN: "1 处改动"
+    zh-CN: "1 处待审"
   changes_trigger_one:
     en: "%{count} changes"
-    zh-CN: "%{count} 处改动"
+    zh-CN: "%{count} 处待审"
   changes_trigger_multi:
     en: "%{files} files · %{count} changes"
-    zh-CN: "%{files} 文件 · %{count} 处改动"
+    zh-CN: "%{files} 文件 · %{count} 处待审"
   changes_file_count:
     en: "%{count} changes"
     zh-CN: "%{count} 处改动"
   changes_struct_section:
-    en: "File operations"
-    zh-CN: "文件变更"
+    en: "Pending file operations"
+    zh-CN: "待允许的文件操作"
+  file_ops_pending:
+    en: "%{count} file op(s) pending"
+    zh-CN: "%{count} 项文件操作待允许"
+  file_op_create:
+    en: "Create"
+    zh-CN: "新建"
+  file_op_rename:
+    en: "Rename"
+    zh-CN: "重命名"
+  file_op_export:
+    en: "Export"
+    zh-CN: "导出"
+  allow_file_op:
+    en: "Allow"
+    zh-CN: "允许"
+  reject_file_op:
+    en: "Reject"
+    zh-CN: "拒绝"
   heavy_rewrite_note:
     en: "Major rewrite"
     zh-CN: "大段重写"
@@ -1342,39 +1285,18 @@ review:
   inline_before_label:
     en: "Before"
     zh-CN: "修改前"
-  inline_after_label:
-    en: "After"
-    zh-CN: "修改后"
   view_source:
     en: "Source"
     zh-CN: "源码"
   view_rendered:
     en: "Rendered"
     zh-CN: "渲染"
-  unchanged_collapsed:
-    en: "%{count} unchanged block(s) hidden · %{summary}"
-    zh-CN: "已折叠 %{count} 处未修改内容 · %{summary}"
-  unchanged_collapse_hide:
-    en: "Collapse %{count} unchanged block(s)"
-    zh-CN: "收起 %{count} 处未修改内容"
   expand_more_blocks:
     en: "Show %{count} more changed block(s)"
     zh-CN: "展开其余 %{count} 处块级变更"
   collapse_more_blocks:
     en: "Show fewer blocks"
     zh-CN: "收起多余块级变更"
-  accept_block:
-    en: "Accept block"
-    zh-CN: "接受此块"
-  reject_block:
-    en: "Reject block"
-    zh-CN: "拒绝此块"
-  block_added:
-    en: "Added"
-    zh-CN: "新增"
-  block_deleted:
-    en: "Removed"
-    zh-CN: "已删除"
   kind_heading:
     en: "Heading"
     zh-CN: "标题"
@@ -1402,24 +1324,6 @@ review:
   kind_image:
     en: "Image"
     zh-CN: "图片"
-  conflicts_badge:
-    en: "%{count} conflict(s)"
-    zh-CN: "%{count} 处冲突"
-  conflict_header:
-    en: "Merge conflict"
-    zh-CN: "并发合并冲突"
-  conflict_ours:
-    en: "Current text"
-    zh-CN: "当前正文"
-  conflict_keep_ours:
-    en: "Keep current"
-    zh-CN: "保留当前"
-  conflict_take_agent:
-    en: "Use %{client}"
-    zh-CN: "采用 %{client}"
-  conflict_keep_both:
-    en: "Keep both"
-    zh-CN: "同时保留"
   empty:
     en: "No Agent changes are waiting for review."
     zh-CN: "没有等待审阅的 Agent 更改。"
@@ -4714,48 +4618,27 @@ agent_center:
   read_only:
     en: "Read-only"
     zh-CN: "只读"
-  propose:
-    en: "Propose"
-    zh-CN: "先提案"
-  inline:
-    en: "Inline"
-    zh-CN: "文内审阅"
-  auto_save:
-    en: "Auto-save"
-    zh-CN: "自动保存"
-  status_ready:
-    en: "Ready"
-    zh-CN: "就绪"
-  pending_badge:
-    en: "%{count} pending"
-    zh-CN: "待审 %{count}"
+  review:
+    en: "Review"
+    zh-CN: "审阅"
+  auto:
+    en: "Auto"
+    zh-CN: "自动"
+  read_only_detail:
+    en: "Blocks all Agent writes and exports; read and preview only."
+    zh-CN: "禁止 Agent 修改或导出文件，仅允许读取与预览。"
+  review_detail:
+    en: "Text edits land in live draft for review; create, rename, and export require approval."
+    zh-CN: "文本修改进入实时草稿待审阅，新建、重命名与导出需允许。"
+  auto_detail:
+    en: "Applies and saves all edits and file operations immediately without review."
+    zh-CN: "所有修改与文件操作立即执行并自动保存，无需逐项确认。"
   status_pending:
     en: "Agent · %{count} to review"
     zh-CN: "Agent · 待审 %{count}"
   status_locked_pending:
     en: "Agent RO · %{count} to review"
     zh-CN: "Agent 只读 · 待审 %{count}"
-  empty_locked:
-    en: "Connected agents can read and preview edits. You can still edit and save."
-    zh-CN: "连接到桌面的 Agent 只能读取和预演。你仍可编辑和保存。"
-  propose_detail:
-    en: "Edits appear as suggestions. The original stays unchanged until accepted."
-    zh-CN: "修改先显示为提案，采纳前保留原文。"
-  inline_detail:
-    en: "Text edits appear in your draft. New files are saved immediately."
-    zh-CN: "正文修改先进入草稿，新建文件会直接保存。"
-  inline_limited_detail:
-    en: "Text edits appear in your draft. Creating a file via CLI requires a proposal."
-    zh-CN: "正文修改先进入草稿。CLI 新建文件时需先提案。"
-  auto_save_detail:
-    en: "Agents can change and save files without waiting for approval."
-    zh-CN: "Agent 可以直接修改并保存文件，无需等你确认。"
-  limited:
-    en: "Connected CLI commands cannot exceed this mode."
-    zh-CN: "已限制 CLI，命令无法提高写入权限。"
-  override:
-    en: "CLI commands can override this default."
-    zh-CN: "CLI 可用 --mode 更改默认权限。"
 
 publish_center:
   panel:
@@ -6506,9 +6389,6 @@ bottom_dock:
   restore:
     en: "Restore panel height"
     zh-CN: "还原面板高度"
-  open_review:
-    en: "Review in bottom panel"
-    zh-CN: "在底部面板审阅"
   review_empty_title:
     en: "No pending Agent edits"
     zh-CN: "当前没有待审的 Agent 变更"
@@ -6520,31 +6400,19 @@ bottom_dock:
     zh-CN: "改后"
   file_revert:
     en: "Discard file"
-    zh-CN: "撤销文件"
+    zh-CN: "放弃此文件"
   file_keep:
-    en: "Keep file"
-    zh-CN: "保留文件"
+    en: "Accept file"
+    zh-CN: "采纳此文件"
   open_in_editor:
     en: "Jump to editor"
     zh-CN: "定位到正文"
-  conflict_badge:
-    en: "Conflict"
-    zh-CN: "冲突"
-  cow_section:
-    en: "Concurrent Agent branches"
-    zh-CN: "并发 Agent 分支"
   files_scanned_compact:
     en: "%{files} files"
     zh-CN: "%{files} 文件"
   panel_toggle:
     en: "Bottom panel"
     zh-CN: "底部面板"
-  meta_writable:
-    en: "Writable"
-    zh-CN: "可写模式"
-  meta_readonly:
-    en: "Read-only"
-    zh-CN: "只读锁定"
 
 permissions:
   page_title:
@@ -6662,23 +6530,8 @@ permissions:
     en: "Continue"
     zh-CN: "进入 Pica"
   agent_write_title:
-    en: "Default access for connected agents"
-    zh-CN: "桌面端 Agent 默认写入权限"
-  cli_limit:
-    en: "Limit CLI writes to this mode"
-    zh-CN: "限制 CLI 的最高写入权限"
-  cli_limit_off:
-    en: "Connected CLI commands can use --mode to save directly. Independent offline commands use their own settings."
-    zh-CN: "连接到桌面的 CLI 可用 --mode 直接保存。独立离线命令另行控制。"
-  cli_limit_on:
-    en: "Connected CLI commands can request less access. Save and review decisions stay in the desktop. Offline commands are independent."
-    zh-CN: "连接到桌面的 CLI 只能按当前或更低权限执行，保存和审阅由你在桌面确认。离线命令独立运行。"
-  cli_locked:
-    en: "Read-only always blocks connected CLI writes. Offline commands are independent."
-    zh-CN: "只读时始终禁止连接到桌面的 CLI 写入。离线命令独立运行。"
-  cli_auto:
-    en: "Auto-save already grants full write access. Choose Propose or Inline to set a limit."
-    zh-CN: "自动保存已允许直接写入。选择先提案或文内审阅后可设置上限。"
+    en: "Agent write access"
+    zh-CN: "Agent 写入权限"
   plugins_perm_title:
     en: "Third-Party Plugins"
     zh-CN: "第三方插件权限"

@@ -45,18 +45,17 @@ pub(crate) enum OverlayKind {
     RichBlockEditor = 27,
     SlashMenu = 28,
     BookmarksPopover = 29,
-    AgentCenter = 30,
-    ProjectionMenu = 31,
-    TableMenu = 32,
-    MenubarMenu = 33,
-    PublishCenter = 34,
-    ImagePropsPopover = 35,
-    StatsPopover = 36,
+    ProjectionMenu = 30,
+    TableMenu = 31,
+    MenubarMenu = 32,
+    PublishCenter = 33,
+    ImagePropsPopover = 34,
+    StatsPopover = 35,
 }
 
 impl OverlayKind {
     /// All overlay variants in strict highest-to-lowest z-order.
-    pub(crate) const ALL_BY_Z_DESC: [Self; 37] = [
+    pub(crate) const ALL_BY_Z_DESC: [Self; 36] = [
         Self::TabOverflow,
         Self::TabContextMenu,
         Self::PluginApprovalModal,
@@ -73,7 +72,6 @@ impl OverlayKind {
         Self::SpellPopover,
         Self::QuickFixPopover,
         Self::SlashMenu,
-        Self::AgentCenter,
         Self::StatsPopover,
         Self::ProjectionMenu,
         Self::TableMenu,
@@ -136,7 +134,6 @@ impl OverlayKind {
             Self::SpellPopover => ActivePopoverLayer::Spell,
             Self::QuickFixPopover => ActivePopoverLayer::QuickFix,
             Self::SlashMenu => ActivePopoverLayer::SlashMenu,
-            Self::AgentCenter => ActivePopoverLayer::AgentCenter,
             Self::StatsPopover => ActivePopoverLayer::StatsPopover,
             Self::ProjectionMenu => ActivePopoverLayer::ProjectionMenu,
             Self::TableMenu => ActivePopoverLayer::TableMenu,
@@ -288,7 +285,6 @@ pub(crate) fn resolve_overlay_key(
             OverlayKind::CodeLangPopover
             | OverlayKind::BookmarksPopover
             | OverlayKind::ImagePropsPopover
-            | OverlayKind::AgentCenter
             | OverlayKind::StatsPopover => anchored_popover_rule(kind, input, true),
             OverlayKind::PluginApprovalModal
             | OverlayKind::UnsavedPrompt
@@ -495,7 +491,6 @@ impl WindowState {
             OverlayKind::SlashMenu,
             doc_surface && sub.slash_menu.is_open(),
         );
-        set.set(OverlayKind::AgentCenter, sub.agent_center_open());
         set.set(OverlayKind::StatsPopover, sub.stats_popover_open());
         set.set(
             OverlayKind::ProjectionMenu,

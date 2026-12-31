@@ -316,7 +316,7 @@ fn doc_apply_format_touched_and_verify_rejects_broken_writes_and_accepts_clean_e
         "#   Untouched Dirty Heading\n\nOriginal paragraph.\n"
     );
 
-    // 2. Also verify in `review-required` mode that a rejected write NEVER enters the proposal queue!
+    // 2. Also verify in `review` mode that a rejected write NEVER enters the review draft!
     let mut server = pica_mcp::McpServer::new(
         pica_workspace::WorkspaceSession::open_unwatched(
             dir.path(),
@@ -324,7 +324,7 @@ fn doc_apply_format_touched_and_verify_rejects_broken_writes_and_accepts_clean_e
         )
         .unwrap(),
         pica_mcp::ServerConfig {
-            mode: pica_mcp::WriteMode::ReviewRequired,
+            mode: pica_mcp::WriteMode::Review,
             ..pica_mcp::ServerConfig::default()
         },
     );
@@ -407,7 +407,7 @@ fn live_desktop_ipc_roundtrip_for_check_format_verify_and_doc_apply_verify() {
         let mut mcp = McpServer::new(
             session,
             ServerConfig {
-                mode: WriteMode::AutoApply,
+                mode: WriteMode::Auto,
                 ..ServerConfig::default()
             },
         );

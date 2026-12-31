@@ -2,17 +2,15 @@
 
 use std::fs;
 
-use pica_mcp::{AgentTouch, ConcurrentAgentWarning};
 use pica_workbench::tasks::TaskActor;
 use pica_workbench::{
     AgentAttribution, AgentSourceKind, ArtifactDiffLineKind, ArtifactHistoryService,
-    ArtifactServiceError, CollisionScope, detect_workspace_collisions,
-    summarize_collision_warnings,
+    ArtifactServiceError,
 };
 use pica_workspace::{ArtifactRecordInput, ArtifactStore, WorkspacePath};
 
 #[test]
-fn agent_attribution_normalizes_known_and_custom_clients_and_formats_collisions() {
+fn agent_attribution_normalizes_known_and_custom_clients() {
     let known = [
         ("claude-code", "claude-code", "Claude Code"),
         ("CLAUDECODE", "claude-code", "Claude Code"),
@@ -78,54 +76,6 @@ fn agent_attribution_normalizes_known_and_custom_clients_and_formats_collisions(
         ),
         ("Codex", AgentSourceKind::ExplicitClient)
     );
-
-    let warnings = vec![
-        ConcurrentAgentWarning {
-            agent: "codex".to_owned(),
-            doc_path: "guide.md".to_owned(),
-            target: Some("#2~k7f2".to_owned()),
-            overlap: "block",
-            last_touched_ms: 4_000,
-            command: "doc_apply_edits".to_owned(),
-            is_write: true,
-        },
-        ConcurrentAgentWarning {
-            agent: "cursor".to_owned(),
-            doc_path: "guide.md".to_owned(),
-            target: Some("setup".to_owned()),
-            overlap: "section",
-            last_touched_ms: 3_000,
-            command: "doc_edit_section".to_owned(),
-            is_write: false,
-        },
-    ];
-    let banners = summarize_collision_warnings(&warnings);
-    assert_eq!(banners.len(), 1);
-    assert_eq!(banners[0].scope, CollisionScope::Block);
-    assert_eq!(banners[0].peer_agents, vec!["Codex", "Cursor"]);
-    assert!(banners[0].has_peer_write);
-    assert!(
-        banners[0].banner_en.contains("Codex and Cursor")
-            && banners[0].banner_en.contains("#2~k7f2")
-    );
-    assert!(
-        banners[0].banner_zh.contains("Codex、Cursor") && banners[0].banner_zh.contains("#2~k7f2")
-    );
-
-    let touches = vec![AgentTouch {
-        doc_path: "guide.md".to_owned(),
-        target: Some("setup".to_owned()),
-        agent_name: "CLAUDECODE".to_owned(),
-        timestamp_ms: 10_000,
-        command: "doc_edit_section".to_owned(),
-        is_write: true,
-    }];
-    let live =
-        detect_workspace_collisions("codex", "guide.md", Some("setup"), &touches, 12_000, 60_000)
-            .expect("collision");
-    assert_eq!(live.scope, CollisionScope::Section);
-    assert_eq!(live.peer_agents, vec!["Claude Code"]);
-    assert!(live.banner_en.contains("section 'setup'") && live.banner_zh.contains("章节「setup」"));
 }
 
 fn publish_rev(

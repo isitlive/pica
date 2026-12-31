@@ -42,8 +42,8 @@ Keyboard / Mouse / IME / Trackpad           AI Agents & Scripts (34 pica CLI Com
 | **Text & Syntax Core** | `pica-buffer`, `pica-markdown`, `pica-editor` | CoW `Rope`, lossless incremental CST, 3-mode projections, 2D tables, find/replace, Level 1/2 lossless formatter |
 | **Workspace & Sync** | `pica-workspace`, `pica-sync` | Single-instance document registry, `.pica-assets` collection & GC, empty-folder cleanup, encrypted deduplicated sync |
 | **Publishing & Integrations** | `pica-export`, `pica-publish`, `pica-git`, `pica-github`, `pica-lark` | Offline multi-format & portable Markdown batch export, static sites, restricted internal Git, GitHub & Feishu sync |
-| **Foundation Leaves** | `pica-settings`, `pica-ipc`, `pica-pdf`, `pica-media` | Versioned settings (`SETTINGS_VERSION = 18`) & `ProfileGuard`, local IPC v2, pure-Rust `hayro` PDF, magic-byte media probe |
-| **Control Plane & Workbench** | `pica-mcp`, `pica-cli`, `pica-workbench` | Embedded semantic editing & CoW merge kernel, 33 CLI commands, tabs/unified history/4 official built-in plugins gate & i18n |
+| **Foundation Leaves** | `pica-settings`, `pica-ipc`, `pica-pdf`, `pica-media` | Versioned settings (`SETTINGS_VERSION = 19`) & `ProfileGuard`, local IPC v2, pure-Rust `hayro` PDF, magic-byte media probe |
+| **Control Plane & Workbench** | `pica-mcp`, `pica-cli`, `pica-workbench` | Embedded semantic editing & 3-mode review kernel, 28 semantic CLI commands, tabs/unified history/4 official built-in plugins gate & i18n |
 | **Desktop Host** | `pica-ui`, `apps/pica-desktop` | Rune GPU workbench, 5-tier layered motion, opt-in `--features tooling` headless snapshots & 120Hz motion gate |
 
 ---

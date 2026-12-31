@@ -328,7 +328,6 @@ impl super::panel::SettingsPanel {
             files.auto_clean_orphan_media,
             feishu.cli_path,
             mcp.write_mode,
-            mcp.limit_cli_mode,
             typography.font_family,
             typography.mono_font_family,
             typography.live_line_numbers,

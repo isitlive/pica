@@ -148,7 +148,7 @@ fn workspace_search_options_limit_and_errors() {
 
 #[test]
 fn workspace_search_sees_unsaved_in_memory_edits() {
-    let mut f = fixture(WriteMode::AutoApply, &[("a.md", b"alpha\n")]);
+    let mut f = fixture(WriteMode::Auto, &[("a.md", b"alpha\n")]);
     let revision = f.revision("a.md");
     f.ok(
         "doc_apply_edits",

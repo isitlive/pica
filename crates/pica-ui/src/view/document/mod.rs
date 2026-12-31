@@ -32,8 +32,7 @@ pub(super) use self::popovers::{
 pub(super) use self::review_bar::build_inline_review_dock;
 #[allow(unused_imports)]
 pub(crate) use self::review_bar::{
-    REVIEW_CHANGES_TRIGGER_KEY, build_agent_center_popover, should_show_unified_review_bar,
-    single_inline_change,
+    REVIEW_CHANGES_TRIGGER_KEY, should_show_unified_review_bar, single_inline_change,
 };
 #[allow(unused_imports)]
 pub(super) use self::semantic::semantic_document;

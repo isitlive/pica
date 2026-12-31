@@ -20,7 +20,7 @@ use super::{Tool, ToolContext, ToolKind, parse_args};
 use crate::error::{ErrorCode, ToolError, ToolFailure};
 use crate::gate::{DocGate, Opened};
 use crate::policy;
-use crate::proposal::{ExportAction, ProposalAction, ProposalOutcome, ProposalReview};
+use crate::proposal::{ExportAction, ProposalAction, ProposalOutcome};
 use crate::server::WriteMode;
 
 const EXPORT_TIMEOUT: Duration = Duration::from_secs(60);
@@ -88,15 +88,12 @@ impl Tool for DocExport {
                 .map_err(Into::into),
             ExportIntent::Review(action) => {
                 let action = ProposalAction::Export(action);
-                let review = ProposalReview::capture(&mut ctx.gate, &action)?;
-                let id = ctx.proposals.add(
-                    ctx.client,
-                    ctx.owner.clone(),
-                    action,
-                    review,
-                    ctx.review_note.take(),
-                )?;
-                Ok(json!({ "status": "pending_review", "proposal_id": id.get() }))
+                let id = ctx.proposals.add(ctx.client, action)?;
+                Ok(json!({
+                    "status": "pending_review",
+                    "proposal_id": id.get(),
+                    "kind": "export",
+                }))
             }
         }
     }
@@ -114,24 +111,25 @@ pub(crate) fn export_intent(
 ) -> Result<ExportIntent, ToolError> {
     let args: Args = parse_args(args)?;
     let action = validate_call(gate, &args)?;
-    let Some(current_fingerprint) = action.expected_output_fingerprint.as_deref() else {
-        return Ok(ExportIntent::Run(action));
-    };
     match mode {
         WriteMode::ReadOnly => Err(policy::write_forbidden().into()),
-        WriteMode::ReviewRequired | WriteMode::InlineReview => {
-            check_supplied_fingerprint(&args, current_fingerprint)?;
+        WriteMode::Review => {
+            if let Some(current_fingerprint) = action.expected_output_fingerprint.as_deref() {
+                check_supplied_fingerprint(&args, current_fingerprint)?;
+            }
             Ok(ExportIntent::Review(action))
         }
-        WriteMode::AutoApply => {
-            if args.expected_output_fingerprint.is_none() {
-                return Err(ToolFailure::new(
-                    ErrorCode::InvalidArgument,
-                    "expected_output_fingerprint is required to overwrite in auto_apply mode",
-                )
-                .into());
+        WriteMode::Auto => {
+            if let Some(current_fingerprint) = action.expected_output_fingerprint.as_deref() {
+                if args.expected_output_fingerprint.is_none() {
+                    return Err(ToolFailure::new(
+                        ErrorCode::InvalidArgument,
+                        "expected_output_fingerprint is required to overwrite in auto mode",
+                    )
+                    .into());
+                }
+                check_supplied_fingerprint(&args, current_fingerprint)?;
             }
-            check_supplied_fingerprint(&args, current_fingerprint)?;
             Ok(ExportIntent::Run(action))
         }
     }
@@ -349,8 +347,8 @@ impl PreparedArtifact {
     ) -> Result<ProposalOutcome, ToolFailure> {
         if !matches!(reviewed, ProposalAction::Export(action) if *action == self.action) {
             return Err(ToolFailure::new(
-                ErrorCode::PlanHashMismatch,
-                "the artifact no longer matches the export proposal",
+                ErrorCode::InvalidArgument,
+                "the artifact no longer matches the pending export operation",
             ));
         }
         self.publish(gate)

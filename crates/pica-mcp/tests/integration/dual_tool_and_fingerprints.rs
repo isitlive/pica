@@ -13,10 +13,9 @@
 use crate::common::{fixture, fixture_with};
 use pica_buffer::{BufferOffset, TextEdit, Timestamp, Transaction};
 use pica_mcp::{
-    AGENT_ENV_FINGERPRINTS, BatchOperation, DEFAULT_MAX_RESPONSE_CHARS, ErrorCode, McpServer,
-    ServerConfig, WriteMode, agent_from_env_lookup, resolve_client_identity_with,
+    AGENT_ENV_FINGERPRINTS, BatchOperation, DEFAULT_MAX_RESPONSE_CHARS, ErrorCode, ServerConfig,
+    WriteMode, agent_from_env_lookup, resolve_client_identity_with,
 };
-use pica_workspace::{WorkspaceConfig, WorkspaceSession};
 use serde_json::json;
 
 const SAMPLE_DOC: &str = "\
@@ -35,7 +34,7 @@ Run the tool daily.
 
 #[test]
 fn outline_and_read_expose_block_refs_and_block_ref_edits_auto_track_moves() {
-    let mut f = fixture(WriteMode::AutoApply, &[("guide.md", SAMPLE_DOC.as_bytes())]);
+    let mut f = fixture(WriteMode::Auto, &[("guide.md", SAMPLE_DOC.as_bytes())]);
 
     let outline = f.ok("doc_outline", json!({ "path": "guide.md" }));
     let headings = outline["headings"].as_array().unwrap();
@@ -129,7 +128,7 @@ fn outline_and_read_expose_block_refs_and_block_ref_edits_auto_track_moves() {
 
 #[test]
 fn stale_block_ref_returns_structured_error_with_60_char_excerpt_and_coexists_with_revision() {
-    let mut f = fixture(WriteMode::AutoApply, &[("doc.md", SAMPLE_DOC.as_bytes())]);
+    let mut f = fixture(WriteMode::Auto, &[("doc.md", SAMPLE_DOC.as_bytes())]);
     let outline = f.ok("doc_outline", json!({ "path": "doc.md" }));
     let intro_ref = outline["blocks"][1]["block_ref"]
         .as_str()
@@ -195,10 +194,7 @@ fn stale_block_ref_returns_structured_error_with_60_char_excerpt_and_coexists_wi
 
 #[test]
 fn block_ref_supports_before_after_and_delete_positions() {
-    let mut f = fixture(
-        WriteMode::AutoApply,
-        &[("n.md", b"# H\n\nMiddle.\n\nEnd.\n")],
-    );
+    let mut f = fixture(WriteMode::Auto, &[("n.md", b"# H\n\nMiddle.\n\nEnd.\n")]);
     let blocks = f.ok("doc_outline", json!({ "path": "n.md" }))["blocks"]
         .as_array()
         .unwrap()
@@ -245,7 +241,7 @@ fn block_ref_supports_before_after_and_delete_positions() {
 fn command_guide_dry_run_and_40k_response_cap() {
     let mut f = fixture_with(
         ServerConfig {
-            mode: WriteMode::AutoApply,
+            mode: WriteMode::Auto,
             max_response_chars: 600,
             ..ServerConfig::default()
         },
@@ -265,7 +261,7 @@ fn command_guide_dry_run_and_40k_response_cap() {
 
     // 1. `command_guide` documents every available command on demand.
     let overview = f.server.command_guide(None).unwrap();
-    assert_eq!(overview["mode"], "auto_apply");
+    assert_eq!(overview["mode"], "auto");
     assert_eq!(overview["max_response_chars"], 600);
     assert!(overview["commands"].as_array().unwrap().len() >= 20);
 
@@ -353,7 +349,7 @@ fn command_guide_dry_run_and_40k_response_cap() {
 fn execute_batch_dry_run_and_atomic_rollback_across_auto_apply_and_review_modes() {
     // 1. AutoApply mode: op 0 edits `a.md`, op 1 creates `new.md`, op 2 fails on missing file ->
     //    both `a.md` and `new.md` roll back completely!
-    let mut f = fixture(WriteMode::AutoApply, &[("a.md", b"# A\n\nOriginal A.\n")]);
+    let mut f = fixture(WriteMode::Auto, &[("a.md", b"# A\n\nOriginal A.\n")]);
     let outline = f.ok("doc_outline", json!({ "path": "a.md" }));
     let para_ref = outline["blocks"][1]["block_ref"]
         .as_str()
@@ -426,7 +422,7 @@ fn execute_batch_dry_run_and_atomic_rollback_across_auto_apply_and_review_modes(
     assert!(!f.root.join("new.md").exists());
 
     // 2. ReviewRequired mode: failed atomic batch discards pending proposals queued by earlier ops.
-    let mut rev_f = fixture(WriteMode::ReviewRequired, &[("a.md", b"# A\n\nBody.\n")]);
+    let mut rev_f = fixture(WriteMode::Review, &[("a.md", b"# A\n\nBody.\n")]);
     let p_ref = rev_f.ok("doc_outline", json!({ "path": "a.md" }))["blocks"][1]["block_ref"]
         .as_str()
         .unwrap()
@@ -458,7 +454,7 @@ fn execute_batch_dry_run_and_atomic_rollback_across_auto_apply_and_review_modes(
 }
 
 #[test]
-fn multi_agent_collision_alerts_trigger_across_sessions_and_suppress_self_warnings() {
+fn agent_env_fingerprints_resolve_known_clients_deterministically() {
     // Test all 6 env var mappings deterministically via pure lookup.
     assert_eq!(AGENT_ENV_FINGERPRINTS.len(), 6);
     for (env_var, expected) in [
@@ -480,79 +476,4 @@ fn multi_agent_collision_alerts_trigger_across_sessions_and_suppress_self_warnin
             expected
         );
     }
-
-    // Two distinct McpServer sessions opened over the SAME workspace root!
-    let dir = tempfile::tempdir().unwrap();
-    std::fs::write(dir.path().join("shared.md"), SAMPLE_DOC).unwrap();
-    std::fs::write(dir.path().join("other.md"), "# Other\n\nSeparate.\n").unwrap();
-
-    let ws1 = WorkspaceSession::open(dir.path(), WorkspaceConfig::default()).unwrap();
-    let ws2 = WorkspaceSession::open(dir.path(), WorkspaceConfig::default()).unwrap();
-    let mut server_claude = McpServer::new(
-        ws1,
-        ServerConfig {
-            mode: WriteMode::AutoApply,
-            ..ServerConfig::default()
-        },
-    );
-    let mut server_codex = McpServer::new(
-        ws2,
-        ServerConfig {
-            mode: WriteMode::AutoApply,
-            ..ServerConfig::default()
-        },
-    );
-
-    // 1. Claude Code edits section "setup" of `shared.md` -> no concurrent_agents warning yet.
-    let rev = server_claude
-        .execute_command(
-            "Claude Code",
-            "doc_read",
-            json!({ "path": "shared.md" }),
-            None,
-        )
-        .unwrap()["revision"]
-        .as_u64()
-        .unwrap();
-    let claude_edit = server_claude
-        .execute_command(
-            "Claude Code",
-            "doc_edit_section",
-            json!({
-                "path": "shared.md",
-                "expected_revision": rev,
-                "section_slug": "setup",
-                "mode": "append",
-                "markdown": "Claude setup note."
-            }),
-            None,
-        )
-        .unwrap();
-    assert!(claude_edit.get("concurrent_agents").is_none());
-
-    // 2. Codex touches `other.md` -> different document, no collision warning.
-    let codex_other = server_codex
-        .execute_command("Codex", "doc_read", json!({ "path": "other.md" }), None)
-        .unwrap();
-    assert!(codex_other.get("concurrent_agents").is_none());
-
-    // 3. Codex touches `shared.md` section "setup" directly ->
-    //    receives structured `concurrent_agents` collision alert naming "Claude Code" with overlap "section"!
-    let codex_resp = server_codex
-        .execute_command(
-            "Codex",
-            "doc_read",
-            json!({ "path": "shared.md", "section_slug": "setup" }),
-            None,
-        )
-        .unwrap();
-    let warnings = codex_resp["concurrent_agents"]
-        .as_array()
-        .expect("expected concurrent_agents collision warning");
-    assert_eq!(warnings.len(), 1);
-    assert_eq!(warnings[0]["agent"], "Claude Code");
-    assert_eq!(warnings[0]["doc_path"], "shared.md");
-    assert_eq!(warnings[0]["target"], "setup");
-    assert_eq!(warnings[0]["overlap"], "section");
-    assert_eq!(warnings[0]["is_write"], true);
 }

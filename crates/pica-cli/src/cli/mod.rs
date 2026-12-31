@@ -17,8 +17,8 @@ pub use config::{
     StyleArgs,
 };
 pub use control::{
-    CallArgs, DaemonAction, DaemonArgs, IpcOutputArgs, OpenArgs, ProjectionArg, ProposalAction,
-    ProposalArgs, StatusArgs, UiAction, UiArgs, WatchArgs,
+    CallArgs, DaemonAction, DaemonArgs, IpcOutputArgs, OpenArgs, ProjectionArg, StatusArgs,
+    UiAction, UiArgs, WatchArgs,
 };
 pub use doc::{
     DocAction, DocArgs, MetadataAction, MetadataArgs, RangeArgs, SectionOpArg, TextPayloadArgs,
@@ -31,7 +31,7 @@ pub use inbox::{
     InboxAction, InboxArgs, InboxListArgs, InboxMergeArgs, InboxMoveArgs, InboxNewArgs,
     InboxReadArgs,
 };
-pub use op::{OpAction, OpArgs, OpCowAction, OpTestSuite, SkillArgs};
+pub use op::{OpAction, OpArgs, OpTestSuite, SkillArgs};
 pub use workspace::{
     BackupAction, BackupArgs, CheckArgs, CleanArgs, ConflictPolicyArg, FormatArgs, MediaAction,
     MediaArgs, SearchArgs, VerifyArgs,
@@ -81,7 +81,7 @@ pub struct Cli {
 pub enum Command {
     /// Print or install the canonical AI Agent skill (`SKILL.md`) bound strictly to this Pica version.
     Skill(SkillArgs),
-    /// Inspect live capabilities, run zero-mutation CoW mock tests, and manage CoW branches.
+    /// Inspect live capabilities and run zero-mutation mock tests.
     Op(OpArgs),
     /// Check GitHub for a newer stable Pica release, optionally saving the verified package.
     Update(UpdateArgs),
@@ -105,8 +105,6 @@ pub enum Command {
     Doc(DocArgs),
     /// List, read, capture, move, and merge notes in Pica's global Quick Note Inbox (`Documents/Pica/Inbox`).
     Inbox(InboxArgs),
-    /// Inspect and decide pending Agent Review Center proposals in the running desktop.
-    Proposal(ProposalArgs),
     /// Invoke any control-plane command directly with JSON arguments.
     Call(CallArgs),
     /// Report Markdown diagnostics (exit code 1 when any is an error).
@@ -161,33 +159,6 @@ Migration: scripts that treated exit 0 as \"the search ran\" must now accept 3
 as \"ran, but the result is partial\", or raise --limit until the exit code is 0.
 Control characters in a hit's text are printed as escape sequences.";
 
-/// How agent writes take effect.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
-pub enum ModeArg {
-    /// Refuse every write.
-    ReadOnly,
-    /// Edit the live draft for review. Creating a file can write to disk.
-    /// Renames and export overwrites require a proposal.
-    InlineReview,
-    /// Propose document edits for approval before changing the draft.
-    ReviewRequired,
-    /// Apply edits and request a save. Check save_pending on desktop.
-    AutoApply,
-}
-
-impl ModeArg {
-    /// Wire representation sent over live desktop IPC.
-    #[must_use]
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::ReadOnly => "read-only",
-            Self::InlineReview => "inline-review",
-            Self::ReviewRequired => "review-required",
-            Self::AutoApply => "auto-apply",
-        }
-    }
-}
-
 /// How findings and results are printed.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, ValueEnum)]
 pub enum OutputFormat {
@@ -208,14 +179,10 @@ pub struct ControlConnArgs {
     #[arg(long, global = true, conflicts_with = "live")]
     pub headless: bool,
     /// Require this workspace in Pica desktop. Without --live, disconnected writes
-    /// can reach a daemon or a one-shot process that saves to disk by default.
+    /// can reach a daemon or a one-shot process that saves to disk immediately.
     #[arg(long, global = true)]
     pub live: bool,
-    /// Requested write mode. Desktop permissions may restrict it. Use --live
-    /// for review-required (proposal) or inline-review (draft) edits.
-    #[arg(long, global = true, value_enum)]
-    pub mode: Option<ModeArg>,
-    /// Caller identity recorded in edit attribution and Agent Review history
+    /// Caller identity recorded in edit attribution and Agent Review
     /// (auto-detected from environment fingerprints when omitted).
     #[arg(long, global = true, value_name = "NAME")]
     pub client: Option<String>,

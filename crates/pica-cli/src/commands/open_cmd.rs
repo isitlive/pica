@@ -168,7 +168,6 @@ pub fn run_open(args: &OpenArgs, output: &mut dyn Write) -> Result<Outcome, CliE
             "ui_open",
             payload.clone(),
             Some("pica-cli"),
-            None,
         )
     };
 

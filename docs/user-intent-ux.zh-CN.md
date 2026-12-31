@@ -217,13 +217,13 @@ flowchart LR
 | --- | --- | --- | --- | --- | --- |
 | `4.1` | 上方居中 Toast 与设置运行错误记录 | 系统自动触发（仅真正出错、无原位反馈确认与边界防呆） | 全部级别统一固定标题栏正下方居中（最新置顶、同类去重、上限 3 条保护警告/错误、悬停全栈暂停、强制有限消退）；真实 `Warning/Error` 同步写入「设置 → 关于」运行错误记录（支持复制/清除）及 `pica status --json` | `ToastHost` / `RuntimeErrorLog` | **健康** |
 | `4.2` | 文档问题诊断与二标签可拖拽底部工作台 | 底栏轻巧面板切换图标 / `View → Problems` | 舞台列底部平滑滑出可拖拽调高、可展开的 2 标签 `BottomWorkbenchDock`（`问题 \| Agent 审阅`），彻底去除底栏 `99+` 红字压迫与无意义流水账；正文波浪线点击弹 QuickFix → 修复走事务可撤销 → `Esc` 收起 | `ProblemsState` / `BottomWorkbenchDock` / `problems-drawer-slot` | **健康**（Wave 13 收束为 2 标签纯净底部工作台） |
-| `4.5` | 逐块审阅 Agent 修改 | 状态栏 `Agent`、底部工作台与文内审阅条 | 先给出需要判断的问题与改动位置，常规修改汇总数量和保存状态。单处改动保留一组操作。`Alt+↑/↓` 跳转，`Alt+Enter / Backspace` 只处理当前项。已有手写内容时明确采纳到草稿。只读锁解除后恢复本次会话之前的模式 | `McpWriteMode` / `WriteGate` / `InlineReview` / `BottomDockTab::AgentReview` | **健康** |
+| `4.5` | 三档 Agent 审阅与文件操作确认 | 底部工作台「Agent 审阅」抽屉与文档底部悬浮审阅胶囊 | 桌面统一控制 `只读 / 审阅 / 自动` 三档写权限（CLI 不可越权）；`审阅` 模式下正文改动进入内存草稿逐块 **采纳 / 放弃**，新建/重命名/导出暂存至底部抽屉 **允许 / 拒绝**；悬浮胶囊与底部抽屉严格正交无重复弹层，`Alt+↑/↓` 跳转、`Alt+Enter / Backspace` 决策当前项 | `McpWriteMode` / `WriteGate` / `InlineReview` / `BottomDockTab::AgentReview` | **健康**（Wave 14 精简为三档单轨审阅模型） |
 
 ### 4.6 域 5：样式定制、存储维护与对外输出
 
 | ID | 叶子意图 | 唯一主入口（触发） | 四拍闭环（执行 → 反馈 → 退回） | 底层单一真相源 | 体检结论 |
 | --- | --- | --- | --- | --- | --- |
-| `5.1` | 即时落盘全舞台设置 | 活动栏齿轮 / `⌘, / Ctrl+,`（3 组 9 节） | 全舞台零闪动硬切打开（`Appearance` 已并入 `General`），支持顶部搜索，修改**即时落盘**无保存/放弃页脚 → `⌘W / Esc` 仅关闭覆层回原正文 | `SettingsStore`（`SETTINGS_VERSION = 18`） | **健康** |
+| `5.1` | 即时落盘全舞台设置 | 活动栏齿轮 / `⌘, / Ctrl+,`（3 组 9 节） | 全舞台零闪动硬切打开（`Appearance` 已并入 `General`），支持顶部搜索，修改**即时落盘**无保存/放弃页脚 → `⌘W / Esc` 仅关闭覆层回原正文 | `SettingsStore`（`SETTINGS_VERSION = 19`） | **健康** |
 | `5.2` | 排版与实时样稿 | `Settings → Typography` | 宽屏中区实时样稿、右侧参数指标；汇总自定义语法规则数并一键直达 `SyntaxStudio` → 即时生效 | `TypographyForm` / `typography_view` | **健康** |
 | `5.3` | 全舞台语法工坊 | `View → Syntax Studio` / `Settings → Typography` | 全舞台覆层实时调试全局/工作区自定义规则与内置 `:::fold`/`:::proof` → 对比预览与一键恢复默认 → `⌘W / Esc` 关闭 | `SyntaxStudioOverlay` / `CustomSyntaxRuleSet` | **健康** |
 | `5.4` | 统计洞察 × 文件与存储维护 | **统计只读**：点击状态栏字数弹出紧凑统计浮层<br>**存储维护**：浮层「管理存储…」或 `Settings → Files & Storage` | 统计浮层轻盈只读（字数/近 7 天活跃/工作区概览）；`Files & Storage` 集中承载自动保存、目录行数分布环形图、`.pica-assets` GC、散落媒体收纳与空目录清理 → 后台异步唤醒 | `WorkspaceStatsHost` / `ActivePopover::Stats` / `usage_stats::maintenance` | **健康** |

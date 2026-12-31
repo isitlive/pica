@@ -599,11 +599,6 @@ pub(crate) fn mount_overlays(
         mount_tab_overflow_popover(state, window_view, window_key, theme, overlays);
     }
 
-    // 10e. Unified Agent Center Popover (in-editor review pill change-list & quick permissions)
-    if active_popover == Some(ActivePopoverLayer::AgentCenter) {
-        mount_agent_center_popover(state, window_view, window_key, &wk, theme, overlays);
-    }
-
     // Mount the unified Top-Center toast stack unless a blocking modal decision
     // dialog owns the foreground; outer centering row is pointer-passthrough.
     let suppress_toast_over_blocking = matches!(

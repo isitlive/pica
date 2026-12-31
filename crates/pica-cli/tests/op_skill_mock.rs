@@ -52,11 +52,14 @@ fn top_level_skill_command_is_version_pinned_and_matches_aliases() {
     assert!(top_md.contains("pica skill --install"));
     assert!(top_md.contains("https://github.com/isitlive/pica/releases/latest"));
     assert!(top_md.contains("pica op test"));
-    assert!(top_md.contains("cow_merge"));
-    assert!(top_md.contains("cli_mode_limit"));
-    assert!(top_md.contains("--review-note"));
-    assert!(top_md.contains("save_pending"));
+    assert!(top_md.contains("pica ui changes"));
+    assert!(top_md.contains("`read-only`"));
+    assert!(top_md.contains("`review`"));
+    assert!(top_md.contains("`auto`"));
     assert!(top_md.contains("dirty: false"));
+    assert!(!top_md.contains("cow_merge"));
+    assert!(!top_md.contains("cli_mode_limit"));
+    assert!(!top_md.contains("--review-note"));
 
     // Matching `--expect-version` (bare or `v`-prefixed) succeeds and exposes fingerprint in JSON.
     let (ok_bare, json_out) = run_cli(
@@ -191,9 +194,7 @@ fn op_capabilities_and_builtin_mock_test_suite_pass_without_disk_mutation() {
     let (oc, caps_str) = run_cli(&["pica", "op", "capabilities", "--json"], "");
     assert_eq!(oc, Outcome::Success);
     let caps: Value = serde_json::from_str(&caps_str).unwrap();
-    assert_eq!(caps["cow_merge"], true);
-    assert_eq!(caps["unified_inline_review"], true);
-    assert!(caps["command_count"].as_u64().unwrap() >= 25);
+    assert!(caps["command_count"].as_u64().unwrap() >= 20);
 
     let (ot, test_str) = run_cli(&["pica", "op", "test", "--json"], "");
     assert_eq!(ot, Outcome::Success);
@@ -202,13 +203,13 @@ fn op_capabilities_and_builtin_mock_test_suite_pass_without_disk_mutation() {
     assert_eq!(report["mock_sandbox"], true);
     assert_eq!(report["real_files_touched"], false);
     assert_eq!(report["failed"], 0);
-    assert!(report["passed"].as_u64().unwrap() >= 6);
+    assert!(report["passed"].as_u64().unwrap() >= 5);
 }
 
 #[test]
-fn op_mock_alias_runs_custom_multi_agent_scenarios_from_stdin() {
+fn op_mock_alias_runs_custom_review_scenarios_from_stdin() {
     let clean_scenario = serde_json::json!({
-        "name": "two-agents-clean-merge",
+        "name": "review-draft-and-staged-create",
         "files": {
             "plan.md": "# Plan\n\n## Goals\n\nOld goals.\n\n## Risks\n\nOld risks.\n"
         },
@@ -216,33 +217,37 @@ fn op_mock_alias_runs_custom_multi_agent_scenarios_from_stdin() {
             {
                 "agent": "Claude Code",
                 "command": "doc_edit_section",
-                "cow": true,
                 "args": {
                     "path": "plan.md",
                     "section_slug": "goals",
                     "mode": "replace",
-                    "markdown": "## Goals\n\nShip v1.0.3 with CoW merge."
+                    "markdown": "## Goals\n\nShip clean 3-mode review."
                 }
             },
             {
                 "agent": "Codex",
                 "command": "doc_edit_section",
-                "cow": true,
                 "args": {
                     "path": "plan.md",
                     "section_slug": "risks",
                     "mode": "replace",
                     "markdown": "## Risks\n\nZero regressions across CI."
                 }
+            },
+            {
+                "agent": "Claude Code",
+                "command": "doc_create",
+                "args": {
+                    "path": "notes.md",
+                    "content": "# Notes\n"
+                }
             }
         ],
-        "merge": true,
         "expect": {
-            "clean": true,
-            "conflicts": 0,
+            "pending_file_ops": 1,
             "disk_unchanged": true,
             "contains": {
-                "plan.md": ["Ship v1.0.3 with CoW merge.", "Zero regressions across CI."]
+                "plan.md": ["Ship clean 3-mode review.", "Zero regressions across CI."]
             }
         }
     });
@@ -254,52 +259,5 @@ fn op_mock_alias_runs_custom_multi_agent_scenarios_from_stdin() {
     let parsed: Value = serde_json::from_str(&out).unwrap();
     assert_eq!(parsed["ok"], true);
     assert_eq!(parsed["disk_unchanged"], true);
-    assert_eq!(parsed["merge_report"]["clean"], true);
-    assert_eq!(parsed["merge_report"]["total_conflicts"], 0);
-
-    // Now test an intentional overlap conflict scenario.
-    let conflict_scenario = serde_json::json!({
-        "name": "two-agents-overlap-conflict",
-        "files": {
-            "shared.md": "# Doc\n\n## Body\n\nBase body.\n"
-        },
-        "steps": [
-            {
-                "agent": "Claude Code",
-                "command": "doc_edit_section",
-                "cow": true,
-                "args": {
-                    "path": "shared.md",
-                    "section_slug": "body",
-                    "mode": "replace",
-                    "markdown": "## Body\n\nClaude body."
-                }
-            },
-            {
-                "agent": "Codex",
-                "command": "doc_edit_section",
-                "cow": true,
-                "args": {
-                    "path": "shared.md",
-                    "section_slug": "body",
-                    "mode": "replace",
-                    "markdown": "## Body\n\nCodex body."
-                }
-            }
-        ],
-        "merge": true,
-        "expect": {
-            "clean": false,
-            "conflicts": 1,
-            "disk_unchanged": true
-        }
-    });
-    let (c_outcome, c_out) = run_cli(
-        &["pica", "op", "mock", "--scenario", "-", "--json"],
-        &conflict_scenario.to_string(),
-    );
-    assert_eq!(c_outcome, Outcome::Success, "stdout: {c_out}");
-    let c_parsed: Value = serde_json::from_str(&c_out).unwrap();
-    assert_eq!(c_parsed["ok"], true);
-    assert_eq!(c_parsed["merge_report"]["total_conflicts"], 1);
+    assert_eq!(parsed["pending_file_ops"], 1);
 }

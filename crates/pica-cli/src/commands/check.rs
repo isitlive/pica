@@ -194,7 +194,6 @@ fn run_live(
         workspace: args.workspace.clone(),
         headless: false,
         live: true,
-        mode: args.mode,
         client: args.client.clone(),
         json: json_mode,
         ipc_dir: args.ipc_dir.clone(),

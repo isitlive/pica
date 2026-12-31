@@ -124,7 +124,6 @@ pub(crate) fn diff_editorial_tokens(before: &str, after: &str) -> Vec<DiffOp> {
 pub(super) struct ReviewViewPrefs {
     source_mode_targets: HashSet<ReviewNavTarget>,
     compare_expanded_targets: HashSet<ReviewNavTarget>,
-    expanded_unchanged: HashSet<(ReviewNavTarget, usize)>,
     expanded_overflow: HashSet<ReviewNavTarget>,
 }
 
@@ -149,16 +148,6 @@ impl ReviewViewPrefs {
         }
     }
 
-    pub(super) fn is_unchanged_expanded(&self, target: ReviewNavTarget, hunk_idx: usize) -> bool {
-        self.expanded_unchanged.contains(&(target, hunk_idx))
-    }
-
-    pub(super) fn toggle_unchanged(&mut self, target: ReviewNavTarget, hunk_idx: usize) {
-        if !self.expanded_unchanged.remove(&(target, hunk_idx)) {
-            self.expanded_unchanged.insert((target, hunk_idx));
-        }
-    }
-
     pub(super) fn is_overflow_expanded(&self, target: ReviewNavTarget) -> bool {
         self.expanded_overflow.contains(&target)
     }
@@ -180,30 +169,17 @@ impl ReviewViewPrefs {
         if self.compare_expanded_targets.contains(&target) {
             h ^= 4;
         }
-        let mut unc: u64 = 0;
-        for &(t, idx) in &self.expanded_unchanged {
-            if t == target {
-                unc = unc.wrapping_add(((idx as u64).wrapping_add(1)).wrapping_mul(0x9e37_79b9));
-            }
-        }
-        (h ^ unc).wrapping_mul(0x0100_0000_01b3)
+        h.wrapping_mul(0x0100_0000_01b3)
     }
 
     pub(super) fn clear_proposal(&mut self, proposal_id: Option<u64>) {
         let matches = |t: &ReviewNavTarget| match (t, proposal_id) {
-            (ReviewNavTarget::ProposalEdit { .. } | ReviewNavTarget::ProposalFile(_), None) => true,
-            (
-                ReviewNavTarget::ProposalEdit {
-                    proposal_id: pid, ..
-                }
-                | ReviewNavTarget::ProposalFile(pid),
-                Some(target),
-            ) => *pid == target,
+            (ReviewNavTarget::ProposalFile(_), None) => true,
+            (ReviewNavTarget::ProposalFile(pid), Some(target)) => *pid == target,
             _ => false,
         };
         self.source_mode_targets.retain(|t| !matches(t));
         self.compare_expanded_targets.retain(|t| !matches(t));
-        self.expanded_unchanged.retain(|(t, _)| !matches(t));
         self.expanded_overflow.retain(|t| !matches(t));
     }
 }
@@ -248,8 +224,6 @@ impl BlockFamily {
 pub(crate) struct ParsedReviewBlock {
     pub tree_index: usize,
     pub family: BlockFamily,
-    /// Extended byte range including trailing `BlankLines` for clean splicing.
-    pub splice_range: Range<usize>,
     /// Trimmed source text used for exact and Dice similarity matching.
     pub norm_src: String,
     /// Compact 1-line human summary for collapsed unchanged context pills.
@@ -282,8 +256,6 @@ pub(crate) struct VisualBlockDiffPlan {
     pub before_blocks: Vec<ParsedReviewBlock>,
     pub after_blocks: Vec<ParsedReviewBlock>,
     pub hunks: Vec<VisualBlockHunk>,
-    pub changed_count: usize,
-    pub is_plain_single_paragraph: bool,
 }
 
 /// Expands a possibly sub-block `range` edit in `document` to enclosing complete
@@ -404,14 +376,7 @@ pub(crate) fn parse_review_blocks(rope: &Rope, tree: &SyntaxTree) -> Vec<ParsedR
         let Some(range) = tree.top_level_range(idx) else {
             continue;
         };
-        let mut splice_end = range.end.get();
-        if idx + 1 < count
-            && tree.top_level_kind(idx + 1) == Some(SyntaxKind::BlankLines)
-            && let Some(blank) = tree.top_level_range(idx + 1)
-        {
-            splice_end = blank.end.get();
-        }
-        let raw = rope.slice(range.clone());
+        let raw = rope.slice(range);
         let norm_src = raw.trim().to_owned();
         if norm_src.is_empty() {
             continue;
@@ -419,7 +384,6 @@ pub(crate) fn parse_review_blocks(rope: &Rope, tree: &SyntaxTree) -> Vec<ParsedR
         out.push(ParsedReviewBlock {
             tree_index: idx,
             family: classify_block(rope, tree, idx),
-            splice_range: range.start.get()..splice_end,
             summary_line: compact_summary_line(&norm_src),
             norm_src,
         });
@@ -581,23 +545,6 @@ fn pair_replace_slice(
     }
 }
 
-fn is_plain_paragraph_side(blocks: &[ParsedReviewBlock], rope: &Rope, tree: &SyntaxTree) -> bool {
-    if blocks.len() != 1 || blocks[0].family != BlockFamily::Paragraph {
-        return false;
-    }
-    let raw = &blocks[0].norm_src;
-    if raw.contains('$') || raw.contains("\\(") || raw.contains("\\[") || raw.contains('\n') {
-        return false;
-    }
-    let vp = ViewportProjection::new(rope, tree, ProjectionPolicy::Reading, &[], None);
-    let Some(presented) = pica_editor::present_block(rope, tree, &vp, blocks[0].tree_index) else {
-        return false;
-    };
-    presented.leaves.len() == 1
-        && presented.leaves[0].containers.is_empty()
-        && presented.leaves[0].runs.iter().all(|r| r.style.is_empty())
-}
-
 /// Builds (or reuses a cached) block-aligned visual diff plan between `before_md`
 /// and `after_md` so scroll, hover, and unrelated block frames perform zero
 /// redundant full `SyntaxTree::parse` calls or Patience diffs (#599 L3).
@@ -673,14 +620,6 @@ fn compute_visual_block_diff_uncached(before_md: &str, after_md: &str) -> Visual
         }
     }
 
-    let changed_count = hunks
-        .iter()
-        .filter(|h| !matches!(h, VisualBlockHunk::Unchanged { .. }))
-        .count();
-    let is_plain_single_paragraph =
-        is_plain_paragraph_side(&before_blocks, &before_rope, &before_tree)
-            && is_plain_paragraph_side(&after_blocks, &after_rope, &after_tree);
-
     VisualBlockDiffPlan {
         before_rope,
         before_tree,
@@ -689,7 +628,5 @@ fn compute_visual_block_diff_uncached(before_md: &str, after_md: &str) -> Visual
         before_blocks,
         after_blocks,
         hunks,
-        changed_count,
-        is_plain_single_paragraph,
     }
 }

@@ -50,12 +50,12 @@ pica-ui + apps/pica-desktop（唯一 Rune GPU 桌面宿主）
 | | `pica-git` | 站点发布内部 Git 引擎（参数数组、环境白名单、`core.hooksPath=/dev/null`、超时与单写者，不暴露用户 Git 面板） |
 | | `pica-github` | GitHub 设备码登录、钥匙串令牌、域名白名单 REST 客户端、`PICA_GIT_ASKPASS` 与稳定版本检查下载 |
 | | `pica-lark` | 飞书原生 `.md` 与在线 Docx 文档三方合并同步 |
-| **基础叶子 Crate** | `pica-settings` | 版本化设置（`SETTINGS_VERSION = 18`）、即时原子持久化、4 个官方插件声明、本地外部插件安装、自定义语法样式 `[styles.*]` 与 `ProfileGuard` |
+| **基础叶子 Crate** | `pica-settings` | 版本化设置（`SETTINGS_VERSION = 19`）、即时原子持久化、4 个官方插件声明、本地外部插件安装、自定义语法样式 `[styles.*]` 与 `ProfileGuard` |
 | | `pica-ipc` | 本机当前用户 Unix Socket 单实例与 CLI 控制面协议（v2，长度前缀 JSON） |
 | | `pica-pdf` | 纯 Rust `hayro` 只读 PDF 解析、页面几何、文本提取与光栅化（永不进入 `Rope`） |
 | | `pica-media` | 魔数探测图片/SVG/音视频类型与尺寸、大小上限校验（冲突报 `VMD203`） |
-| **控制面与无 UI 核心** | `pica-mcp` | 嵌入式语义文档/工作区操作内核（多模态按原序读取、章节/表格/Frontmatter 原子编辑、`block_ref` 锚点、审阅提案队列、三方 CoW 合并与乐观锁） |
-| | `pica-cli` | 统一 `pica` CLI（34 条语义命令、Live-first IPC、离线无头 CST 回退、`pica daemon` / `pica verify` / `pica skill` 等） |
+| **控制面与无 UI 核心** | `pica-mcp` | 嵌入式语义文档/工作区操作内核（多模态按原序读取、章节/表格/Frontmatter 原子编辑、`block_ref` 锚点、三档写权限与文件操作审批队列、乐观锁） |
+| | `pica-cli` | 统一 `pica` CLI（28 条语义命令、Live-first IPC、离线无头 CST 回退、`pica daemon` / `pica verify` / `pica skill` 等） |
 | | `pica-workbench` | 零 UI 依赖工作台状态（标签、本地历史与已发布版本、**4 个官方插件**门控、任务注册表与 `TaskActor`、封闭 `ActionRegistry`、`write_gate`、`locales/ui.yml`） |
 | **桌面宿主** | `pica-ui` | 唯一 Rune GPU 桌面界面（启动器、4 表面主壳层、全舞台覆层设置与语法工坊、统一状态栏、直接块渲染、`El::virtual_rows`、异步 Islands、五层分级动效） |
 | | `apps/pica-desktop` | 轻量桌面可执行入口（支持按需 `--features tooling` 开启 Rune 无头调试工具与 120Hz 动效门禁） |

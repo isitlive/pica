@@ -5,9 +5,8 @@ use std::io::Write;
 
 use serde_json::{Map, Value, json};
 
-use crate::cli::{ProposalAction, ProposalArgs, RangeArgs};
+use crate::cli::RangeArgs;
 use crate::commands::Outcome;
-use crate::commands::control::{canonical_dir, dispatch_live_only};
 use crate::error::CliError;
 use crate::output::write_json_pretty;
 
@@ -136,79 +135,6 @@ pub(super) fn emit_verify_failed(
         }
     }
     Ok(Outcome::Problems)
-}
-
-/// Runs `pica proposal <ACTION>`.
-pub fn run_proposal(args: &ProposalArgs, output: &mut dyn Write) -> Result<Outcome, CliError> {
-    let ws = canonical_dir(&args.conn.workspace);
-    let (command, payload) = match &args.action {
-        ProposalAction::List => ("ui_proposal_list", json!({})),
-        ProposalAction::Show { id, cursor } => {
-            let mut m = Map::new();
-            m.insert("id".to_owned(), json!(*id));
-            if let Some(c) = cursor {
-                m.insert("cursor".to_owned(), json!(c));
-            }
-            ("ui_proposal_show", Value::Object(m))
-        }
-        ProposalAction::Accept { id, plan_hash } => {
-            let mut m = Map::new();
-            m.insert("id".to_owned(), json!(*id));
-            if let Some(h) = plan_hash {
-                m.insert("plan_hash".to_owned(), json!(h));
-            }
-            ("ui_proposal_accept", Value::Object(m))
-        }
-        ProposalAction::Reject { id } => ("ui_proposal_reject", json!({ "id": id })),
-    };
-
-    let data = dispatch_live_only(&args.conn, Some(ws), command, payload)?;
-    if args.conn.json {
-        write_json_pretty(output, &data)?;
-        return Ok(Outcome::Success);
-    }
-
-    match &args.action {
-        ProposalAction::List => {
-            let proposals = data
-                .get("proposals")
-                .and_then(Value::as_array)
-                .map_or(&[][..], Vec::as_slice);
-            if proposals.is_empty() {
-                writeln!(output, "no pending proposals")
-                    .map_err(|e| CliError::io("writing output", e))?;
-            } else {
-                for p in proposals {
-                    let id = p.get("id").and_then(Value::as_u64).unwrap_or(0);
-                    let client = p.get("client").and_then(Value::as_str).unwrap_or("-");
-                    let kind = p.get("kind").and_then(Value::as_str).unwrap_or("-");
-                    let paths = p
-                        .get("paths")
-                        .and_then(Value::as_array)
-                        .map(|arr| {
-                            arr.iter()
-                                .filter_map(Value::as_str)
-                                .collect::<Vec<_>>()
-                                .join(", ")
-                        })
-                        .unwrap_or_default();
-                    let status = p
-                        .get("status")
-                        .and_then(|s| s.get("state"))
-                        .and_then(Value::as_str)
-                        .unwrap_or("ready");
-                    writeln!(output, "#{id} [{status}] ({client}) {kind}: {paths}")
-                        .map_err(|e| CliError::io("writing output", e))?;
-                    if let Some(note) = p["review_note"].as_str() {
-                        writeln!(output, "    {note}")
-                            .map_err(|e| CliError::io("writing output", e))?;
-                    }
-                }
-            }
-        }
-        _ => write_json_pretty(output, &data)?,
-    }
-    Ok(Outcome::Success)
 }
 
 pub(super) fn build_edit_range(range: &RangeArgs, verb: &str) -> Result<Value, CliError> {

@@ -3,7 +3,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use crate::common::{Fixture, fixture};
-use pica_buffer::{BufferOffset, TextEdit, Timestamp, Transaction, TransactionOrigin};
+use pica_buffer::{BufferOffset, TransactionOrigin};
 use pica_mcp::{ProposalId, WriteMode};
 use serde_json::{Value, json};
 
@@ -14,14 +14,9 @@ fn apply(f: &mut Fixture, path: &str, revision: u64, edits: Value) -> Value {
     )
 }
 
-fn proposal(reply: &Value) -> ProposalId {
-    assert_eq!(reply["status"], "pending_review");
-    ProposalId::new(reply["proposal_id"].as_u64().unwrap())
-}
-
 #[test]
-fn auto_apply_reports_the_real_client_and_post_transaction_utf8_ranges() {
-    let mut f = fixture(WriteMode::AutoApply, &[("a.md", "a你🙂b\n".as_bytes())]);
+fn auto_mode_reports_the_real_client_and_post_transaction_utf8_ranges() {
+    let mut f = fixture(WriteMode::Auto, &[("a.md", "a你🙂b\n".as_bytes())]);
     f.server.enable_live();
     let revision = f.revision("a.md");
     let outcome = apply(
@@ -49,6 +44,7 @@ fn auto_apply_reports_the_real_client_and_post_transaction_utf8_ranges() {
         f.server.workspace().document(document).unwrap().revision()
     );
     assert!(change.saved);
+    assert!(!change.in_memory_only);
     assert_eq!(change.save_error, None);
     assert_eq!(change.edits.len(), 3);
     assert_eq!(
@@ -74,55 +70,8 @@ fn auto_apply_reports_the_real_client_and_post_transaction_utf8_ranges() {
 }
 
 #[test]
-fn only_accepted_nonstale_review_commits_create_activity() {
-    let mut f = fixture(WriteMode::ReviewRequired, &[("a.md", b"hello")]);
-    f.server.enable_live();
-    let revision = f.revision("a.md");
-    let id = proposal(&apply(
-        &mut f,
-        "a.md",
-        revision,
-        json!([{"range":{"start":0,"end":5},"replacement":"你好🙂"}]),
-    ));
-    assert!(f.server.take_agent_changes().is_empty());
-    f.accept(id).unwrap();
-    let accepted = f.server.take_agent_changes();
-    assert_eq!(accepted.len(), 1);
-    assert_eq!(accepted[0].client(), Some("test-agent"));
-    assert_eq!(
-        accepted[0].edits[0].after,
-        BufferOffset::ZERO..BufferOffset::new(10)
-    );
-
-    let revision = f.revision("a.md");
-    let stale = proposal(&apply(
-        &mut f,
-        "a.md",
-        revision,
-        json!([{"range":{"start":0,"end":0},"replacement":"stale"}]),
-    ));
-    let path = f.server.workspace().resolve("a.md").unwrap();
-    let document = f.server.workspace().find_open(&path).unwrap();
-    f.server
-        .workspace_mut()
-        .document_mut(document)
-        .unwrap()
-        .commit(
-            None,
-            &Transaction::new(vec![TextEdit::insert(BufferOffset::ZERO, "user ")]),
-            None,
-            Timestamp::from_millis(1),
-        )
-        .unwrap();
-    assert!(f.accept(stale).is_err());
-    assert!(f.server.take_agent_changes().is_empty());
-    f.server.reject_proposal(stale).unwrap();
-    assert!(f.server.take_agent_changes().is_empty());
-}
-
-#[test]
 fn headless_and_noop_writes_do_not_retain_desktop_activity() {
-    let mut f = fixture(WriteMode::AutoApply, &[("a.md", b"abc")]);
+    let mut f = fixture(WriteMode::Auto, &[("a.md", b"abc")]);
     let revision = f.revision("a.md");
     apply(
         &mut f,
@@ -154,7 +103,7 @@ fn headless_and_noop_writes_do_not_retain_desktop_activity() {
 #[test]
 fn rename_reports_each_open_referencing_document_with_its_own_ranges() {
     let mut f = fixture(
-        WriteMode::AutoApply,
+        WriteMode::Auto,
         &[
             ("t.md", b"# target\n"),
             ("a.md", "你[t](t.md)🙂\n".as_bytes()),
@@ -188,12 +137,12 @@ fn rename_reports_each_open_referencing_document_with_its_own_ranges() {
 }
 
 #[test]
-fn inline_review_applies_20_sequential_edits_in_memory_without_stale_and_gates_rename() {
+fn review_mode_applies_20_sequential_edits_in_memory_and_gates_create_and_rename() {
     let mut initial = String::from("# Batch Test\n\n");
     for i in 1..=20 {
         initial.push_str(&format!("Paragraph {i} old text.\n\n"));
     }
-    let mut f = fixture(WriteMode::InlineReview, &[("batch.md", initial.as_bytes())]);
+    let mut f = fixture(WriteMode::Review, &[("batch.md", initial.as_bytes())]);
     f.server.enable_live();
 
     let mut rev = f.revision("batch.md");
@@ -215,7 +164,6 @@ fn inline_review_applies_20_sequential_edits_in_memory_without_stale_and_gates_r
         rev = out["revision"].as_u64().unwrap();
     }
 
-    // All 20 edits landed cleanly in live memory without touching disk yet!
     let live_text = f.text("batch.md");
     assert!(live_text.contains("Paragraph 1 refined text."));
     assert!(live_text.contains("Paragraph 20 refined text."));
@@ -223,7 +171,7 @@ fn inline_review_applies_20_sequential_edits_in_memory_without_stale_and_gates_r
     let disk_text = std::fs::read_to_string(f.root.join("batch.md")).unwrap();
     assert_eq!(
         disk_text, initial,
-        "InlineReview must keep edits in memory until human keeps or saves"
+        "Review mode must keep edits in memory until human accepts or saves"
     );
 
     let changes = f.server.take_agent_changes();
@@ -232,10 +180,19 @@ fn inline_review_applies_20_sequential_edits_in_memory_without_stale_and_gates_r
     assert_eq!(changes[0].edits[0].before_text, "Paragraph 1 old text.");
     assert_eq!(changes[0].edits[0].after_text, "Paragraph 1 refined text.");
 
-    // Destructive rename still gates through pre-commit proposal confirmation.
+    // Both create and rename gate through pending file operations in Review mode (#730).
+    let created = f.ok("doc_create", json!({"path":"new.md","content":"# New\n"}));
+    assert_eq!(created["status"], "pending_review");
+    assert_eq!(created["kind"], "create");
+    let create_id = ProposalId::new(created["proposal_id"].as_u64().unwrap());
+    assert!(!f.root.join("new.md").exists());
+    f.accept(create_id).unwrap();
+    assert_eq!(f.read("new.md"), b"# New\n");
+
     let rename = f.ok(
         "doc_rename",
         json!({"from_path":"batch.md","to_path":"moved.md","update_links":true}),
     );
     assert_eq!(rename["status"], "pending_review");
+    assert_eq!(rename["kind"], "rename");
 }

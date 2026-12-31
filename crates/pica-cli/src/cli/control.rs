@@ -1,4 +1,4 @@
-//! Control-plane, daemon, watcher, desktop UI, proposal, and escape-hatch CLI grammar.
+//! Control-plane, daemon, watcher, desktop UI, and escape-hatch CLI grammar.
 
 use std::path::PathBuf;
 
@@ -182,26 +182,8 @@ pub enum UiAction {
     Context,
     /// Inspect live viewport, stylesheet geometry invariants, and rich-island telemetry.
     Audit,
-    /// List pending inline Agent changes grouped by file across the live desktop.
+    /// List pending inline Agent changes and staged file operations across the live desktop.
     Changes,
-    /// Confirm and keep pending inline Agent changes (all, one file, or one hunk ID).
-    Keep {
-        /// Keep changes in a single workspace-relative file.
-        #[arg(long, value_name = "PATH", conflicts_with = "id")]
-        file: Option<String>,
-        /// Keep one specific inline change hunk ID.
-        #[arg(long, value_name = "ID")]
-        id: Option<u64>,
-    },
-    /// Revert pending inline Agent changes back to pre-Agent text (all, one file, or one hunk ID).
-    Revert {
-        /// Revert changes in a single workspace-relative file.
-        #[arg(long, value_name = "PATH", conflicts_with = "id")]
-        file: Option<String>,
-        /// Revert one specific inline change hunk ID.
-        #[arg(long, value_name = "ID")]
-        id: Option<u64>,
-    },
     /// Open a document in the live desktop and scroll the caret to a heading or byte offset.
     Reveal {
         /// Workspace-relative Markdown path.
@@ -213,48 +195,6 @@ pub enum UiAction {
         /// UTF-8 byte offset inside the document.
         #[arg(long)]
         offset: Option<usize>,
-    },
-}
-
-/// Arguments of `pica proposal`.
-#[derive(Debug, Args)]
-pub struct ProposalArgs {
-    /// Shared connection and output flags.
-    #[command(flatten)]
-    pub conn: ControlConnArgs,
-    /// Proposal review action.
-    #[command(subcommand)]
-    pub action: ProposalAction,
-}
-
-/// Review Center proposal subcommands (`pica proposal ...`).
-#[derive(Debug, Subcommand)]
-pub enum ProposalAction {
-    /// List pending proposals awaiting review in the running desktop.
-    List,
-    /// Show the exact diff hunks of one pending proposal.
-    Show {
-        /// Numeric proposal id.
-        #[arg(value_name = "ID")]
-        id: u64,
-        /// Optional pagination cursor returned by a previous `show` call.
-        #[arg(long)]
-        cursor: Option<String>,
-    },
-    /// Accept and apply a pending proposal into the live desktop buffer.
-    Accept {
-        /// Numeric proposal id.
-        #[arg(value_name = "ID")]
-        id: u64,
-        /// Optional SHA-256 plan hash to verify before applying.
-        #[arg(long)]
-        plan_hash: Option<String>,
-    },
-    /// Reject and discard a pending proposal.
-    Reject {
-        /// Numeric proposal id.
-        #[arg(value_name = "ID")]
-        id: u64,
     },
 }
 

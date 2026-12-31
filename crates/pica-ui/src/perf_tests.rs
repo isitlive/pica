@@ -614,7 +614,7 @@ fn issue_599_coalesced_ipc_queue_batches_concurrent_agent_mutations() {
                 "markdown": format!("\nLine {i}."),
             }),
             client: Some("claude-code".to_owned()),
-            mode: Some("inline-review".to_owned()),
+            mode: Some("review".to_owned()),
             reply_tx: tx,
         });
         receivers.push(rx);
@@ -713,7 +713,7 @@ fn issue_599_agent_burst_40k_doc_passes_t1_t4_and_whitebox_budgets() {
                         ]
                     }),
                     "claude-code",
-                    Some("inline-review"),
+                    Some("review"),
                 )
                 .expect("desktop pica_batch");
             assert_eq!(batch_res["all_succeeded"], true);
@@ -724,13 +724,12 @@ fn issue_599_agent_burst_40k_doc_passes_t1_t4_and_whitebox_budgets() {
             let ins = format!(
                 "Agent 插入段落 #{step}：验证公式 $a_{{{step}}}^2 + b_{{{step}}}^2 = c^2$ 无重影。\n\n"
             );
-            let _ = harness.apply_edit("claude-code", "inline-review", pos..pos, &ins);
+            let _ = harness.apply_edit("claude-code", "review", pos..pos, &ins);
             total_agent_batches += 1;
         } else if step % 6 == 3 {
             // Pure deletion edit.
             if let Some(pos) = text_now.find("无重影。") {
-                let _ =
-                    harness.apply_edit("codex", "inline-review", pos..(pos + "无重影。".len()), "");
+                let _ = harness.apply_edit("codex", "review", pos..(pos + "无重影。".len()), "");
                 total_agent_batches += 1;
             }
         } else {
@@ -743,7 +742,7 @@ fn issue_599_agent_burst_40k_doc_passes_t1_t4_and_whitebox_budgets() {
                     safe_end += 1;
                 }
                 let rep = format!("{target} [rev-{step} $\\alpha_{{{step}}}$] ");
-                let _ = harness.apply_edit("claude-code", "inline-review", pos..safe_end, &rep);
+                let _ = harness.apply_edit("claude-code", "review", pos..safe_end, &rep);
                 total_agent_batches += 1;
             }
         }
@@ -809,18 +808,24 @@ fn issue_599_agent_burst_40k_doc_passes_t1_t4_and_whitebox_budgets() {
         wb_scroll.full_syntax_parses
     );
 
-    // Clicking Keep All must clear all agent_decorations & hunks on FRAME 1 (T3, zero 5s ghost).
+    // Clicking Keep All in the bottom Agent Review drawer must clear all
+    // agent_decorations & hunks on FRAME 1 (T3, zero 5s ghost).
     assert!(
-        harness.rt.has_key("agent-inline-keep-all"),
-        "unified review bar must expose Keep All button"
+        !harness.rt.has_key("agent-inline-keep-all"),
+        "floating pill must not duplicate global Keep All when multiple hunks exist"
     );
-    harness.rt.click("agent-inline-keep-all");
+    harness.rt.click_settle("agent-review-changes-trigger");
+    assert!(
+        harness.rt.has_key("bottom-dock-keep-all"),
+        "bottom Agent Review drawer must expose global Keep All button"
+    );
+    harness.rt.click("bottom-dock-keep-all");
     audit_transition_frames(&mut harness.rt, doc_id, 18, true, "after-keep-all")
         .assert_clean("agent-burst-after-keep-all");
 
     // Stage one more inline edit, then perform an external disk reload (`replace_from_disk`)
     // and assert frame-1 zero zombie review bar and zero lingering decorations (T3 / G6).
-    let _ = harness.apply_edit("claude-code", "inline-review", 0..0, "<!-- agent -->\n");
+    let _ = harness.apply_edit("claude-code", "review", 0..0, "<!-- agent -->\n");
     let _ = harness.rt.frame(FRAME_DT);
     assert!(harness.rt.state.app.inline_review.total_count() > 0);
     harness.reload_from_disk("# Reloaded From Disk\n\nClean canonical body.\n");

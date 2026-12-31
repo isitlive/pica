@@ -46,7 +46,7 @@ fn insert(f: &mut Fixture, path: &str, at: usize, text: &str) {
 #[test]
 fn scan_uses_unsaved_and_disk_sources_and_auto_fix_preserves_encoding() {
     let mut f = fixture(
-        WriteMode::AutoApply,
+        WriteMode::Auto,
         &[
             ("open.md", "中文😀\r\n".as_bytes()),
             ("disk.md", FENCE.as_bytes()),
@@ -108,9 +108,9 @@ fn scan_uses_unsaved_and_disk_sources_and_auto_fix_preserves_encoding() {
 }
 
 #[test]
-fn review_required_creates_one_proposal_per_file_and_isolates_stale_files() {
+fn review_mode_applies_safe_fixes_into_memory_and_isolates_stale_files() {
     let mut f = fixture(
-        WriteMode::ReviewRequired,
+        WriteMode::Review,
         &[("a.md", FENCE.as_bytes()), ("b.md", FENCE.as_bytes())],
     );
     let report = scan(&mut f);
@@ -121,24 +121,21 @@ fn review_required_creates_one_proposal_per_file_and_isolates_stale_files() {
     );
     let files = applied["files"].as_array().unwrap();
     assert_eq!(files[0]["path"], "a.md");
-    assert_eq!(files[0]["status"], "pending_review");
+    assert_eq!(files[0]["status"], "applied");
+    assert_eq!(files[0]["inline_review"], true);
+    assert_eq!(files[0]["saved"], false);
     assert_eq!(files[1]["path"], "b.md");
     assert_eq!(files[1]["status"], "failed");
     assert_eq!(files[1]["code"], "REVISION_CONFLICT");
+    assert_eq!(f.text("a.md"), format!("{FENCE}```\r\n"));
     assert_eq!(f.read("a.md"), FENCE.as_bytes());
-    assert_eq!(f.read("b.md"), b"external\r\n");
-    assert_eq!(f.server.proposals().count(), 1);
-
-    let id = f.server.proposals().next().unwrap().id;
-    f.accept(id).unwrap();
-    assert_eq!(f.read("a.md"), format!("{FENCE}```\r\n").as_bytes());
     assert_eq!(f.read("b.md"), b"external\r\n");
 }
 
 #[test]
 fn auto_apply_reports_partial_failure_and_read_only_refuses_the_whole_call() {
     let mut f = fixture(
-        WriteMode::AutoApply,
+        WriteMode::Auto,
         &[("a.md", FENCE.as_bytes()), ("b.md", FENCE.as_bytes())],
     );
     let report = scan(&mut f);
@@ -166,7 +163,7 @@ fn auto_apply_reports_partial_failure_and_read_only_refuses_the_whole_call() {
 #[test]
 fn workspace_scan_and_batch_fix_never_reach_unlisted_documents() {
     let mut f = fixture(
-        WriteMode::AutoApply,
+        WriteMode::Auto,
         &[
             (".gitignore", b"ignored.md\n"),
             ("a.md", FENCE.as_bytes()),

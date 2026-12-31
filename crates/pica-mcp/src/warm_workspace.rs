@@ -77,7 +77,7 @@ impl WarmWorkspace {
         let mcp = McpServer::new(
             session,
             ServerConfig {
-                mode: WriteMode::AutoApply,
+                mode: WriteMode::Auto,
                 max_cached_documents: max_warm_docs,
                 ..ServerConfig::default()
             },

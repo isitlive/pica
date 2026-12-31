@@ -260,12 +260,8 @@ pub(in crate::view) fn render_semantic_block(
     let stable_id = ctx.block_stable_id(block.index);
     let root_block_key = format!("{}{}", ctx.key_prefix, stable_block_key(ctx.id, stable_id));
 
-    // A collapsed frontmatter card or a custom block can bypass the
-    // normal leaf wrapper. Its pending decisions must stay reachable.
-    let with_proposals =
-        |body| super::wrap_block_with_staged_proposals(ctx, block.index, &block.range, body);
     if block.index == 0 && ctx.frontmatter_card_shown {
-        return with_proposals(el().key(root_block_key).w_full().h(0.).no_scroll_anchor());
+        return el().key(root_block_key).w_full().h(0.).no_scroll_anchor();
     }
 
     if is_live && ctx.collapsed_sections.is_block_hidden(block.index) {
@@ -273,11 +269,11 @@ pub(in crate::view) fn render_semantic_block(
     }
 
     if let Some(custom_el) = try_render_custom_block(ctx, block) {
-        return with_proposals(custom_el);
+        return custom_el;
     }
 
     let inside_expanded_details = match try_render_html_details_block(ctx, block) {
-        DetailsBlockAction::Render(el) => return with_proposals(el),
+        DetailsBlockAction::Render(el) => return el,
         DetailsBlockAction::Continue { inside_expanded } => inside_expanded,
     };
 
@@ -361,7 +357,7 @@ pub(in crate::view) fn render_semantic_block(
                     && leaf_touches_reveal(&l.range, ctx.document.text(), ctx.reveal))
         });
     if all_hidden_folded && block_level_hunks.is_empty() {
-        return with_proposals(el().key(root_block_key).w_full().h(0.0).no_scroll_anchor());
+        return el().key(root_block_key).w_full().h(0.0).no_scroll_anchor();
     }
 
     finalize_block_wrapper(

@@ -6,9 +6,8 @@ pub(super) use super::callout_image::render_callout_title_row;
 use super::media_callbacks::make_media_callbacks;
 #[allow(unused_imports)]
 use super::{
-    BlockControl, DisplayChange, callout_image::*, containers::*, cow_conflicts::*,
-    leaf_islands::*, math_wrappers::*, review_media::*, semantic::*, staged_proposals::*,
-    table_code::*,
+    BlockControl, DisplayChange, callout_image::*, containers::*, leaf_islands::*,
+    math_wrappers::*, review_media::*, semantic::*, table_code::*,
 };
 
 #[allow(clippy::too_many_arguments)]
@@ -436,21 +435,6 @@ pub(super) fn finalize_block_wrapper(
             })
             .child(block_element);
     }
-    let block_conflicts: Vec<&crate::agent_inline_review::InlineConflictSnapshot> = ctx
-        .inline_conflicts
-        .iter()
-        .filter(|c| range_anchor_block(ctx.document, &c.range) == block.index)
-        .collect();
-    if !block_conflicts.is_empty() {
-        block_element = wrap_block_with_merge_conflicts(
-            ctx,
-            block_element,
-            &block_conflicts,
-            ctx.policy.is_read_only(),
-            theme,
-        );
-    }
-    block_element = wrap_block_with_staged_proposals(ctx, block.index, &block.range, block_element);
     let is_plain_rendered_paragraph = is_live
         && !all_blank_leaves
         && !ctx.sheet.paragraph_margin_bottom_explicit

@@ -3,7 +3,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)] // Tests fail loudly.
 
 use crate::common::fixture;
-use pica_mcp::{ProposalOutcome, WriteMode};
+use pica_mcp::WriteMode;
 use serde_json::json;
 
 fn crlf(text: &str) -> String {
@@ -82,7 +82,7 @@ fn every_mode_normalises_exactly_in_lf_and_crlf_documents() {
                 } else {
                     "\r\nnew\r\nline\r\n"
                 };
-                let mut f = fixture(WriteMode::AutoApply, &[("n.md", doc.as_bytes())]);
+                let mut f = fixture(WriteMode::Auto, &[("n.md", doc.as_bytes())]);
                 let reply = f.ok("doc_edit_section", edit_args(slug, mode, markdown, 1));
                 assert_eq!(reply["status"], "applied", "{name} {mode}");
                 assert_eq!(reply["revision"], 2);
@@ -98,7 +98,7 @@ fn every_mode_normalises_exactly_in_lf_and_crlf_documents() {
 #[test]
 fn insert_after_places_a_sibling_after_the_whole_section_including_subsections() {
     let doc = "# A\n\na\n\n## Sub\n\ns\n\n# B\n";
-    let mut f = fixture(WriteMode::AutoApply, &[("n.md", doc.as_bytes())]);
+    let mut f = fixture(WriteMode::Auto, &[("n.md", doc.as_bytes())]);
     f.ok(
         "doc_edit_section",
         edit_args("a", "insert_after", "# New\n\nn", 1),
@@ -112,14 +112,14 @@ fn insert_after_places_a_sibling_after_the_whole_section_including_subsections()
 #[test]
 fn a_heading_without_a_line_ending_takes_the_documents_dominant_style() {
     let doc = "# A\r\n\r\ntext\r\n# B";
-    let mut f = fixture(WriteMode::AutoApply, &[("n.md", doc.as_bytes())]);
+    let mut f = fixture(WriteMode::Auto, &[("n.md", doc.as_bytes())]);
     f.ok("doc_edit_section", edit_args("b", "append", "x\ny", 1));
     assert_eq!(f.text("n.md"), "# A\r\n\r\ntext\r\n# B\r\n\r\nx\r\ny\r\n");
 }
 
 #[test]
 fn replacing_with_blank_markdown_clears_the_body_and_other_modes_refuse_it() {
-    let mut f = fixture(WriteMode::AutoApply, &[("n.md", b"# A\n\nold\n\n# B\n")]);
+    let mut f = fixture(WriteMode::Auto, &[("n.md", b"# A\n\nold\n\n# B\n")]);
     let reply = f.fail("doc_edit_section", edit_args("a", "append", " \n", 1));
     assert_eq!(reply.code(), "INVALID_ARGUMENT");
     f.ok("doc_edit_section", edit_args("a", "replace", "", 1));
@@ -132,7 +132,7 @@ fn replacing_with_blank_markdown_clears_the_body_and_other_modes_refuse_it() {
 #[test]
 fn other_sections_stay_byte_identical_with_cjk_content() {
     let doc = "# 你好 🙂\r\n\r\n旧\r\n\r\n# 再见\r\n\r\n尾\r\n";
-    let mut f = fixture(WriteMode::AutoApply, &[("n.md", doc.as_bytes())]);
+    let mut f = fixture(WriteMode::Auto, &[("n.md", doc.as_bytes())]);
     f.ok("doc_edit_section", edit_args("你好", "replace", "新 🙂", 1));
     assert_eq!(
         f.text("n.md"),
@@ -143,7 +143,7 @@ fn other_sections_stay_byte_identical_with_cjk_content() {
 #[test]
 fn failures_are_reported_and_change_nothing() {
     let doc = "# A\n\nold\n";
-    let mut f = fixture(WriteMode::AutoApply, &[("n.md", doc.as_bytes())]);
+    let mut f = fixture(WriteMode::Auto, &[("n.md", doc.as_bytes())]);
     let unknown = f.fail("doc_edit_section", edit_args("zzz", "append", "x", 1));
     assert_eq!(unknown.code(), "SECTION_NOT_FOUND");
     assert_eq!(unknown.content["available_slugs"], json!(["a"]));
@@ -157,18 +157,15 @@ fn failures_are_reported_and_change_nothing() {
 }
 
 #[test]
-fn review_required_makes_a_proposal_that_a_human_accepts() {
+fn review_mode_applies_section_edit_into_memory_draft() {
     let doc = "# A\n\nold\n";
-    let mut f = fixture(WriteMode::ReviewRequired, &[("n.md", doc.as_bytes())]);
+    let mut f = fixture(WriteMode::Review, &[("n.md", doc.as_bytes())]);
     let reply = f.ok("doc_edit_section", edit_args("a", "replace", "new", 1));
-    assert_eq!(reply["status"], "pending_review");
-    assert_eq!(f.text("n.md"), doc);
-    assert_eq!(f.read("n.md"), doc.as_bytes());
-    let id = f.server.proposals().next().unwrap().id;
-    let outcome = f.accept(id).unwrap();
-    assert!(matches!(outcome, ProposalOutcome::Edited { .. }));
+    assert_eq!(reply["status"], "applied");
+    assert_eq!(reply["inline_review"], true);
+    assert_eq!(reply["saved"], false);
     assert_eq!(f.text("n.md"), "# A\n\nnew\n");
-    assert_eq!(f.read("n.md"), b"# A\n\nnew\n");
+    assert_eq!(f.read("n.md"), doc.as_bytes());
 }
 
 #[test]

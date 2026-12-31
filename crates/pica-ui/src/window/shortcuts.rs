@@ -290,7 +290,6 @@ fn dismiss_overlay_kind(w: &mut WindowState, kind: crate::ui_layers::OverlayKind
         | OverlayKind::BookmarksPopover
         | OverlayKind::ImagePropsPopover
         | OverlayKind::StatsPopover
-        | OverlayKind::AgentCenter
         | OverlayKind::DefinitionPopover
         | OverlayKind::QuickFixPopover
         | OverlayKind::ProjectionMenu => {

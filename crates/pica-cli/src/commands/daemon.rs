@@ -25,7 +25,7 @@ use pica_ipc::{
 use pica_mcp::{WarmWorkspace as CoreWarmWorkspace, WarmWorkspaceEvent};
 use serde_json::{Value, json};
 
-use crate::cli::{DaemonAction, DaemonArgs, ModeArg};
+use crate::cli::{DaemonAction, DaemonArgs};
 use crate::commands::Outcome;
 pub(crate) use crate::commands::control::{
     canonical_dir, resolve_endpoint as resolve_base_endpoint,
@@ -49,7 +49,6 @@ pub(crate) fn send_daemon_command(
     command: &str,
     args: Value,
     client_name: Option<&str>,
-    mode: Option<ModeArg>,
 ) -> Result<Value, IpcError> {
     let endpoint = match resolve_daemon_endpoint(ipc_dir) {
         Ok(ep) => ep,
@@ -64,7 +63,7 @@ pub(crate) fn send_daemon_command(
         command,
         args,
         client_name.map(str::to_owned),
-        mode.map(|m| m.as_str().to_owned()),
+        None,
     )
 }
 

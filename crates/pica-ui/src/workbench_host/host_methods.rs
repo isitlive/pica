@@ -58,21 +58,11 @@ impl WorkbenchState {
             .and_then(WindowState::active_document_id)
     }
 
-    /// Returns the single unified pending Agent review count for status bar badges
-    /// (inline hunks + multi-agent merge conflicts + active CoW branches + staged proposals).
+    /// Returns the unified pending Agent review count for status bar & bottom dock badges
+    /// (pending inline hunks + staged file operations).
     #[must_use]
     pub(crate) fn unified_review_pending_count(&self, _window: &WindowState) -> usize {
-        self.workspace
-            .mcp()
-            .proposals()
-            .map(|proposal| match &proposal.action {
-                pica_mcp::ProposalAction::Edits { edits, .. } => edits.len(),
-                _ => 1,
-            })
-            .sum::<usize>()
-            + self.app.inline_review.total_count()
-            + self.app.inline_review.total_conflicts()
-            + self.workspace.mcp().cow_branch_count()
+        self.workspace.mcp().proposals().count() + self.app.inline_review.total_count()
     }
 
     /// Invokes a statically discovered external plugin command inside `window_key`.

@@ -25,7 +25,6 @@ use std::rc::Rc;
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct EditorialDiffStyle {
     pub inline_font: TextStyle,
-    pub split_font: TextStyle,
     pub equal_color: Color,
     pub del_color: Color,
     pub del_strike_color: Color,
@@ -36,8 +35,6 @@ pub(crate) struct EditorialDiffStyle {
     /// continuous line-box highlights (`TextHighlight`).
     pub pill_spans: bool,
     pub empty_placeholder: &'static str,
-    pub pad_x: f32,
-    pub pad_y: f32,
 }
 
 impl EditorialDiffStyle {
@@ -64,7 +61,6 @@ impl EditorialDiffStyle {
         };
         Self {
             inline_font: font,
-            split_font: font,
             equal_color: theme.ink,
             del_color: theme.error,
             del_strike_color: theme.error,
@@ -73,8 +69,6 @@ impl EditorialDiffStyle {
             ins_bg: theme.saved.alpha(if theme.dark { 0.16 } else { 0.11 }),
             pill_spans: false,
             empty_placeholder: "∅",
-            pad_x: 12.0,
-            pad_y: 12.0,
         }
     }
 
@@ -87,7 +81,6 @@ impl EditorialDiffStyle {
         };
         Self {
             inline_font: font,
-            split_font: font,
             equal_color: theme.muted,
             del_color: theme.error.alpha(0.86),
             del_strike_color: theme.error.alpha(0.62),
@@ -96,8 +89,6 @@ impl EditorialDiffStyle {
             ins_bg: theme.saved.alpha(if theme.dark { 0.17 } else { 0.12 }),
             pill_spans: false,
             empty_placeholder: "—",
-            pad_x: 10.0,
-            pad_y: 8.0,
         }
     }
 }
@@ -111,10 +102,6 @@ pub(crate) struct DiffTextBuf {
 }
 
 impl DiffTextBuf {
-    pub(crate) fn is_blank(&self) -> bool {
-        self.body.trim().is_empty()
-    }
-
     pub(crate) fn push_equal(&mut self, s: &str, style: EditorialDiffStyle) {
         let start = self.body.len();
         self.body.push_str(s);
@@ -190,59 +177,6 @@ pub(crate) fn editorial_inline_diff_el(ops: &[DiffOp], style: EditorialDiffStyle
         }
     }
     buf.finish(style.inline_font, style.equal_color, None)
-}
-
-/// Renders a two-column (`Before` vs `After`) editorial split diff from [`DiffOp`]s.
-#[must_use]
-pub(crate) fn editorial_split_diff_el(
-    ops: &[DiffOp],
-    left_label: String,
-    right_label: String,
-    style: EditorialDiffStyle,
-    theme: WorkbenchTheme,
-) -> El {
-    let (mut left, mut right) = (DiffTextBuf::default(), DiffTextBuf::default());
-    for op in ops {
-        match op {
-            DiffOp::Equal(s) => {
-                left.push_equal(s, style);
-                right.push_equal(s, style);
-            }
-            DiffOp::Delete(s) => left.push_change(s, true, style),
-            DiffOp::Insert(s) => right.push_change(s, false, style),
-        }
-    }
-    let fb = Some(style.empty_placeholder);
-    let left_el = left.finish(style.split_font, style.equal_color, fb);
-    let right_el = right.finish(style.split_font, style.equal_color, fb);
-
-    let pane = |caption: String, body: El, left_border: bool| {
-        let mut c = col()
-            .grow(1.0)
-            .shrink()
-            .min_w(0.0)
-            .px(style.pad_x)
-            .py(style.pad_y)
-            .gap(4.0);
-        if left_border {
-            c = c.border_sides([0.0, 0.0, 0.0, 1.0], theme.rule.alpha(0.45));
-        }
-        c.child(
-            text(caption)
-                .font(theme.micro)
-                .color(theme.muted)
-                .truncate()
-                .min_w(0.0),
-        )
-        .child(body)
-    };
-
-    row()
-        .w_full()
-        .min_w(0.0)
-        .items_start()
-        .child(pane(left_label, left_el, false))
-        .child(pane(right_label, right_el, true))
 }
 
 /// Shared hunk card header bar with compact monospace title and optional right action.

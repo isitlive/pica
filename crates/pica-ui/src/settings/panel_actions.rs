@@ -137,16 +137,9 @@ impl SettingsPanel {
         self.preview_draft()
     }
 
-    /// Sets the MCP write policy (`read_only`, `inline_review`, `review_required`, `auto_apply`)
-    /// and previews the draft live.
+    /// Sets the Agent write policy (`read_only`, `review`, `auto`) and previews the draft live.
     pub(crate) fn set_mcp_write_mode(&mut self, mode: pica_settings::McpWriteMode) -> bool {
         Rc::make_mut(&mut self.draft).mcp.write_mode = mode;
-        self.preview_draft()
-    }
-
-    /// Restrict connected CLI commands to the desktop review mode.
-    pub(crate) fn set_limit_cli_mode(&mut self, limit: bool) -> bool {
-        Rc::make_mut(&mut self.draft).mcp.limit_cli_mode = limit;
         self.preview_draft()
     }
 

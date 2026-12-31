@@ -15,13 +15,12 @@ use super::width::{
     BOTTOM_DOCK_DEFAULT_H, BOTTOM_DOCK_MIN_H, BOTTOM_INSET, FRAME_RADIUS, bottom_dock_max_height,
     bottom_dock_visible, document_stage_insets, effective_bottom_dock_height,
 };
-use crate::agent_inline_review::InlineDiffViewMode;
 use crate::i18n::{tr, tr_fmt};
 use crate::problems::{ProblemFilter, ProblemsCommand};
 use crate::state::{WinKey, WindowView, WorkbenchState};
-use crate::status_chrome::{ICON_BOT, agent_access_toggle};
+use crate::status_chrome::{ICON_BOT, agent_mode_label, agent_mode_switcher};
 use crate::theme::{TNUM, WorkbenchTheme};
-use crate::ui_kit::{button_base, vertical_resize_handle};
+use crate::ui_kit::{Tone, action_chip_tx, button_base, vertical_resize_handle};
 use crate::workbench_host::BottomDockTab;
 
 const LEFT_RAIL_WIDTH: f32 = 138.0;
@@ -49,18 +48,6 @@ static ICON_DOCK_FIX: Icon = Icon {
     name: "pica-dock-fix",
     view: 16.0,
     body: r#"<path d="M8 2.2L9.3 5.9L13 7.2L9.3 8.5L8 12.2L6.7 8.5L3 7.2L6.7 5.9L8 2.2Z" stroke="currentColor" stroke-width="1.35" stroke-linejoin="round" fill="none"/><path d="M12.2 10.8L12.8 12.4L14.4 13L12.8 13.6L12.2 15.2L11.6 13.6L10 13L11.6 12.4L12.2 10.8Z" fill="currentColor"/>"#,
-};
-
-static ICON_DOCK_EYE: Icon = Icon {
-    name: "pica-dock-eye",
-    view: 16.0,
-    body: r#"<path d="M1.8 8C3.2 5.2 5.4 3.8 8 3.8C10.6 3.8 12.8 5.2 14.2 8C12.8 10.8 10.6 12.2 8 12.2C5.4 12.2 3.2 10.8 1.8 8Z" stroke="currentColor" stroke-width="1.35" stroke-linejoin="round" fill="none"/><circle cx="8" cy="8" r="2.1" stroke="currentColor" stroke-width="1.35" fill="none"/>"#,
-};
-
-static ICON_DOCK_CHECK_ALL: Icon = Icon {
-    name: "pica-dock-check-all",
-    view: 16.0,
-    body: r#"<path d="M2.2 8.4L5.2 11.4L10.8 4.8M7.6 11.4L13.8 4.8" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" fill="none"/>"#,
 };
 
 /// Renders the animated bottom workbench dock slot inside `workspace-stage-col`.
@@ -139,7 +126,11 @@ pub(crate) fn bottom_dock_view(
         },
     );
 
-    let active_tab = window.sub.bottom_dock_tab;
+    let active_tab = if window.sub.session_mode.is_workspace() {
+        window.sub.bottom_dock_tab
+    } else {
+        BottomDockTab::AgentReview
+    };
     let left_rail = build_left_nav_rail(state, window_view, &wk, active_tab, compact_rail, theme);
     let top_bar = build_content_top_bar(
         state,
@@ -252,8 +243,9 @@ fn build_left_nav_rail(
     let window = window_view.window;
     let problem_counts = window.sub.problems.counts();
     let review_pending = state.unified_review_pending_count(window);
-    let locked = window.settings_panel.applied_settings().mcp.write_mode
-        == pica_settings::McpWriteMode::ReadOnly;
+    let is_workspace = window.sub.session_mode.is_workspace();
+    let write_mode = window.settings_panel.applied_settings().mcp.write_mode;
+    let locked = write_mode == pica_settings::McpWriteMode::ReadOnly;
 
     let nav_item = |key: &'static str,
                     glyph: &'static Icon,
@@ -366,11 +358,7 @@ fn build_left_nav_rail(
             BottomDockTab::Problems => window.sub.problems.workspace_report().map(
                 |report| tr_fmt!("bottom_dock.files_scanned_compact", files => report.files.len()),
             ),
-            BottomDockTab::AgentReview => Some(tr(if locked {
-                "bottom_dock.meta_readonly"
-            } else {
-                "bottom_dock.meta_writable"
-            })),
+            BottomDockTab::AgentReview => Some(agent_mode_label(write_mode)),
         }
     };
 
@@ -389,14 +377,16 @@ fn build_left_nav_rail(
         .gap(3.0)
         .fill(theme.sunken)
         .border_sides([0.0, 1.0, 0.0, 0.0], theme.rule.alpha(0.45))
-        .child(nav_item(
-            "bottom-dock-tab-problems",
-            &glyphs::CIRCLE_X,
-            tr("problems.title"),
-            problem_counts.total,
-            BottomDockTab::Problems,
-            prob_color,
-        ))
+        .children(is_workspace.then(|| {
+            nav_item(
+                "bottom-dock-tab-problems",
+                &glyphs::CIRCLE_X,
+                tr("problems.title"),
+                problem_counts.total,
+                BottomDockTab::Problems,
+                prob_color,
+            )
+        }))
         .child(nav_item(
             "bottom-dock-tab-review",
             if locked { &glyphs::LOCK } else { &ICON_BOT },
@@ -688,155 +678,52 @@ fn build_review_bar(
     theme: WorkbenchTheme,
     _kit: &rune_kit::Kit,
 ) -> (El, Option<El>) {
-    let perm_group = agent_access_toggle(state, wk, theme, "agent-perm");
-    let mut left = row()
+    let left = row()
         .key("bottom-dock-review-controls")
         .items_center()
         .gap(6.0)
         .min_w(0.0)
         .shrink()
-        .child(perm_group);
+        .child(agent_mode_switcher(state, wk, theme, "agent-perm"));
 
     if review_pending == 0 {
         return (left, None);
     }
 
-    let active_mode = state.app.inline_review.view_mode();
-    let mut mode_group = row()
-        .key("bottom-dock-review-modes")
-        .role("radiogroup")
-        .label(tr("a11y.diff_mode"))
+    let actions = row()
+        .key("bottom-dock-review-batch-actions")
         .items_center()
-        .padding(2.0)
-        .gap(2.0)
-        .radius(6.0)
-        .fill(theme.canvas)
-        .shrink_by(0.0);
-    for (mode, slug, short_key, full_key) in [
-        (
-            InlineDiffViewMode::Clean,
-            "clean",
-            "review.mode_clean_short",
-            "review.inline_mode_clean",
-        ),
-        (
-            InlineDiffViewMode::Inline,
-            "inline",
-            "review.mode_inline_short",
-            "review.inline_mode_inline",
-        ),
-    ] {
-        let selected = active_mode == mode;
-        mode_group = mode_group.child(
-            button_base(
-                format!("bottom-dock-review-mode-{slug}"),
-                tr(full_key),
-                theme,
-            )
-            .checked(selected)
-            .preserve_focus_on_press(true)
-            .h(22.0)
-            .px(7.0)
-            .center()
-            .radius(4.0)
-            .fill(if selected {
-                theme.paper
-            } else {
-                Color::TRANSPARENT
-            })
-            .hover(if selected { theme.paper } else { theme.hover })
-            .on_press(wk.on_tx(move |s, k, tx| {
-                tx.instant();
-                crate::workbench_host::inline_review_set_mode_and_center(s, k, mode, tx);
-            }))
-            .child(
-                text(tr(short_key))
-                    .font(if selected {
-                        theme.caption_strong
-                    } else {
-                        theme.caption
-                    })
-                    .color(if selected { theme.ink } else { theme.muted })
-                    .single_line()
-                    .a11y_hidden(),
-            ),
-        );
-    }
-    left = left.child(mode_group);
-
-    let peeking = state.app.inline_review.is_peeking_original();
-    let hold_label = tr("history.hold_original");
-    let hold_btn = row()
-        .key("bottom-dock-hold-original")
-        .role("button")
-        .label(hold_label.clone())
-        .help(hold_label)
-        .checked(peeking)
-        .focusable(true)
-        .preserve_focus_on_press(true)
-        .cursor(Cursor::Pointer)
-        .size(26.0, 26.0)
-        .center()
-        .radius(6.0)
-        .shrink_by(0.0)
-        .fill(if peeking {
-            theme.accent.alpha(if theme.dark { 0.22 } else { 0.14 })
-        } else {
-            Color::TRANSPARENT
-        })
-        .hover(theme.hover)
-        .on_drag(|s: &mut WorkbenchState, drag, tx| match drag.phase {
-            rune::Phase::Down => {
-                tx.instant();
-                s.app.inline_review.set_peek_original(true);
-            }
-            rune::Phase::Up => {
-                tx.instant();
-                s.app.inline_review.set_peek_original(false);
-            }
-            rune::Phase::Move => {
-                if drag.cancelled() {
-                    tx.instant();
-                    s.app.inline_review.set_peek_original(false);
-                } else {
-                    tx.live_only();
-                }
-            }
-        })
+        .gap(5.0)
         .child(
-            icon(&ICON_DOCK_EYE, 14.5)
-                .color(if peeking { theme.accent } else { theme.muted })
-                .a11y_hidden(),
+            action_chip_tx(
+                "bottom-dock-revert-all",
+                tr("review.inline_revert_all"),
+                Tone::Danger,
+                false,
+                false,
+                theme,
+                wk.on_tx(|s, k, tx| {
+                    crate::workbench_host::inline_review_decide_all_unified(s, k, false, tx);
+                }),
+            )
+            .h(24.0)
+            .preserve_focus_on_press(true),
+        )
+        .child(
+            action_chip_tx(
+                "bottom-dock-keep-all",
+                tr("review.inline_keep_all"),
+                Tone::Primary,
+                true,
+                false,
+                theme,
+                wk.on_tx(|s, k, tx| {
+                    crate::workbench_host::inline_review_decide_all_unified(s, k, true, tx);
+                }),
+            )
+            .h(24.0)
+            .preserve_focus_on_press(true),
         );
-
-    let actions = row().items_center().gap(3.0).child(hold_btn);
-    let Some((undo, keep)) = crate::status_chrome::review_batch_labels(state, review_pending)
-    else {
-        return (left, Some(actions));
-    };
-    let actions = actions
-        .child(dock_icon_action(
-            "bottom-dock-revert-all",
-            &glyphs::CLOSE,
-            undo,
-            theme.error,
-            theme.error.alpha(if theme.dark { 0.18 } else { 0.12 }),
-            theme,
-            wk.on_tx(|s, k, tx| {
-                crate::workbench_host::inline_review_decide_all_unified(s, k, false, tx);
-            }),
-        ))
-        .child(dock_icon_action(
-            "bottom-dock-keep-all",
-            &ICON_DOCK_CHECK_ALL,
-            keep,
-            theme.accent,
-            theme.accent.alpha(if theme.dark { 0.18 } else { 0.12 }),
-            theme,
-            wk.on_tx(|s, k, tx| {
-                crate::workbench_host::inline_review_decide_all_unified(s, k, true, tx);
-            }),
-        ));
 
     (left, Some(actions))
 }

@@ -82,14 +82,14 @@ pub(crate) fn command_doc(name: &str) -> CommandDoc {
         },
         "doc_apply_edits" => CommandDoc {
             summary: "Apply one or more byte/line-range or block_ref edits atomically, with optional touched-block formatting and write-time verification gate.",
-            args: "{ path: string, expected_revision?: int, edits: [{ range?: ..., block_ref?: string, position?: replace|before|after|delete, replacement?: string }], format_touched?: bool, format_level?: 1|2, verify?: bool, dry_run?: bool, review_note?: string (review-required) }",
+            args: "{ path: string, expected_revision?: int, edits: [{ range?: ..., block_ref?: string, position?: replace|before|after|delete, replacement?: string }], format_touched?: bool, format_level?: 1|2, verify?: bool, dry_run?: bool }",
             example: r##"{"path":"guide.md","edits":[{"block_ref":"#2~k7f2","replacement":"Updated text."}],"format_touched":true,"verify":true}"##,
             supports_dry_run: true,
             supports_block_ref: true,
         },
         "doc_edit_section" => CommandDoc {
             summary: "Replace, append, prepend, or insert after a heading section by section_slug or heading block_ref.",
-            args: "{ path: string, expected_revision?: int, section_slug?: string, block_ref?: string, mode: replace|append|prepend|insert_after, markdown: string, dry_run?: bool, review_note?: string (review-required) }",
+            args: "{ path: string, expected_revision?: int, section_slug?: string, block_ref?: string, mode: replace|append|prepend|insert_after, markdown: string, dry_run?: bool }",
             example: r##"{"path":"guide.md","block_ref":"#1~k7f2","mode":"append","markdown":"More details."}"##,
             supports_dry_run: true,
             supports_block_ref: true,
@@ -138,7 +138,7 @@ pub(crate) fn command_doc(name: &str) -> CommandDoc {
         },
         "doc_update_frontmatter" => CommandDoc {
             summary: "Patch or remove YAML/TOML frontmatter keys atomically.",
-            args: "{ path: string, expected_revision: int, patch?: object, remove_keys?: [string], dry_run?: bool, review_note?: string (review-required) }",
+            args: "{ path: string, expected_revision: int, patch?: object, remove_keys?: [string], dry_run?: bool }",
             example: r#"{"path":"guide.md","expected_revision":1,"patch":{"status":"published"}}"#,
             supports_dry_run: true,
             supports_block_ref: false,
@@ -206,48 +206,6 @@ pub(crate) fn command_doc(name: &str) -> CommandDoc {
             supports_dry_run: false,
             supports_block_ref: false,
         },
-        "proposal_get" => CommandDoc {
-            summary: "Inspect the status and metadata of one proposal authored by this client.",
-            args: "{ proposal_id: int }",
-            example: r#"{"proposal_id":0}"#,
-            supports_dry_run: false,
-            supports_block_ref: false,
-        },
-        "cow_begin" => CommandDoc {
-            summary: "Open or reuse an isolated Copy-on-Write branch for multi-agent concurrent editing without mutating live buffers or disk.",
-            args: "{ label?: string, new_branch?: bool }",
-            example: r#"{"label":"refine-intro"}"#,
-            supports_dry_run: false,
-            supports_block_ref: false,
-        },
-        "cow_status" => CommandDoc {
-            summary: "List active Agent Copy-on-Write branches and preview 3-way merge conflicts without mutating documents.",
-            args: "{}",
-            example: r#"{}"#,
-            supports_dry_run: false,
-            supports_block_ref: false,
-        },
-        "cow_read" => CommandDoc {
-            summary: "Read a document from the calling Agent's active Copy-on-Write replica (or live head if untouched).",
-            args: "{ path: string, branch_id?: int }",
-            example: r#"{"path":"guide.md"}"#,
-            supports_dry_run: false,
-            supports_block_ref: false,
-        },
-        "cow_merge" => CommandDoc {
-            summary: "3-way / N-branch merge Copy-on-Write branches into the unified inline review layer (auto-merges non-overlapping edits and surfaces structured conflicts).",
-            args: "{ branch_id?: int, branch_ids?: [int], dry_run?: bool }",
-            example: r#"{}"#,
-            supports_dry_run: true,
-            supports_block_ref: false,
-        },
-        "cow_discard" => CommandDoc {
-            summary: "Discard one or all Copy-on-Write branches with zero mutation to live buffers or disk.",
-            args: "{ branch_id?: int }",
-            example: r#"{"branch_id":1}"#,
-            supports_dry_run: false,
-            supports_block_ref: false,
-        },
         _ => CommandDoc {
             summary: "Pica control-plane command.",
             args: "{ ... }",
@@ -281,14 +239,12 @@ pub fn command_catalog_json() -> serde_json::Value {
                 "args": doc.args,
                 "example": doc.example,
                 "supports_dry_run": doc.supports_dry_run,
-                "supports_cow": kind == "write" && !name.starts_with("cow_"),
                 "supports_block_ref": doc.supports_block_ref,
             })
         })
         .collect();
     serde_json::json!({
         "version": env!("CARGO_PKG_VERSION"),
-        "cow_merge": true,
         "unified_inline_review": true,
         "verify_gate": true,
         "format_levels": [1, 2],

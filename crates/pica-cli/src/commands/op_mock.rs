@@ -1,12 +1,12 @@
-//! Ephemeral in-memory / tempdir Copy-on-Write Mock Test Suite (`pica op test` /
-//! `pica op mock`) so Agents and developers can verify skills, multi-agent CoW
-//! concurrency, 3-way merge conflict resolution, and custom multi-step plans
-//! without ever modifying real user files on disk.
+//! Ephemeral tempdir Mock Test Suite (`pica op test` / `pica op mock`) so
+//! Agents and developers can verify skills, 3-mode Agent review routing,
+//! optimistic revision locking, and custom multi-step plans without ever
+//! modifying real user files on disk.
 
 use std::io::{BufRead, Write};
 use std::path::Path;
 
-use pica_mcp::{McpServer, MergeChoice, ServerConfig, WriteMode, apply_conflict_resolution};
+use pica_mcp::{ErrorCode, McpServer, ProposalId, ServerConfig, WriteMode};
 use pica_workspace::{WorkspaceConfig, WorkspaceSession};
 use serde_json::json;
 
@@ -60,16 +60,11 @@ pub(super) fn run(
     if run_all || suite == OpTestSuite::Skill {
         results.push(case_skill_contract());
     }
-    if run_all || suite == OpTestSuite::Cow {
-        results.push(case_cow_isolation_zero_disk_mutation());
-    }
-    if run_all || suite == OpTestSuite::Merge {
-        results.push(case_multi_agent_non_overlapping_merge());
-        results.push(case_multi_agent_conflict_and_resolution());
-        results.push(case_human_edit_plus_agent_cow_merge());
-    }
     if run_all || suite == OpTestSuite::Review {
-        results.push(case_unified_inline_review_auto_merge());
+        results.push(case_review_mode_draft_isolation());
+        results.push(case_review_mode_file_ops_staged());
+        results.push(case_revision_conflict_rejects_stale_edit());
+        results.push(case_read_only_and_auto_modes());
     }
 
     let passed = results.iter().filter(|r| r.passed).count();
@@ -115,6 +110,7 @@ pub(super) fn run(
 
 pub(super) fn open_ephemeral_server(
     files: &[(&str, &str)],
+    mode: WriteMode,
 ) -> Result<(tempfile::TempDir, McpServer), String> {
     let dir = tempfile::tempdir().map_err(|e| format!("tempdir failed: {e}"))?;
     for (rel, body) in files {
@@ -133,7 +129,7 @@ pub(super) fn open_ephemeral_server(
     let mut srv = McpServer::new(
         ws,
         ServerConfig {
-            mode: WriteMode::InlineReview,
+            mode,
             ..ServerConfig::default()
         },
     );
@@ -165,18 +161,24 @@ fn case_skill_contract() -> CaseResult {
         "doc_apply_edits",
         "doc_edit_table",
         "doc_update_frontmatter",
+        "doc_create",
+        "doc_rename",
         "workspace_search",
-        "cow_begin",
-        "cow_status",
-        "cow_read",
-        "cow_merge",
-        "cow_discard",
     ] {
         if !live_names.contains(&required) || !md.contains(required) {
             return CaseResult::fail(
                 "skill_contract_matches_live_registry",
                 "skill",
                 format!("command `{required}` missing from skill or live catalog"),
+            );
+        }
+    }
+    for retired in ["cow_begin", "cow_merge", "proposal_get"] {
+        if live_names.contains(&retired) {
+            return CaseResult::fail(
+                "skill_contract_matches_live_registry",
+                "skill",
+                format!("retired command `{retired}` still present in live catalog"),
             );
         }
     }
@@ -190,19 +192,17 @@ fn case_skill_contract() -> CaseResult {
     )
 }
 
-fn case_cow_isolation_zero_disk_mutation() -> CaseResult {
+fn case_review_mode_draft_isolation() -> CaseResult {
     let initial = "# Draft\n\n## Intro\n\nOriginal intro.\n";
-    let (dir, mut srv) = match open_ephemeral_server(&[("draft.md", initial)]) {
+    let (dir, mut srv) = match open_ephemeral_server(&[("draft.md", initial)], WriteMode::Review) {
         Ok(pair) => pair,
-        Err(e) => return CaseResult::fail("cow_branch_isolation_zero_disk_mutation", "cow", e),
+        Err(e) => return CaseResult::fail("review_mode_draft_isolation", "review", e),
     };
     let rev = match srv.execute_command("claude", "doc_read", json!({"path": "draft.md"}), None) {
         Ok(v) => v["revision"].as_u64().unwrap_or(0),
-        Err(e) => {
-            return CaseResult::fail("cow_branch_isolation_zero_disk_mutation", "cow", e.message);
-        }
+        Err(e) => return CaseResult::fail("review_mode_draft_isolation", "review", e.message),
     };
-    let staged = srv.execute_command(
+    let edited = srv.execute_command(
         "Claude Code",
         "doc_edit_section",
         json!({
@@ -210,16 +210,19 @@ fn case_cow_isolation_zero_disk_mutation() -> CaseResult {
             "expected_revision": rev,
             "section_slug": "intro",
             "mode": "replace",
-            "markdown": "## Intro\n\nStaged in CoW.",
-            "cow": true
+            "markdown": "## Intro\n\nUpdated in live draft."
         }),
         None,
     );
-    if !matches!(&staged, Ok(v) if v["status"] == "cow_staged" && v["saved"] == false) {
+    let ok_response = matches!(
+        &edited,
+        Ok(v) if v["status"] == "applied" && v["saved"] == false && v["inline_review"] == true
+    );
+    if !ok_response {
         return CaseResult::fail(
-            "cow_branch_isolation_zero_disk_mutation",
-            "cow",
-            format!("unexpected stage response: {staged:?}"),
+            "review_mode_draft_isolation",
+            "review",
+            format!("unexpected review-mode edit response: {edited:?}"),
         );
     }
     let disk_now = std::fs::read_to_string(dir.path().join("draft.md")).unwrap_or_default();
@@ -228,314 +231,182 @@ fn case_cow_isolation_zero_disk_mutation() -> CaseResult {
         .ok()
         .and_then(|v| v["text"].as_str().map(str::to_owned))
         .unwrap_or_default();
-    if disk_now != initial || live_now != initial {
+    if disk_now != initial || !live_now.contains("Updated in live draft.") {
         return CaseResult::fail(
-            "cow_branch_isolation_zero_disk_mutation",
-            "cow",
-            "CoW stage leaked into canonical buffer or disk",
-        );
-    }
-    let _ = srv.execute_command("Claude Code", "cow_discard", json!({}), None);
-    if srv.cow_branch_count() != 0 {
-        return CaseResult::fail(
-            "cow_branch_isolation_zero_disk_mutation",
-            "cow",
-            "cow_discard failed to clear branch",
-        );
-    }
-    CaseResult::ok(
-        "cow_branch_isolation_zero_disk_mutation",
-        "cow",
-        "staged edit stayed isolated in CoW replica; canonical buffer and disk untouched",
-    )
-}
-
-fn case_multi_agent_non_overlapping_merge() -> CaseResult {
-    let initial = "# Spec\n\n## Alpha\n\nOld alpha.\n\n## Beta\n\nOld beta.\n";
-    let (dir, mut srv) = match open_ephemeral_server(&[("spec.md", initial)]) {
-        Ok(pair) => pair,
-        Err(e) => return CaseResult::fail("multi_agent_concurrent_cow_merge_clean", "merge", e),
-    };
-    let rev = srv
-        .execute_command("claude", "doc_read", json!({"path": "spec.md"}), None)
-        .ok()
-        .and_then(|v| v["revision"].as_u64())
-        .unwrap_or(0);
-    let r1 = srv.execute_command(
-        "Claude Code",
-        "doc_edit_section",
-        json!({
-            "path": "spec.md",
-            "expected_revision": rev,
-            "section_slug": "alpha",
-            "mode": "replace",
-            "markdown": "## Alpha\n\nClaude alpha.",
-            "cow": true
-        }),
-        None,
-    );
-    let r2 = srv.execute_command(
-        "Codex",
-        "doc_edit_section",
-        json!({
-            "path": "spec.md",
-            "expected_revision": rev,
-            "section_slug": "beta",
-            "mode": "replace",
-            "markdown": "## Beta\n\nCodex beta.",
-            "cow": true
-        }),
-        None,
-    );
-    if r1.is_err() || r2.is_err() {
-        return CaseResult::fail(
-            "multi_agent_concurrent_cow_merge_clean",
-            "merge",
-            format!("concurrent staging failed: r1={r1:?}, r2={r2:?}"),
-        );
-    }
-    let merged = match srv.cow_merge_branches(None) {
-        Ok(rep) => rep,
-        Err(e) => {
-            return CaseResult::fail("multi_agent_concurrent_cow_merge_clean", "merge", e.message);
-        }
-    };
-    let final_text = srv
-        .execute_command("human", "doc_read", json!({"path": "spec.md"}), None)
-        .ok()
-        .and_then(|v| v["text"].as_str().map(str::to_owned))
-        .unwrap_or_default();
-    let disk_after = std::fs::read_to_string(dir.path().join("spec.md")).unwrap_or_default();
-    if !merged.clean
-        || !final_text.contains("Claude alpha.")
-        || !final_text.contains("Codex beta.")
-        || disk_after != initial
-    {
-        return CaseResult::fail(
-            "multi_agent_concurrent_cow_merge_clean",
-            "merge",
-            "merged output missing edits or mutated disk before Keep",
-        );
-    }
-    CaseResult::ok(
-        "multi_agent_concurrent_cow_merge_clean",
-        "merge",
-        "2 concurrent Agent branches merged cleanly (0 conflicts, disk preserved)",
-    )
-}
-
-fn case_multi_agent_conflict_and_resolution() -> CaseResult {
-    let initial = "# Shared\n\n## Core\n\nBase paragraph.\n";
-    let (_dir, mut srv) = match open_ephemeral_server(&[("shared.md", initial)]) {
-        Ok(pair) => pair,
-        Err(e) => {
-            return CaseResult::fail("multi_agent_overlap_conflict_and_resolution", "merge", e);
-        }
-    };
-    let rev = srv
-        .execute_command("claude", "doc_read", json!({"path": "shared.md"}), None)
-        .ok()
-        .and_then(|v| v["revision"].as_u64())
-        .unwrap_or(0);
-    let _ = srv.execute_command(
-        "Claude Code",
-        "doc_edit_section",
-        json!({
-            "path": "shared.md",
-            "expected_revision": rev,
-            "section_slug": "core",
-            "mode": "replace",
-            "markdown": "## Core\n\nClaude proposal.",
-            "cow": true
-        }),
-        None,
-    );
-    let _ = srv.execute_command(
-        "Codex",
-        "doc_edit_section",
-        json!({
-            "path": "shared.md",
-            "expected_revision": rev,
-            "section_slug": "core",
-            "mode": "replace",
-            "markdown": "## Core\n\nCodex proposal.",
-            "cow": true
-        }),
-        None,
-    );
-    let report = match srv.cow_merge_branches(None) {
-        Ok(rep) => rep,
-        Err(e) => {
-            return CaseResult::fail(
-                "multi_agent_overlap_conflict_and_resolution",
-                "merge",
-                e.message,
-            );
-        }
-    };
-    if report.clean || report.total_conflicts != 1 {
-        return CaseResult::fail(
-            "multi_agent_overlap_conflict_and_resolution",
-            "merge",
-            format!("expected 1 conflict, got {}", report.total_conflicts),
-        );
-    }
-    let live = srv
-        .execute_command("human", "doc_read", json!({"path": "shared.md"}), None)
-        .ok()
-        .and_then(|v| v["text"].as_str().map(str::to_owned))
-        .unwrap_or_default();
-    if live.contains("<<<<<<<") {
-        return CaseResult::fail(
-            "multi_agent_overlap_conflict_and_resolution",
-            "merge",
-            "conflict injected raw git markers into Markdown",
-        );
-    }
-    let conflict = &report.files[0].conflicts[0];
-    let resolved_codex = apply_conflict_resolution(
-        &live,
-        conflict,
-        MergeChoice::TakeVariant {
-            branch_id: conflict.variants[1].branch_id,
-        },
-    );
-    if !resolved_codex
-        .as_deref()
-        .is_some_and(|s| s.contains("Codex proposal."))
-    {
-        return CaseResult::fail(
-            "multi_agent_overlap_conflict_and_resolution",
-            "merge",
-            "TakeVariant resolution failed",
-        );
-    }
-    CaseResult::ok(
-        "multi_agent_overlap_conflict_and_resolution",
-        "merge",
-        "overlapping edits produced 1 structured conflict with clean variant resolution",
-    )
-}
-
-fn case_human_edit_plus_agent_cow_merge() -> CaseResult {
-    let initial = "# Notes\n\n## Human\n\nLine 1.\n\n## Agent\n\nLine 2.\n";
-    let (_dir, mut srv) = match open_ephemeral_server(&[("notes.md", initial)]) {
-        Ok(pair) => pair,
-        Err(e) => return CaseResult::fail("human_live_edit_plus_agent_cow_merge", "merge", e),
-    };
-    let r0 = srv
-        .execute_command("agent", "doc_read", json!({"path": "notes.md"}), None)
-        .ok()
-        .and_then(|v| v["revision"].as_u64())
-        .unwrap_or(0);
-    // Agent stages edit on ## Agent against r0 in CoW branch.
-    let _ = srv.execute_command(
-        "Claude Code",
-        "doc_edit_section",
-        json!({
-            "path": "notes.md",
-            "expected_revision": r0,
-            "section_slug": "agent",
-            "mode": "replace",
-            "markdown": "## Agent\n\nAgent improved line 2.",
-            "cow": true
-        }),
-        None,
-    );
-    // Human edits ## Human in live buffer concurrently.
-    let _ = srv.execute_command(
-        "human",
-        "doc_edit_section",
-        json!({
-            "path": "notes.md",
-            "expected_revision": r0,
-            "section_slug": "human",
-            "mode": "replace",
-            "markdown": "## Human\n\nHuman edited line 1."
-        }),
-        None,
-    );
-    let report = match srv.cow_merge_branches(None) {
-        Ok(r) => r,
-        Err(e) => {
-            return CaseResult::fail("human_live_edit_plus_agent_cow_merge", "merge", e.message);
-        }
-    };
-    let merged = srv
-        .execute_command("human", "doc_read", json!({"path": "notes.md"}), None)
-        .ok()
-        .and_then(|v| v["text"].as_str().map(str::to_owned))
-        .unwrap_or_default();
-    if !report.clean
-        || !merged.contains("Human edited line 1.")
-        || !merged.contains("Agent improved line 2.")
-    {
-        return CaseResult::fail(
-            "human_live_edit_plus_agent_cow_merge",
-            "merge",
-            "3-way merge failed to preserve both human and Agent edits",
-        );
-    }
-    CaseResult::ok(
-        "human_live_edit_plus_agent_cow_merge",
-        "merge",
-        "3-way merge preserved concurrent human typing and Agent CoW branch cleanly",
-    )
-}
-
-fn case_unified_inline_review_auto_merge() -> CaseResult {
-    let initial = "# Unified\n\n## One\n\nFirst.\n\n## Two\n\nSecond.\n";
-    let (_dir, mut srv) = match open_ephemeral_server(&[("u.md", initial)]) {
-        Ok(pair) => pair,
-        Err(e) => {
-            return CaseResult::fail(
-                "unified_inline_review_auto_merge_no_split_queue",
-                "review",
-                e,
-            );
-        }
-    };
-    let r0 = srv
-        .execute_command("a", "doc_read", json!({"path": "u.md"}), None)
-        .ok()
-        .and_then(|v| v["revision"].as_u64())
-        .unwrap_or(0);
-    let _ = srv.execute_command(
-        "Claude Code",
-        "doc_edit_section",
-        json!({
-            "path": "u.md",
-            "expected_revision": r0,
-            "section_slug": "one",
-            "mode": "replace",
-            "markdown": "## One\n\nFirst updated."
-        }),
-        None,
-    );
-    let second = srv.execute_command(
-        "Codex",
-        "doc_edit_section",
-        json!({
-            "path": "u.md",
-            "expected_revision": r0,
-            "section_slug": "two",
-            "mode": "replace",
-            "markdown": "## Two\n\nSecond updated."
-        }),
-        None,
-    );
-    let ok = matches!(&second, Ok(v) if v["status"] == "cow_auto_merged" && v["inline_review"] == true)
-        && srv.proposals().next().is_none();
-    if !ok {
-        return CaseResult::fail(
-            "unified_inline_review_auto_merge_no_split_queue",
+            "review_mode_draft_isolation",
             "review",
-            format!("expected unified inline auto-merge with 0 split proposals, got {second:?}"),
+            "review-mode edit leaked to disk or did not update live draft",
         );
     }
     CaseResult::ok(
-        "unified_inline_review_auto_merge_no_split_queue",
+        "review_mode_draft_isolation",
         "review",
-        "concurrent edits auto-merged directly into single inline review with 0 split proposals",
+        "routine text edit landed in live memory draft with disk untouched",
+    )
+}
+
+fn case_review_mode_file_ops_staged() -> CaseResult {
+    let initial = "# Notes\n\nBody.\n";
+    let (dir, mut srv) = match open_ephemeral_server(&[("notes.md", initial)], WriteMode::Review) {
+        Ok(pair) => pair,
+        Err(e) => return CaseResult::fail("review_mode_file_ops_staged", "review", e),
+    };
+    let created = srv.execute_command(
+        "Claude Code",
+        "doc_create",
+        json!({"path": "new.md", "content": "# New\n"}),
+        None,
+    );
+    let create_id = match &created {
+        Ok(v) if v["status"] == "pending_review" => v["proposal_id"].as_u64(),
+        other => {
+            return CaseResult::fail(
+                "review_mode_file_ops_staged",
+                "review",
+                format!("expected doc_create to stage as pending_review, got {other:?}"),
+            );
+        }
+    };
+    let renamed = srv.execute_command(
+        "Claude Code",
+        "doc_rename",
+        json!({"from_path": "notes.md", "to_path": "renamed.md"}),
+        None,
+    );
+    let rename_id = match &renamed {
+        Ok(v) if v["status"] == "pending_review" => v["proposal_id"].as_u64(),
+        other => {
+            return CaseResult::fail(
+                "review_mode_file_ops_staged",
+                "review",
+                format!("expected doc_rename to stage as pending_review, got {other:?}"),
+            );
+        }
+    };
+    if dir.path().join("new.md").exists() || dir.path().join("renamed.md").exists() {
+        return CaseResult::fail(
+            "review_mode_file_ops_staged",
+            "review",
+            "staged file operations wrote to disk before user approval",
+        );
+    }
+    if let Some(id) = create_id
+        && let Err(err) = srv.accept_proposal(ProposalId::new(id))
+    {
+        return CaseResult::fail("review_mode_file_ops_staged", "review", err.to_string());
+    }
+    if let Some(id) = rename_id
+        && let Err(err) = srv.reject_proposal(ProposalId::new(id))
+    {
+        return CaseResult::fail("review_mode_file_ops_staged", "review", err.to_string());
+    }
+    if !dir.path().join("new.md").exists() || dir.path().join("renamed.md").exists() {
+        return CaseResult::fail(
+            "review_mode_file_ops_staged",
+            "review",
+            "accept/reject did not produce expected disk state",
+        );
+    }
+    CaseResult::ok(
+        "review_mode_file_ops_staged",
+        "review",
+        "doc_create and doc_rename staged cleanly and respected Allow/Reject decisions",
+    )
+}
+
+fn case_revision_conflict_rejects_stale_edit() -> CaseResult {
+    let initial = "# Spec\n\n## Intro\n\nOld.\n";
+    let (_dir, mut srv) = match open_ephemeral_server(&[("spec.md", initial)], WriteMode::Review) {
+        Ok(pair) => pair,
+        Err(e) => return CaseResult::fail("revision_conflict_rejects_stale_edit", "review", e),
+    };
+    let r0 = srv
+        .execute_command("a", "doc_read", json!({"path": "spec.md"}), None)
+        .ok()
+        .and_then(|v| v["revision"].as_u64())
+        .unwrap_or(0);
+    let _ = srv.execute_command(
+        "Claude Code",
+        "doc_edit_section",
+        json!({
+            "path": "spec.md",
+            "expected_revision": r0,
+            "section_slug": "intro",
+            "mode": "replace",
+            "markdown": "## Intro\n\nFirst edit."
+        }),
+        None,
+    );
+    let stale = srv.execute_command(
+        "Codex",
+        "doc_edit_section",
+        json!({
+            "path": "spec.md",
+            "expected_revision": r0,
+            "section_slug": "intro",
+            "mode": "replace",
+            "markdown": "## Intro\n\nStale edit."
+        }),
+        None,
+    );
+    if !matches!(&stale, Err(err) if err.code == ErrorCode::RevisionConflict) {
+        return CaseResult::fail(
+            "revision_conflict_rejects_stale_edit",
+            "review",
+            format!("expected REVISION_CONFLICT, got {stale:?}"),
+        );
+    }
+    CaseResult::ok(
+        "revision_conflict_rejects_stale_edit",
+        "review",
+        "stale expected_revision cleanly rejected with REVISION_CONFLICT",
+    )
+}
+
+fn case_read_only_and_auto_modes() -> CaseResult {
+    let initial = "# Doc\n\nHello.\n";
+    let (_ro_dir, mut ro_srv) =
+        match open_ephemeral_server(&[("doc.md", initial)], WriteMode::ReadOnly) {
+            Ok(pair) => pair,
+            Err(e) => return CaseResult::fail("read_only_and_auto_modes", "review", e),
+        };
+    let ro_create = ro_srv.execute_command(
+        "agent",
+        "doc_create",
+        json!({"path": "blocked.md", "content": "nope"}),
+        None,
+    );
+    if !matches!(&ro_create, Err(err) if err.code == ErrorCode::WriteForbidden) {
+        return CaseResult::fail(
+            "read_only_and_auto_modes",
+            "review",
+            format!("expected WriteForbidden in read-only mode, got {ro_create:?}"),
+        );
+    }
+
+    let (auto_dir, mut auto_srv) =
+        match open_ephemeral_server(&[("doc.md", initial)], WriteMode::Auto) {
+            Ok(pair) => pair,
+            Err(e) => return CaseResult::fail("read_only_and_auto_modes", "review", e),
+        };
+    let auto_create = auto_srv.execute_command(
+        "agent",
+        "doc_create",
+        json!({"path": "created.md", "content": "# Created\n"}),
+        None,
+    );
+    if !matches!(&auto_create, Ok(v) if v["status"] == "applied")
+        || !auto_dir.path().join("created.md").exists()
+    {
+        return CaseResult::fail(
+            "read_only_and_auto_modes",
+            "review",
+            format!("expected immediate save in auto mode, got {auto_create:?}"),
+        );
+    }
+    CaseResult::ok(
+        "read_only_and_auto_modes",
+        "review",
+        "read-only blocked writes cleanly; auto saved immediately",
     )
 }

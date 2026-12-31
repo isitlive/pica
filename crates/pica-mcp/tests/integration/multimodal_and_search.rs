@@ -66,7 +66,7 @@ $$
     let mut server = McpServer::new(
         ws,
         ServerConfig {
-            mode: WriteMode::InlineReview,
+            mode: WriteMode::Review,
             ..ServerConfig::default()
         },
     );

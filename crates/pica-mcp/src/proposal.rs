@@ -1,17 +1,15 @@
-//! Pending agent proposals: write requests held for human review (docs §6.1).
+//! Pending agent file operations (create / rename / export) held for human approval (#730).
 
-use pica_buffer::{Rope, TextEdit};
+use pica_buffer::TextEdit;
 use pica_export::{ExportFormat, ExportTheme};
 use pica_workspace::{RenameReferences, WorkspacePath};
 use serde_json::{Value, json};
 
 use crate::error::{ErrorCode, McpError, ToolFailure};
 use crate::gate::DocGate;
-use crate::history::{DecisionActor, ProposalHistory, ProposalRecord, ProposalState};
-use crate::identity::ProposalOwner;
 use crate::revision::RevisionToken;
 
-/// Identifies a pending proposal.
+/// Identifies a pending file operation.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct ProposalId(u64);
 
@@ -46,11 +44,14 @@ pub struct ExportAction {
     pub expected_output_fingerprint: Option<String>,
 }
 
-/// What an accepted proposal will do.
+/// One validated write operation prepared by a tool.
+///
+/// In `WriteMode::Review`, [`Self::Edits`] apply directly into live memory for
+/// inline Accept/Discard review, whereas file-level operations (`Create`,
+/// `Rename`, `Export`) are queued in [`ProposalStore`] for explicit Allow/Deny.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ProposalAction {
-    /// Replace ranges of a document (a whole-text replacement included), in
-    /// the coordinates of `base_revision`.
+    /// Replace ranges of an existing document in the coordinates of `base_revision`.
     Edits {
         /// The document.
         path: WorkspacePath,
@@ -80,45 +81,7 @@ pub enum ProposalAction {
 }
 
 impl ProposalAction {
-    pub(crate) fn review_details(&self) -> Value {
-        match self {
-            Self::Edits { path, .. } => json!({ "kind": "edits", "path": path.as_str() }),
-            Self::Create { path, .. } => json!({ "kind": "create", "path": path.as_str() }),
-            Self::Export(action) => json!({
-                "kind": "export",
-                "source_path": action.path.as_str(),
-                "output_path": action.output_path.as_str(),
-                "format": action.format.as_pandoc_writer(),
-                "theme": match action.theme {
-                    ExportTheme::Light => "light",
-                    ExportTheme::Dark => "dark",
-                },
-                "expected_output_fingerprint": action.expected_output_fingerprint,
-            }),
-            Self::Rename {
-                from,
-                to,
-                references,
-            } => json!({
-                "kind": "rename",
-                "from_path": from.as_str(),
-                "to_path": to.as_str(),
-                "updates_only": references.as_ref().is_some_and(RenameReferences::is_resumed),
-                "allow_incomplete": references.as_ref().is_some_and(RenameReferences::incomplete_allowed),
-            }),
-        }
-    }
-
-    /// The revision token the plan was written against, if it has one.
-    pub(crate) fn base_revision(&self) -> Option<u64> {
-        match self {
-            Self::Edits { base_revision, .. } => Some(base_revision.get()),
-            Self::Export(action) => Some(action.base_revision.get()),
-            Self::Create { .. } | Self::Rename { .. } => None,
-        }
-    }
-
-    /// Whether the action is addressed to the document at `path`.
+    /// Whether this action references `path` (used to avoid evicting open documents).
     pub(crate) fn touches(&self, path: &WorkspacePath) -> bool {
         match self {
             Self::Edits { path: target, .. } | Self::Create { path: target, .. } => target == path,
@@ -141,76 +104,15 @@ impl ProposalAction {
     }
 }
 
-/// Immutable data captured only for a proposal awaiting human review.
-#[derive(Clone, Debug)]
-pub(crate) struct ProposalReview {
-    /// Stable SHA-256 hash of the complete plan and its exact diff base.
-    pub(crate) plan_hash: String,
-    /// Opaque MCP revisions of every open document the exact plan depends on.
-    pub(crate) base_revisions: std::collections::BTreeMap<String, u64>,
-    /// Cheap source handle for ordinary edits; rename plans carry their own.
-    pub(crate) base: ReviewBase,
-}
-
-#[derive(Clone, Debug)]
-pub(crate) enum ReviewBase {
-    Edits(Rope),
-    FileOperation,
-}
-
-impl PartialEq for ReviewBase {
-    fn eq(&self, other: &Self) -> bool {
-        match (self, other) {
-            (Self::Edits(left), Self::Edits(right)) => {
-                left.len() == right.len()
-                    && left
-                        .chunks()
-                        .flat_map(str::bytes)
-                        .eq(right.chunks().flat_map(str::bytes))
-            }
-            (Self::FileOperation, Self::FileOperation) => true,
-            _ => false,
-        }
-    }
-}
-
-impl Eq for ReviewBase {}
-
-/// A write request waiting for the user to accept or reject it.
-#[derive(Clone, Debug)]
+/// A file-level write request waiting for the user to allow or deny it.
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PendingAgentProposal {
-    /// The proposal's id.
+    /// The pending operation's id.
     pub id: ProposalId,
-    /// The agent client that made it.
+    /// The agent client that requested it.
     pub client: String,
-    /// Agent-supplied reason the user should review this decision.
-    pub review_note: Option<String>,
-    /// What it would do.
+    /// What it will do once allowed.
     pub action: ProposalAction,
-    pub(crate) owner: ProposalOwner,
-    pub(crate) review: ProposalReview,
-}
-
-impl PartialEq for PendingAgentProposal {
-    fn eq(&self, other: &Self) -> bool {
-        self.id == other.id
-            && self.client == other.client
-            && self.review_note == other.review_note
-            && self.owner == other.owner
-            && self.action == other.action
-            && self.review.plan_hash == other.review.plan_hash
-            && self.review.base == other.review.base
-    }
-}
-
-impl Eq for PendingAgentProposal {}
-
-impl PendingAgentProposal {
-    /// The stable SHA-256 plan hash that a human acceptance must return.
-    #[must_use]
-    pub fn plan_hash(&self) -> &str {
-        &self.review.plan_hash
-    }
 }
 
 /// What an applied write did.
@@ -262,7 +164,7 @@ pub enum ProposalOutcome {
         /// The updates that failed after the move, as a plan that does not
         /// rename again. `None` when everything landed.
         remaining: Option<RenameReferences>,
-        /// The pending proposal holding `remaining`, once it was queued for
+        /// The pending operation holding `remaining`, once it was queued for
         /// review.
         retry: Option<ProposalId>,
     },
@@ -307,29 +209,6 @@ impl RenameUpdateOutcome {
 }
 
 impl ProposalOutcome {
-    /// The compact receipt for the proposal history. A rename can touch
-    /// the whole workspace, so the history keeps counts and the retry ID.
-    pub(crate) fn review_summary(&self) -> Value {
-        if let Self::Renamed {
-            from,
-            to,
-            updates,
-            retry,
-            ..
-        } = self
-        {
-            return json!({
-                "from": from.as_str(),
-                "to": to.as_str(),
-                "updated_documents": updates.len(),
-                "apply_failures": updates.iter().filter(|update| update.apply_error.is_some()).count(),
-                "save_failures": updates.iter().filter(|update| update.save_error.is_some()).count(),
-                "retry_proposal_id": retry.map(ProposalId::get),
-            });
-        }
-        self.to_value()
-    }
-
     /// The tool result for an applied write.
     pub(crate) fn to_value(&self) -> Value {
         match self {
@@ -406,86 +285,57 @@ impl ProposalOutcome {
     }
 }
 
-/// The proposals awaiting review, oldest first.
+/// Pending file operations awaiting explicit Allow / Deny in the desktop UI.
 #[derive(Debug)]
 pub(crate) struct ProposalStore {
     next: u64,
     limit: usize,
     pending: Vec<PendingAgentProposal>,
-    history: ProposalHistory,
     generation: u64,
 }
 
 impl ProposalStore {
-    /// An empty store that holds at most `limit` proposals.
     pub(crate) fn new(limit: usize) -> Self {
         Self {
             next: 0,
             limit,
             pending: Vec::new(),
-            history: ProposalHistory::default(),
             generation: 0,
         }
     }
 
-    /// Stores a proposal and returns its id.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`ErrorCode::TooManyProposals`] when the store is full.
     pub(crate) fn add(
         &mut self,
         client: &str,
-        owner: ProposalOwner,
         action: ProposalAction,
-        review: ProposalReview,
-        review_note: Option<String>,
     ) -> Result<ProposalId, ToolFailure> {
         if self.pending.len() >= self.limit {
             return Err(ToolFailure::new(
                 ErrorCode::TooManyProposals,
                 format!(
-                    "{} proposals are pending review; wait for the user to accept or reject some",
+                    "{} file operations are pending review; wait for the user to allow or deny some",
                     self.pending.len()
                 ),
             ));
         }
         let id = ProposalId(self.next);
         self.next = self.next.saturating_add(1);
-        let proposal = PendingAgentProposal {
+        self.pending.push(PendingAgentProposal {
             id,
             client: client.to_owned(),
-            review_note,
-            owner,
             action,
-            review,
-        };
-        let paths =
-            crate::preview::ProposalManifest::build(&proposal, crate::PreviewStatus::FileOperation)
-                .paths;
-        self.history.begin(
-            id,
-            client,
-            proposal.owner.clone(),
-            proposal.action.base_revision(),
-            proposal.plan_hash(),
-            paths,
-        );
-        self.pending.push(proposal);
+        });
         self.generation = self.generation.wrapping_add(1);
         Ok(id)
     }
 
-    /// Applies either decision actor's acceptance through the same document gate.
     pub(crate) fn accept(
         &mut self,
         gate: &mut DocGate<'_>,
         id: ProposalId,
-        expected_plan_hash: &str,
-        actor: DecisionActor,
         changes: &mut Vec<crate::AgentChange>,
     ) -> Result<ProposalOutcome, McpError> {
-        self.accept_with(gate, id, expected_plan_hash, actor, |gate, proposal| {
+        self.accept_with(gate, id, |gate, proposal| {
             crate::policy::apply(gate, &proposal.client, &proposal.action, changes)
         })
     }
@@ -494,40 +344,22 @@ impl ProposalStore {
         &mut self,
         gate: &mut DocGate<'_>,
         id: ProposalId,
-        expected_plan_hash: &str,
-        actor: DecisionActor,
         apply: impl FnOnce(
             &mut DocGate<'_>,
             &PendingAgentProposal,
         ) -> Result<ProposalOutcome, ToolFailure>,
     ) -> Result<ProposalOutcome, McpError> {
         let proposal = self.get(id).ok_or(McpError::ProposalNotFound(id))?;
-        if proposal.plan_hash() != expected_plan_hash {
-            return Err(McpError::PlanHashMismatch(id));
-        }
-        let result = apply(gate, proposal);
-        let mut outcome = result.inspect_err(|error| self.record_error(id, error))?;
-        let state = match &outcome {
-            ProposalOutcome::Renamed {
-                remaining: Some(_), ..
-            } => ProposalState::PartiallyApplied,
-            _ => ProposalState::Accepted,
-        };
+        let mut outcome = apply(gate, proposal)?;
         if let Some(proposal) = self.remove(id) {
-            self.queue_rename_remainder(gate, &proposal.client, proposal.owner, &mut outcome);
+            self.queue_rename_remainder(&proposal.client, &mut outcome);
         }
-        self.resolve(id, state, actor, Some(outcome.review_summary()));
+        self.generation = self.generation.wrapping_add(1);
         Ok(outcome)
     }
 
-    /// A partially applied rename is already moved. A retry only contains its failed updates.
-    fn queue_rename_remainder(
-        &mut self,
-        gate: &mut DocGate<'_>,
-        client: &str,
-        owner: ProposalOwner,
-        outcome: &mut ProposalOutcome,
-    ) {
+    /// A partially applied rename has already moved the file; queue only its failed link updates.
+    fn queue_rename_remainder(&mut self, client: &str, outcome: &mut ProposalOutcome) {
         let ProposalOutcome::Renamed {
             from,
             to,
@@ -543,48 +375,28 @@ impl ProposalStore {
             to: to.clone(),
             references: Some(plan.clone()),
         };
-        *retry = ProposalReview::capture(gate, &action)
-            .ok()
-            .and_then(|review| self.add(client, owner, action, review, None).ok());
+        *retry = self.add(client, action).ok();
     }
 
-    pub(crate) fn reject(
-        &mut self,
-        id: ProposalId,
-        actor: DecisionActor,
-        outcome: Option<Value>,
-    ) -> Result<(), McpError> {
+    pub(crate) fn reject(&mut self, id: ProposalId) -> Result<(), McpError> {
         self.remove(id).ok_or(McpError::ProposalNotFound(id))?;
-        self.resolve(id, ProposalState::Rejected, actor, outcome);
+        self.generation = self.generation.wrapping_add(1);
         Ok(())
     }
 
-    /// The pending proposals, oldest first.
     pub(crate) fn iter(&self) -> impl Iterator<Item = &PendingAgentProposal> + '_ {
         self.pending.iter()
     }
 
-    /// One pending proposal.
     pub(crate) fn get(&self, id: ProposalId) -> Option<&PendingAgentProposal> {
         self.pending.iter().find(|proposal| proposal.id == id)
     }
 
-    /// One mutable pending proposal for partial per-block / per-edit acceptance or rejection.
-    pub(crate) fn get_mut(&mut self, id: ProposalId) -> Option<&mut PendingAgentProposal> {
-        self.pending.iter_mut().find(|proposal| proposal.id == id)
-    }
-
-    /// Bumps the store generation after an in-place edit update.
-    pub(crate) fn bump_generation(&mut self) {
-        self.generation = self.generation.wrapping_add(1);
-    }
-
-    /// Removes pending proposals created during an aborted atomic batch.
+    /// Removes pending operations created during an aborted atomic batch.
     pub(crate) fn discard_pending(&mut self, ids: &[ProposalId]) {
         let mut changed = false;
         for &id in ids {
             if self.remove(id).is_some() {
-                self.history.discard_pending(id);
                 changed = true;
             }
         }
@@ -593,37 +405,12 @@ impl ProposalStore {
         }
     }
 
-    pub(crate) fn remove(&mut self, id: ProposalId) -> Option<PendingAgentProposal> {
+    fn remove(&mut self, id: ProposalId) -> Option<PendingAgentProposal> {
         let index = self.pending.iter().position(|proposal| proposal.id == id)?;
         Some(self.pending.remove(index))
     }
 
-    pub(crate) fn resolve(
-        &mut self,
-        id: ProposalId,
-        state: ProposalState,
-        actor: DecisionActor,
-        outcome: Option<Value>,
-    ) {
-        self.history.resolve(id, state, actor, outcome);
-        self.generation = self.generation.wrapping_add(1);
-    }
-
-    pub(crate) fn record_error(&mut self, id: ProposalId, error: &ToolFailure) {
-        self.history.record_error(id, error);
-        self.generation = self.generation.wrapping_add(1);
-    }
-
     pub(crate) fn generation(&self) -> u64 {
         self.generation
-    }
-
-    pub(crate) fn recent_decisions(&self, count: usize) -> Vec<crate::ReviewDecision> {
-        self.history.recent_decisions(count)
-    }
-
-    /// What is remembered about a proposal, pending or already resolved.
-    pub(crate) fn record(&self, id: ProposalId) -> Option<&ProposalRecord> {
-        self.history.get(id)
     }
 }

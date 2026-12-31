@@ -59,7 +59,7 @@ fn a_clean_document_has_no_diagnostics() {
 
 #[test]
 fn quickfix_closes_an_unclosed_fence_and_the_diagnostic_disappears() {
-    let mut f = fixture(WriteMode::AutoApply, &[("n.md", FENCE_DOC.as_bytes())]);
+    let mut f = fixture(WriteMode::Auto, &[("n.md", FENCE_DOC.as_bytes())]);
     let d = diagnostics(&mut f).remove(0);
     let reply = fix(&mut f, 1, "VMD001", &d["span"], "close_fence_at_end");
     assert!(!reply.is_error, "{}", reply.content);
@@ -72,7 +72,7 @@ fn quickfix_closes_an_unclosed_fence_and_the_diagnostic_disappears() {
 
 #[test]
 fn quickfix_pads_a_ragged_table_row() {
-    let mut f = fixture(WriteMode::AutoApply, &[("n.md", TABLE_DOC.as_bytes())]);
+    let mut f = fixture(WriteMode::Auto, &[("n.md", TABLE_DOC.as_bytes())]);
     let found = diagnostics(&mut f);
     let d = found.iter().find(|d| d["code"] == "VMD104").unwrap();
     assert_eq!(d["line"], 3);
@@ -84,7 +84,7 @@ fn quickfix_pads_a_ragged_table_row() {
 
 #[test]
 fn unknown_fixes_are_quickfix_not_found() {
-    let mut f = fixture(WriteMode::AutoApply, &[("n.md", FENCE_DOC.as_bytes())]);
+    let mut f = fixture(WriteMode::Auto, &[("n.md", FENCE_DOC.as_bytes())]);
     let d = diagnostics(&mut f).remove(0);
     let start = d["span"]["start"].as_u64().unwrap();
     let end = d["span"]["end"].as_u64().unwrap();
@@ -104,7 +104,7 @@ fn unknown_fixes_are_quickfix_not_found() {
 
 #[test]
 fn a_stale_revision_is_a_conflict_and_the_second_application_finds_nothing() {
-    let mut f = fixture(WriteMode::AutoApply, &[("n.md", FENCE_DOC.as_bytes())]);
+    let mut f = fixture(WriteMode::Auto, &[("n.md", FENCE_DOC.as_bytes())]);
     let d = diagnostics(&mut f).remove(0);
     assert!(!fix(&mut f, 1, "VMD001", &d["span"], "close_fence_at_end").is_error);
     let stale = fix(&mut f, 1, "VMD001", &d["span"], "close_fence_at_end");
@@ -116,14 +116,14 @@ fn a_stale_revision_is_a_conflict_and_the_second_application_finds_nothing() {
 
 #[test]
 fn modes_gate_the_quickfix() {
-    let mut f = fixture(WriteMode::ReviewRequired, &[("n.md", FENCE_DOC.as_bytes())]);
+    let mut f = fixture(WriteMode::Review, &[("n.md", FENCE_DOC.as_bytes())]);
     let d = diagnostics(&mut f).remove(0);
     let reply = fix(&mut f, 1, "VMD001", &d["span"], "close_fence_at_end");
-    assert_eq!(reply.content["status"], "pending_review");
-    assert_eq!(f.text("n.md"), FENCE_DOC);
-    let id = f.server.proposals().next().unwrap().id;
-    f.accept(id).unwrap();
+    assert_eq!(reply.content["status"], "applied");
+    assert_eq!(reply.content["inline_review"], true);
+    assert_eq!(reply.content["saved"], false);
     assert!(diagnostics(&mut f).is_empty());
+    assert_eq!(f.read("n.md"), FENCE_DOC.as_bytes());
 
     let mut ro = fixture(WriteMode::ReadOnly, &[("n.md", FENCE_DOC.as_bytes())]);
     let reply = fix(&mut ro, 0, "VMD001", &json!({ "start": 0, "end": 1 }), "x");
@@ -133,7 +133,7 @@ fn modes_gate_the_quickfix() {
 #[test]
 fn lint_diagnostics_and_single_fixes_use_the_shared_configuration() {
     let mut f = fixture(
-        WriteMode::AutoApply,
+        WriteMode::Auto,
         &[
             ("n.md", "中文😀 \r\n".as_bytes()),
             (
@@ -163,7 +163,7 @@ fn lint_diagnostics_and_single_fixes_use_the_shared_configuration() {
 fn batch_lint_fixes_are_atomic_revision_guarded_and_one_undo_step() {
     const SOURCE: &str = "中文😀 \r\n\r\n \r\n\r\n- one\r\n* two\r\n";
     const FIXED: &str = "中文😀\r\n\r\n- one\r\n- two\r\n";
-    let mut f = fixture(WriteMode::AutoApply, &[("n.md", SOURCE.as_bytes())]);
+    let mut f = fixture(WriteMode::Auto, &[("n.md", SOURCE.as_bytes())]);
     let found = diagnostics(&mut f);
     for code in ["VML001", "VML002", "VML003"] {
         assert!(found.iter().any(|d| d["code"] == code), "{found:?}");
@@ -193,20 +193,19 @@ fn batch_lint_fixes_are_atomic_revision_guarded_and_one_undo_step() {
 
 #[test]
 fn batch_lint_fixes_support_human_review_and_report_an_empty_fix_set() {
-    let mut f = fixture(WriteMode::ReviewRequired, &[("n.md", b"title \n")]);
+    let mut f = fixture(WriteMode::Review, &[("n.md", b"title \n")]);
     let reply = f.ok(
         "doc_apply_lint_fixes",
         json!({ "path": "n.md", "expected_revision": 1 }),
     );
-    assert_eq!(reply["status"], "pending_review");
-    assert_eq!(f.text("n.md"), "title \n");
-    assert_eq!(f.read("n.md"), b"title \n");
-    let id = f.server.proposals().next().unwrap().id;
-    f.accept(id).unwrap();
+    assert_eq!(reply["status"], "applied");
+    assert_eq!(reply["inline_review"], true);
+    assert_eq!(reply["saved"], false);
     assert_eq!(f.text("n.md"), "title\n");
+    assert_eq!(f.read("n.md"), b"title \n");
     assert_eq!(f.undo("n.md"), "title \n");
 
-    let mut clean = fixture(WriteMode::AutoApply, &[("n.md", b"title\n")]);
+    let mut clean = fixture(WriteMode::Auto, &[("n.md", b"title\n")]);
     let reply = clean.fail(
         "doc_apply_lint_fixes",
         json!({ "path": "n.md", "expected_revision": 1 }),

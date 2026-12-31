@@ -191,10 +191,6 @@ pub(crate) fn scroll_to_review_target(
             );
             let mut card_keys: Vec<String> = Vec::new();
             let wants_caret = match target {
-                Some((crate::agent_inline_review::ReviewNavTarget::Conflict(cid), _)) => {
-                    card_keys.push(format!("{prefix}agent-conflict-card-{cid}"));
-                    false
-                }
                 Some((crate::agent_inline_review::ReviewNavTarget::Hunk(hid), _)) => {
                     if let Some(first_id) = block_first_hunk_id
                         && first_id != hid
@@ -202,18 +198,6 @@ pub(crate) fn scroll_to_review_target(
                         card_keys.push(format!("{prefix}agent-hunk-card-{first_id}"));
                     }
                     card_keys.push(format!("{prefix}agent-hunk-card-{hid}"));
-                    !is_read_only
-                }
-                Some((
-                    crate::agent_inline_review::ReviewNavTarget::ProposalEdit {
-                        proposal_id,
-                        edit_index,
-                    },
-                    _,
-                )) => {
-                    card_keys.push(format!(
-                        "{prefix}agent-proposal-card-{proposal_id}-{edit_index}"
-                    ));
                     !is_read_only
                 }
                 Some((crate::agent_inline_review::ReviewNavTarget::ProposalFile(_), _)) => {

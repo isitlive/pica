@@ -435,7 +435,6 @@ fn read_only_probes_trigger_zero_extra_redraws_and_http_sse_enforces_scopes_and_
         let edit_body = json!({
             "command": "doc_edit_section",
             "workspace": ws_for_thread,
-            "mode": "auto-apply",
             "args": {
                 "path": "hello.md",
                 "expected_revision": rev,

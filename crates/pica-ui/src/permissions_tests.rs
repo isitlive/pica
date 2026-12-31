@@ -112,36 +112,20 @@ fn settings_permissions_section_reaches_onboarding_page_and_syncs_agent_lock() {
     assert!(rt.has_key("settings-permissions-open-onboarding"));
     assert!(rt.main_win().sub.permissions.snapshot.probed_once);
 
-    // The same four modes should be reachable and accurately reflected on
-    // the permissions page without resetting the optional CLI ceiling.
-    rt.with_tx(|_, tx| tx.scroll_into_view("settings-permissions-agent-limit"));
+    // All three write modes (`ReadOnly`, `Review`, `Auto`) are reachable directly
+    // from Settings -> Permissions with no separate CLI-limit toggle.
+    rt.with_tx(|_, tx| tx.scroll_into_view("settings-permissions-agent-write"));
     rt.settle();
-    assert!(
-        !rt.state
-            .applied_settings(MAIN_WINDOW_KEY)
-            .mcp
-            .cli_mode_limited()
-    );
-    rt.click_settle("settings-permissions-agent-limit");
-    for (index, expected, limited) in [
-        (1, McpWriteMode::ReviewRequired, true),
-        (0, McpWriteMode::ReadOnly, true),
-        (3, McpWriteMode::AutoApply, false),
-        (2, McpWriteMode::InlineReview, true),
+    assert!(!rt.has_key("settings-permissions-agent-limit"));
+    for (index, expected) in [
+        (0, McpWriteMode::ReadOnly),
+        (2, McpWriteMode::Auto),
+        (1, McpWriteMode::Review),
     ] {
         rt.click_settle(&format!("settings-permissions-agent-write/segment{index}"));
         let policy = &rt.state.applied_settings(MAIN_WINDOW_KEY).mcp;
         assert_eq!(policy.write_mode, expected);
-        assert!(policy.limit_cli_mode);
-        assert_eq!(policy.cli_mode_limited(), limited);
     }
-    rt.click_settle("settings-permissions-agent-limit");
-    assert!(
-        !rt.state
-            .applied_settings(MAIN_WINDOW_KEY)
-            .mcp
-            .cli_mode_limited()
-    );
 
     // Clicking "Manage plugins" jumps straight to Settings -> Plugins.
     rt.with_tx(|_, tx| tx.scroll_into_view("settings-permissions-manage-plugins"));

@@ -204,7 +204,7 @@ pub(super) fn agent_status_button<S: 'static>(
             .label_with(move |_, _| badge)
             .help(tip)
             .on_press(move |s: &mut S, tx: &mut Tx| {
-                on_action(s, StatusAction::ToggleAgentCenter, tx)
+                on_action(s, StatusAction::ToggleReviewDock, tx)
             })
             .build(kit)
             .cursor(rune::Cursor::Pointer)
@@ -221,7 +221,7 @@ pub(super) fn agent_status_button<S: 'static>(
                 .expanded(open)
                 .help(tip)
                 .on_press(move |s: &mut S, tx: &mut Tx| {
-                    on_action(s, StatusAction::ToggleAgentCenter, tx)
+                    on_action(s, StatusAction::ToggleReviewDock, tx)
                 })
                 .build(kit)
                 .cursor(rune::Cursor::Pointer)
@@ -239,7 +239,7 @@ pub(super) fn agent_status_button<S: 'static>(
             .label_with(move |_, _| badge)
             .help(tip)
             .on_press(move |s: &mut S, tx: &mut Tx| {
-                on_action(s, StatusAction::ToggleAgentCenter, tx)
+                on_action(s, StatusAction::ToggleReviewDock, tx)
             })
             .build(kit)
             .cursor(rune::Cursor::Pointer)
@@ -253,7 +253,7 @@ pub(super) fn agent_status_button<S: 'static>(
     small_icon_button(&ICON_BOT, label)
         .expanded(open)
         .help(tip)
-        .on_press(move |s: &mut S, tx: &mut Tx| on_action(s, StatusAction::ToggleAgentCenter, tx))
+        .on_press(move |s: &mut S, tx: &mut Tx| on_action(s, StatusAction::ToggleReviewDock, tx))
         .build(kit)
         .cursor(rune::Cursor::Pointer)
         .key(STATUS_AGENT_KEY)

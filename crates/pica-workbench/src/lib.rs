@@ -68,9 +68,7 @@ pub use quit::{QuitAttempt, QuitConfirmation, QuitDecision, QuitInput};
 pub use review_engine::{
     AgentAttribution, AgentSourceKind, ArtifactDiffLine, ArtifactDiffLineKind, ArtifactDiffReport,
     ArtifactHistoryService, ArtifactHistoryView, ArtifactRestorePlan, ArtifactRestoreResult,
-    ArtifactRevisionDetail, ArtifactServiceError, ArtifactSummary, CollisionAlertSummary,
-    CollisionScope, detect_workspace_collisions, normalize_workspace_path,
-    summarize_collision_for_doc, summarize_collision_warnings,
+    ArtifactRevisionDetail, ArtifactServiceError, ArtifactSummary, normalize_workspace_path,
 };
 pub use runtime_errors::{
     MAX_RUNTIME_ERRORS, RuntimeErrorEntry, RuntimeErrorLog, RuntimeErrorSeverity, format_utc_hms,

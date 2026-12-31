@@ -1317,6 +1317,7 @@ fn m4_live_control_plane_ipc_edits_open_buffer_highlights_and_handles_proposals(
         .as_u64()
         .unwrap();
 
+    // Routine text edits in default `review` mode apply live into the in-memory draft.
     let edited = run_cli(
         &mut rt,
         "doc_edit_section",
@@ -1327,44 +1328,58 @@ fn m4_live_control_plane_ipc_edits_open_buffer_highlights_and_handles_proposals(
             "mode": "replace",
             "markdown": "Updated from CLI control plane.",
         }),
-        Some("auto-apply"),
+        None,
     );
     let rev2 = edited["revision"].as_u64().unwrap();
     assert_ne!(rev2, rev1);
+    assert_eq!(edited["inline_review"], true);
     assert!(
         rt.doc_text(spec_id)
             .contains("Updated from CLI control plane.")
     );
     assert!(!rt.main_win().sub.agent_decorations.is_empty());
 
-    let queued = run_cli(
+    // File operations (`doc_create`) stage for explicit user approval in `review` mode.
+    let staged = run_cli(
         &mut rt,
-        "doc_edit_section",
+        "doc_create",
         serde_json::json!({
-            "path": "spec.md",
-            "expected_revision": rev2,
-            "section_slug": "details",
-            "mode": "append",
-            "markdown": "Appended via review queue.",
+            "path": "staged_from_cli.md",
+            "content": "# Staged\n\nNeeds user allow.\n",
         }),
-        Some("review-required"),
+        None,
     );
-    let prop_id = queued["proposal_id"].as_u64().unwrap();
-    assert_eq!(
-        run_cli(&mut rt, "ui_proposal_list", serde_json::json!({}), None)["count"].as_u64(),
-        Some(1)
-    );
-    assert_eq!(
-        run_cli(
-            &mut rt,
-            "ui_proposal_accept",
-            serde_json::json!({ "id": prop_id }),
-            None
-        )["accepted"]
-            .as_u64(),
-        Some(prop_id)
-    );
-    assert!(rt.doc_text(spec_id).contains("Appended via review queue."));
+    assert_eq!(staged["status"], "pending_review");
+    let file_op_id = staged["proposal_id"].as_u64().unwrap();
+
+    // Removed legacy self-approval commands are rejected on the control plane.
+    for retired in ["ui_proposal_list", "ui_proposal_accept", "ui_changes_keep"] {
+        let ep_clone = endpoint.clone();
+        let ws_clone = root.clone();
+        let cmd = retired.to_owned();
+        let handle = std::thread::spawn(move || {
+            pica_ipc::IpcClient::command(
+                &ep_clone,
+                Some(ws_clone),
+                &cmd,
+                serde_json::json!({ "id": file_op_id }),
+                Some("parity-test".to_owned()),
+                None,
+            )
+        });
+        loop {
+            rt.step();
+            if handle.is_finished() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        let err = handle.join().unwrap().unwrap_err();
+        assert!(
+            err.to_string().contains("unsupported_command"),
+            "retired `{retired}` should return unsupported_command, got: {err}"
+        );
+    }
 
     let _ = run_cli(
         &mut rt,
@@ -1397,10 +1412,20 @@ fn m4_live_control_plane_ipc_edits_open_buffer_highlights_and_handles_proposals(
     rt.step();
     crate::layout_audit::audit_runtime(&rt).assert_clean("after-cli-ui-reload-settings");
 
+    // Read-only `ui_changes_list` reports both inline text hunks and staged file ops.
     let changes = run_cli(&mut rt, "ui_changes_list", serde_json::json!({}), None);
     assert!(changes["total_hunks"].as_u64().unwrap_or(0) >= 1);
-    let kept = run_cli(&mut rt, "ui_changes_keep", serde_json::json!({}), None);
-    assert!(kept["kept"].as_u64().unwrap_or(0) >= 1 && kept["remaining"].as_u64() == Some(0));
+    assert_eq!(changes["total_file_ops"].as_u64(), Some(1));
+
+    // Human user accepts both inside desktop.
+    rt.update(|s, tx| {
+        crate::workbench_host::inline_review_decide_all_unified(s, MAIN_WINDOW_KEY, true, tx);
+    });
+    rt.settle();
+    let after = run_cli(&mut rt, "ui_changes_list", serde_json::json!({}), None);
+    assert_eq!(after["total_hunks"].as_u64(), Some(0));
+    assert_eq!(after["total_file_ops"].as_u64(), Some(0));
+    assert!(rt.root().join("staged_from_cli.md").exists());
 }
 
 #[test]

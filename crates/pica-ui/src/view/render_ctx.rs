@@ -45,8 +45,6 @@ pub(super) struct BlockRenderCtx<'a> {
     pub(super) find_matches: &'a FindHighlights,
     pub(super) agent_ranges: &'a [Range<BufferOffset>],
     pub(super) inline_hunks: &'a [crate::agent_inline_review::InlineHunkSnapshot],
-    pub(super) inline_conflicts: &'a [crate::agent_inline_review::InlineConflictSnapshot],
-    pub(super) inline_proposals: &'a [crate::agent_inline_review::InlineProposalHunkSnapshot],
     pub(super) footnotes: &'a std::rc::Rc<pica_markdown::FootnoteIndex>,
     pub(super) math_block_numbers: &'a std::collections::BTreeMap<usize, String>,
     pub(super) compiled_custom_syntax: &'a pica_markdown::CompiledSyntaxRules,
@@ -80,8 +78,6 @@ pub(super) struct SharedDocMeta {
     pub(super) find_matches: FindHighlights,
     pub(super) agent_ranges: Vec<Range<BufferOffset>>,
     pub(super) inline_hunks: Vec<crate::agent_inline_review::InlineHunkSnapshot>,
-    pub(super) inline_conflicts: Vec<crate::agent_inline_review::InlineConflictSnapshot>,
-    pub(super) inline_proposals: Vec<crate::agent_inline_review::InlineProposalHunkSnapshot>,
     pub(super) footnotes: std::rc::Rc<pica_markdown::FootnoteIndex>,
     pub(super) footnotes_sig: u64,
     pub(super) math_block_numbers: std::rc::Rc<std::collections::BTreeMap<usize, String>>,
@@ -109,7 +105,6 @@ pub(super) struct SharedDocMeta {
     pub(super) highlight_epoch: u64,
     pub(super) agent_sig: u64,
     pub(super) inline_review_gen: u64,
-    pub(super) proposal_sig: u64,
     pub(super) diff_mode_tag: u8,
     pub(super) sidecar_blocks_sig: u64,
 }
@@ -156,23 +151,8 @@ impl SharedDocMeta {
             .window
             .search_highlights(id, pane_slot, pane, document.revision());
         let inline_hunks = host.app.inline_review.snapshots_for_doc(id, document);
-        let inline_conflicts = host
-            .app
-            .inline_review
-            .conflict_snapshots_for_doc(id, document);
         let inline_review_gen = host.app.inline_review.generation();
         let diff_mode_tag = host.app.inline_review.view_mode_tag();
-        let proposal_sig = crate::agent_inline_review::proposals_signature_for_doc(
-            &host.workspace,
-            id,
-            host.app.inline_review.active_proposal_target(),
-        );
-        let inline_proposals = host.app.inline_review.cached_proposal_hunks_for_doc(
-            &host.workspace,
-            id,
-            document,
-            proposal_sig,
-        );
         let (global_custom_rules, ws_custom_rules) = if state.window.syntax_studio.is_open() {
             (
                 state.window.syntax_studio.preview_global_custom_syntax(),
@@ -428,8 +408,6 @@ impl SharedDocMeta {
             find_matches,
             agent_ranges,
             inline_hunks,
-            inline_conflicts,
-            inline_proposals,
             footnotes,
             footnotes_sig,
             math_block_numbers,
@@ -460,7 +438,6 @@ impl SharedDocMeta {
             highlight_epoch: host.app.islands.highlight.ready_epoch(),
             agent_sig,
             inline_review_gen,
-            proposal_sig,
             diff_mode_tag,
             sidecar_blocks_sig,
         }
@@ -541,8 +518,6 @@ impl<'a> BlockRenderCtx<'a> {
             find_matches: &shared.find_matches,
             agent_ranges: &shared.agent_ranges,
             inline_hunks: &shared.inline_hunks,
-            inline_conflicts: &shared.inline_conflicts,
-            inline_proposals: &shared.inline_proposals,
             footnotes: &shared.footnotes,
             math_block_numbers: &shared.math_block_numbers,
             compiled_custom_syntax: &shared.compiled_custom_syntax,

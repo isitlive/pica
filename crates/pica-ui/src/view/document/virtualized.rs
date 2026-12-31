@@ -220,7 +220,6 @@ pub(in crate::view) fn virtualized_document(
         theme_epoch: shared_meta.theme_epoch,
         policy,
         inline_review_gen: shared_meta.inline_review_gen,
-        proposal_sig: shared_meta.proposal_sig,
         diff_mode_tag: shared_meta.diff_mode_tag,
     };
     let topology_epoch = state.window.virtual_height_table.borrow_mut().sync_syntax(
@@ -250,7 +249,6 @@ pub(in crate::view) fn virtualized_document(
         media_dims_epoch,
         shared_meta.collapsed_sections.sig,
         shared_meta.inline_review_gen,
-        shared_meta.proposal_sig,
         shared_meta.agent_sig,
         shared_meta.diff_mode_tag,
     );
@@ -295,20 +293,11 @@ pub(in crate::view) fn virtualized_document(
                     }
                     let wv = s.view(Some(&wk_known))?;
                     let (doc, _, _) = wv.document_and_pane_in_slot(pane_slot, id)?;
-                    // Bypass exact bare-text heights whenever an inline hunk, conflict, or
-                    // staged proposal card attaches to this block (#599 G4).
+                    // Bypass exact bare-text heights whenever an inline hunk attaches to this block (#599 G4).
                     let has_review_card = shared_for_known
                         .inline_hunks
                         .iter()
-                        .any(|h| range_anchor_block(doc, &h.range) == index)
-                        || shared_for_known
-                            .inline_conflicts
-                            .iter()
-                            .any(|c| range_anchor_block(doc, &c.range) == index)
-                        || shared_for_known
-                            .inline_proposals
-                            .iter()
-                            .any(|p| range_anchor_block(doc, &p.range) == index);
+                        .any(|h| range_anchor_block(doc, &h.range) == index);
                     if has_review_card {
                         return None;
                     }

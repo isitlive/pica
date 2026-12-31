@@ -144,7 +144,7 @@ impl AppSubsystems {
             last_font_families: None,
             inline_review: InlineReviewStore::default(),
             last_writable_mcp_mode: match settings.mcp.write_mode {
-                McpWriteMode::ReadOnly => McpWriteMode::InlineReview,
+                McpWriteMode::ReadOnly => McpWriteMode::Review,
                 other => other,
             },
             usage_tracker: AppUsageTracker::load(isolated),

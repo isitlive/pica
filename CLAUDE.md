@@ -8,8 +8,8 @@ Pica (`v1.9.0`) is a local-first native Markdown knowledge workbench written in 
 
 - **Buffer-First core**: `pica-buffer` (CoW `Rope`) → `pica-markdown` (single lossless incremental Green/Red CST, CommonMark 652/652) → `pica-editor` (`DocumentSession` / `PaneState`) → `pica-workspace` (`DocumentRegistry`, `.pica-assets`, `.pica-meta`, search, global Inbox) → `pica-workbench` (UI-free app state, actions, tasks, `RuntimeErrorLog`, `write_gate`, `locales/ui.yml`).
 - **Desktop UI**: `pica-ui` + `apps/pica-desktop` (sole Rune hosts; direct block rendering + `El::virtual_rows` + async math/mermaid/media/highlights islands; unified `10pt` floating-card shell across Files/Search/Quick Note/Document/Inspector/Bottom Dock/Settings; 5-tier layered motion system with smooth independent Settings card transition; calm symmetric bottom status bar; unified Top-Center Toast stack with Warning/Error logging into Settings → About; zero-shift floating Tab List, selection & review docks; opt-in `--features tooling` enables headless `--snap` / `--script` / `--tree` / `--strip` / `RUNE_MOTION_GATE` with zero release-binary bloat).
-- **CLI-First control plane**: `pica-cli` (34 semantic commands including `pica inbox`) → `pica-ipc` (live Unix socket with headless CST fallback) → embedded `pica-mcp` (`inline-review` default, `--revision` / `block_ref` optimistic locking, multi-agent CoW 3-way merge, `skills/pica/SKILL.md`).
-- **Safety boundaries**: All 19 workspace crates enforce `unsafe_code = "forbid"` (OS input-source sensing uses Rune's native `#11131` `Cx::input_source` / `on_input_source_change`). `SETTINGS_VERSION = 18`. `pica-pdf` never enters `Rope`; `pica-export` uses only bundled Pandoc/Typst; `pica-git` is internal-only for site publishing.
+- **CLI-First control plane**: `pica-cli` (28 semantic commands including `pica inbox`) → `pica-ipc` (live Unix socket with headless CST fallback) → embedded `pica-mcp` (desktop-authoritative 3-mode review: `read-only` / `review` (default) / `auto`, `--revision` / `block_ref` optimistic locking, `skills/pica/SKILL.md`).
+- **Safety boundaries**: All 19 workspace crates enforce `unsafe_code = "forbid"` (OS input-source sensing uses Rune's native `#11131` `Cx::input_source` / `on_input_source_change`). `SETTINGS_VERSION = 19`. `pica-pdf` never enters `Rope`; `pica-export` uses only bundled Pandoc/Typst; `pica-git` is internal-only for site publishing.
 
 ## Docs (8 living files in `docs/`)
 
@@ -18,7 +18,7 @@ Read only what you need — do not recreate archived/duplicate design docs:
 - `docs/maintenance-and-ui-check.zh-CN.md` — **Primary playbook for maintenance, UI snapshots & 120Hz motion audits** (5-tier motion contract, isolated `--features tooling` `--snap`/`--script`/`--tree`/`--strip`, `pica-visual-check.py`, `pica-motion-check.py`, 6-point visual checklist, real-input regression rule, OS manual boundaries).
 - `docs/user-intent-ux.zh-CN.md` — First-principles UX spec (3 interaction invariants, 5 core human intent flows, live `v1.4.4` mindmap & audit table).
 - `docs/architecture.zh-CN.md` — 19-crate architecture, core invariants (`C-1`–`C-10`), 5-tier motion, 4 official plugins, security contracts, and "where to change what" table.
-- `docs/mcp-server.zh-CN.md` — CLI-first IPC, `inline-review` vs `review-required` approval protocol, unified Agent Center & bottom floating review dock, multimodal reads, command map.
+- `docs/mcp-server.zh-CN.md` — CLI-first IPC, 3-mode desktop-authoritative review (`read-only` / `review` / `auto`), floating review pill & bottom `Agent Review` drawer, multimodal reads, command map.
 - `docs/feature-status.zh-CN.md` — User-facing capability ledger (update on user-visible changes).
 - `docs/export-runtime.zh-CN.md` — Bundled Pandoc/Typst/Noto Sans SC runtime manifest and acceptance.
 - `docs/desktop-release.zh-CN.md` — Cross-platform installer layout and release checks.

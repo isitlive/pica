@@ -176,14 +176,10 @@ pub(crate) enum StatusAction {
     ToggleSidebar,
     /// Toggle the unified workspace Bottom Workbench Dock (`Problems | Agent Review`).
     ToggleBottomDock,
-    /// Open or focus the Agent Review tab in the bottom workbench dock.
-    OpenReviewDock,
-    /// Toggle the unified Agent popover anchored to the status bar.
-    ToggleAgentCenter,
-    /// Close the unified Agent popover.
-    CloseAgentCenter,
-    /// Explicitly set the Agent/MCP Read-Only Safety Lock (`true` = ReadOnly).
-    SetAgentReadOnly(bool),
+    /// Toggle the `Agent Review` tab inside the bottom workbench dock.
+    ToggleReviewDock,
+    /// Explicitly set the Agent write mode (`ReadOnly`, `Review`, or `Auto`).
+    SetAgentWriteMode(pica_settings::McpWriteMode),
     /// Open Usage & Workspace Statistics popover.
     OpenStatistics,
     /// Trigger Feishu sync for the active linked note.

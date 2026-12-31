@@ -45,7 +45,7 @@ fn assert_nothing_leaked(f: &Fixture) {
 
 #[test]
 fn every_path_tool_refuses_to_leave_the_workspace() {
-    for mode in [WriteMode::AutoApply, WriteMode::ReviewRequired] {
+    for mode in [WriteMode::Auto, WriteMode::Review] {
         let mut f = fixture(mode, &[("in.md", b"inside")]);
         for path in escapes(&f) {
             assert_eq!(
