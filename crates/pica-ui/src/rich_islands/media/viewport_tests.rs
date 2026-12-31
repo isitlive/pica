@@ -269,6 +269,7 @@ fn offscreen_image_prefetch_and_header_skeleton_keep_zero_layout_shift() {
             on_key: Rc::new(|_, _, _, _, _| false),
             on_resize_image: None,
             on_select_image: None,
+            on_preview_image: None,
             on_open_original: None,
         };
         rune::col()

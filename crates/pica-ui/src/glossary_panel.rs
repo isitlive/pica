@@ -12,7 +12,7 @@ use pica_workspace::{GlossaryRecord, GlossaryScope};
 use rune::{Color, El, InputMode, TextEdit, Tx, col, row, text};
 
 use crate::i18n::{tr, tr_fmt};
-use crate::theme::{WorkbenchTheme, frosted_surface};
+use crate::theme::{WorkbenchTheme, modal_card_surface};
 use crate::ui_kit::{
     Tone, action_chip_tx, empty_state, icon_button_tx, single_line_input, status_badge,
 };
@@ -488,7 +488,7 @@ pub(crate) fn glossary_browser_overlay_view<S: 'static>(
     .min_w(0.0)
     .h(if records.is_empty() { 104.0 } else { 340.0 });
 
-    let panel = frosted_surface(card.child(scroll_list), theme, 10.0)
+    let panel = modal_card_surface(card.child(scroll_list), theme)
         .w_full()
         .max_w(620.0)
         .transition(crate::ui_kit::overlay_transition(0.97))
@@ -507,7 +507,7 @@ pub(crate) fn glossary_browser_overlay_view<S: 'static>(
         .center()
         .px(24.0)
         .py(24.0)
-        .fill(Color::BLACK.alpha(if theme.dark { 0.45 } else { 0.25 }))
+        .fill(theme.kit().c.scrim)
         .transition(crate::ui_kit::scrim_transition())
         .modal(true, |_: &mut S| {})
         .on_key_preview(

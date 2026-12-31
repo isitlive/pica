@@ -30,6 +30,7 @@ pub(super) type TableFollowLinkCb<S> = Rc<dyn Fn(&mut S, &str, &mut Tx)>;
 pub(super) type TablePresentationCb<S> =
     Rc<dyn Fn(&mut S, String, usize, usize, crate::sidecar_host::TableOverlayOp, &mut Tx)>;
 pub(super) type TableLiveResizeCb<S> = Rc<dyn Fn(&mut S, Option<(String, usize, f32)>, &mut Tx)>;
+pub(super) type TablePreviewImageCb<S> = Rc<dyn Fn(&mut S, &str, &str, &mut Tx)>;
 
 /// Event callbacks wired by the host view into [`table_island_view`].
 pub(crate) struct TableCallbacks<S: 'static> {
@@ -53,6 +54,8 @@ pub(crate) struct TableCallbacks<S: 'static> {
     pub on_presentation: Option<TablePresentationCb<S>>,
     /// Optional handler updating transient live column-resize preview during header drag.
     pub on_live_resize: Option<TableLiveResizeCb<S>>,
+    /// Optional handler opening the card-style image preview when clicking a table-cell image.
+    pub on_preview_image: Option<TablePreviewImageCb<S>>,
 }
 
 /// Live projected text, inline spans, caret, IME preedit, and highlights for the

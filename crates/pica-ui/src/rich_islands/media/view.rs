@@ -24,6 +24,8 @@ pub(super) type MediaKeyCb<S> = Rc<dyn Fn(&mut S, String, String, &KeyEvent, &mu
 pub(crate) type MediaResizeCb<S> =
     Rc<dyn Fn(&mut S, Range<BufferOffset>, Option<ImageSizeSpec>, Option<f32>, &mut Tx)>;
 pub(crate) type MediaSelectImageCb<S> = Rc<dyn Fn(&mut S, Range<BufferOffset>, &mut Tx)>;
+pub(crate) type MediaPreviewImageCb<S> =
+    Rc<dyn Fn(&mut S, String, String, Range<BufferOffset>, &mut Tx)>;
 
 /// Host callbacks wired into [`media_island_view`].
 pub(crate) struct MediaCallbacks<S: 'static> {
@@ -44,6 +46,8 @@ pub(crate) struct MediaCallbacks<S: 'static> {
     pub on_resize_image: Option<MediaResizeCb<S>>,
     /// Selects the exact embed for inspection without opening a toolbar in the note.
     pub on_select_image: Option<MediaSelectImageCb<S>>,
+    /// Opens the card-style zoomable image preview for `(destination, alt, node_range)`.
+    pub on_preview_image: Option<MediaPreviewImageCb<S>>,
     /// Opens the original local media file in the standalone resource viewer (#545).
     pub on_open_original: Option<MediaSimpleCb<S>>,
 }
@@ -160,7 +164,25 @@ pub(crate) fn media_island_view_scoped<S: 'static>(
                 )
                 .pixels(pixels);
 
-            if let Some(select) = &callbacks.on_select_image {
+            if let Some(preview) = &callbacks.on_preview_image {
+                let preview = Rc::clone(preview);
+                let select = callbacks.on_select_image.as_ref().map(Rc::clone);
+                let dest = embed.destination.clone();
+                let alt = embed.alt.clone();
+                let range = embed.node_range.clone();
+                framed = framed
+                    .role("button")
+                    .focusable(true)
+                    .preserve_focus_on_press(true)
+                    .help(tr("editor.image_preview_hint"))
+                    .cursor(rune::Cursor::ZoomIn)
+                    .on_press(move |s: &mut S, tx: &mut Tx| {
+                        if let Some(select_cb) = &select {
+                            select_cb(s, range.clone(), tx);
+                        }
+                        preview(s, dest.clone(), alt.clone(), range.clone(), tx);
+                    });
+            } else if let Some(select) = &callbacks.on_select_image {
                 let select = Rc::clone(select);
                 let range = embed.node_range.clone();
                 framed = framed
@@ -188,6 +210,7 @@ pub(crate) fn media_island_view_scoped<S: 'static>(
                         .center()
                         .cursor(rune::Cursor::ResizeEw)
                         .hover(theme.accent.alpha(0.20))
+                        .on_press(|_: &mut S, tx: &mut Tx| tx.live_only())
                         .on_drag(move |s, drag, tx| match drag.phase {
                             rune::Phase::Down if drag.clicks >= 2 => {
                                 drag.data = f32::NAN;

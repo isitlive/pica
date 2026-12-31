@@ -85,13 +85,20 @@ pub(crate) fn inspector_column<S: 'static>(
         .min_w(0.0)
         .min_h(0.0)
         .child(
-            row().px(12.).py(12.).w_full().min_w(0.).child(
-                text(super::preview::active_selection_label(studio))
-                    .font(theme.label_sm)
-                    .color(theme.ink)
-                    .truncate()
-                    .min_w(0.),
-            ),
+            row()
+                .h(42.0)
+                .px(14.)
+                .w_full()
+                .min_w(0.)
+                .items_center()
+                .border_sides([0.0, 0.0, 1.0, 0.0], theme.rule.alpha(0.48))
+                .child(
+                    text(super::preview::active_selection_label(studio))
+                        .font(theme.label_sm)
+                        .color(theme.ink)
+                        .truncate()
+                        .min_w(0.),
+                ),
         )
         .child(
             col()

@@ -431,8 +431,8 @@ pub(crate) fn outline_inspector_visible(window: &crate::state::WindowState) -> b
 
 mod width;
 pub(crate) use width::{
-    BOTTOM_DOCK_DEFAULT_H, compact_search, document_stage_frame, effective_bottom_dock_height,
-    estimated_pane_width, sidebar_limit, sidebar_visible,
+    BOTTOM_DOCK_DEFAULT_H, FRAME_RADIUS, compact_search, document_stage_frame,
+    effective_bottom_dock_height, estimated_pane_width, sidebar_limit, sidebar_visible,
 };
 mod inspector;
 pub(crate) use inspector::outline_inspector_view;

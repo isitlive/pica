@@ -400,6 +400,21 @@ editor:
   rich_editor_discard_confirm:
     en: "Discard"
     zh-CN: "放弃修改"
+  rich_editor_resize_split:
+    en: "Drag to resize preview and code panes (double-click to reset)"
+    zh-CN: "拖动调整预览与代码区高度（双击重置）"
+  image_preview_hint:
+    en: "Click to preview image"
+    zh-CN: "点击预览图片"
+  image_preview_fit:
+    en: "Fit image to card"
+    zh-CN: "适应卡片大小"
+  mermaid_preview_hint:
+    en: "Click to preview & zoom"
+    zh-CN: "点击预览与缩放"
+  mermaid_preview_title:
+    en: "Mermaid Diagram"
+    zh-CN: "Mermaid 图"
   export_png_saved:
     en: "Exported: %{path}"
     zh-CN: "已导出：%{path}"

@@ -32,19 +32,6 @@ pub(crate) static ICON_EXPORT_FILE: Icon = Icon {
     body: r#"<path d="M8 2.6V9.8M5.2 7.2L8 10L10.8 7.2" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round" fill="none"/><path d="M3 10.8V12.6C3 13.04 3.36 13.4 3.8 13.4H12.2C12.64 13.4 13 13.04 13 12.6V10.8" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round" fill="none"/>"#,
 };
 
-/// Single compact 22×22 icon button for a rich object action bar.
-#[must_use]
-pub(crate) fn rich_icon_button<S: 'static>(
-    key: String,
-    glyph: &'static Icon,
-    tooltip: String,
-    active: bool,
-    theme: WorkbenchTheme,
-    on_press: impl Fn(&mut S, &mut Tx) + 'static,
-) -> El {
-    rich_icon_button_with_visibility(key, glyph, tooltip, active, true, theme, on_press)
-}
-
 /// Compact 22×22 icon button that quietly fades from `0 -> 1` inside an
 /// enclosing `.hover_group()` unless `visible_at_rest` (active caret / edit
 /// mode) is true — keeping reading flow calm (`#583`) while preserving full

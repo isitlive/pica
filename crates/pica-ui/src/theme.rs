@@ -732,6 +732,24 @@ pub(crate) fn frosted_surface(element: El, theme: WorkbenchTheme, radius: f32) -
     )
 }
 
+/// Applies Pica's unified 10pt floating modal card surface (`OpaqueFloatingSurface`,
+/// `theme.raised` fill, crisp 1px hairline border, rounded clipping, and `Overlay`
+/// elevation) shared by blocking centered dialogs.
+#[must_use]
+pub(crate) fn modal_card_surface(element: El, theme: WorkbenchTheme) -> El {
+    let radius = crate::workbench_chrome::FRAME_RADIUS;
+    crate::elevation::apply_elevation(
+        element
+            .data(OpaqueFloatingSurface)
+            .fill(theme.raised)
+            .radius(radius)
+            .clip_rounded(radius)
+            .border(1.0, theme.rule.alpha(if theme.dark { 0.65 } else { 0.85 })),
+        crate::elevation::ElevationLevel::Overlay,
+        theme.dark,
+    )
+}
+
 /// Resolves a built-in [`AccentPalette`] to a perceptually calibrated OKLCH color
 /// for dark or light mode.
 #[must_use]

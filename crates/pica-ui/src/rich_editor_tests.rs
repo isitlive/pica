@@ -557,12 +557,19 @@ fn tall_math_floating_editor_has_line_numbers_scrollbars_zero_top_cut_and_zero_b
         source.rect
     );
 
-    // 2. Source editor fills cleanly to bottom of dialog (zero awkward bottom void).
+    // 2. Source editor fills cleanly inside its rounded bottom code card
+    //    (with uniform 10pt card trough padding inside the outer floating card).
+    let source_card = rt.element("rich-editor-source-card");
     let dialog_bottom = dialog.rect[1] + dialog.rect[3];
+    let card_bottom = source_card.rect[1] + source_card.rect[3];
     let source_bottom = source.rect[1] + source.rect[3];
     assert!(
-        (dialog_bottom - source_bottom).abs() <= 4.0,
-        "source editor bottom ({source_bottom:.1}) should fill dialog bottom ({dialog_bottom:.1})"
+        (dialog_bottom - card_bottom - 11.0).abs() <= 2.0,
+        "code card bottom ({card_bottom:.1}) should sit cleanly inset inside dialog bottom ({dialog_bottom:.1})"
+    );
+    assert!(
+        (card_bottom - source_bottom).abs() <= 4.0,
+        "source editor bottom ({source_bottom:.1}) should fill code card bottom ({card_bottom:.1})"
     );
 
     // 3. Synchronized line numbers (`1`, `2`, ...) and interactive scrollbars mount!
@@ -651,9 +658,16 @@ fn images_never_explode_to_raw_source_on_click_and_support_copy_image_and_copy_s
         rt.click_frame(img_key);
         settle_rich(&mut rt);
         assert!(
+            rt.has_key("image-preview-dialog"),
+            "clicking {img_key} must open card-style image preview"
+        );
+        assert!(
             !rt.has_text("![独立图片](sample.png)") && !rt.has_text("![段落内图](diagram.svg)"),
             "clicking {img_key} in LiveWysiwyg must NEVER reveal raw image Markdown"
         );
+        rt.press_key(Key::Escape);
+        settle_rich(&mut rt);
+        assert!(!rt.has_key("image-preview-dialog"));
     }
 
     // Even moving a collapsed caret inside the paragraph-embedded image never explodes it!
@@ -840,4 +854,453 @@ fn floating_editor_focus_scoping_cmd_s_apply_save_and_atomic_boundary_guards() {
         "Down on trailing standalone image must append an editable line below it: {:?}",
         rt.doc_text(doc_id)
     );
+}
+
+#[test]
+fn mermaid_editor_uses_top_bottom_card_layout_with_draggable_split_divider() {
+    let mut rt = boot_four_blocks((1440.0, 900.0), true);
+
+    let mermaid_edit = rt.find_key_prefix("rich-obj-edit-mermaid-").unwrap();
+    rt.click_frame(&mermaid_edit);
+    settle_rich(&mut rt);
+    audit_runtime(&rt).assert_clean("mermaid-editor-top-bottom-initial");
+
+    let preview = rt.element("rich-editor-preview").rect;
+    let handle = rt.element("rich-editor-split-handle").rect;
+    let source_card = rt.element("rich-editor-source-card").rect;
+
+    // 1. Even on a wide 1440px viewport, Mermaid editor is strictly top-bottom stacked:
+    //    preview card on top -> draggable split handle -> code card on bottom, sharing full width.
+    assert!(
+        preview[1] + preview[3] <= handle[1] + 1.0 && handle[1] + handle[3] <= source_card[1] + 1.0,
+        "expected vertical stack preview ({preview:?}) -> handle ({handle:?}) -> source ({source_card:?})"
+    );
+    assert!(
+        (preview[2] - source_card[2]).abs() <= 2.0 && preview[2] >= 700.0,
+        "preview ({preview:?}) and source ({source_card:?}) must span full card width"
+    );
+
+    // 2. Dragging the split handle downward grows preview height and shrinks code card height.
+    let cx = handle[0] + handle[2] * 0.5;
+    let cy = handle[1] + handle[3] * 0.5;
+    rt.pointer_move(cx, cy);
+    rt.pointer_down(cx, cy);
+    rt.pointer_move(cx, cy + 80.0);
+    rt.pointer_up(cx, cy + 80.0);
+    settle_rich(&mut rt);
+    audit_runtime(&rt).assert_clean("mermaid-editor-after-drag-down");
+
+    let preview_grown = rt.element("rich-editor-preview").rect;
+    let source_shrunk = rt.element("rich-editor-source-card").rect;
+    assert!(
+        preview_grown[3] >= preview[3] + 55.0,
+        "dragging splitter down must grow preview height: before={:.1}, after={:.1}",
+        preview[3],
+        preview_grown[3]
+    );
+    assert!(
+        source_shrunk[3] <= source_card[3] - 55.0,
+        "dragging splitter down must shrink code card height: before={:.1}, after={:.1}",
+        source_card[3],
+        source_shrunk[3]
+    );
+
+    // 3. Dragging upward grows code card again.
+    let handle2 = rt.element("rich-editor-split-handle").rect;
+    let cy2 = handle2[1] + handle2[3] * 0.5;
+    rt.pointer_move(cx, cy2);
+    rt.pointer_down(cx, cy2);
+    rt.pointer_move(cx, cy2 - 140.0);
+    rt.pointer_up(cx, cy2 - 140.0);
+    settle_rich(&mut rt);
+    let preview_shrunk = rt.element("rich-editor-preview").rect;
+    assert!(
+        preview_shrunk[3] < preview[3] - 25.0,
+        "dragging splitter up must shrink preview height below initial: initial={:.1}, after={:.1}",
+        preview[3],
+        preview_shrunk[3]
+    );
+
+    // 4. Interactive zoom controls are mounted inside the Mermaid top preview card.
+    assert!(rt.has_key("rich-editor-mermaid-slot-zoom-in"));
+    assert!(rt.has_key("rich-editor-mermaid-slot-zoom-out"));
+    assert!(rt.has_key("rich-editor-mermaid-slot-fit"));
+}
+
+#[test]
+fn clicking_images_opens_card_preview_with_zoom_browse_copy_and_reading_mode() {
+    let md = concat!(
+        "# Image Preview Card\n\n",
+        "![高分架构图](wide.png)\n\n",
+        "![矢量流程图](diagram.svg)\n\n",
+        "| 名称 | 缩略图 |\n",
+        "| --- | --- |\n",
+        "| 示意图 | ![表格图](wide.png) |\n",
+    );
+    let png_rgba = [0x3b_u8, 0x82, 0xf6, 0xff].repeat(160 * 100);
+    let sample_png = rune::ClipboardImage::from_rgba(160, 100, &png_rgba)
+        .expect("160x100 PNG")
+        .png()
+        .to_vec();
+    let mut rt = TestWorkbench::new()
+        .with_file("wide.png", &sample_png)
+        .with_file("diagram.svg", SAMPLE_SVG)
+        .with_file("gallery.md", md)
+        .enable_all_plugins()
+        .open_markdown("gallery.md")
+        .live()
+        .boot((1280.0, 820.0), true);
+    let clip = rune::clipboard::memory();
+    rt.use_clipboard(&clip);
+    assert!(
+        rt.settle_until(3_000, 8, |rt| {
+            rt.elements()
+                .iter()
+                .filter(|e| !e.exiting && e.key.as_deref().is_some_and(|k| k.ends_with("-image")))
+                .count()
+                >= 2
+        }),
+        "both document images must finish decoding"
+    );
+
+    // 1. Single-clicking the first image opens the centered floating card preview.
+    let img_keys: Vec<String> = rt
+        .elements()
+        .into_iter()
+        .filter(|e| !e.exiting)
+        .filter_map(|e| e.key)
+        .filter(|k| k.ends_with("-image"))
+        .collect();
+    rt.click_frame(&img_keys[0]);
+    settle_rich(&mut rt);
+    assert!(rt.has_key("image-preview-dialog"));
+    assert!(rt.has_key("image-preview-canvas"));
+    assert!(rt.has_key("image-preview-pixels"));
+    audit_runtime(&rt).assert_clean("image-preview-card-open");
+
+    // Card floats with breathing room inside the viewport (not full-bleed blackout).
+    let card_rect = rt.element("image-preview-dialog").rect;
+    assert!(
+        card_rect[0] >= 24.0 && card_rect[1] >= 24.0 && card_rect[2] < 1280.0 - 40.0,
+        "image preview must float as a centered card, got rect={card_rect:?}"
+    );
+
+    // 2. Zoom controls enlarge the image for inspecting details and Fit resets cleanly.
+    let scale_initial = rt
+        .main_win()
+        .sub
+        .rich_editor
+        .image_preview
+        .as_ref()
+        .expect("image preview active")
+        .zoom
+        .scale();
+    rt.click_frame("image-preview-zoom-in");
+    rt.click_frame("image-preview-zoom-in");
+    settle_rich(&mut rt);
+    let scale_zoomed = rt
+        .main_win()
+        .sub
+        .rich_editor
+        .image_preview
+        .as_ref()
+        .expect("image preview active")
+        .zoom
+        .scale();
+    assert!(
+        scale_zoomed > scale_initial * 1.5,
+        "zoom in must enlarge image: initial={scale_initial:.2}, zoomed={scale_zoomed:.2}"
+    );
+
+    rt.click_frame("image-preview-fit");
+    settle_rich(&mut rt);
+    assert!(
+        rt.main_win()
+            .sub
+            .rich_editor
+            .image_preview
+            .as_ref()
+            .unwrap()
+            .zoom
+            .fitted(),
+        "Fit button must restore fitted view"
+    );
+
+    // 3. Multi-image browsing (`Next` button and `Left` key) navigates images in the document.
+    assert!(rt.has_key("image-preview-next"));
+    rt.click_frame("image-preview-next");
+    settle_rich(&mut rt);
+    assert_eq!(
+        rt.main_win()
+            .sub
+            .rich_editor
+            .image_preview
+            .as_ref()
+            .unwrap()
+            .current,
+        1
+    );
+    rt.press_key(Key::Left);
+    settle_rich(&mut rt);
+    assert_eq!(
+        rt.main_win()
+            .sub
+            .rich_editor
+            .image_preview
+            .as_ref()
+            .unwrap()
+            .current,
+        0
+    );
+
+    // 4. Copy Image button inside the preview card copies real PNG pixels to clipboard.
+    rt.click_frame("image-preview-copy");
+    settle_rich(&mut rt);
+    let copied = clip
+        .content()
+        .and_then(|c| c.image().cloned())
+        .expect("preview Copy Image must copy real PNG bitmap");
+    assert!(copied.png().starts_with(b"\x89PNG\r\n\x1a\n"));
+
+    // 5. Clicking the scrim backdrop closes the preview card cleanly.
+    let bg = rt.element("image-preview-backdrop").rect;
+    rt.pointer_move(bg[0] + 6.0, bg[1] + 6.0);
+    rt.pointer_down(bg[0] + 6.0, bg[1] + 6.0);
+    rt.pointer_up(bg[0] + 6.0, bg[1] + 6.0);
+    settle_rich(&mut rt);
+    assert!(!rt.has_key("image-preview-dialog"));
+
+    // 6. Works identically in read-only Reading mode too!
+    rt.set_projection(ProjectionPolicy::Reading);
+    settle_rich(&mut rt);
+    let reading_img = rt
+        .elements()
+        .into_iter()
+        .filter(|e| !e.exiting)
+        .filter_map(|e| e.key)
+        .find(|k| k.ends_with("-image"))
+        .expect("image mounted in Reading mode");
+    rt.click_frame(&reading_img);
+    settle_rich(&mut rt);
+    assert!(
+        rt.has_key("image-preview-dialog"),
+        "clicking an image in Reading mode must also open card-style image preview"
+    );
+    rt.press_key(Key::Escape);
+    settle_rich(&mut rt);
+    assert!(!rt.has_key("image-preview-dialog"));
+}
+
+#[test]
+fn image_preview_double_click_toggles_zoom_in_and_fit() {
+    let md = "# Double Click Zoom\n\n![高清样图](wide.png)\n";
+    let png_rgba = [0x63_u8, 0x66, 0xf1, 0xff].repeat(320 * 200);
+    let sample_png = rune::ClipboardImage::from_rgba(320, 200, &png_rgba)
+        .expect("320x200 PNG")
+        .png()
+        .to_vec();
+    let mut rt = TestWorkbench::new()
+        .with_file("wide.png", &sample_png)
+        .with_file("zoom.md", md)
+        .enable_all_plugins()
+        .open_markdown("zoom.md")
+        .live()
+        .boot((1280.0, 820.0), true);
+    assert!(
+        rt.settle_until(3_000, 8, |rt| {
+            rt.elements()
+                .iter()
+                .any(|e| !e.exiting && e.key.as_deref().is_some_and(|k| k.ends_with("-image")))
+        }),
+        "image must finish decoding"
+    );
+
+    let img_key = rt
+        .elements()
+        .into_iter()
+        .filter(|e| !e.exiting)
+        .filter_map(|e| e.key)
+        .find(|k| k.ends_with("-image"))
+        .expect("image mounted");
+    rt.click_frame(&img_key);
+    settle_rich(&mut rt);
+    assert!(rt.has_key("image-preview-dialog"));
+
+    let initial_scale = rt
+        .main_win()
+        .sub
+        .rich_editor
+        .image_preview
+        .as_ref()
+        .expect("preview open")
+        .zoom
+        .scale();
+    assert!(
+        rt.main_win()
+            .sub
+            .rich_editor
+            .image_preview
+            .as_ref()
+            .unwrap()
+            .zoom
+            .fitted(),
+        "preview must open in fitted view"
+    );
+
+    let canvas = rt.element("image-preview-canvas").rect;
+    let cx = canvas[0] + canvas[2] * 0.5;
+    let cy = canvas[1] + canvas[3] * 0.5;
+
+    // First double-click zooms in (2x since 320x200 fits at 100%).
+    rt.pointer_move(cx, cy);
+    rt.pointer_down(cx, cy);
+    rt.pointer_up(cx, cy);
+    rt.frame(0.05);
+    rt.pointer_down(cx, cy);
+    rt.pointer_up(cx, cy);
+    settle_rich(&mut rt);
+
+    let zoomed_scale = rt
+        .main_win()
+        .sub
+        .rich_editor
+        .image_preview
+        .as_ref()
+        .unwrap()
+        .zoom
+        .scale();
+    assert!(
+        !rt.main_win()
+            .sub
+            .rich_editor
+            .image_preview
+            .as_ref()
+            .unwrap()
+            .zoom
+            .fitted()
+            && zoomed_scale > initial_scale * 1.5,
+        "double-clicking fitted image must zoom in: initial={initial_scale:.2}, after={zoomed_scale:.2}"
+    );
+
+    // Wait past double-click window, then double-click again to return cleanly to fit.
+    rt.frame(0.6);
+    rt.pointer_down(cx, cy);
+    rt.pointer_up(cx, cy);
+    rt.frame(0.05);
+    rt.pointer_down(cx, cy);
+    rt.pointer_up(cx, cy);
+    settle_rich(&mut rt);
+
+    assert!(
+        rt.main_win()
+            .sub
+            .rich_editor
+            .image_preview
+            .as_ref()
+            .unwrap()
+            .zoom
+            .fitted(),
+        "second double-click must restore fitted view"
+    );
+}
+
+#[test]
+fn reading_mode_mermaid_click_opens_card_preview_with_zoom_and_copy() {
+    let mut rt = boot_four_blocks((1240.0, 860.0), true);
+    let clip = rune::clipboard::memory();
+    rt.use_clipboard(&clip);
+
+    rt.set_projection(ProjectionPolicy::Reading);
+    settle_rich(&mut rt);
+    assert!(
+        rt.settle_until(3_000, 8, |rt| {
+            rt.elements()
+                .iter()
+                .any(|e| !e.exiting && e.key.as_deref().is_some_and(|k| k.ends_with("-capture")))
+        }),
+        "mermaid diagram must render in Reading mode"
+    );
+
+    // Single-clicking the rendered Mermaid diagram in Reading mode opens card preview.
+    let capture_key = rt
+        .elements()
+        .into_iter()
+        .filter(|e| !e.exiting)
+        .filter_map(|e| e.key)
+        .find(|k| k.contains("mermaid-") && k.ends_with("-capture"))
+        .expect("mermaid capture mounted in Reading mode");
+    rt.click_frame(&capture_key);
+    settle_rich(&mut rt);
+
+    assert!(
+        rt.has_key("mermaid-preview-dialog"),
+        "clicking Mermaid diagram in Reading mode must open card-style preview"
+    );
+    assert!(rt.has_key("mermaid-preview-canvas"));
+    assert_eq!(
+        resolve_active_modal(&rt.state, rt.main_win(), MAIN_WINDOW_KEY),
+        Some(ActiveModalLayer::RichBlockEditor)
+    );
+    audit_runtime(&rt).assert_clean("mermaid-reading-preview-open");
+
+    // Zoom-in button enlarges and double-click restores fit.
+    let initial_scale = rt
+        .main_win()
+        .sub
+        .rich_editor
+        .mermaid_preview
+        .as_ref()
+        .expect("mermaid preview open")
+        .zoom
+        .scale();
+    rt.click_frame("mermaid-preview-zoom-in");
+    settle_rich(&mut rt);
+    let zoomed_scale = rt
+        .main_win()
+        .sub
+        .rich_editor
+        .mermaid_preview
+        .as_ref()
+        .unwrap()
+        .zoom
+        .scale();
+    assert!(
+        zoomed_scale > initial_scale * 1.2,
+        "zoom-in must enlarge Mermaid preview: initial={initial_scale:.2}, zoomed={zoomed_scale:.2}"
+    );
+
+    let canvas = rt.element("mermaid-preview-canvas").rect;
+    let cx = canvas[0] + canvas[2] * 0.5;
+    let cy = canvas[1] + canvas[3] * 0.5;
+    rt.frame(0.6);
+    rt.pointer_move(cx, cy);
+    rt.pointer_down(cx, cy);
+    rt.pointer_up(cx, cy);
+    rt.frame(0.05);
+    rt.pointer_down(cx, cy);
+    rt.pointer_up(cx, cy);
+    settle_rich(&mut rt);
+    assert!(
+        rt.main_win()
+            .sub
+            .rich_editor
+            .mermaid_preview
+            .as_ref()
+            .unwrap()
+            .zoom
+            .fitted(),
+        "double-clicking zoomed Mermaid preview must restore fit"
+    );
+
+    // Copy Source copies clean Mermaid source and Escape closes the preview cleanly.
+    rt.click_frame("mermaid-preview-copy");
+    settle_rich(&mut rt);
+    assert_eq!(
+        clip.text().as_deref().map(String::as_str),
+        Some("flowchart LR\n    A[Start] --> B[End]")
+    );
+
+    rt.press_key(Key::Escape);
+    settle_rich(&mut rt);
+    assert!(!rt.has_key("mermaid-preview-dialog"));
 }

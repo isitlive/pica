@@ -1,7 +1,9 @@
 use std::rc::Rc;
 
 use rune::{El, KeyEvent, Tx, col, el, icon, row, text};
-use rune_kit::{Badge, BadgeVariant, IconButton, IconButtonVariant, Kit, Spinner, Stage, glyphs};
+use rune_kit::{
+    Badge, BadgeVariant, ControlSize, IconButton, IconButtonVariant, Kit, Spinner, Stage, glyphs,
+};
 
 use crate::i18n::tr;
 use crate::theme::{WorkbenchTheme, focus_color};
@@ -67,7 +69,7 @@ pub(crate) fn view_scoped<S: 'static>(
         .w_full()
         .grow(1.0)
         .min_h(0.0)
-        .fill(theme.canvas)
+        .fill(theme.paper)
         .focusable(true)
         .focus_on_press()
         .focus_ring(1.5, 1.0, focus_color(theme))
@@ -79,7 +81,12 @@ pub(crate) fn view_scoped<S: 'static>(
             outcome.handled
         })
         .child(header)
-        .child(el().w_full().h(1.0).fill(theme.rule).a11y_hidden())
+        .child(
+            el().w_full()
+                .h(1.0)
+                .fill(theme.rule.alpha(0.48))
+                .a11y_hidden(),
+        )
         .child(body)
 }
 
@@ -159,6 +166,7 @@ pub(super) fn header_bar<S: 'static>(
                 .child(
                     IconButton::new(&glyphs::CHEVRON_LEFT)
                         .variant(IconButtonVariant::GhostMuted)
+                        .control_size(ControlSize::Small)
                         .label(tr("resource.previous_image"))
                         .disabled(prev_off)
                         .on_press(move |s: &mut S, tx: &mut Tx| {
@@ -172,6 +180,7 @@ pub(super) fn header_bar<S: 'static>(
                 .child(
                     IconButton::new(&glyphs::CHEVRON_RIGHT)
                         .variant(IconButtonVariant::GhostMuted)
+                        .control_size(ControlSize::Small)
                         .label(tr("resource.next_image"))
                         .disabled(next_off)
                         .on_press(move |s: &mut S, tx: &mut Tx| {
@@ -201,6 +210,7 @@ pub(super) fn header_bar<S: 'static>(
         .child(
             IconButton::new(&glyphs::FOLDER)
                 .variant(IconButtonVariant::GhostMuted)
+                .control_size(ControlSize::Small)
                 .label(tr("files.show_in_file_manager"))
                 .on_press(move |s: &mut S, tx: &mut Tx| {
                     reveal_act(
@@ -215,6 +225,7 @@ pub(super) fn header_bar<S: 'static>(
         .child(
             IconButton::new(&ICON_EXTERNAL)
                 .variant(IconButtonVariant::GhostMuted)
+                .control_size(ControlSize::Small)
                 .label(tr("files.open_entry"))
                 .on_press(move |s: &mut S, tx: &mut Tx| {
                     open_act(s, ResourceAction::OpenExternally(open_path.clone()), tx);
@@ -226,7 +237,7 @@ pub(super) fn header_bar<S: 'static>(
     row()
         .key(format!("{kp}resource-header"))
         .w_full()
-        .h(44.0)
+        .h(38.0)
         .px(16.0)
         .gap(12.0)
         .items_center()
@@ -237,7 +248,11 @@ pub(super) fn header_bar<S: 'static>(
 }
 
 pub(super) fn header_divider(theme: WorkbenchTheme) -> El {
-    el().w(1.0).h(16.0).mx(2.0).fill(theme.rule).a11y_hidden()
+    el().w(1.0)
+        .h(14.0)
+        .mx(2.0)
+        .fill(theme.rule.alpha(0.6))
+        .a11y_hidden()
 }
 
 pub(super) fn loading_body(kp: &str, theme: WorkbenchTheme, kit: &Kit, label: String) -> El {
@@ -248,7 +263,7 @@ pub(super) fn loading_body(kp: &str, theme: WorkbenchTheme, kit: &Kit, label: St
         .min_h(0.0)
         .center()
         .gap(12.0)
-        .fill(theme.canvas)
+        .fill(theme.paper)
         .child(Spinner::new().size(24.0).color(theme.accent).build(kit))
         .child(text(label).font(theme.ui).color(theme.muted))
 }

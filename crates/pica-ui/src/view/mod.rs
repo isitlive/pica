@@ -18,7 +18,7 @@ use pica_editor::{
     ViewportProjection,
 };
 use pica_workspace::DocumentId;
-use rune::{Color, Cursor, Cx, El, ScrollSpec, Shadow, Span, TextStyle, col, el, memo, row, text};
+use rune::{Color, Cursor, Cx, El, ScrollSpec, Span, TextStyle, col, el, memo, row, text};
 use rune_kit::ScrollBar as _;
 
 use crate::document::{

@@ -9,7 +9,7 @@ use rune::{El, col};
 
 use super::draft::SyntaxStudioState;
 use super::form_controls::{
-    block_section, builtin_num_row, color_slot_control, custom_block_num_row,
+    block_section, block_section_first, builtin_num_row, color_slot_control, custom_block_num_row,
     custom_inline_num_row, weight_row,
 };
 use super::model::{
@@ -192,12 +192,21 @@ pub(super) fn typography_block_builtin<S: 'static>(
                 },
             ));
     }
-    block_section(
-        "studio-block-typography",
-        tr("syntax_studio.group_typography"),
-        stack,
-        theme,
-    )
+    if !disabled && target != SyntaxStyleTarget::Paragraph {
+        block_section_first(
+            "studio-block-typography",
+            tr("syntax_studio.group_typography"),
+            stack,
+            theme,
+        )
+    } else {
+        block_section(
+            "studio-block-typography",
+            tr("syntax_studio.group_typography"),
+            stack,
+            theme,
+        )
+    }
 }
 
 /// Block 1: Typography controls (custom inline rules).

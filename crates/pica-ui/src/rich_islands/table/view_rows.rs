@@ -316,7 +316,7 @@ pub(super) fn resolve_cell_inline_widgets<S: 'static>(
                     let scale = (max_w / nat_w).min(max_h / nat_h).min(1.0);
                     let tw = (nat_w * scale).max(20.0).round();
                     let th = (nat_h * scale).max(20.0).round();
-                    let thumb = el()
+                    let mut thumb = el()
                         .key(img_key)
                         .role("img")
                         .label(img_label)
@@ -325,6 +325,16 @@ pub(super) fn resolve_cell_inline_widgets<S: 'static>(
                         .radius(4.0)
                         .clip_rounded(4.0)
                         .pixels(&pixels);
+                    if let Some(on_preview) = callbacks.on_preview_image.as_ref() {
+                        let cb = Rc::clone(on_preview);
+                        let dest = img.destination.clone();
+                        let alt = img.alt.clone();
+                        thumb = thumb
+                            .role("button")
+                            .cursor(rune::Cursor::ZoomIn)
+                            .help(crate::i18n::tr("editor.image_preview_hint"))
+                            .on_press(move |s: &mut S, tx: &mut Tx| cb(s, &dest, &alt, tx));
+                    }
                     (
                         tw + 4.0,
                         th,

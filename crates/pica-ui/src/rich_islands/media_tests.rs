@@ -299,6 +299,7 @@ fn audio_player_island_renders_controls_and_accessible_sliders_in_runtime() {
             on_key: Rc::new(|_, _, _, _, _| false),
             on_resize_image: None,
             on_select_image: None,
+            on_preview_image: None,
             on_open_original: None,
         };
         media_island_view(
@@ -1647,6 +1648,7 @@ fn issue_545_animated_gif_preserves_frames_single_frame_stays_static_and_over_bu
             on_key: Rc::new(|_, _, _, _, _| false),
             on_resize_image: None,
             on_select_image: None,
+            on_preview_image: None,
             on_open_original: Some(Rc::new(|app, _, _, _| app.opened = true)),
         };
         media_island_view(

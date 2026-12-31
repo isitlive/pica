@@ -114,12 +114,14 @@ fn preview_header_bar<S: 'static>(
     row()
         .w_full()
         .min_w(0.)
+        .min_h(42.0)
         .items_center()
         .justify_between()
         .flex_wrap()
         .gap(6.)
         .px(14.)
-        .py(9.)
+        .py(8.)
+        .border_sides([0.0, 0.0, 1.0, 0.0], theme.rule.alpha(0.48))
         .child(seg)
         .child(action_chip_tx(
             "studio-paper",

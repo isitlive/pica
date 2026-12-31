@@ -23,7 +23,7 @@ pub(crate) fn request_dismiss_rich_editor(
     allow_confirm_toggle: bool,
     tx: &mut Tx,
 ) {
-    let Some((dirty, already_confirming)) = state.windows.get(window_key).map(|w| {
+    let Some((dirty, already_confirming, is_preview)) = state.windows.get(window_key).map(|w| {
         (
             w.sub
                 .rich_editor
@@ -31,11 +31,13 @@ pub(crate) fn request_dismiss_rich_editor(
                 .as_ref()
                 .is_some_and(RichBlockDraft::is_dirty),
             w.sub.rich_editor.confirming_discard,
+            w.sub.rich_editor.image_preview.is_some()
+                || w.sub.rich_editor.mermaid_preview.is_some(),
         )
     }) else {
         return;
     };
-    if !dirty || (allow_confirm_toggle && already_confirming) {
+    if is_preview || !dirty || (allow_confirm_toggle && already_confirming) {
         force_discard_rich_editor(state, window_key, tx);
         return;
     }
@@ -73,17 +75,23 @@ pub(crate) fn apply_and_save_rich_editor(
     window_key: &str,
     tx: &mut Tx,
 ) {
-    let dirty = state
+    let has_draft = state
         .windows
         .get(window_key)
-        .and_then(|w| w.sub.rich_editor.active.as_ref())
-        .is_some_and(RichBlockDraft::is_dirty);
-    if dirty {
-        if !apply_rich_editor_draft(state, window_key, tx) {
-            return;
+        .is_some_and(|w| w.sub.rich_editor.active.is_some());
+    if has_draft {
+        let dirty = state
+            .windows
+            .get(window_key)
+            .and_then(|w| w.sub.rich_editor.active.as_ref())
+            .is_some_and(RichBlockDraft::is_dirty);
+        if dirty {
+            if !apply_rich_editor_draft(state, window_key, tx) {
+                return;
+            }
+        } else {
+            force_discard_rich_editor(state, window_key, tx);
         }
-    } else {
-        force_discard_rich_editor(state, window_key, tx);
     }
     crate::workbench_host::save_active_document_with_feedback(state, window_key, tx);
 }

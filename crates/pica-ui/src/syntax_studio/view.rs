@@ -431,6 +431,9 @@ fn wide_body<S: 'static>(
         (!studio.focused_style).then(|| library_column(studio, theme, false, lens, dispatch));
     let inspector = inspector_column(studio, theme, cfg.has_workspace, lens, dispatch);
 
+    let card_border = theme.rule.alpha(if theme.dark { 0.65 } else { 0.85 });
+    let radius = crate::workbench_chrome::FRAME_RADIUS;
+
     row()
         .key("syntax-studio-wide-layout")
         .w_full()
@@ -456,7 +459,9 @@ fn wide_body<S: 'static>(
                 .min_w(300.0)
                 .h_full()
                 .min_h(0.0)
-                .clip_rounded(10.)
+                .radius(radius)
+                .clip_rounded(radius)
+                .border(1.0, card_border)
                 .child(preview),
         )
         .child(
@@ -466,6 +471,10 @@ fn wide_body<S: 'static>(
                 .shrink_by(0.0)
                 .h_full()
                 .min_h(0.0)
+                .radius(radius)
+                .clip_rounded(radius)
+                .fill(theme.paper)
+                .border(1.0, card_border)
                 .child(inspector),
         )
 }

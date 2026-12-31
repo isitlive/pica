@@ -11,7 +11,9 @@
 
 pub(crate) mod actions;
 pub(crate) mod guard;
+pub(crate) mod image_preview;
 mod markdown;
+pub(crate) mod mermaid_preview;
 pub(crate) mod view;
 
 use std::ops::Range;
@@ -29,9 +31,15 @@ pub(crate) use self::actions::{
     export_rich_editor_draft, force_discard_rich_editor, keep_editing_rich_editor,
     request_dismiss_rich_editor,
 };
+pub(crate) use self::image_preview::{
+    ImagePreviewState, open_image_preview_at, open_image_preview_in_window,
+};
 use self::markdown::{build_draft_at, find_atomic_node_at, format_prefixed_fenced, min_fence_len};
 pub(crate) use self::markdown::{
     effective_image_size, has_closing_code_fence, has_closing_math_fence, rewrite_html_img,
+};
+pub(crate) use self::mermaid_preview::{
+    MermaidPreviewState, copy_mermaid_preview_source, open_mermaid_preview_at,
 };
 
 /// Idle delay (seconds) before re-rendering the Math / Mermaid preview inside
@@ -148,19 +156,45 @@ impl RichBlockDraft {
     }
 }
 
-/// Per-window controller for the Z-axis floating atomic-block editor.
-#[derive(Default)]
+/// Default preview/total height split ratio for the Mermaid floating editor card.
+pub(crate) const DEFAULT_MERMAID_SPLIT_RATIO: f32 = 0.56;
+/// Default preview/total height split ratio for the Math floating editor card.
+pub(crate) const DEFAULT_MATH_SPLIT_RATIO: f32 = 0.44;
+/// Allowed vertical split range (`[min, max]` fraction of usable body height).
+pub(crate) const MIN_SPLIT_RATIO: f32 = 0.22;
+pub(crate) const MAX_SPLIT_RATIO: f32 = 0.78;
+
+/// Per-window controller for the Z-axis floating atomic-block editor and
+/// card-style image preview modal.
 pub(crate) struct RichBlockEditorState {
     pub(crate) active: Option<RichBlockDraft>,
+    pub(crate) image_preview: Option<ImagePreviewState>,
+    pub(crate) mermaid_preview: Option<MermaidPreviewState>,
     pub(crate) mermaid_zoom: rune_kit::ZoomPan,
+    pub(crate) mermaid_split_ratio: f32,
+    pub(crate) math_split_ratio: f32,
     /// Inline confirmation guard when the user tries to close a dirty draft.
     pub(crate) confirming_discard: bool,
+}
+
+impl Default for RichBlockEditorState {
+    fn default() -> Self {
+        Self {
+            active: None,
+            image_preview: None,
+            mermaid_preview: None,
+            mermaid_zoom: rune_kit::ZoomPan::new(),
+            mermaid_split_ratio: DEFAULT_MERMAID_SPLIT_RATIO,
+            math_split_ratio: DEFAULT_MATH_SPLIT_RATIO,
+            confirming_discard: false,
+        }
+    }
 }
 
 impl RichBlockEditorState {
     #[must_use]
     pub(crate) fn is_open(&self) -> bool {
-        self.active.is_some()
+        self.active.is_some() || self.image_preview.is_some() || self.mermaid_preview.is_some()
     }
 
     #[must_use]
@@ -173,14 +207,20 @@ impl RichBlockEditorState {
 
     pub(crate) fn cancel(&mut self) {
         self.active = None;
+        self.image_preview = None;
+        self.mermaid_preview = None;
         self.confirming_discard = false;
     }
 
-    /// Advances the 350 ms idle preview debounce for Math & Mermaid drafts.
-    /// Returns `true` only when a debounced preview snapshot actually commits.
+    /// Advances the 350 ms idle preview debounce for Math & Mermaid drafts and
+    /// polls background full-resolution decoding for the image preview card.
     pub(crate) fn poll_debounce(&mut self, now: f64, tx: &mut Tx) -> bool {
+        let mut changed = false;
+        if let Some(preview) = self.image_preview.as_mut() {
+            changed |= preview.poll(tx);
+        }
         let Some(draft) = self.active.as_mut() else {
-            return false;
+            return changed;
         };
         match &mut draft.kind {
             RichDraftKind::Math {
@@ -201,7 +241,7 @@ impl RichBlockEditorState {
                     *last_seen_source = source.text.as_str().to_owned();
                     *preview_dirty_since = Some(now);
                     tx.wake_at(now + PREVIEW_DEBOUNCE_SECS);
-                    return false;
+                    return changed;
                 }
                 if let Some(since) = *preview_dirty_since {
                     if now - since >= PREVIEW_DEBOUNCE_SECS {
@@ -211,7 +251,7 @@ impl RichBlockEditorState {
                     }
                     tx.wake_at(since + PREVIEW_DEBOUNCE_SECS);
                 }
-                false
+                changed
             }
         }
     }
@@ -293,6 +333,33 @@ pub(crate) fn open_rich_editor_in_window(
         &doc_rel,
         &eq_numbers,
     ) else {
+        let embeds = crate::rich_islands::detect_in_range(
+            doc,
+            ProjectionPolicy::LiveWysiwyg,
+            block_index..block_index + 1,
+        );
+        let chosen = embeds
+            .iter()
+            .find(|e| target_offset >= e.node_range.start && target_offset <= e.node_range.end)
+            .cloned()
+            .or_else(|| {
+                (embeds.len() == 1)
+                    .then(|| embeds.into_iter().next())
+                    .flatten()
+            });
+        if let Some(embed) = chosen {
+            window.cancel_composition_in(workspace);
+            return open_image_preview_in_window(
+                window,
+                workspace,
+                None,
+                doc_id,
+                &embed.destination,
+                &embed.alt,
+                Some(embed.node_range),
+                tx,
+            );
+        }
         return false;
     };
     if !window.sub.rich_editor.is_open() {
@@ -302,6 +369,8 @@ pub(crate) fn open_rich_editor_in_window(
         crate::ui_layers::ActiveModalLayer::RichBlockEditor,
     ));
     window.cancel_composition_in(workspace);
+    window.sub.rich_editor.image_preview = None;
+    window.sub.rich_editor.mermaid_preview = None;
     window.sub.rich_editor.mermaid_zoom = rune_kit::ZoomPan::new();
     window.sub.rich_editor.confirming_discard = false;
     window.sub.rich_editor.active = Some(draft);

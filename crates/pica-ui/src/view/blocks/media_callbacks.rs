@@ -123,6 +123,27 @@ pub(in crate::view) fn make_media_callbacks(
             );
             cb
         }),
+        on_preview_image: {
+            let wk_preview = ctx.wk.clone();
+            let cb: crate::rich_islands::media::MediaPreviewImageCb<WorkbenchState> = Rc::new(
+                move |s: &mut WorkbenchState,
+                      dest: String,
+                      alt: String,
+                      range: Range<BufferOffset>,
+                      tx: &mut rune::Tx| {
+                    let _ = crate::rich_editor::open_image_preview_at(
+                        s,
+                        wk_preview.as_str(),
+                        doc_id,
+                        &dest,
+                        &alt,
+                        Some(range),
+                        tx,
+                    );
+                },
+            );
+            Some(cb)
+        },
         on_open_original: ctx.doc_path.cloned().map(|open_doc_path| {
             let wk_open = ctx.wk.clone();
             Rc::new(

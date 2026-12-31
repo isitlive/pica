@@ -274,8 +274,7 @@ pub(crate) fn mount_bookmarks_popover<S: 'static>(
                     on_del(s, BookmarkUiAction::Remove(del_id.clone()), tx);
                 })
                 .child(
-                    text("×")
-                        .font(theme.caption)
+                    icon(&rune_kit::glyphs::CLOSE, 11.0)
                         .color(theme.muted)
                         .a11y_hidden(),
                 );
@@ -692,7 +691,11 @@ pub(crate) fn outline_bookmarks_strip<S: 'static>(
         .on_press(move |s: &mut S, tx: &mut Tx| {
             on_del(s, BookmarkUiAction::Remove(del_id.clone()), tx);
         })
-        .child(text("×").font(theme.micro).color(theme.muted).a11y_hidden());
+        .child(
+            icon(&rune_kit::glyphs::CLOSE, 10.0)
+                .color(theme.muted)
+                .a11y_hidden(),
+        );
         rows = rows.child(
             row()
                 .w_full()

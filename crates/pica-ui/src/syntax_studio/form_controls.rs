@@ -34,6 +34,23 @@ pub(super) fn block_section(
         .child(content)
 }
 
+/// Topmost section inside the inspector card (omits the redundant top hairline
+/// directly beneath the inspector card's header divider).
+pub(super) fn block_section_first(
+    key: &'static str,
+    title: String,
+    content: El,
+    theme: WorkbenchTheme,
+) -> El {
+    col()
+        .key(key)
+        .w_full()
+        .min_w(0.0)
+        .gap(8.0)
+        .child(text(title).font(theme.caption_strong).color(theme.muted))
+        .child(content)
+}
+
 /// Color swatch palette + custom HEX input shared by all 4 form blocks.
 ///
 /// The palette stays below the last field of the active element so switching

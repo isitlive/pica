@@ -242,9 +242,13 @@ pub(super) fn render_mermaid_leaf(
     let wk_export = ctx.wk.clone();
     let copy_src = code.clone();
     let export_src = code.clone();
+    let preview_src = code.clone();
+    let preview_src_dbl = code.clone();
+    let preview_src_btn = code.clone();
     let export_name = format!("diagram-{}.svg", block.index + 1);
     let theme = ctx.theme;
-    let actions = super::object_toolbar::rich_object_icon_bar(
+    let wk_preview_btn = ctx.wk.clone();
+    let mut actions = super::object_toolbar::rich_object_icon_bar(
         super::object_toolbar::RichObjectBarSpec {
             key_stem: format!("{}mermaid-b{}-{}", ctx.key_prefix, block.index, leaf.index),
             edit_active,
@@ -282,12 +286,42 @@ pub(super) fn render_mermaid_leaf(
         },
         theme,
     );
+    if !can_edit {
+        let preview_btn = super::object_toolbar::rich_icon_button_with_visibility(
+            format!(
+                "rich-obj-preview-{}mermaid-b{}-{}",
+                ctx.key_prefix, block.index, leaf.index
+            ),
+            &rune_kit::glyphs::FIT,
+            crate::i18n::tr("editor.mermaid_preview_hint"),
+            false,
+            false,
+            theme,
+            wk_preview_btn.on_tx(move |s, k, tx| {
+                let _ = crate::rich_editor::open_mermaid_preview_at(
+                    s,
+                    k,
+                    blk_idx,
+                    preview_src_btn.clone(),
+                    tx,
+                );
+            }),
+        );
+        actions = row()
+            .motion(rune::Spring::NONE)
+            .items_center()
+            .gap(2.0)
+            .shrink_by(0.0)
+            .child(preview_btn)
+            .child(actions);
+    }
+    let wk_click_m = ctx.wk.clone();
     let card = ctx
         .host
         .app
         .islands
         .mermaid
-        .render_zoomable_card_with_actions::<WorkbenchState>(
+        .render_zoomable_card_with_actions_and_hint::<WorkbenchState>(
             &elem_key,
             &code,
             theme,
@@ -295,8 +329,24 @@ pub(super) fn render_mermaid_leaf(
             current_zoom,
             move |s| zoom_lens(s).get_mut_for(doc_id, pane_id, diagram_offset),
             Some(move |s: &mut WorkbenchState, tx: &mut rune::Tx| {
-                focus_block_offset(s, tx, blk_idx, rel_off);
+                if can_edit {
+                    focus_block_offset(s, tx, blk_idx, rel_off);
+                } else {
+                    let _ = crate::rich_editor::open_mermaid_preview_at(
+                        s,
+                        wk_click_m.as_str(),
+                        blk_idx,
+                        preview_src.clone(),
+                        tx,
+                    );
+                }
             }),
+            if can_edit {
+                Cursor::Pointer
+            } else {
+                Cursor::ZoomIn
+            },
+            (!can_edit).then(|| crate::i18n::tr("editor.mermaid_preview_hint")),
             actions,
         );
     let wk_dbl_m = ctx.wk.clone();
@@ -320,6 +370,14 @@ pub(super) fn render_mermaid_leaf(
             if can_edit {
                 let _ =
                     crate::rich_editor::open_rich_editor_at(s, &wk_dbl_m, blk_idx, target_off, tx);
+            } else {
+                let _ = crate::rich_editor::open_mermaid_preview_at(
+                    s,
+                    wk_dbl_m.as_str(),
+                    blk_idx,
+                    preview_src_dbl.clone(),
+                    tx,
+                );
             }
         });
     if caret_here || edit_active {

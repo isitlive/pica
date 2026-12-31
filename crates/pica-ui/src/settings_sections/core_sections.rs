@@ -4,7 +4,7 @@ use pica_settings::{
     AutoSaveMode, FileOpenGesture, FileOpenLocation, ImeIndicatorMode, ImeIndicatorPosition,
     Language, LaunchBehavior, MarkdownViewMode, SpellCheckLevel,
 };
-use rune::{El, Tx, col, row, text, text_input};
+use rune::{El, Tx, col, icon, row, text, text_input};
 
 use crate::i18n::{tr, tr_fmt};
 use crate::setting_item::{self, SettingItemMeta, TextItemOptions};
@@ -345,8 +345,7 @@ pub(crate) fn editor_section<S: 'static>(
                             rm_lens(host).requests_mut().spell_dict_remove = Some(rm_word.clone());
                         })
                         .child(
-                            text("×")
-                                .font(theme.caption)
+                            icon(&rune_kit::glyphs::CLOSE, 10.0)
                                 .color(theme.muted)
                                 .a11y_hidden(),
                         ),
@@ -753,8 +752,7 @@ fn build_ime_display_mapping_card<S: 'static>(
                             rm_l(host).remove_ime_engine_mapping(&rm_slug);
                         })
                         .child(
-                            text("×")
-                                .font(theme.caption)
+                            icon(&rune_kit::glyphs::CLOSE, 10.0)
                                 .color(theme.muted)
                                 .a11y_hidden(),
                         ),

@@ -265,15 +265,15 @@ impl PublishSidebarState {
         let a_close = access.clone();
         let kit = theme.kit();
         let content = self.view(theme, overlays, access);
-        let sheet = crate::theme::frosted_surface(
+        let sheet = crate::theme::modal_card_surface(
             col()
                 .w(480.0)
                 .max_w(520.0)
                 .h(460.0)
                 .max_h(560.0)
-                .clip_rounded(12.0)
                 .role("dialog")
                 .label(i18n::tr("publish_center.panel"))
+                .transition(crate::ui_kit::overlay_transition(0.97))
                 .on_press(|_s: &mut S, tx: &mut Tx| tx.live_only())
                 .child(content)
                 .child(
@@ -294,20 +294,17 @@ impl PublishSidebarState {
                         ),
                 ),
             theme,
-            12.0,
         );
         overlays.push(
             col()
                 .key("publish-center-backdrop")
+                .role("presentation")
                 .label(i18n::tr("components.close"))
                 .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-                .fill(rune::oklcha(
-                    0.0,
-                    0.0,
-                    0.0,
-                    if theme.dark { 0.42 } else { 0.22 },
-                ))
+                .fill(kit.c.scrim)
+                .transition(crate::ui_kit::scrim_transition())
                 .center()
+                .modal(true, |_: &mut S| {})
                 .on_press(move |s: &mut S| a_backdrop(s).close())
                 .child(sheet),
         );

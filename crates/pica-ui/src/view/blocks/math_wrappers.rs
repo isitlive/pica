@@ -269,26 +269,20 @@ fn mount_table_live_math_preview(
         content
     };
 
-    let card = col()
-        .key(key)
-        .min_w(card_min_w)
-        .max_w(max_card_w)
-        .min_h(max_item_h.min(260.0))
-        .px(10.0)
-        .py(6.0)
-        .fill(theme.raised)
-        .radius(8.0)
-        .clip_rounded(8.0)
-        .border(1.0, theme.rule)
-        .box_shadow(Shadow {
-            x: 0.0,
-            y: 6.0,
-            blur: 18.0,
-            spread: -4.0,
-            color: Color::BLACK.alpha(if theme.dark { 0.36 } else { 0.14 }),
-            inset: false,
-        })
-        .child(content);
+    let card = crate::theme::frosted_surface(
+        col()
+            .key(key)
+            .min_w(card_min_w)
+            .max_w(max_card_w)
+            .min_h(max_item_h.min(260.0))
+            .px(10.0)
+            .py(6.0)
+            .clip_rounded(10.0)
+            .border(1.0, theme.rule.alpha(if theme.dark { 0.65 } else { 0.85 }))
+            .child(content),
+        theme,
+        10.0,
+    );
 
     overlays.push(
         card.anchored_fit(table_key, rune::Side::Bottom, rune::Align::Start, 6.0)
