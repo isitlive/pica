@@ -21,7 +21,6 @@
 mod forms;
 mod panel;
 mod panel_actions;
-mod panel_plugins;
 mod search;
 mod session;
 
@@ -111,7 +110,7 @@ use {
         LETTER_SPACING_MIN, LINE_HEIGHT_MAX, LINE_HEIGHT_MIN, Language, LaunchBehavior,
         MAX_LINE_WIDTH_MAX, MAX_LINE_WIDTH_MIN, MarkdownViewMode, PAGE_MARGIN_MAX, PAGE_MARGIN_MIN,
         PARAGRAPH_SPACING_MAX, PARAGRAPH_SPACING_MIN, Settings, SettingsChange, SettingsError,
-        SettingsNotice, SettingsStore, SpellCheckLevel, TypographySettings,
+        SettingsNotice, SettingsStore, TypographySettings,
     },
     pica_workbench::keybindings::KeyChord,
     rune::{

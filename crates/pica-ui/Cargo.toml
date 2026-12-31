@@ -13,13 +13,11 @@ default = ["syntax-highlighting"]
 bench-support = []
 test-support = ["pica-github/test-support", "pica-workbench/test-support"]
 syntax-highlighting = ["dep:rune-highlights"]
-script-plugins = ["dep:rune-psychoscript", "dep:keyring", "dep:ureq"]
 tooling = ["rune/tooling"]
 
 [dependencies]
 ab_glyph.workspace = true
 chrono.workspace = true
-keyring = { workspace = true, optional = true }
 pica-buffer.workspace = true
 pica-editor.workspace = true
 pica-export.workspace = true
@@ -46,14 +44,12 @@ rune.workspace = true
 rune-highlights = { workspace = true, optional = true }
 rune-kit.workspace = true
 rune-mermaid.workspace = true
-rune-psychoscript = { workspace = true, optional = true }
 secrecy.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 similar.workspace = true
 thiserror.workspace = true
 unicode-segmentation.workspace = true
-ureq = { workspace = true, optional = true }
 url.workspace = true
 
 [dev-dependencies]

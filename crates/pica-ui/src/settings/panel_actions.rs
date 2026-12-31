@@ -4,7 +4,7 @@ use std::rc::Rc;
 use pica_settings::{
     AccentPalette, AutoSaveMode, FileOpenGesture, FileOpenLocation, HeadingBadgeMode,
     ImeIndicatorMode, ImeIndicatorPosition, Language, LaunchBehavior, LiveLineNumbersMode,
-    MarkdownViewMode, Settings, SettingsNotice, SpellCheckLevel, ThemeSetting,
+    MarkdownViewMode, Settings, SettingsNotice, ThemeSetting,
 };
 use pica_workbench::actions::rebindable_actions;
 use rune::TextEdit;
@@ -211,12 +211,6 @@ impl SettingsPanel {
         self.preview_draft()
     }
 
-    /// Selects the document spellcheck & offline grammar tier and previews the draft.
-    pub(crate) fn set_spell_check_level(&mut self, level: SpellCheckLevel) -> bool {
-        Rc::make_mut(&mut self.draft).editor.spell_check = level;
-        self.preview_draft()
-    }
-
     /// Selects the in-app IME & Caps Lock indicator visibility mode (#582).
     pub(crate) fn set_ime_indicator_mode(&mut self, mode: ImeIndicatorMode) -> bool {
         Rc::make_mut(&mut self.draft).editor.ime_indicator_mode = mode;
@@ -272,30 +266,6 @@ impl SettingsPanel {
             .engines
             .remove(slug);
         self.preview_draft()
-    }
-
-    /// Read-only snapshot of persisted custom dictionary words displayed in Settings → Editor.
-    #[must_use]
-    pub(crate) fn spell_dict_words(&self) -> &[String] {
-        &self.spell_dict_words
-    }
-
-    /// Syncs the displayed custom dictionary word list from [`crate::spell_host::SpellHost`].
-    pub(crate) fn sync_spell_dict_words(&mut self, words: Vec<String>) -> bool {
-        if self.spell_dict_words == words {
-            return false;
-        }
-        self.spell_dict_words = words;
-        true
-    }
-
-    /// Submits the current custom-dictionary text field into [`SettingsHostRequests::spell_dict_add`].
-    pub(crate) fn submit_spell_dict_add(&mut self) {
-        let word = self.core_form.spell_dict_input.text.trim().to_owned();
-        if !word.is_empty() {
-            self.requests.spell_dict_add = Some(word);
-            self.core_form.spell_dict_input = TextEdit::default();
-        }
     }
 
     /// Selects the file-tree open gesture and previews the draft.

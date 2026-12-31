@@ -12,14 +12,8 @@ use std::path::PathBuf;
 
 use clap::{Args, Parser, Subcommand, ValueEnum};
 
-pub use config::{
-    ArtifactAction, ArtifactArgs, PluginsAction, PluginsArgs, SettingsCommandArgs, StyleAction,
-    StyleArgs,
-};
-pub use control::{
-    CallArgs, DaemonAction, DaemonArgs, IpcOutputArgs, OpenArgs, ProjectionArg, StatusArgs,
-    UiAction, UiArgs, WatchArgs,
-};
+pub use config::{PluginsAction, PluginsArgs, SettingsCommandArgs, StyleAction, StyleArgs};
+pub use control::{CallArgs, IpcOutputArgs, OpenArgs, ProjectionArg, StatusArgs, UiAction, UiArgs};
 pub use doc::{
     DocAction, DocArgs, MetadataAction, MetadataArgs, RangeArgs, SectionOpArg, TextPayloadArgs,
 };
@@ -87,19 +81,13 @@ pub enum Command {
     Update(UpdateArgs),
     /// Inspect the live Pica desktop control plane (or report offline status).
     Status(StatusArgs),
-    /// Manage the persistent background Pica workspace daemon.
-    Daemon(DaemonArgs),
-    /// Stream live workspace, document, save, and review events as NDJSON.
-    Watch(WatchArgs),
     /// Open a folder or file in the running Pica desktop window.
     Open(OpenArgs),
     /// Control the running Pica desktop UI (tabs, focus, save, projection, caret, layout audit).
     Ui(UiArgs),
     /// Inspect or customize Pica's accent palette, font families, and syntax block styles.
     Style(StyleArgs),
-    /// Validate, publish, version, open, and diff pure-Markdown artifacts.
-    Artifact(ArtifactArgs),
-    /// List, enable, or disable official plugins, Layer 0 packs, and Layer 1 sandbox plugins.
+    /// List, enable, or disable official built-in plugins.
     Plugins(PluginsArgs),
     /// Read and edit Markdown documents via Pica's lossless CST (live-first, headless fallback).
     Doc(DocArgs),
@@ -179,7 +167,7 @@ pub struct ControlConnArgs {
     #[arg(long, global = true, conflicts_with = "live")]
     pub headless: bool,
     /// Require this workspace in Pica desktop. Without --live, disconnected writes
-    /// can reach a daemon or a one-shot process that saves to disk immediately.
+    /// fall back to a one-shot headless process that saves to disk immediately.
     #[arg(long, global = true)]
     pub live: bool,
     /// Caller identity recorded in edit attribution and Agent Review

@@ -58,4 +58,4 @@ cargo build --locked --release -p pica-desktop -p pica-cli
 ## 更多
 
 - [技术文档与架构](docs/README.md) · [参与开发](CONTRIBUTING.md)
-- 主仓库采用 [Apache-2.0](LICENSE)（第三方声明见 [NOTICE](NOTICE)），插件示例采用 [MIT](examples/plugins/LICENSE)。
+- 主仓库采用 [Apache-2.0](LICENSE)（第三方声明见 [NOTICE](NOTICE)）。

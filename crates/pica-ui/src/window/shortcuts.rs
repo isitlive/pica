@@ -303,10 +303,6 @@ fn dismiss_overlay_kind(w: &mut WindowState, kind: crate::ui_layers::OverlayKind
         }
         OverlayKind::HistoryModal => {
             w.sub.history_ui.dismiss();
-            w.sub.artifacts.set_visible(false, None);
-        }
-        OverlayKind::SpellPopover => {
-            let _ = w.sub.spell.close_popover();
         }
         OverlayKind::SlashMenu => {
             w.sub.slash_menu.close();

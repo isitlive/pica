@@ -18,83 +18,37 @@ fn format_relative_age(created_at_secs: u64, now_secs: u64) -> String {
     }
 }
 
-/// Renders the unified Local History Timeline & Published Artifacts (`#425`) modal overlay.
+/// Renders the Local History Timeline & Three-View Editorial Diff modal overlay.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn local_history_overlay_view(
     doc_title: &str,
-    live: Option<(pica_workspace::DocumentId, &DocumentSession)>,
+    live: (pica_workspace::DocumentId, &DocumentSession),
     timeline: (&LocalHistoryStore, &str, bool),
-    artifacts: &ArtifactHistoryHost,
     viewport_width: f32,
     ui: &LocalHistoryUiState,
     read_only: bool,
     theme: WorkbenchTheme,
     sheet: DocumentStyleSheet,
     scale: f32,
-    get_artifacts: impl Fn(&S) -> &ArtifactHistoryHost + Clone + 'static,
     on_dismiss: impl Fn(&mut S, &mut Tx) + 'static,
     on_action: impl Fn(&mut S, HistoryAction, &mut Tx) + Clone + 'static,
-    on_artifact: impl Fn(&mut S, ArtifactCommand, &mut Tx) + Clone + 'static,
 ) -> El {
     let kit = theme.kit();
     let now_secs = now_unix_secs();
     let (store, path, md) = timeline;
     let rows = store.rows(path);
     let selected_id = ui.selected_id.or_else(|| rows.first().map(|s| s.id));
-    let prepared = live.and_then(|(id, doc)| {
-        ui.ready(id, doc.revision())
-            .filter(|p| p.target.snapshot == selected_id.unwrap_or_default())
-    });
-    let large = live.is_some_and(|(_, doc)| doc.text().len() > MAX_SNAPSHOT_BYTES);
+    let (doc_id, doc) = live;
+    let prepared = ui
+        .ready(doc_id, doc.revision())
+        .filter(|p| p.target.snapshot == selected_id.unwrap_or_default());
+    let large = doc.text().len() > MAX_SNAPSHOT_BYTES;
     let narrow = viewport_width < 945.;
     let rail_width = if narrow { 166. } else { 216. };
-    let has_doc = live.is_some();
-    let active_tab = if has_doc {
-        ui.source_tab
-    } else {
-        HistorySourceTab::Published
-    };
 
     let act_close_btn = on_action.clone();
     let act_esc = on_action.clone();
     let act_manual = on_action.clone();
-
-    let tab_btn = |tab: HistorySourceTab, key: &'static str, label: String, disabled: bool| {
-        let act = on_action.clone();
-        action_chip_tx(
-            key,
-            label,
-            Tone::Neutral,
-            active_tab == tab,
-            disabled,
-            theme,
-            move |s: &mut S, tx| act(s, HistoryAction::SetSourceTab(tab), tx),
-        )
-    };
-    let source_tabs = row()
-        .key("history-source-tabs")
-        .padding(2.0)
-        .gap(2.0)
-        .radius(6.0)
-        .fill(theme.sunken)
-        .child(tab_btn(
-            HistorySourceTab::All,
-            "history-tab-all",
-            tr("history.tab_all"),
-            !has_doc,
-        ))
-        .child(tab_btn(
-            HistorySourceTab::Local,
-            "history-tab-local",
-            tr("history.tab_local"),
-            !has_doc,
-        ))
-        .child(tab_btn(
-            HistorySourceTab::Published,
-            "history-tab-published",
-            tr("history.tab_published"),
-            false,
-        ));
 
     let mode_btn = |mode: HistoryDiffMode, key: &'static str, label: String| {
         let act = on_action.clone();
@@ -154,23 +108,20 @@ pub(crate) fn local_history_overlay_view(
                 .help(doc_title.to_owned()),
         );
     let stage_modes = prepared
-        .filter(|p| !p.hunks.is_empty() && active_tab != HistorySourceTab::Published)
+        .filter(|p| !p.hunks.is_empty())
         .map(|_| mode_switcher.shrink_by(0.));
     let title = title
-        .child(source_tabs.shrink_by(0.))
-        .children(
-            (!large && has_doc && active_tab != HistorySourceTab::Published).then(|| {
-                action_chip_tx(
-                    "history-save-snapshot-btn",
-                    tr("history.save_snapshot"),
-                    Tone::Accent,
-                    true,
-                    false,
-                    theme,
-                    move |s: &mut S, tx| act_manual(s, HistoryAction::SaveManualSnapshot, tx),
-                )
-            }),
-        )
+        .children((!large).then(|| {
+            action_chip_tx(
+                "history-save-snapshot-btn",
+                tr("history.save_snapshot"),
+                Tone::Accent,
+                true,
+                false,
+                theme,
+                move |s: &mut S, tx| act_manual(s, HistoryAction::SaveManualSnapshot, tx),
+            )
+        }))
         .child(icon_button_tx(
             "history-close-btn",
             "×",
@@ -189,15 +140,13 @@ pub(crate) fn local_history_overlay_view(
         .gap(6.)
         .border_sides([0.0, 0.0, 1.0, 0.0], theme.rule.alpha(0.55))
         .child(title)
-        .children(
-            (large && !rows.is_empty() && active_tab != HistorySourceTab::Published).then(|| {
-                text(tr("history.too_large"))
-                    .w_full()
-                    .wrap_anywhere()
-                    .font(theme.caption)
-                    .color(theme.muted)
-            }),
-        );
+        .children((large && !rows.is_empty()).then(|| {
+            text(tr("history.too_large"))
+                .w_full()
+                .wrap_anywhere()
+                .font(theme.caption)
+                .color(theme.muted)
+        }));
 
     let mut rail_rows = col().w_full().gap(4.0).padding(10.0);
     let mut last_day_group: Option<String> = None;
@@ -326,39 +275,6 @@ pub(crate) fn local_history_overlay_view(
         );
     }
 
-    if active_tab == HistorySourceTab::All && !artifacts.summaries.is_empty() {
-        let act_pub = on_action.clone();
-        rail_rows = rail_rows.child(
-            col()
-                .w_full()
-                .pt(8.0)
-                .mt(4.0)
-                .gap(4.0)
-                .border_sides([1.0, 0.0, 0.0, 0.0], theme.rule.alpha(0.55))
-                .child(
-                    text(tr("history.tab_published"))
-                        .font(theme.caption)
-                        .color(theme.muted)
-                        .px(4.0),
-                )
-                .child(action_chip_tx(
-                    "history-all-open-published",
-                    format!("{} ({})", tr("artifacts.title"), artifacts.summaries.len()),
-                    Tone::Neutral,
-                    false,
-                    false,
-                    theme,
-                    move |s: &mut S, tx| {
-                        act_pub(
-                            s,
-                            HistoryAction::SetSourceTab(HistorySourceTab::Published),
-                            tx,
-                        );
-                    },
-                )),
-        );
-    }
-
     let recheck = !read_only && ui.needs_review();
     let read_only = read_only || recheck;
     let restore_all = prepared
@@ -376,11 +292,8 @@ pub(crate) fn local_history_overlay_view(
                 move |s: &mut S, tx| act(s, HistoryAction::Restore { target, hunk: None }, tx),
             )
         });
-    let changes = prepared.filter(|p| {
-        ui.diff_mode == HistoryDiffMode::Inline
-            && !p.hunks.is_empty()
-            && active_tab == HistorySourceTab::Local
-    });
+    let changes =
+        prepared.filter(|p| ui.diff_mode == HistoryDiffMode::Inline && !p.hunks.is_empty());
     let left_rail = col()
         .key("history-rail")
         .w(rail_width)
@@ -600,28 +513,18 @@ pub(crate) fn local_history_overlay_view(
         .child(restore_footer);
 
     let show_rail = store.loading || ui.busy() || !rows.is_empty();
-    let body = if active_tab == HistorySourceTab::Published {
-        super::artifact_view::published_artifacts_stage(
-            artifacts,
-            narrow,
-            theme,
-            get_artifacts,
-            on_artifact,
+    let body = row()
+        .w_full()
+        .grow(1.0)
+        .min_h(0.0)
+        .children(
+            show_rail.then_some(
+                left_rail
+                    .transition(rune::Transition::none())
+                    .motion_intent(rune::MotionIntent::CUT),
+            ),
         )
-    } else {
-        row()
-            .w_full()
-            .grow(1.0)
-            .min_h(0.0)
-            .children(
-                show_rail.then_some(
-                    left_rail
-                        .transition(rune::Transition::none())
-                        .motion_intent(rune::MotionIntent::CUT),
-                ),
-            )
-            .child(right_stage)
-    };
+        .child(right_stage);
     let panel = col()
         .on_key(move |s: &mut S, ev: &KeyEvent, tx| {
             if matches!(ev.key, Key::Escape) {

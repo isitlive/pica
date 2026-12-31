@@ -120,21 +120,16 @@ pub(crate) struct HistoryHunk {
     pub grouped: bool,
 }
 
-mod artifact_view;
 mod preview;
 mod review;
 mod view;
 pub(crate) use preview::{HistoryTarget, LocalHistoryUiState};
 pub(crate) use view::local_history_overlay_view;
 
-pub(crate) mod artifacts;
 mod queue;
 mod store;
 mod worker;
 
-pub(crate) use self::artifacts::{
-    ArtifactAction, ArtifactCommand, ArtifactHistoryHost, HistorySourceTab,
-};
 #[cfg(test)]
 pub(crate) use self::store::HistoryWorkerStats;
 pub(crate) use self::store::LocalHistoryStore;
@@ -328,7 +323,6 @@ pub(crate) fn commit_restore(
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum HistoryAction {
     Close,
-    SetSourceTab(HistorySourceTab),
     Select(u64),
     SetMode(HistoryDiffMode),
     Recheck(HistoryTarget),

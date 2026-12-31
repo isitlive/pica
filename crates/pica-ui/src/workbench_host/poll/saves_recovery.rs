@@ -60,11 +60,6 @@ pub(super) fn handle_save_outcome(
                     crate::local_history::HistoryReason::Saved,
                     false,
                 );
-                ctx.app.publish_host_event(
-                    ctx.has_workspace.then(|| ctx.workspace.root()),
-                    "document_saved",
-                    serde_json::json!({ "path": rel.as_str() }),
-                );
             }
         }
         Ok(pica_workspace::SaveOutcome::Superseded) => {}

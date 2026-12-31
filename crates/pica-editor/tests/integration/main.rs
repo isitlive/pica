@@ -36,7 +36,6 @@ mod presentation_reveal;
 mod session;
 mod session_sync;
 mod source_tokens;
-mod spell_replace;
 mod table_escaped_pipe;
 mod table_rewrite;
 mod table_short_rows;

@@ -1,6 +1,6 @@
 # 工作区、CLI-First 控制面与 Agent 审阅协议
 
-> 工作区版本 `v1.9.0`，28 条语义命令（24 个顶层 CLI 子命令）。
+> 工作区版本 `v1.9.0`，28 条语义命令（21 个顶层 CLI 子命令）。
 > 面向外部 AI Agent 的日常调用速查与版本强绑定协议见 [`skills/pica/SKILL.md`](../skills/pica/SKILL.md)。
 
 ---
@@ -26,7 +26,7 @@ Pica 用单一 `pica` CLI 配合版本绑定的 [`skills/pica/SKILL.md`](../skil
         │
         └── 桌面未运行或指向其他目录（自动无头回退，或显式 --headless）
                   ▼
-            可连接独立守护进程，或由单次进程打开 WorkspaceSession + McpServer
+            单次无头进程打开 WorkspaceSession + McpServer 直接操作磁盘
 ```
 
 ---
@@ -57,7 +57,7 @@ Pica 用单一 `pica` CLI 配合版本绑定的 [`skills/pica/SKILL.md`](../skil
 | **审阅** `review`（默认） | 直接写入内存草稿（`inline_review: true, saved: false`），不写盘，等待用户在文档内或底部抽屉 **采纳 / 放弃**。 | 暂存为待允许文件操作（`status: "pending_review"`），等待用户在底部「Agent 审阅」抽屉点击 **允许 / 拒绝**。 |
 | **自动** `auto` | 立即应用并写盘，**不进入审阅队列**。 | 立即执行并落盘，无需逐项确认。 |
 
-上述权限约束所有连接到当前桌面的 CLI 与本地 HTTP RPC。独立离线命令（`--headless`）直接操作磁盘，请先征得用户同意后再使用；可用 `--dry-run` 预演。
+上述权限约束所有连接到当前桌面的 CLI 请求。独立离线命令（`--headless`）直接操作磁盘，请先征得用户同意后再使用；可用 `--dry-run` 预演。
 
 ### 3.2 在编辑器与底部抽屉里审阅
 
@@ -70,7 +70,7 @@ Pica 用单一 `pica` CLI 配合版本绑定的 [`skills/pica/SKILL.md`](../skil
 
 ---
 
-## 4. 面向大模型的上下文、写时闭环校验与 Visual Co-Pilot
+## 4. 面向大模型的上下文与写时闭环校验
 
 - **按原文顺序多模态读取（`pica doc read --multimodal [--embed-images]`）**：由同一棵 CST 按 UTF-8 原文顺序拆出 `[text, image, math, table]`，通过 `pica-media` 探测尺寸与 MIME（受工作区沙箱保护）。
 - **实时界面上下文（`pica ui context`）**：返回激活文档路径、`revision`、光标/选区、标题面包屑、邻近段落/图片及未确认的行内 Agent 变更列表。
@@ -78,18 +78,17 @@ Pica 用单一 `pica` CLI 配合版本绑定的 [`skills/pica/SKILL.md`](../skil
   - `pica doc apply ... --format-touched --verify --json` 在单次原子调用中完成局部改动、只格式化触碰块（不抖动整篇 Git Diff）并运行诊断与结构验证；
   - `pica verify` 一键串联结构检查、规则诊断（含 `VML005` 自定义正则规则）与格式一致性门禁。
 - **全局随手记收件箱与运行诊断**：`pica inbox {list, read, new, move, merge}` 结构化读写与归类移动/合并全局随手记（连图带文、支持 `--dry-run --json`）；`pica status --json` 暴露会话内运行错误摘要（`runtime_errors`），方便外部 Agent 协助排障。
-- **Visual Co-Pilot 界面协作**：通过 `pica ui targets` 发现可交互界面地标、`pica ui spotlight` 高亮指引用户、`pica ui act` 在权限边界内触发受控 UI 动作。
 
 ---
 
-## 5. 顶层 CLI 命令总览（24 个子命令 / 28 条语义命令）
+## 5. 顶层 CLI 命令总览（21 个子命令 / 28 条语义命令）
 
 | 分组 | 命令 | 用途 |
 | --- | --- | --- |
-| **桌面状态、会话与 Skill** | `skill`, `status`, `open`, `ui`, `daemon`, `watch`, `update` | 版本强绑定 Skill（`--expect-version`）、在线状态、无焦点定位打开、实时上下文/只读待审查询/Visual Co-Pilot、常驻服务（HTTP v1 / SSE）、目录监听与稳定版更新检查 |
+| **桌面状态、会话与 Skill** | `skill`, `status`, `open`, `ui`, `update` | 版本强绑定 Skill（`--expect-version`）、在线状态与运行错误摘要、无焦点定位打开、实时上下文/只读待审查询/布局巡检与稳定版更新检查 |
 | **样式热重载** | `style` | 读取/导出 TOML、切换预设、调整主题/字号/自定义语法规则并即时热重载桌面 |
-| **语义文档与随手记** | `doc`, `inbox`, `call`, `artifact` | 多模态与 `block_ref` 读取、结构化搜索、大纲/Frontmatter/双链、章节/表格原子编辑、`--format-touched --verify`、全局随手记列表/读取/新建/移入/合并与 Artifact 发布 |
+| **语义文档与随手记** | `doc`, `inbox`, `call` | 多模态与 `block_ref` 读取、结构化搜索、大纲/Frontmatter/双链、章节/表格原子编辑、`--format-touched --verify` 与全局随手记列表/读取/新建/移入/合并 |
 | **质量门禁与批处理** | `check`, `format`, `verify`, `search` | 并行结构与 `VML005` 自定义规则诊断和安全修复、Level 1/2 无损格式化、统一写后校验门禁与工作区全文/结构化搜索 |
 | **媒体库、备份与清理** | `media`, `backup`, `clean` | `.pica-assets` 状态/并行收纳/孤立 GC；`pica-sync` 本地/S3/WebDAV 去重备份还原；空目录安全清理 |
 | **导出与站点发布** | `export`, `export-site`, `publish-site` | 免 Pandoc 便携 Markdown 与多格式单篇/批量导出（统一 `--dry-run`/`--json`）、静态站构建与发布 |
-| **插件与操作路由** | `plugins`, `op` | 插件健康体检（`plugins doctor`）、操作能力清单与离线无盘模拟测试（`op capabilities` / `op test` / `op mock`） |
+| **插件与操作路由** | `plugins`, `op` | 4 个官方内置插件启停（`plugins list/enable/disable`）、操作能力清单与离线无盘模拟测试（`op capabilities` / `op test` / `op mock`） |

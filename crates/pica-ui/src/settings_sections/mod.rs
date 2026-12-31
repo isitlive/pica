@@ -10,7 +10,6 @@ mod core_sections;
 mod export_keybindings;
 mod permissions;
 mod plugins;
-mod plugins_doctor_ui;
 mod shortcut_search;
 
 pub(crate) use shortcut_search::first_shortcut_key;
@@ -47,9 +46,9 @@ pub(crate) enum SettingsSection {
     Backup,
     /// Customizable action keybindings (`rune_kit::ShortcutRecorder`).
     Keybindings,
-    /// Official bundled plugins and third-party local plugins.
+    /// Official bundled plugins.
     Plugins,
-    /// OS / macOS TCC system permissions and in-app Agent & plugin permissions.
+    /// OS / macOS TCC system permissions and in-app Agent write permissions.
     Permissions,
     /// App version, control-plane status, and manual release update check.
     About,
@@ -153,7 +152,7 @@ impl SettingsSection {
                 "general appearance theme dark light system accent language locale english chinese launch startup launcher quick note inbox tray menu bar 外观 主题 深色 浅色 配色 通用 语言 简体中文 启动 启动台 随手记 收件箱 菜单栏 托盘"
             }
             Self::Editor => {
-                "editor markdown view live source wysiwyg spell grammar dictionary 编辑器 视图 实时预览 只读 阅读 源码 拼写 语法 词典"
+                "editor markdown view live source wysiwyg 编辑器 视图 实时预览 只读 阅读 源码"
             }
             Self::Files => {
                 "files open click preview autosave delay assets folder orphan media cleanup trash storage disk clean empty folders vault statistics stats usage words lines size workspace repository 文件 自动保存 延迟 资源目录 双击 单击 预览 自动保存延迟 孤立媒体 清理 废纸篓 存储 磁盘 空目录 媒体库 收纳 统计 字数 行数 空间 仓库大小 工作区大小 笔记数量"
@@ -162,7 +161,7 @@ impl SettingsSection {
                 "backup sync auto snapshot s3 webdav local encryption 备份 同步 自动备份 快照 加密"
             }
             Self::Keybindings => "keybindings shortcut hotkey rebind 快捷键 绑定",
-            Self::Plugins => "plugins extensions install third party 插件 扩展 安装",
+            Self::Plugins => "plugins extensions official 插件 扩展",
             Self::Permissions => {
                 "permissions privacy macos tcc folders full disk access keychain agent readonly unsigned certificate 权限 隐私 授权 文件夹 完全磁盘访问 钥匙串 证书 更新 只读"
             }

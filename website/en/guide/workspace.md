@@ -1,6 +1,6 @@
 # Workspaces, Quick Note & Status Bar
 
-Pica turns any ordinary folder into a high-density research and writing environment with unified floating rounded cards, 4-pane split comparisons, instant Quick Note round-trips, clean sidecar glossaries, rendered local history, and a calm symmetric status bar.
+Pica turns any ordinary folder into a high-density research and writing environment with unified floating rounded cards, 4-pane split comparisons, instant Quick Note round-trips, rendered local history, and a calm symmetric status bar.
 
 ---
 
@@ -47,11 +47,10 @@ Built for academic manuscripts, specs, and long-form notes:
 
 ---
 
-## 5. Unified Local History & Published Artifacts (`All | Local | Published`)
+## 5. Local History & External Conflict Protection
 
-Pica deduplicates local snapshots in your user-data directory on open and save, and merges versions published via `pica artifact publish` into one unified history view:
+Pica deduplicates local snapshots in your user-data directory on open and save:
 
-- Filter instantly across **`All | Local | Published`**;
 - Switch between **`Snapshot | Changes | Current`** plus an explicit eye-icon **Hold for Original** button;
 - Rendered Markdown diffs cover prose, formatting, links, lists, Callouts (including embedded tables), and tables; restoring any single section, group, or full document runs through `Transaction` so **`Mod+Z` always undoes it**;
 - External disk changes never overwrite your edits silently—a non-blocking conflict bar lets you compare, save a copy, reload, or keep local changes.

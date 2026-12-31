@@ -252,7 +252,6 @@ pub(crate) fn panel_view_with_backup(
             cx,
             backup_card,
             permissions_card,
-            state.window.sub.external_plugins.plugin_count(),
             runtime_errors_card,
             show_close_button,
             move |state, tx| close_settings(state, &close_key, tx),

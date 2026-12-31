@@ -7,7 +7,6 @@ cd "$(dirname "$0")/.."
 cargo fmt --all -- --check
 python3 -I scripts/check-repo-guards.py
 python3 -I scripts/check-workspace-dependencies.py
-python3 -I scripts/check-plugin-contract.py --check
 python3 -I scripts/check_skill_version.py
 python3 -I scripts/check_docs_parity.py
 cargo test --locked -p pica-ui --lib self_test_succeeds_from_1mib_windows_sized_caller_stack

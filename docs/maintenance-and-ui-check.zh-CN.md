@@ -152,8 +152,7 @@ Rune 无头环境覆盖不到 OS 外壳和外部真实链路。只有改动碰�
 | **侧栏/抽屉滑展、过渡动效、弹层、状态栏** | `python3 -I scripts/pica-motion-check.py --build --strips --out-dir /tmp/pica-motion` |
 | **核心缓冲 / Markdown / 编辑器** | `cargo test --locked -p pica-buffer -p pica-markdown -p pica-editor`（含 CommonMark 652/652 基准） |
 | **工作区 / 设置 / 同步** | `cargo test --locked -p pica-workspace -p pica-settings -p pica-sync` |
-| **CLI / IPC / Agent 行内审阅** | `cargo test --locked -p pica-ipc -p pica-mcp -p pica-cli`；真桌面端到端可用 `xvfb-run -a python3 scripts/check-live-review.py <bin-dir>` |
-| **插件契约** | `python3 -I scripts/check-plugin-contract.py --check` |
+| **CLI / IPC / Agent 行内审阅** | `cargo test --locked -p pica-ipc -p pica-mcp -p pica-cli` |
 | **依赖边界 / 文件预算 / 架构纯度 / UI 红线** | `scripts/check-boundaries.sh` + `python3 -I scripts/check-repo-guards.py` |
 | **文案 / i18n / 文档 / 发版** | `cargo test --locked -p pica-workbench --test i18n_keys` + `python3 -I scripts/check_docs_parity.py` + `python3 -I scripts/check_skill_version.py --cargo-check-cli`；升级版本统一用 `python3 -I scripts/bump-version.py X.Y.Z` |
 | **性能与内存** | `RUST_TEST_THREADS=4 cargo test --locked -p pica-ui --lib perf_tests`、`cargo run --release --locked -p pica-editor --example memory_baseline -- one rich_10_mib` |
@@ -169,10 +168,6 @@ RUST_TEST_THREADS=4 bash scripts/check.sh
 # UI / 动效变动补跑视觉与 120Hz 动效门禁
 python3 -I scripts/pica-visual-check.py --build --out-dir /tmp/pica-snaps
 python3 -I scripts/pica-motion-check.py --build
-
-# 若改动涉及外部脚本插件或 plugin_approval_ui.rs，补跑 script-plugins 特性检查
-cargo clippy --locked -p pica-ui --features script-plugins --all-targets -- -D warnings
-RUST_TEST_THREADS=4 cargo test --locked -p pica-ui --features script-plugins --lib plugin_runtime_tests
 
 # 保留的发布/安装/导出运行时/文档一致性 Python 脚本测试
 python3 -I -m unittest discover -s scripts -p 'test_*.py' -v

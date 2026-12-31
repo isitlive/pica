@@ -1,19 +1,9 @@
 //! Shared editorial layout primitives for Pica workbench utility surfaces:
 //! Problems and Local History.
 
-use rune::{Color, El, col, el, text};
+use rune::{El, col, el, text};
 
 use crate::theme::WorkbenchTheme;
-
-/// Crisp 6×6 circular semantic status indicator replacing noisy pill badges.
-#[must_use]
-pub(crate) fn editorial_status_dot(color: Color) -> El {
-    el().size(6.0, 6.0)
-        .radius(3.0)
-        .fill(color)
-        .shrink_by(0.0)
-        .a11y_hidden()
-}
 
 /// Quiet editorial empty state: short typographic rule, crisp headline, and calm
 /// explanatory note aligned to the reading measure.

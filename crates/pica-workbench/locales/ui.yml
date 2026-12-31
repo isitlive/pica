@@ -99,9 +99,6 @@ menu:
   show_launcher:
     en: "Open Launcher"
     zh-CN: "打开启动台"
-  artifacts:
-    en: "Artifacts & History"
-    zh-CN: "产物历史与对比"
   agent_read_only:
     en: "Agent Read-Only Safety Lock"
     zh-CN: "Agent 只读安全锁"
@@ -543,15 +540,6 @@ history:
   title:
     en: "Local History"
     zh-CN: "本地历史版本"
-  tab_all:
-    en: "All"
-    zh-CN: "全部"
-  tab_local:
-    en: "Local"
-    zh-CN: "本地快照"
-  tab_published:
-    en: "Published"
-    zh-CN: "已发布"
   save_snapshot:
     en: "Save Snapshot"
     zh-CN: "记录快照"
@@ -2071,10 +2059,10 @@ settings:
     zh-CN: "在系统菜单栏显示轻量 Pica 图标，随时唤起随手记或一键进入常用工作区。"
   keep_running_in_background:
     en: "Keep host running when window closes"
-    zh-CN: "关闭窗口后保持单宿主后台常驻"
+    zh-CN: "关闭窗口后保持后台常驻"
   keep_running_in_background_description:
-    en: "Keep the shared workspace index, local HTTP/SSE service, and local CLI host warm when the last window closes, hiding the macOS Dock icon until reopened."
-    zh-CN: "关闭最后一个窗口时隐藏 macOS 菜单栏/Dock 图标并保留常驻索引与本地 HTTP/SSE 服务，本地 CLI 保持热响应，再次唤起秒开窗口。"
+    en: "Keep the shared workspace index and local CLI host warm when the last window closes, hiding the macOS Dock icon until reopened."
+    zh-CN: "关闭最后一个窗口时隐藏 macOS Dock 图标并保留常驻索引与本地 CLI 连接，再次唤起秒开窗口。"
   default_markdown_view:
     en: "Default Markdown view"
     zh-CN: "Markdown 默认视图"
@@ -2102,21 +2090,6 @@ settings:
   markdown_view_reading:
     en: "Read-only"
     zh-CN: "只读"
-  spell_check:
-    en: "Spelling & offline grammar"
-    zh-CN: "拼写与离线语法检查"
-  spell_check_description:
-    en: "Checks natural-language prose from Pica's Markdown CST while skipping code, LaTeX math, frontmatter, URLs, and Chinese-dominant paragraphs."
-    zh-CN: "基于 Pica 无损 Markdown CST 检查正文自然语言，自动跳过代码块、LaTeX 公式、Frontmatter、URL 与中文主导段落。"
-  spell_check_off:
-    en: "Off"
-    zh-CN: "关闭"
-  spell_check_system:
-    en: "System spelling"
-    zh-CN: "仅系统拼写"
-  spell_check_system_grammar:
-    en: "System + offline grammar"
-    zh-CN: "系统拼写 + 离线语法"
   ime_indicator_mode:
     en: "Input method & Caps Lock indicator"
     zh-CN: "输入法与大写锁定指示器"
@@ -2174,27 +2147,9 @@ settings:
   ime_engine_badge_placeholder:
     en: "Short label"
     zh-CN: "显示短标"
-  spell_dictionary:
-    en: "Custom dictionary"
-    zh-CN: "用户自定义词典"
-  spell_dictionary_description:
-    en: "Words saved here are stored locally in user-dictionary.txt and never flagged as spelling errors."
-    zh-CN: "添加的词条会持久化保存在本地 user-dictionary.txt，不再标记拼写红线。"
-  spell_dictionary_count:
-    en: "%{count} words"
-    zh-CN: "%{count} 个词条"
-  spell_dictionary_placeholder:
-    en: "Add a custom word…"
-    zh-CN: "输入自定义词汇…"
-  spell_dictionary_add:
+  ime_engine_add:
     en: "Add"
     zh-CN: "添加"
-  spell_dictionary_empty:
-    en: "No custom words yet. You can also add words from the editor QuickFix popover."
-    zh-CN: "暂无自定义词条，也可以在正文快速修复弹窗中一键加入词典。"
-  spell_dictionary_remove:
-    en: "Remove %{word}"
-    zh-CN: "移除 %{word}"
   file_open_location:
     en: "Open files in"
     zh-CN: "文件打开位置"
@@ -2378,9 +2333,6 @@ settings:
   group_editor_ime:
     en: "Input Method Indicator"
     zh-CN: "输入法状态标签"
-  group_editor_spell:
-    en: "Spell & Grammar"
-    zh-CN: "拼写与语法检查"
   group_files_open_save:
     en: "Opening, Saving & Media"
     zh-CN: "打开、保存与媒体路径"
@@ -2394,32 +2346,11 @@ settings:
     en: "Plugins"
     zh-CN: "插件"
   section_plugins_description:
-    en: "Enable bundled official plugins or install local third-party plugins."
-    zh-CN: "按需启用随包内置的官方插件，或安装本地扩展插件。"
+    en: "Enable or disable bundled official plugins."
+    zh-CN: "按需启用或停用随包内置的官方插件。"
   plugin_official_badge_tip:
     en: "Official bundled plugin"
     zh-CN: "官方随包内置插件"
-  plugins_install_local:
-    en: "Install Local Plugin…"
-    zh-CN: "安装本地插件…"
-  plugins_install_title:
-    en: "Choose local plugin folder containing plugin.toml"
-    zh-CN: "选择包含 plugin.toml 的本地插件目录"
-  plugins_open_dir:
-    en: "Open Plugins Folder"
-    zh-CN: "打开插件目录"
-  plugins_uninstall:
-    en: "Uninstall"
-    zh-CN: "卸载"
-  plugins_external_empty:
-    en: "No third-party plugins installed yet. Select a local folder containing plugin.toml (or run `pica plugins install <dir>`)."
-    zh-CN: "尚未安装第三方扩展插件。可选择包含 plugin.toml 的本地目录安装，或在终端运行 `pica plugins install <目录>`。"
-  plugins_installed_ok:
-    en: "Installed %{name} (%{id}). It starts disabled until you turn it on."
-    zh-CN: "已安装插件 %{name}（%{id}），默认停用，可在下方按需开启。"
-  plugins_uninstalled_ok:
-    en: "Uninstalled plugin %{id}."
-    zh-CN: "已卸载插件 %{id}。"
   plugin_site_publishing:
     en: "Website Publishing"
     zh-CN: "站点发布"
@@ -2468,15 +2399,6 @@ settings:
   plugin_github_use:
     en: "Account button at the bottom of the sidebar"
     zh-CN: "左侧底部的账号按钮"
-  plugins_status_paused:
-    en: "Auto-paused"
-    zh-CN: "已自动暂停"
-  plugins_status_healthy:
-    en: "Healthy"
-    zh-CN: "正常"
-  plugins_status_disabled:
-    en: "Disabled · 0 B"
-    zh-CN: "已停用 · 0 B"
   plugin_enable_media_preview:
     en: "Enable Media Preview in Settings → Plugins to preview this file."
     zh-CN: "在「设置 → 插件」启用媒体预览后即可预览此文件。"
@@ -5223,9 +5145,6 @@ stats:
   nav_label:
     en: "Statistics"
     zh-CN: "数据统计"
-  refresh:
-    en: "Refresh"
-    zh-CN: "刷新"
   scanning:
     en: "Scanning disk…"
     zh-CN: "正在扫描磁盘…"
@@ -6094,270 +6013,6 @@ inbox:
     en: "Empty note"
     zh-CN: "空白笔记"
 
-artifacts:
-  title:
-    en: "Artifacts"
-    zh-CN: "产物历史"
-  empty:
-    en: "No published artifacts found in this workspace yet."
-    zh-CN: "当前工作区还没有发布过的产物。"
-  loading:
-    en: "Loading artifacts…"
-    zh-CN: "正在加载产物…"
-  drift_modified:
-    en: "Modified locally"
-    zh-CN: "本地已修改"
-  drift_synced:
-    en: "Up to date"
-    zh-CN: "与最新一致"
-  drift_missing:
-    en: "File missing"
-    zh-CN: "文件缺失"
-  revisions:
-    en: "Revisions"
-    zh-CN: "修订版本"
-  compare_previous:
-    en: "vs Previous"
-    zh-CN: "对比上一版"
-  compare_live:
-    en: "vs Live file"
-    zh-CN: "对比当前文件"
-  restore:
-    en: "Restore v%{version}"
-    zh-CN: "恢复至 v%{version}"
-  restored_notice:
-    en: "Restored %{path} from v%{from} as v%{to}"
-    zh-CN: "已将 %{path} 从 v%{from} 恢复为 v%{to}"
-  no_diff:
-    en: "No differences between the selected snapshots."
-    zh-CN: "所选快照之间没有差异。"
-  version_meta:
-    en: "v%{version} · %{author}"
-    zh-CN: "v%{version} · %{author}"
-
-spell:
-  kind_spelling:
-    en: "Spelling"
-    zh-CN: "拼写"
-  kind_grammar:
-    en: "Grammar"
-    zh-CN: "语法"
-  no_suggestions:
-    en: "No replacement suggestions available."
-    zh-CN: "暂无替换建议。"
-  ignore_once:
-    en: "Ignore once"
-    zh-CN: "忽略本次"
-  add_to_dictionary:
-    en: "Add to dictionary"
-    zh-CN: "添加到词典"
-
-plugins_runtime:
-  approval_title:
-    en: "Approve Plugin Permissions"
-    zh-CN: "审批插件权限"
-  approval_subtitle:
-    en: "Review host-verified facts before granting high-risk capabilities."
-    zh-CN: "授予高危权限前，请仔细核对以下由 Pica 宿主验证的事实信息。"
-  approval_hash_changed:
-    en: "Script content changed since prior approval! Prior high-risk grants were invalidated and must be re-verified."
-    zh-CN: "检测到插件脚本内容在历史授权后发生变化！此前的高危权限已自动失效，必须重新确认。"
-  verified_badge:
-    en: "Verified by Pica"
-    zh-CN: "Pica 已核验"
-  plugin_id_label:
-    en: "Plugin ID"
-    zh-CN: "插件 ID"
-  plugin_root_label:
-    en: "Bundle Path"
-    zh-CN: "插件路径"
-  content_hash_label:
-    en: "Current SHA-256"
-    zh-CN: "当前 SHA-256"
-  previous_hash_label:
-    en: "Previous SHA-256"
-    zh-CN: "历史 SHA-256"
-  requested_permissions_label:
-    en: "Permissions"
-    zh-CN: "申请权限"
-  requested_domains_label:
-    en: "HTTPS Domains"
-    zh-CN: "HTTPS 域名"
-  requested_dirs_label:
-    en: "Local Directories"
-    zh-CN: "本地目录"
-  requested_commands_label:
-    en: "External Commands"
-    zh-CN: "外部命令"
-  requested_secrets_label:
-    en: "Secret Slots"
-    zh-CN: "托管密钥槽位"
-  self_desc_heading:
-    en: "Plugin Self-Description"
-    zh-CN: "插件自述说明"
-  untrusted_badge:
-    en: "Untrusted Manifest"
-    zh-CN: "来自清单 · 未经核验"
-  self_desc_empty:
-    en: "No description provided by plugin."
-    zh-CN: "插件未提供自述说明。"
-  deny_btn:
-    en: "Deny"
-    zh-CN: "拒绝"
-  panel_tab:
-    en: "Plugins"
-    zh-CN: "插件"
-  panel_reload:
-    en: "Reload"
-    zh-CN: "重载"
-  panel_disable:
-    en: "Disable"
-    zh-CN: "停用"
-  panel_error_title:
-    en: "Plugin render error"
-    zh-CN: "插件渲染出错"
-  panel_last_good_hint:
-    en: "Showing last working view while the latest reload failed."
-    zh-CN: "最新重载失败，当前保留上一版正常视图。"
-  panel_empty:
-    en: "No external panel plugin active."
-    zh-CN: "当前没有已启用的外部面板插件。"
-  status_dormant:
-    en: "Dormant · 0 B"
-    zh-CN: "休眠 · 0 B"
-  status_awake:
-    en: "Active"
-    zh-CN: "运行中"
-  allow_once_btn:
-    en: "Allow once"
-    zh-CN: "允许一次"
-  allow_once_settling:
-    en: "Allow once (%{ms} ms)"
-    zh-CN: "允许一次 (%{ms} ms)"
-  always_allow_btn:
-    en: "Always allow"
-    zh-CN: "始终允许"
-  always_allow_settling:
-    en: "Always allow (%{ms} ms)"
-    zh-CN: "始终允许 (%{ms} ms)"
-  risk_high:
-    en: "High risk"
-    zh-CN: "高风险"
-  risk_medium:
-    en: "Medium risk"
-    zh-CN: "中风险"
-  risk_low:
-    en: "Low risk"
-    zh-CN: "低风险"
-  capabilities_heading:
-    en: "Requested capabilities"
-    zh-CN: "申请的能力"
-  scope_heading:
-    en: "Impact scope"
-    zh-CN: "影响范围"
-  show_tech_details:
-    en: "Technical details"
-    zh-CN: "展开技术细节"
-  hide_tech_details:
-    en: "Hide technical details"
-    zh-CN: "收起技术细节"
-  perm_doc_read:
-    en: "Read active Markdown document contents"
-    zh-CN: "读取当前 Markdown 文档内容"
-  perm_doc_write_tx:
-    en: "Propose undoable edits to the active document"
-    zh-CN: "向当前文档提交可撤销的编辑修改"
-  perm_workspace_read:
-    en: "Read files inside the open workspace"
-    zh-CN: "读取当前工作区内的文件"
-  perm_workspace_search:
-    en: "Search across notes in the open workspace"
-    zh-CN: "检索当前工作区中的笔记内容"
-  perm_ui_panel:
-    en: "Render a native inspector panel inside Pica"
-    zh-CN: "在 Pica 右侧栏中展示原生插件面板"
-  perm_ui_command:
-    en: "Add commands to the Command Palette"
-    zh-CN: "向命令面板注册可执行命令"
-  perm_ui_toast:
-    en: "Show non-blocking status notifications"
-    zh-CN: "弹出非阻塞状态提示通知"
-  perm_kv_storage:
-    en: "Store plugin-private key-value preferences"
-    zh-CN: "读写该插件专属的键值存储"
-  perm_diagnostics_register:
-    en: "Register custom Markdown diagnostic rules and QuickFixes"
-    zh-CN: "注册自定义 Markdown 诊断规则与快速修复建议"
-  perm_fs_read_dir:
-    en: "Read local files inside approved directories"
-    zh-CN: "读取已授权本地目录中的文件"
-  perm_fs_write_dir:
-    en: "Write or modify files inside approved directories"
-    zh-CN: "写入或修改已授权本地目录中的文件"
-  perm_net_http:
-    en: "Send HTTPS requests to approved domains"
-    zh-CN: "向已授权域名发起 HTTPS 网络请求"
-  perm_process_exec:
-    en: "Execute approved local command-line tools"
-    zh-CN: "调用已授权的本地外部命令行程序"
-  perm_secrets_proxy:
-    en: "Inject stored credentials into approved HTTPS requests (never exposed to script)"
-    zh-CN: "在宿主代理中向已授权 HTTPS 请求注入托管凭据（脚本不可见明文）"
-  contrib_diagnostics:
-    en: "Diagnostics"
-    zh-CN: "校验规则"
-  contrib_formatter:
-    en: "Formatter"
-    zh-CN: "格式化"
-  contrib_export:
-    en: "Export"
-    zh-CN: "导出"
-  contrib_panel:
-    en: "UI Panel"
-    zh-CN: "UI 面板"
-  contrib_renderer:
-    en: "Renderer"
-    zh-CN: "渲染器"
-  contrib_command:
-    en: "Commands"
-    zh-CN: "命令"
-  contrib_settings:
-    en: "Settings"
-    zh-CN: "配置项"
-  contrib_adapter:
-    en: "Bridge"
-    zh-CN: "外部桥接"
-  contrib_pack_asset:
-    en: "Pack Assets"
-    zh-CN: "配置资源"
-  plugins_external_title:
-    en: "External Plugins (plugin.toml)"
-    zh-CN: "外部扩展插件（plugin.toml）"
-  plugins_external_description:
-    en: "Dormant-first external scripts and panels from plugins/ or .pica-plugins/ with capability trust verification."
-    zh-CN: "从 plugins/ 或工作区 .pica-plugins/ 静态发现的休眠优先外部插件，受内容哈希信任门控保护。"
-  doctor_summary_ok:
-    en: "Plugin health: %{healthy} healthy · %{disabled} disabled"
-    zh-CN: "插件体检：%{healthy} 项正常 · %{disabled} 项已停用"
-  doctor_summary_issues:
-    en: "Plugin health: %{healthy} healthy · %{warnings} warning(s) · %{errors} error(s)"
-    zh-CN: "插件体检：%{healthy} 项正常 · %{warnings} 项警告 · %{errors} 项异常"
-  trust_not_required:
-    en: "Standard sandbox"
-    zh-CN: "标准沙箱"
-  trust_approved:
-    en: "Approved"
-    zh-CN: "已授权"
-  trust_needs_approval:
-    en: "Approval required"
-    zh-CN: "待审批"
-  trust_hash_changed:
-    en: "Changed · Re-approve"
-    zh-CN: "内容变更 · 需重审"
-  trust_rejected:
-    en: "Invalid permissions"
-    zh-CN: "权限非法"
-
 slash:
   proof_template_title:
     en: "Proof (Optional)"
@@ -6437,8 +6092,8 @@ permissions:
     en: "Check folder and credential access below."
     zh-CN: "检查目录读写与凭据状态后继续。"
   settings_subtitle:
-    en: "Manage system permissions, Agent write access, and plugin permissions."
-    zh-CN: "管理系统目录权限、Agent 写入权限与插件权限。"
+    en: "Manage system permissions and Agent write access."
+    zh-CN: "管理系统目录权限与 Agent 写入权限。"
   settings_hint_macos:
     en: "Unsigned macOS updates reset permissions — re-authorize here anytime."
     zh-CN: "未签名版本更新后可在此重新授权。"
@@ -6532,18 +6187,6 @@ permissions:
   agent_write_title:
     en: "Agent write access"
     zh-CN: "Agent 写入权限"
-  plugins_perm_title:
-    en: "Third-Party Plugins"
-    zh-CN: "第三方插件权限"
-  plugins_perm_desc:
-    en: "Network and secret-vault access require explicit approval."
-    zh-CN: "网络与密钥代理能力需显式授权。"
-  plugins_perm_summary:
-    en: "%{count} installed"
-    zh-CN: "已安装 %{count} 个"
-  plugins_perm_manage:
-    en: "Manage"
-    zh-CN: "管理"
   open_settings_failed:
     en: "Could not open System Settings: %{error}"
     zh-CN: "无法打开系统设置：%{error}"

@@ -127,17 +127,11 @@ fn settings_permissions_section_reaches_onboarding_page_and_syncs_agent_lock() {
         assert_eq!(policy.write_mode, expected);
     }
 
-    // Clicking "Manage plugins" jumps straight to Settings -> Plugins.
-    rt.with_tx(|_, tx| tx.scroll_into_view("settings-permissions-manage-plugins"));
-    rt.settle();
-    rt.click_settle("settings-permissions-manage-plugins");
-    assert_eq!(
-        rt.main_win().settings_panel.effective_section(),
-        Some(SettingsSection::Plugins)
-    );
+    // Third-party plugin permissions row is removed from Settings -> Permissions.
+    assert!(!rt.has_key("settings-permissions-plugins-row"));
+    assert!(!rt.has_key("settings-permissions-manage-plugins"));
 
-    // Switch back to Permissions and launch the standalone Startup Permissions Page.
-    rt.click_settle("settings-nav-permissions");
+    // Launch the standalone Startup Permissions Page from Settings -> Permissions.
     rt.with_tx(|_, tx| tx.scroll_into_view("settings-permissions-open-onboarding"));
     rt.settle();
     rt.click_settle("settings-permissions-open-onboarding");

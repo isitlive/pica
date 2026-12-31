@@ -2,18 +2,9 @@
 
 Use only the relevant commands. Confirm the workspace and write policy as described in [SKILL.md](../SKILL.md). The examples use the current directory. Use --live for desktop document operations.
 
-### 1. Background Daemon (`pica daemon`)
-Keep a workspace warm in memory for high-frequency CLI/agent sessions when Desktop is closed:
-
+### 1. Status & Deep Open (`pica status`, `pica open`)
 ```bash
-pica daemon start --workspace . --json
-pica daemon status --json
-pica daemon stop --json
-```
-
-### 2. Status, Open & Event Stream (`pica status`, `pica open`, `pica watch`)
-```bash
-# Check live Desktop + background daemon status (includes session `runtime_errors` summary)
+# Check live Desktop status (includes session `runtime_errors` summary)
 pica status --json
 
 # Open a folder or file in Pica Desktop without stealing terminal focus (auto-launches if offline)
@@ -23,37 +14,9 @@ pica open '/path/to/note.md#setup-guide' --json  # Scroll & 5s highlight on head
 pica open '/path/to/note.md#L42' --focus --json  # Opt-in foreground focus
 pica open '/path/to/note.md#L42' --bg --json     # Open in background tab without raising window
 pica open '/path/to/note.md#L42' --dry-run --json # Inspect resolved path/anchor/focus payload only
-
-# Stream NDJSON workspace/save/active-doc/review events (supports --once and --timeout)
-pica watch --workspace . --json
-pica watch --workspace . --json --once --timeout 30
 ```
 
-### 3. Pure-Markdown Artifact Publishing (`pica artifact`)
-Use this workflow only for a requested artifact publication. For an ordinary note, use the review workflow in SKILL.md.
-
-1. **Generate pure Markdown** following any built-in layout preset (`note`, `daily-brief`, `tech-research`, `paper-reading`, `meeting-notes`), required Frontmatter keys (e.g. `title`, `date`, `tags`), required headings, and workspace-relative image paths.
-2. **Validate and publish to Pica** (`pica artifact publish`):
-   ```bash
-   # Optional pre-flight check without writing files
-   cat report.md | pica artifact publish --template daily-brief --id 2026-12-11 --dry-run --workspace . --json
-
-   # Validate via Pica CST, publish to the template's target path, record revision history,
-   # and open immediately in the running Pica desktop window with a subtle top micro-toast
-   cat report.md | pica artifact publish --template daily-brief --id 2026-12-11 --open --workspace . --json
-
-   # Re-publishing with the same --id bumps version (v1 -> v2 -> ...) and retains prior snapshots
-   pica artifact publish report-v2.md --template daily-brief --id 2026-12-11 --open --workspace . --json
-   ```
-   - If required Frontmatter fields, required headings, or referenced local images are missing/broken, `pica artifact publish` exits with code `1`, prints a structured checklist of missing items, and **never** writes a partial file.
-   - Companion artifact commands:
-     ```bash
-     pica artifact list --workspace . --json            # List published artifacts, versions, and paths
-     pica artifact open 2026-12-11 --workspace . --json # Open artifact by ID in running Pica desktop
-     pica artifact diff 2026-12-11 --workspace . --json # Unified diff between latest and previous version
-     ```
-
-### 4. Semantic Reading, Search, Tags & Metadata (`pica doc`)
+### 2. Semantic Reading, Search, Tags & Metadata (`pica doc`)
 All `pica doc` commands accept `--workspace <DIR>`, `--json`, `--live | --headless`, and `--client <NAME>` (shown in the desktop's inline diff attribution and bottom `Agent Review` drawer). Pica Desktop strictly controls the active write mode (`read-only`, `review`, or `auto`).
 
 ```bash
@@ -89,7 +52,7 @@ pica doc ast notes/guide.md --workspace . --json
 pica doc metadata suggest notes/guide.md --workspace . --json
 ```
 
-### 5. Lossless Editing & Metadata Updates
+### 3. Lossless Editing & Metadata Updates
 ```bash
 # Preview a new note
 pica doc create notes/new.md --content "# New Note\n" --dry-run --workspace . --json
@@ -120,7 +83,7 @@ pica doc rename notes/old.md notes/new.md --dry-run --workspace . --json
 pica doc move notes/old.md notes/new.md --dry-run --workspace . --json
 ```
 
-### 5b. Global Quick Note Inbox Triage (`pica inbox`)
+### 3b. Global Quick Note Inbox Triage (`pica inbox`)
 List, read, create, move, or merge standalone Quick Notes in the user's global Inbox (`Documents/Pica/Inbox` by default, overrideable with `--inbox-dir` or `--config-dir`). Both `move` and `merge` relocate referenced local media assets cleanly alongside the note, support `--dry-run --json` with zero disk writes, and remove the source Inbox file after commit unless `--keep-source` is passed:
 
 ```bash
@@ -143,7 +106,7 @@ pica inbox merge 2026-12-30-0915.md --workspace . --target notes/log.md --headin
 pica inbox merge 2026-12-30-0915.md --workspace . --target notes/log.md --heading "Inbox Notes" --json
 ```
 
-### 6. Live Desktop UI, Styles & Escape Hatch (`pica ui`, `pica style`, `pica call`)
+### 4. Live Desktop UI, Styles & Escape Hatch (`pica ui`, `pica style`, `pica call`)
 ```bash
 # Inspect live editor context, reveal a heading/offset, switch projection, save, focus, close, audit
 pica ui context --workspace . --json
@@ -174,7 +137,7 @@ pica call doc_edit_table --dry-run --workspace . --json --args-json '{
 }'
 ```
 
-### 7. Unified Media Vault, Backup, Formatting, Cleanup & Publishing
+### 5. Unified Media Vault, Backup, Formatting, Cleanup & Publishing
 
 The desktop defaults to keeping originals during collection. On the CLI pass `--keep-originals` explicitly for that behavior, including the preview. Compare affected paths and skipped references with the requested scope. Inspect the result for files that changed or could not be checked. Undoing a link edit cannot bring a moved original back from the trash. Treat disposal and vault garbage collection as separate operations.
 
@@ -195,9 +158,9 @@ pica backup list --workspace . --json
 pica backup restore <SNAPSHOT_ID> --dry-run --workspace . --json   # lists files to create/overwrite/unchanged
 pica backup gc --keep 10 --dry-run --workspace . --json            # lists pruned snapshots & reclaimable blobs/bytes
 
-# Inspect and toggle official plugins, Layer 0 packs, and Layer 1 sandbox plugins (supports --dry-run --json)
-pica plugins list --workspace . --json
-pica plugins enable mermaid --dry-run --json
+# Inspect and toggle the 4 official built-in plugins (supports --dry-run --json)
+pica plugins list --json
+pica plugins enable github --dry-run --json
 pica plugins disable backup_sync --dry-run --json
 
 # Batch lint, lossless format, safe empty-dir + stale sidecar cleanup, single & batch export (all support --dry-run --json)

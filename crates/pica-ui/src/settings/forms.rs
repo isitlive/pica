@@ -219,7 +219,6 @@ pub(crate) struct CoreSettingsForm {
     pub inbox_directory: TextEdit,
     pub auto_save_delay: NumberFieldState,
     pub feishu_cli_path: TextEdit,
-    pub spell_dict_input: TextEdit,
     pub ime_english: TextEdit,
     pub ime_chinese: TextEdit,
     pub ime_japanese: TextEdit,
@@ -240,7 +239,6 @@ impl CoreSettingsForm {
                 f64::from(settings.files.auto_save_delay_ms),
             ),
             feishu_cli_path: TextEdit::new(settings.feishu.cli_path.clone()),
-            spell_dict_input: TextEdit::default(),
             ime_english: TextEdit::new(ime.english.clone()),
             ime_chinese: TextEdit::new(ime.chinese.clone()),
             ime_japanese: TextEdit::new(ime.japanese.clone()),
@@ -278,8 +276,6 @@ pub(crate) struct SettingsHostRequests {
     pub clean_empty_dirs: bool,
     pub media_collect: Option<pica_workspace::CollectDisposition>,
     pub open_syntax_studio: Option<crate::syntax_studio::StudioLaunchTarget>,
-    pub spell_dict_add: Option<String>,
-    pub spell_dict_remove: Option<String>,
 }
 
 pub(super) fn number_state_for(spec: NumericSpec, value: f64) -> NumberFieldState {

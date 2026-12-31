@@ -1,32 +1,23 @@
-//! End-to-end UI tests for Agent Review & Artifact History (#730 / #505 / #425):
+//! End-to-end UI tests for Agent Review (#730 / #505):
 //! - Named Agent attribution (`Claude Code`, `Codex`) without collision banner noise
 //! - Active-document scoped review decisions & handwritten draft preservation
-//! - `#425` Artifact desktop history, virtualized diff, monotonic restore
 //! - Desktop-authoritative 3-tier Agent mode (`Read-only | Review | Auto`)
 //! - Bilingual EN/ZH + Light/Dark + Narrow `layout_audit` (0 violations).
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use std::fs;
-use std::path::Path;
 
 use pica_settings::{Language, McpWriteMode};
-use pica_workspace::{ArtifactRecordInput, ArtifactStore, WorkspaceConfig, WorkspaceSession};
 use serde_json::json;
 
 use crate::commands::CommandEffect;
 use crate::i18n::{ENGLISH, SIMPLIFIED_CHINESE, ScopedTestLocale, with_test_locale};
 use crate::layout_audit::{audit_runtime, settle_math_and_layout};
-use crate::local_history::artifacts::{
-    ARTIFACT_DIFF_KEY, ARTIFACT_PAGE_KEY, ArtifactCommand, ArtifactDiffCompareTarget,
-};
 use crate::state::MAIN_WINDOW_KEY;
 use crate::status_chrome::STATUS_BOTTOM_DOCK_KEY;
 use crate::test_support::{TestRuntime, TestWorkbench};
-use crate::workbench_host::{
-    ActiveSurface, dispatch_artifact_command, dispatch_command_effect, handle_cli_command,
-    open_workspace_path,
-};
+use crate::workbench_host::{ActiveSurface, dispatch_command_effect, handle_cli_command};
 
 fn all_texts(rt: &TestRuntime) -> Vec<String> {
     rt.elements().into_iter().filter_map(|e| e.text).collect()
@@ -106,36 +97,6 @@ fn enter_locale(rt: &mut TestRuntime, lang: Language) -> ScopedTestLocale {
 fn run_effect(rt: &mut TestRuntime, effect: CommandEffect) {
     rt.update(|s, tx| dispatch_command_effect(s, MAIN_WINDOW_KEY, effect, tx));
     settle_math_and_layout(rt);
-}
-
-fn run_artifact(rt: &mut TestRuntime, cmd: ArtifactCommand) {
-    rt.update(|s, tx| dispatch_artifact_command(s, MAIN_WINDOW_KEY, cmd, tx));
-    settle_math_and_layout(rt);
-}
-
-fn seed_two_rev_artifact(root: &Path) {
-    let docs_dir = root.join("docs");
-    fs::create_dir_all(&docs_dir).unwrap();
-    let v1 = "# Spec\n\nInitial version line one.\nStable tail.\n";
-    let v2 = "# Spec\n\nUpdated version line two.\nAdded section.\nStable tail.\n";
-    fs::write(docs_dir.join("spec.md"), v1).unwrap();
-    let rel = WorkspaceSession::open(root, WorkspaceConfig::default())
-        .unwrap()
-        .resolve("docs/spec.md")
-        .unwrap();
-    let store = ArtifactStore::new(root);
-    for text in [v1, v2] {
-        fs::write(docs_dir.join("spec.md"), text).unwrap();
-        store
-            .record_publish(&ArtifactRecordInput {
-                id: "spec-doc",
-                path: &rel,
-                template: "rfc",
-                title: "Architecture Spec",
-                content: text,
-            })
-            .unwrap();
-    }
 }
 
 fn review_key(rt: &mut TestRuntime, key: rune::Key) {
@@ -328,91 +289,6 @@ fn named_agent_attribution_inline_review_without_collision_noise() {
     let _zh = enter_locale(&mut rt, Language::SimplifiedChinese);
     assert!(has_text(&rt, "2 处改动") || has_text(&rt, "2 处待审"));
     assert!(!rt.has_key("agent-collision-banner"));
-}
-
-#[test]
-fn artifact_panel_lists_diffs_restores_and_queues_rereview() {
-    let wb = TestWorkbench::new()
-        .with_file("notes.md", "# Home\n")
-        .enable_all_plugins()
-        .open_markdown("notes.md");
-    seed_two_rev_artifact(wb.root());
-    fs::write(
-        wb.root().join("docs/spec.md"),
-        "# Spec\n\nLive locally edited content.\nStable tail.\n",
-    )
-    .unwrap();
-
-    let mut rt = wb.boot_strict((1200.0, 800.0), false);
-    let _en = enter_locale(&mut rt, Language::English);
-    rt.update(|s, tx| {
-        let _ = open_workspace_path(s, MAIN_WINDOW_KEY, "docs/spec.md", false, tx);
-    });
-    settle_math_and_layout(&mut rt);
-
-    rt.open_navigation();
-    rt.with_tx(|s, tx| {
-        dispatch_command_effect(s, MAIN_WINDOW_KEY, CommandEffect::OpenArtifacts, tx);
-    });
-    rt.settle();
-    assert!(rt.main_win().sub.history_ui.open);
-    assert_eq!(
-        rt.main_win().sub.history_ui.source_tab,
-        crate::local_history::HistorySourceTab::Published
-    );
-    assert!(rt.has_key(ARTIFACT_PAGE_KEY));
-    assert!(rt.has_key(ARTIFACT_DIFF_KEY));
-
-    let summary = &rt.main_win().sub.artifacts.summaries[0];
-    assert_eq!(summary.id, "spec-doc");
-    assert!(summary.live_differs_from_latest);
-    assert_eq!(rt.main_win().sub.artifacts.selected_version, Some(2));
-    assert!(rt.main_win().sub.artifacts.diff.row_count() > 0);
-    assert!(all_texts(&rt).iter().any(|t| t == "Modified locally"));
-
-    run_artifact(
-        &mut rt,
-        ArtifactCommand::SetCompareTarget(ArtifactDiffCompareTarget::LiveFile),
-    );
-    assert_eq!(
-        rt.main_win().sub.artifacts.compare_target,
-        ArtifactDiffCompareTarget::LiveFile
-    );
-    assert!(rt.main_win().sub.artifacts.diff.row_count() > 0);
-
-    let prior_live = "# Spec\n\nLive locally edited content.\nStable tail.\n";
-    run_artifact(&mut rt, ArtifactCommand::SelectRevision(1));
-    run_artifact(&mut rt, ArtifactCommand::RestoreSelected);
-    assert_eq!(rt.main_win().sub.artifacts.selected_version, Some(3));
-    let expected_v1 = "# Spec\n\nInitial version line one.\nStable tail.\n";
-    let rel = rt.state.workspace.resolve("docs/spec.md").unwrap();
-    let doc_id = rt.state.workspace.find_open(&rel).unwrap();
-    assert_eq!(
-        rt.state
-            .workspace
-            .document(doc_id)
-            .unwrap()
-            .text()
-            .to_string(),
-        expected_v1
-    );
-    assert!(
-        rt.state
-            .workspace
-            .document_mut(doc_id)
-            .unwrap()
-            .undo(None)
-            .is_ok()
-    );
-    assert_eq!(
-        rt.state
-            .workspace
-            .document(doc_id)
-            .unwrap()
-            .text()
-            .to_string(),
-        prior_live
-    );
 }
 
 #[test]
@@ -615,7 +491,6 @@ fn bilingual_theme_and_narrow_layout_audit_zero_violations() {
             .enable_all_plugins()
             .open_markdown("CLAUDE.md")
             .live();
-        seed_two_rev_artifact(wb.root());
         let mut rt = wb.boot_strict(size, dark);
         let _loc = enter_locale(&mut rt, lang);
 
@@ -686,10 +561,6 @@ fn bilingual_theme_and_narrow_layout_audit_zero_violations() {
         rt.click_settle(&format!("bottom-dock-proposal-reject-{prop_id}"));
         rt.click_settle("problems-drawer-close");
         assert!(!rt.has_key("agent-inline-review-bar"));
-
-        run_effect(&mut rt, CommandEffect::OpenArtifacts);
-        assert!(rt.has_key(ARTIFACT_PAGE_KEY));
-        audit_runtime(&rt).assert_clean(&format!("{label}-artifact-panel"));
 
         let expected = if lang == Language::SimplifiedChinese {
             SIMPLIFIED_CHINESE

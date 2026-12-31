@@ -116,12 +116,12 @@ flowchart LR
     D2 --> N22["2.2 富文本块编辑 (表格/公式/Mermaid/代码/图宽)"]
     D2 --> N23["2.3 媒体资源与附件 (粘贴/拖拽/PDF/音视频)"]
     D2 --> N24["2.4 无打扰专注、分层动效与输入法指示"]
-    D2 --> N25["2.5 拼写语法检查与词条浮窗"]
-    D2 --> N26["2.6 保存、外部冲突与统一历史回溯 (本地/已发布)"]
+    D2 --> N25["2.5 脚注定义浮窗与跳定义"]
+    D2 --> N26["2.6 保存、外部冲突与本地历史回溯"]
     N21 & N22 & N25 --> E2A["Rope + pica-markdown CST + 虚拟行渲染"]
     N23 --> E2B["AssetStore + MediaImportHost + PDF/Resource 视图"]
     N24 --> E2C["FocusWriting + 五层动效 + 零位移状态栏 IME"]
-    N26 --> E2D["SaveFlow + RecoveryController + LocalHistory + ArtifactHistory"]
+    N26 --> E2D["SaveFlow + RecoveryController + LocalHistory"]
 ```
 
 ### 3.5 域 3：操作调度与界面控制
@@ -160,11 +160,11 @@ flowchart LR
     D5 --> N53["5.3 全舞台语法工坊 (SyntaxStudio)"]
     D5 --> N54["5.4 状态栏紧凑统计浮层 × 文件与存储维护"]
     D5 --> N55["5.5 单文档导出与模态发布中心"]
-    D5 --> N56["5.6 4 个官方内置插件与纯 Rust 沙箱扩展"]
-    N51 & N52 & N53 --> E5A["SettingsStore(v18) + CustomSyntaxRuleSet"]
+    D5 --> N56["5.6 4 个官方内置插件"]
+    N51 & N52 & N53 --> E5A["SettingsStore(v20) + CustomSyntaxRuleSet"]
     N54 --> E5B["WorkspaceStatsHost (Stats Popover / Files & Storage)"]
     N55 --> E5C["ExportDrawer + PublishCenter + SiteRequest"]
-    N56 --> E5D["OFFICIAL_PLUGINS (5 个) + rune-psychoscript 沙箱"]
+    N56 --> E5D["OFFICIAL_PLUGINS (4 个)"]
 ```
 
 ## 4. 叶子节点逐项第一性原理体检表（v1.4.2）
@@ -199,8 +199,8 @@ flowchart LR
 | `2.2` | 富文本块编辑 | 文内点击表格/公式/Mermaid/代码/图片，或 `/` 斜杠菜单 | 2D 表格原位流、公式/Mermaid 智能贴靠预览、`ImagePropsPopover` 宽幅调整 → 不遮挡源码 → `Esc` 恢复光标 | `rich_islands` / `RichBlockEditor` / `ImagePropsPopover` | **健康** |
 | `2.3` | 媒体资源与附件 | 粘贴图片、外部拖入文件、点击 PDF/音视频标签 | 异步拷贝去重入 `.pica-assets/` 并追踪插入点 → 进度入活动中心、结果入 Toast → 只读模式拒绝写入 | `AssetStore` / `MediaImportHost` / `ActiveSurface::{Pdf,Resource}` | **健康** |
 | `2.4` | 无打扰专注、分层动效与可配输入法 | 左侧活动栏「专注模式」按钮 / 原生菜单；自动 IME 指示器 | 侧栏、右栏与底栏滑展隐藏，正文卡片成为四周均匀 `8pt` 凹槽的「桌上的一张纸」；无黑边光标上方 `中`/`A` 轻脉冲，状态栏输入法短标（`EN`/`中`/`EN ⇧`）零邻位位移 | `focus_writing` / 五层动效模型 / `ImeDisplayConfig` | **健康** |
-| `2.5` | 拼写语法检查与脚注浮窗 | 自动后台检查；点击波浪线/脚注 | 浮窗提供拼写建议或脚注富文本/公式渲染预览与一键跳定义 → 事务替换可撤销 → `Esc`/外点关闭 | `SpellHost` / `definitions_preview` / `FootnoteIndex` | **健康** |
-| `2.6` | 保存、外部冲突与统一历史回溯 | 自动保存 / `⌘S` / 冲突横幅 / 统一 `Local History` | 原子写盘保 CRLF/BOM；冲突对比不覆盖本地；历史统一 `全部 \| 本地快照 \| 已发布版本`，共享渲染 Diff 与**按住看原文**，按段/整篇还原均可 `Mod+Z` 撤销 | `SaveFlow` / `LocalHistoryStore` / `ArtifactHistoryService` / `VirtualDiffState` | **健康** |
+| `2.5` | 脚注定义浮窗 | 点击文内或表格内的脚注角标 | 浮窗渲染脚注富文本与 RaTeX 公式预览并支持一键跳定义 → `Esc`/外点关闭 | `definitions_preview` / `FootnoteIndex` | **健康** |
+| `2.6` | 保存、外部冲突与本地历史回溯 | 自动保存 / `⌘S` / 冲突横幅 / `Local History` | 原子写盘保 CRLF/BOM；冲突对比不覆盖本地；历史提供 `快照 \| 修订 \| 当前稿` 渲染 Diff 与**按住看原文**，按段/整篇还原均可 `Mod+Z` 撤销 | `SaveFlow` / `LocalHistoryStore` / `VirtualDiffState` | **健康** |
 
 ### 4.4 域 3：操作调度与界面控制
 
@@ -223,12 +223,12 @@ flowchart LR
 
 | ID | 叶子意图 | 唯一主入口（触发） | 四拍闭环（执行 → 反馈 → 退回） | 底层单一真相源 | 体检结论 |
 | --- | --- | --- | --- | --- | --- |
-| `5.1` | 即时落盘全舞台设置 | 活动栏齿轮 / `⌘, / Ctrl+,`（3 组 9 节） | 全舞台零闪动硬切打开（`Appearance` 已并入 `General`），支持顶部搜索，修改**即时落盘**无保存/放弃页脚 → `⌘W / Esc` 仅关闭覆层回原正文 | `SettingsStore`（`SETTINGS_VERSION = 19`） | **健康** |
+| `5.1` | 即时落盘全舞台设置 | 活动栏齿轮 / `⌘, / Ctrl+,`（3 组 9 节） | 全舞台零闪动硬切打开（`Appearance` 已并入 `General`），支持顶部搜索，修改**即时落盘**无保存/放弃页脚 → `⌘W / Esc` 仅关闭覆层回原正文 | `SettingsStore`（`SETTINGS_VERSION = 20`） | **健康** |
 | `5.2` | 排版与实时样稿 | `Settings → Typography` | 宽屏中区实时样稿、右侧参数指标；汇总自定义语法规则数并一键直达 `SyntaxStudio` → 即时生效 | `TypographyForm` / `typography_view` | **健康** |
 | `5.3` | 全舞台语法工坊 | `View → Syntax Studio` / `Settings → Typography` | 全舞台覆层实时调试全局/工作区自定义规则与内置 `:::fold`/`:::proof` → 对比预览与一键恢复默认 → `⌘W / Esc` 关闭 | `SyntaxStudioOverlay` / `CustomSyntaxRuleSet` | **健康** |
 | `5.4` | 统计洞察 × 文件与存储维护 | **统计只读**：点击状态栏字数弹出紧凑统计浮层<br>**存储维护**：浮层「管理存储…」或 `Settings → Files & Storage` | 统计浮层轻盈只读（字数/近 7 天活跃/工作区概览）；`Files & Storage` 集中承载自动保存、目录行数分布环形图、`.pica-assets` GC、散落媒体收纳与空目录清理 → 后台异步唤醒 | `WorkspaceStatsHost` / `ActivePopover::Stats` / `usage_stats::maintenance` | **健康** |
 | `5.5` | 单文档导出与模态发布中心 | **单篇导出**：`ExportDrawer`（含常驻重新检查按钮）<br>**整站发布**：模态 `PublishCenter`（`File → Publish`） | 单篇走随包 Pandoc/Typst 或免 Pandoc 便携 Markdown；整站走模态 `PublishCenter` 与各向导统一 `← 返回`，共用 `pica_publish::SiteRequest` → 完成后弹 Reveal Toast → `Esc` 逐层回正文 | `ExportPanel` / `PublishCenter` / `pica_publish::SiteRequest` | **健康** |
-| `5.6` | 4 个官方内置插件与沙箱扩展 | `Settings → Plugins`（**4 个官方内置插件**开关 + 本地第三方 `plugin.toml` 安装/卸载与健康体检） | 12 项核心能力已内建常开；默认仅启用 `backup_sync`，其余 3 项（`github`、`site_publishing`、`feishu`）按需热启停并带绿色官方认证勾标；外部扩展走纯 Rust `rune-psychoscript` 休眠态沙箱与 `DecisionCard` 三态审批 | `OFFICIAL_PLUGINS`（4 个） / `ExternalPluginRuntime` | **持续演进**（`ai_prompts` 已移除，新增本地目录安装与卸载机制） |
+| `5.6` | 4 个官方内置插件 | `Settings → Plugins`（**4 个官方内置插件**开关） | 12 项核心能力已内建常开；默认仅启用 `backup_sync`，其余 3 项（`github`、`site_publishing`、`feishu`）按需热启停并带绿色官方认证勾标 | `OFFICIAL_PLUGINS`（4 个） | **健康** |
 
 ## 5. 日常改动「按图施工」SOP 与验收基线
 

@@ -9,10 +9,9 @@ use std::ops::Range;
 use std::path::{Component, Path, PathBuf};
 
 use pica_buffer::{BufferOffset, Revision, Rope, TextSource};
-use pica_markdown::cst::{child_of_kind, has_token, link_target, text_without_prefixes};
 use pica_markdown::{
-    Diagnostic, DiagnosticCode, DiagnosticSet, LintConfig, RedNode, SyntaxKind, SyntaxTree,
-    TokenKind, diagnostics_with_lints_cancellable, unescape,
+    Diagnostic, DiagnosticCode, DiagnosticSet, LintConfig, RedNode, SyntaxTree,
+    diagnostics_with_lints_cancellable,
 };
 
 use crate::embedded;
@@ -283,90 +282,6 @@ impl WorkspaceSession {
             .map_or_else(DiagnosticSet::default, |snapshot| {
                 snapshot.check_with_lints(self.lint_config()).diagnostics
             })
-    }
-}
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(crate) enum DestinationScope {
-    /// Local diagnostics and rename planning visit reference definitions
-    /// once, with the exact spelling of the destination.
-    Written,
-    /// Publishing needs all image *uses*, including reference-style images.
-    Images,
-}
-
-/// Visits destinations without retaining the CST nodes or all the targets.
-/// The node is the written destination, or the image for a reference use.
-pub(crate) fn visit_destinations(
-    tree: &SyntaxTree,
-    source: &(impl TextSource + ?Sized),
-    cancel: &ScanCancel,
-    scope: DestinationScope,
-    mut visit: impl FnMut(&RedNode, String, bool),
-) {
-    let root = tree.root();
-    let mut blocks = root.child_nodes();
-    let mut stack = Vec::new();
-    while let Some(node) = stack
-        .pop()
-        .or_else(|| blocks.next())
-        .filter(|_| !cancel.is_cancelled())
-    {
-        match node.kind() {
-            SyntaxKind::InlineContent => {
-                // Relative inline links and images need an opening bracket.
-                // References are checked at their definition below.
-                if has_token(&node, TokenKind::OpenBracket) {
-                    let resolved = tree.inline(source, &node);
-                    visit_inline(source, tree, &resolved, cancel, scope, &mut visit);
-                }
-            }
-            SyntaxKind::LinkReferenceDefinition if scope == DestinationScope::Written => {
-                if let Some(destination) = child_of_kind(&node, SyntaxKind::Destination) {
-                    let raw = text_without_prefixes(source, &destination);
-                    let decoded = raw
-                        .strip_prefix('<')
-                        .and_then(|inner| inner.strip_suffix('>'))
-                        .unwrap_or(&raw);
-                    visit(&destination, unescape(decoded), false);
-                }
-            }
-            _ => stack.extend(node.child_nodes()),
-        }
-    }
-}
-
-fn visit_inline(
-    source: &(impl TextSource + ?Sized),
-    tree: &SyntaxTree,
-    root: &RedNode,
-    cancel: &ScanCancel,
-    scope: DestinationScope,
-    visit: &mut impl FnMut(&RedNode, String, bool),
-) {
-    let mut stack = vec![root.clone()];
-    while let Some(node) = stack.pop().filter(|_| !cancel.is_cancelled()) {
-        let is_image = node.kind() == SyntaxKind::Image;
-        if scope == DestinationScope::Images {
-            if is_image && let Some(target) = link_target(source, tree, &node) {
-                visit(&node, target.destination, true);
-            }
-        } else if (is_image || node.kind() == SyntaxKind::Link)
-            && has_token(&node, TokenKind::OpenParen)
-            && let (Some(destination), Some(target)) = (
-                child_of_kind(&node, SyntaxKind::Destination),
-                link_target(source, tree, &node),
-            )
-        {
-            visit(&destination, target.destination, is_image);
-        }
-        // Destinations and titles are atomic; descending into them cannot
-        // reveal another link. LinkText and emphasis can.
-        stack.extend(
-            node.child_nodes().filter(|child| {
-                !matches!(child.kind(), SyntaxKind::Destination | SyntaxKind::Title)
-            }),
-        );
     }
 }
 

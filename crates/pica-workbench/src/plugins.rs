@@ -1,6 +1,6 @@
 //! Bundled official plugin catalog for Pica.
 //!
-//! The canonical 6-entry [`OFFICIAL_PLUGINS`] table lives in
+//! The canonical 4-entry [`OFFICIAL_PLUGINS`] table lives in
 //! [`pica_settings::official_plugins`] so `pica-workbench`, `pica-ui`, and
 //! `pica-cli` consume one single source of truth with zero cross-crate drift.
 //! This module re-exports the catalog and validates its localization keys and
@@ -53,20 +53,6 @@ mod tests {
                     "missing zh-CN key {key}"
                 );
             }
-        }
-        for key in [
-            "settings.plugins_status_paused",
-            "settings.plugins_status_healthy",
-            "settings.plugins_status_disabled",
-        ] {
-            assert!(
-                crate::i18n::try_translate(crate::i18n::ENGLISH, key).is_some(),
-                "missing en key {key}"
-            );
-            assert!(
-                crate::i18n::try_translate(crate::i18n::SIMPLIFIED_CHINESE, key).is_some(),
-                "missing zh-CN key {key}"
-            );
         }
     }
 

@@ -206,14 +206,6 @@ pub(super) fn memoized_block_row(
         shared.frontmatter.is_some(),
         shared.typography.paragraph_spacing.max(0.0),
     );
-    let spell_sig = if window.composition_doc().is_some() {
-        0
-    } else {
-        window
-            .sub
-            .spell
-            .block_signature(id, document.revision(), block_index)
-    };
     let width_bucket = (shared.avail_width / 16.0).round() as i32;
     let source_start_row =
         (!is_live).then(|| document.text().offset_to_point(block_range.start).row);
@@ -292,7 +284,7 @@ pub(super) fn memoized_block_row(
             shared.custom_syntax_sig,
             (is_code_block || is_container_kind).then_some(shared.sidecar_blocks_sig),
         ),
-        (diag_count, spell_sig),
+        diag_count,
         find_sig,
         block_review_sig,
         (

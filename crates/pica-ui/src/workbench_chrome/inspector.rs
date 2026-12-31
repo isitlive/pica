@@ -73,8 +73,6 @@ pub(crate) fn outline_inspector_view(
             Some(crate::workbench_host::resolved_bookmarks_for_doc(window, id, doc).len())
         })
         .unwrap_or(0);
-    let show_plugins_tab =
-        window.sub.external_plugins.has_panel_plugins() || active_tab == Tab::PluginPanel;
     let english = crate::i18n::current_locale() == crate::i18n::ENGLISH;
     let compact = width < 310.;
     let padding = if width < 220. {
@@ -121,12 +119,6 @@ pub(crate) fn outline_inspector_view(
                     if w.right_inspector_tab != tab {
                         actions::show(w, tab);
                     }
-                    if tab == Tab::PluginPanel
-                        && let Some(id) =
-                            w.sub.external_plugins.active_panel_id().map(str::to_owned)
-                    {
-                        let _ = w.sub.external_plugins.ensure_booted(&id);
-                    }
                 });
             })
             .child(
@@ -170,14 +162,7 @@ pub(crate) fn outline_inspector_view(
             "inspector-tab-bookmarks",
             tr("panels.bookmarks"),
             Tab::Bookmarks,
-        ))
-        .children(show_plugins_tab.then(|| {
-            make_tab(
-                "inspector-tab-plugins",
-                tr("plugins_runtime.panel_tab"),
-                Tab::PluginPanel,
-            )
-        }));
+        ));
 
     let body = match active_tab {
         crate::state::RightInspectorTab::Outline => {
@@ -211,51 +196,6 @@ pub(crate) fn outline_inspector_view(
                     crate::workbench_host::dispatch_bookmark_ui_action(s, &k_bm, action, tx);
                 },
             )
-        }
-        crate::state::RightInspectorTab::PluginPanel => {
-            let k_reload = wk.clone();
-            let k_disable = wk.clone();
-            let panel_content = window
-                .sub
-                .external_plugins
-                .render_active_panel_readonly::<WorkbenchState>(
-                    theme.dark,
-                    theme,
-                    move |s, tx| {
-                        let err_msg = s
-                            .with_window_mut(&k_reload, |w| {
-                                let id = w.sub.external_plugins.active_panel_id()?.to_owned();
-                                w.sub.external_plugins.reload_plugin(&id).err()
-                            })
-                            .flatten();
-                        if let Some(msg) = err_msg {
-                            s.toast_error(&k_reload, msg, tx);
-                        }
-                    },
-                    move |s, _tx| {
-                        s.with_window_mut(&k_disable, |w| {
-                            if let Some(id) =
-                                w.sub.external_plugins.active_panel_id().map(str::to_owned)
-                            {
-                                w.sub.external_plugins.set_enabled(&id, false);
-                            }
-                        });
-                    },
-                );
-            rune_kit::scroll_bar(
-                &theme.kit(),
-                "external-plugin-panel-scroll-area",
-                "external-plugin-panel-scroll",
-                col()
-                    .w_full()
-                    .min_w(0.0)
-                    .min_h(0.0)
-                    .scroll(rune::ScrollSpec::default())
-                    .child(panel_content),
-            )
-            .grow(1.0)
-            .w_full()
-            .min_w(0.0)
         }
     };
 

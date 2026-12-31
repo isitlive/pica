@@ -6,12 +6,8 @@ use pica_settings::Settings;
 use pica_workspace::DocumentId;
 use rune::Tx;
 
-use super::{ActiveSurface, AppSubsystems, DesktopHostMode};
+use super::AppSubsystems;
 use crate::ipc_mcp_host::LiveWorkspace;
-#[cfg(feature = "script-plugins")]
-use crate::plugin_approval_ui::{APPROVAL_DENY_BTN_KEY, SettleGuard};
-#[cfg(feature = "script-plugins")]
-use crate::plugin_runtime::ExternalPluginRuntimeError;
 use crate::state::{MAIN_WINDOW_KEY, WindowState, WorkbenchState};
 
 /// Split-borrowed per-window host context allowing simultaneous mutable access
@@ -63,77 +59,6 @@ impl WorkbenchState {
     #[must_use]
     pub(crate) fn unified_review_pending_count(&self, _window: &WindowState) -> usize {
         self.workspace.mcp().proposals().count() + self.app.inline_review.total_count()
-    }
-
-    /// Invokes a statically discovered external plugin command inside `window_key`.
-    ///
-    /// Opens `DecisionCard` + `SettleGuard` if high-risk permissions require
-    /// approval (or if the script SHA-256 hash changed), otherwise commits edits
-    /// as one atomic `TransactionOrigin::Plugin` + `UndoPolicy::Boundary` step.
-    pub(crate) fn invoke_external_plugin_command(
-        &mut self,
-        window_key: &str,
-        plugin_id: &str,
-        command_id: &str,
-        tx: &mut Tx,
-    ) {
-        let active_doc = self.active_doc_id(window_key);
-        let github_owns = self.app.github.has_dialog()
-            && self
-                .app
-                .github
-                .owns_window(window_key, |k| self.windows.contains_key(k));
-        let outcome = self.with_window_ctx(window_key, |ctx| {
-            let surface_is_doc = !crate::workbench_chrome::is_primary_overlay_open(ctx.window)
-                && crate::workbench_chrome::effective_surface(ctx.window)
-                    == ActiveSurface::Document;
-            let read_only = active_doc.is_some_and(|id| {
-                ctx.window.active_pane_id(id).is_some_and(|pane_id| {
-                    ctx.workspace
-                        .document(id)
-                        .and_then(|d| d.pane(pane_id))
-                        .is_some_and(|p| p.projection().is_read_only())
-                })
-            });
-            let write_ctx = ctx
-                .window
-                .host_write_context(surface_is_doc, read_only, github_owns);
-            ctx.window.sub.external_plugins.invoke_command_checked(
-                plugin_id,
-                command_id,
-                ctx.workspace,
-                active_doc,
-                false,
-                Some(write_ctx),
-            )
-        });
-        match outcome {
-            Some(Ok(res)) => {
-                if !res.committed_docs.is_empty()
-                    && let Some(doc_id) = active_doc
-                {
-                    self.notify_document_mutated(window_key, doc_id);
-                }
-            }
-            #[cfg(feature = "script-plugins")]
-            Some(Err(ExternalPluginRuntimeError::ApprovalRequired(mut modal))) => {
-                modal.pending_command = Some(command_id.to_owned());
-                modal.settle = SettleGuard::new(Some(tx.clock()));
-                self.with_window_ctx(window_key, |ctx| {
-                    ctx.prepare_modal_mount(
-                        crate::ui_layers::ActiveModalLayer::PluginApproval,
-                        ctx.window.sub.plugin_approval_modal.is_some(),
-                        Some(tx),
-                    );
-                    ctx.window.sub.plugin_approval_modal = Some(*modal);
-                    tx.focus_when_shown(APPROVAL_DENY_BTN_KEY, false);
-                });
-            }
-            Some(Err(err)) => {
-                self.toast_error(window_key, err.to_string(), tx);
-            }
-            None => {}
-        }
     }
 
     /// Returns the applied [`Settings`] snapshot for `window_key`.
@@ -199,7 +124,7 @@ impl WorkbenchState {
     /// window & macOS Dock icon and keep the single host alive in the background.
     #[must_use]
     pub(crate) fn should_keep_running_on_close(&self) -> bool {
-        if self.app.force_keep_running || self.app.host_mode == DesktopHostMode::Background {
+        if self.app.force_keep_running {
             return true;
         }
         if self.isolated {
@@ -244,15 +169,5 @@ impl WorkbenchState {
         if focus {
             tx.focus_window(MAIN_WINDOW_KEY);
         }
-    }
-
-    /// Records a host event in the ring buffer and broadcasts it to all live
-    /// `/v1/events` SSE subscribers after scrubbing sensitive keys.
-    pub(crate) fn publish_host_event(&mut self, event_name: &str, extra: serde_json::Value) {
-        let workspace = self
-            .has_workspace
-            .then(|| self.workspace.root().to_path_buf());
-        self.app
-            .publish_host_event(workspace.as_deref(), event_name, extra);
     }
 }

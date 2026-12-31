@@ -210,12 +210,6 @@ pub(super) fn cli_ui_save(
     for window in state.windows.values_mut() {
         window.sub.files_panel.sync_open_documents(&state.workspace);
     }
-    if !saved_paths.is_empty() {
-        state.publish_host_event(
-            "document_saved",
-            serde_json::json!({ "paths": saved_paths }),
-        );
-    }
     Ok(serde_json::json!({ "saved": saved_paths }))
 }
 

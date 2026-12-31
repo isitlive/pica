@@ -14,7 +14,6 @@ mod pane;
 mod presentation;
 mod projection;
 mod session;
-mod spell_plan;
 mod sync;
 mod syntax_query;
 mod table;
@@ -38,10 +37,6 @@ pub use presentation::{
 };
 pub use projection::ProjectionPolicy;
 pub use session::{DocumentChange, DocumentSession, PreparedBulk, SessionError, TrackId};
-pub use spell_plan::{
-    BlockCheckPriority, DEFAULT_SPELL_MAX_BLOCKS, DEFAULT_SPELL_OVERSCAN_BLOCKS, PlannedSpellBlock,
-    SpellCheckPlan, SpellCheckWindow,
-};
 pub use table::{
     ColumnAlignment, TableError, TableMove, TableNavPolicy, TableNavigation, TableOp, TableView,
     escape_cell_insert, escape_cell_text, table_rewrite,

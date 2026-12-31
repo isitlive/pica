@@ -28,23 +28,6 @@ pub(crate) fn join_workspace_rel(root: &Path, rel: &str) -> PathBuf {
     out
 }
 
-/// Validates that `rel` contains only normal relative components (no `..`, root, or
-/// drive prefix) and joins it onto `root` safely.
-pub(crate) fn join_safe_rel(root: &Path, rel: &str) -> Result<PathBuf, WorkspaceError> {
-    let path = Path::new(rel);
-    if rel.is_empty()
-        || path
-            .components()
-            .any(|c| !matches!(c, Component::Normal(_)))
-    {
-        return Err(WorkspaceError::InvalidPath {
-            path: path.to_path_buf(),
-            reason: "relative path escapes base directory",
-        });
-    }
-    Ok(join_workspace_rel(root, rel))
-}
-
 /// Resolves `input`, a workspace-relative path or an absolute path inside
 /// `root`, which must be canonical.
 ///

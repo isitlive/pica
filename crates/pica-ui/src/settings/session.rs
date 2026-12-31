@@ -91,14 +91,6 @@ impl SettingsSession {
         self.store.ensure_file_exists()
     }
 
-    /// Directory containing the backing `settings.toml`, if file-backed.
-    #[must_use]
-    pub(crate) fn config_dir(&self) -> Option<PathBuf> {
-        self.store
-            .path()
-            .and_then(|p| p.parent().map(std::path::Path::to_path_buf))
-    }
-
     /// The committed, already persisted settings.
     pub(crate) fn settings(&self) -> &Settings {
         self.store.settings()
@@ -316,7 +308,6 @@ impl super::panel::SettingsPanel {
             appearance.theme,
             appearance.accent,
             editor.default_markdown_view,
-            editor.spell_check,
             editor.ime_indicator_mode,
             editor.ime_indicator_position,
             editor.ime_display,

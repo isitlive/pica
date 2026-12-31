@@ -541,41 +541,26 @@ fn disabled_backup_section_falls_back_deterministically_to_general() {
 }
 
 #[test]
-fn plugins_page_marks_official_plugins_and_installs_local_plugin() {
+fn plugins_page_marks_official_plugins_only() {
     let dir = tempdir().unwrap();
     let settings_path = dir.path().join("settings.toml");
     let shared = session_at(&settings_path);
     let mut p = panel("main", &shared);
     p.set_active_section(SettingsSection::Plugins);
-    p.refresh_plugin_doctor(Some(dir.path()), None);
 
-    let mut rt = runtime(p);
+    let rt = runtime(p);
     assert!(has_live_key(
         &rt,
         "settings-plugin-official-badge-backup_sync"
     ));
     assert!(has_live_key(&rt, "settings-plugin-official-badge-github"));
-    assert!(has_live_key(&rt, "settings-plugins-install-local"));
-    assert!(has_live_key(&rt, "settings-plugins-open-dir"));
-
-    let src = tempdir().unwrap();
-    std::fs::write(
-        src.path().join("plugin.toml"),
-        "id = \"demo.local.ext\"\nname = \"Demo Local\"\nversion = \"1.0.0\"\nlayer = 1\n",
-    )
-    .unwrap();
-    std::fs::write(src.path().join("init.js"), "module.exports = {};\n").unwrap();
-
-    assert!(rt.state.panel.install_local_plugin(src.path()));
-    rt.invalidate();
-    settle(&mut rt);
-    assert!(has_live_key(&rt, "settings-ext-card-demo.local.ext"));
-    assert!(has_live_key(&rt, "settings-ext-uninstall-demo.local.ext"));
-
-    assert!(rt.state.panel.uninstall_local_plugin("demo.local.ext"));
-    rt.invalidate();
-    settle(&mut rt);
-    assert!(!has_live_key(&rt, "settings-ext-card-demo.local.ext"));
+    assert!(has_live_key(&rt, "settings-plugin-official-badge-feishu"));
+    assert!(has_live_key(
+        &rt,
+        "settings-plugin-official-badge-site_publishing"
+    ));
+    assert!(!has_live_key(&rt, "settings-plugins-install-local"));
+    assert!(!has_live_key(&rt, "settings-plugins-open-dir"));
 }
 
 #[test]

@@ -16,14 +16,14 @@ use std::process::ExitCode;
 use clap::Parser as _;
 
 pub use cli::{
-    ArtifactAction, ArtifactArgs, BackupAction, BackupArgs, CallArgs, CheckArgs, CleanArgs, Cli,
-    Command, ConflictPolicyArg, ControlConnArgs, DaemonAction, DaemonArgs, DocAction, DocArgs,
-    DryRunJsonArgs, ExportArgs, ExportSiteArgs, FormatArgs, InboxAction, InboxArgs, InboxListArgs,
-    InboxMergeArgs, InboxMoveArgs, InboxNewArgs, InboxReadArgs, IpcOutputArgs, MetadataAction,
-    MetadataArgs, OpAction, OpArgs, OpTestSuite, OpenArgs, OutputFormat, PluginsAction,
-    PluginsArgs, ProjectionArg, PublishSiteArgs, RangeArgs, SearchArgs, SectionOpArg,
-    SettingsCommandArgs, SiteBuildArgs, SiteTheme, SkillArgs, StatusArgs, StyleAction, StyleArgs,
-    TargetFormat, TextPayloadArgs, UiAction, UiArgs, UpdateArgs, VerifyArgs, WatchArgs,
+    BackupAction, BackupArgs, CallArgs, CheckArgs, CleanArgs, Cli, Command, ConflictPolicyArg,
+    ControlConnArgs, DocAction, DocArgs, DryRunJsonArgs, ExportArgs, ExportSiteArgs, FormatArgs,
+    InboxAction, InboxArgs, InboxListArgs, InboxMergeArgs, InboxMoveArgs, InboxNewArgs,
+    InboxReadArgs, IpcOutputArgs, MetadataAction, MetadataArgs, OpAction, OpArgs, OpTestSuite,
+    OpenArgs, OutputFormat, PluginsAction, PluginsArgs, ProjectionArg, PublishSiteArgs, RangeArgs,
+    SearchArgs, SectionOpArg, SettingsCommandArgs, SiteBuildArgs, SiteTheme, SkillArgs, StatusArgs,
+    StyleAction, StyleArgs, TargetFormat, TextPayloadArgs, UiAction, UiArgs, UpdateArgs,
+    VerifyArgs,
 };
 pub use commands::Outcome;
 pub use error::CliError;
@@ -118,12 +118,9 @@ pub fn run(
         Command::Op(args) => commands::op::run(args, input, output),
         Command::Update(args) => commands::update::run(args, output),
         Command::Status(args) => commands::control::run_status(args, output),
-        Command::Daemon(args) => commands::daemon::run(args, output),
-        Command::Watch(args) => commands::watch::run(args, output),
         Command::Open(args) => commands::open_cmd::run_open(args, output),
         Command::Ui(args) => commands::control::run_ui(args, output),
         Command::Style(args) => commands::style::run(args, output),
-        Command::Artifact(args) => commands::artifact::run(args, input, output),
         Command::Plugins(args) => commands::plugins::run(args, output),
         Command::Doc(args) => commands::control::run_doc(args, input, output),
         Command::Inbox(args) => commands::inbox::run(args, input, output),
@@ -174,51 +171,13 @@ fn enforce_cli_profile_guard(command: &Command) -> Result<(), CliError> {
             OpAction::Capabilities { .. } | OpAction::Test { .. } => Ok(()),
         },
         Command::Style(args) => guard_optional_config_dir(args.settings.config_dir.as_deref()),
-        Command::Plugins(args) => {
-            guard_optional_config_dir(args.settings.config_dir.as_deref())?;
-            if let PluginsAction::List {
-                workspace: Some(ws),
-            }
-            | PluginsAction::Doctor {
-                workspace: Some(ws),
-            } = &args.action
-            {
-                guard_target(ws)?;
-            }
-            Ok(())
-        }
+        Command::Plugins(args) => guard_optional_config_dir(args.settings.config_dir.as_deref()),
         Command::PublishSite(args) => {
             guard_optional_config_dir(args.cache_dir.as_deref())?;
             guard_target(&args.build.workspace)
         }
-        Command::Daemon(args) => {
-            if let Some(ref ipc_dir) = args.ipc_dir {
-                guard_target(ipc_dir)?;
-            }
-            let ws = match &args.action {
-                DaemonAction::Start { workspace }
-                | DaemonAction::Status { workspace }
-                | DaemonAction::Serve { workspace } => workspace.as_deref(),
-                DaemonAction::Stop => None,
-            };
-            if let Some(dir) = ws {
-                guard_target(dir)?;
-            }
-            let has_env_ipc = std::env::var_os("PICA_IPC_DIR").is_some_and(|v| !v.is_empty());
-            if args.ipc_dir.is_none() && ws.is_none() && !has_env_ipc {
-                pica_settings::check_profile_guard(&pica_settings::ProfileGuardConfig::from_env())?;
-            }
-            Ok(())
-        }
-        Command::Artifact(args) => {
-            if let Some(ref cfg) = args.config_dir {
-                guard_target(cfg)?;
-            }
-            guard_target(&args.conn.workspace)
-        }
         Command::Update(args) => args.download.as_deref().map_or(Ok(()), guard_target),
         Command::Status(args) => guard_target(&args.workspace),
-        Command::Watch(args) => guard_target(&args.workspace),
         Command::Open(args) => {
             let (path, _) = commands::open_cmd::split_target_anchor(&args.target);
             guard_target(&path)

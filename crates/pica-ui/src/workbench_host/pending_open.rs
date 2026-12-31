@@ -61,7 +61,6 @@ impl WindowSubsystems {
         self.selection_format_open = false;
         self.active_popover = None;
         self.slash_menu.close();
-        self.spell.close_popover();
         self.table_menu.close();
         self.open_menu = None;
         self.open_submenu = None;

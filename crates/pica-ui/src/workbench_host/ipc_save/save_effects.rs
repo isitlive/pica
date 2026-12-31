@@ -174,16 +174,6 @@ pub(in crate::workbench_host::ipc_save) fn drain_live_workspace_effects_with_rev
             }
         }
         tx.wake_at(now_clock + 5.05);
-        let changed_paths: Vec<String> =
-            changes.iter().map(|c| c.path.as_str().to_owned()).collect();
-        state.publish_host_event(
-            "review_updated",
-            serde_json::json!({
-                "paths": changed_paths,
-                "inline_changes": state.app.inline_review.total_count(),
-                "pending_proposals": state.workspace.mcp().proposals().count(),
-            }),
-        );
     }
 
     if let Some(req) = reveal {

@@ -497,12 +497,10 @@ fn handle_editor_escape(state: &mut WindowViewMut<'_>, tx: &mut Tx) -> bool {
         state.ime_cancel();
     } else if state.window.sub.history_ui.open {
         state.window.sub.history_ui.dismiss();
-        state.window.sub.artifacts.set_visible(false, None);
     } else if state.window.sub.slash_menu.is_open() {
         state.window.sub.slash_menu.close();
     } else if state.window.sub.definition_popover().is_some() {
         state.window.sub.clear_popover();
-    } else if state.window.sub.spell.close_popover() {
     } else if state.window.find.is_open() {
         state.dismiss_find(tx);
         crate::window::shortcuts::restore_surface_focus(state.window, tx);
@@ -559,9 +557,6 @@ fn ime_window(state: &mut WindowViewMut<'_>, event: &Ime, tx: &mut Tx) -> bool {
     let handled = match event {
         Ime::Preedit(text, cursor, clauses) => {
             state.window.ime_cancelled_waiting_reset = false;
-            if !text.is_empty() {
-                state.window.sub.spell.close_popover();
-            }
             state.ime_preedit_with(text.clone(), *cursor, clauses.clone());
             state.window.caret_activity_at = tx.clock();
             if !text.is_empty() {

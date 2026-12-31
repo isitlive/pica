@@ -16,9 +16,9 @@ use crate::state::{WindowHost as _, WorkbenchRead as _, WorkbenchState};
 use crate::workbench_host::{
     PendingDirtyAction, create_quick_blank_note_in_workspace, dispatch_feishu_command,
     open_backup_section, open_export_for_active, open_files_storage_section, open_github_manager,
-    open_insert_media_dialog, open_local_history_dialog, open_publish_wizard,
-    open_published_artifacts_dialog, open_syntax_studio, pane_tabs, reopen_closed_tab,
-    request_dirty_guarded_action, split_tab_right, start_github_docs_publish, start_site_export,
+    open_insert_media_dialog, open_local_history_dialog, open_publish_wizard, open_syntax_studio,
+    pane_tabs, reopen_closed_tab, request_dirty_guarded_action, split_tab_right,
+    start_github_docs_publish, start_site_export,
 };
 
 /// Dispatches any [`CommandEffect`] emitted by the Command Palette or shortcuts.
@@ -277,9 +277,6 @@ pub(crate) fn dispatch_command_effect(
                 state.toast_info(window_key, crate::i18n::tr("review.empty"), tx);
             }
         }
-        CommandEffect::OpenArtifacts if state.is_workspace_session(window_key) => {
-            open_published_artifacts_dialog(state, window_key, tx);
-        }
         CommandEffect::ToggleAgentReadOnly => toggle_agent_read_only(state, window_key, tx),
         CommandEffect::OpenSync if state.is_workspace_session(window_key) => {
             open_backup_section(state, window_key, tx);
@@ -403,7 +400,6 @@ pub(crate) fn dispatch_command_effect(
         CommandEffect::OpenFolders
         | CommandEffect::FocusWriting
         | CommandEffect::OpenProblems
-        | CommandEffect::OpenArtifacts
         | CommandEffect::OpenSync
         | CommandEffect::BackupNow
         | CommandEffect::SyncNow

@@ -8,7 +8,7 @@ pub use crate::typography::{
 use crate::{AccentPalette, CustomSyntaxSettings, SettingsError, SyntaxStylesSettings};
 
 /// The current on-disk schema version.
-pub const SETTINGS_VERSION: u32 = 19;
+pub const SETTINGS_VERSION: u32 = 20;
 /// Minimum persisted sidebar width in logical pixels.
 pub const SIDEBAR_WIDTH_MIN: f32 = 180.0;
 /// Maximum persisted sidebar width in logical pixels.
@@ -229,9 +229,14 @@ impl Settings {
                     }
                 }
             }
-            // Drop retired `[ai_prompts]` and `[glossary]` tables from older settings files cleanly.
+            // Drop retired `[ai_prompts]`, `[glossary]`, and `[editor].spell_check` keys cleanly.
             root.remove("ai_prompts");
             root.remove("glossary");
+            if version < 20
+                && let Some(editor) = root.get_mut("editor").and_then(toml::Value::as_table_mut)
+            {
+                editor.remove("spell_check");
+            }
         }
         let mut settings: Self = document.try_into()?;
         if keep_feishu_enabled {
@@ -431,45 +436,6 @@ pub enum MarkdownViewMode {
     Reading,
 }
 
-/// Document spellcheck and offline grammar checking level.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum SpellCheckLevel {
-    /// Disable spellcheck and offline grammar checking completely (zero
-    /// background work and zero visual squiggles).
-    #[default]
-    Off,
-    /// Use only the operating system's native spellchecker on CST prose spans
-    /// (macOS `NSSpellChecker` / Windows `ISpellChecker`; no-op on Linux where
-    /// MPL-2.0 Hunspell is strictly excluded).
-    SystemOnly,
-    /// Combine native OS spellcheck (where available) with Pica's pure-Rust
-    /// offline English spelling and grammar worker on CST prose spans across
-    /// all platforms.
-    SystemAndGrammar,
-}
-
-impl SpellCheckLevel {
-    /// Returns `true` when any spell or grammar checking layer is active.
-    #[must_use]
-    pub const fn is_enabled(self) -> bool {
-        !matches!(self, Self::Off)
-    }
-
-    /// Returns `true` when Layer 1 (native OS spellcheck) should run.
-    #[must_use]
-    pub const fn uses_system_spell(self) -> bool {
-        matches!(self, Self::SystemOnly | Self::SystemAndGrammar)
-    }
-
-    /// Returns `true` when Layer 2 (offline pure-Rust spell & grammar worker)
-    /// should run.
-    #[must_use]
-    pub const fn uses_offline_grammar(self) -> bool {
-        matches!(self, Self::SystemAndGrammar)
-    }
-}
-
 /// Visibility cadence for Pica's in-app input-method & Caps Lock indicator (#582).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -587,8 +553,6 @@ impl ImeDisplayConfig {
 pub struct EditorSettings {
     /// The view selected when opening a new Markdown tab.
     pub default_markdown_view: MarkdownViewMode,
-    /// Active document spellcheck and offline grammar checking tier.
-    pub spell_check: SpellCheckLevel,
     /// Visibility mode for the in-app IME & Caps Lock indicator (#582).
     pub ime_indicator_mode: ImeIndicatorMode,
     /// Placement for the in-app IME & Caps Lock indicator (`caret` or `corner`, #582).

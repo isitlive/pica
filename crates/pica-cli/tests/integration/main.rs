@@ -5,7 +5,6 @@
 #[path = "../common/mod.rs"]
 mod common;
 
-mod artifact_prompt;
 mod askpass;
 mod backup;
 mod block_ref_and_attribution;

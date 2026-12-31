@@ -24,7 +24,6 @@ use crate::commands::control_verify::{
     DocEditGuards, build_edit_range, doc_edits_payload_with_guards, emit_stale_ref,
     emit_verify_failed, parse_verify_failed_payload,
 };
-use crate::commands::daemon::send_daemon_command;
 use crate::error::CliError;
 use crate::output::write_json_pretty;
 
@@ -113,30 +112,6 @@ enum ControlDispatchError {
 impl From<CliError> for ControlDispatchError {
     fn from(error: CliError) -> Self {
         Self::Cli(error)
-    }
-}
-
-impl ControlDispatchError {
-    fn into_cli(self) -> CliError {
-        match self {
-            Self::Cli(err) => err,
-            Self::StaleRef(val) => CliError::CommandFailed {
-                code: "STALE_REF".to_owned(),
-                message: val
-                    .get("message")
-                    .and_then(Value::as_str)
-                    .unwrap_or("stale block_ref")
-                    .to_owned(),
-            },
-            Self::VerifyFailed(val) => CliError::CommandFailed {
-                code: "VERIFY_FAILED".to_owned(),
-                message: val
-                    .get("message")
-                    .and_then(Value::as_str)
-                    .unwrap_or("verification rejected the write")
-                    .to_owned(),
-            },
-        }
     }
 }
 
@@ -325,39 +300,6 @@ pub(crate) fn dispatch_live_only(
     }
 }
 
-fn dispatch_daemon_or_headless(
-    conn: &ControlConnArgs,
-    ws: &Path,
-    command: &str,
-    args: Value,
-) -> Result<(Value, bool), ControlDispatchError> {
-    let client = conn.effective_client();
-    match send_daemon_command(
-        conn.ipc_dir.as_deref(),
-        Some(ws.to_path_buf()),
-        command,
-        args.clone(),
-        Some(&client),
-    ) {
-        Ok(data) => Ok((data, false)),
-        Err(IpcError::Remote {
-            code,
-            message,
-            hint,
-        }) => Err(map_remote_control_error(code, message, hint)),
-        Err(IpcError::Unsupported) => Ok((run_headless_command(conn, command, args)?, false)),
-        Err(IpcError::Io(io_err))
-            if matches!(
-                io_err.kind(),
-                std::io::ErrorKind::NotFound | std::io::ErrorKind::ConnectionRefused
-            ) =>
-        {
-            Ok((run_headless_command(conn, command, args)?, false))
-        }
-        Err(err) => Err(ControlDispatchError::Cli(CliError::Ipc(err))),
-    }
-}
-
 fn dispatch_live_or_headless_detailed(
     conn: &ControlConnArgs,
     command: &str,
@@ -383,11 +325,10 @@ fn dispatch_live_or_headless_detailed(
             Some(&client),
         ) {
             Ok(status)
-                if status.get("host_mode").and_then(Value::as_str) != Some("serve")
-                    && status
-                        .get("workspace")
-                        .and_then(Value::as_str)
-                        .is_some_and(|live_ws| canonical_dir(Path::new(live_ws)) == ws) =>
+                if status
+                    .get("workspace")
+                    .and_then(Value::as_str)
+                    .is_some_and(|live_ws| canonical_dir(Path::new(live_ws)) == ws) =>
             {
                 return Err(ControlDispatchError::Cli(CliError::Usage(format!(
                     "`{command}` against a live desktop requires --revision <REV> from `pica doc read --json`"
@@ -402,16 +343,16 @@ fn dispatch_live_or_headless_detailed(
                 if conn.live || !is_desktop_genuinely_absent(conn.ipc_dir.as_deref(), &err) {
                     return Err(ControlDispatchError::Cli(CliError::Ipc(err)));
                 }
-                return dispatch_daemon_or_headless(conn, &ws, command, args);
+                return Ok((run_headless_command(conn, command, args)?, false));
             }
             _ => {
-                return dispatch_daemon_or_headless(conn, &ws, command, args);
+                return Ok((run_headless_command(conn, command, args)?, false));
             }
         }
     }
     match send_live_command(
         conn.ipc_dir.as_deref(),
-        Some(ws.clone()),
+        Some(ws),
         command,
         args.clone(),
         Some(&client),
@@ -421,7 +362,7 @@ fn dispatch_live_or_headless_detailed(
             if conn.live || !is_desktop_genuinely_absent(conn.ipc_dir.as_deref(), &err) {
                 Err(ControlDispatchError::Cli(CliError::Ipc(err)))
             } else {
-                dispatch_daemon_or_headless(conn, &ws, command, args)
+                Ok((run_headless_command(conn, command, args)?, false))
             }
         }
         Err(LiveDispatchError::Remote {
@@ -430,7 +371,7 @@ fn dispatch_live_or_headless_detailed(
             hint,
         }) => {
             if !conn.live && matches!(code.as_str(), "workspace_mismatch" | "no_workspace") {
-                dispatch_daemon_or_headless(conn, &ws, command, args)
+                Ok((run_headless_command(conn, command, args)?, false))
             } else {
                 Err(map_remote_control_error(code, message, hint))
             }
@@ -458,14 +399,6 @@ fn map_remote_control_error(
     } else {
         ControlDispatchError::Cli(CliError::CommandFailed { code, message })
     }
-}
-
-pub(crate) fn dispatch_live_or_headless(
-    conn: &ControlConnArgs,
-    command: &str,
-    args: Value,
-) -> Result<(Value, bool), CliError> {
-    dispatch_live_or_headless_detailed(conn, command, args).map_err(ControlDispatchError::into_cli)
 }
 
 fn read_text_payload(
@@ -541,38 +474,6 @@ pub(crate) fn notify_settings_reloaded(ipc_dir: Option<&Path>, settings_toml: &s
     .is_ok()
 }
 
-/// Best-effort live desktop open with an optional subtle top micro-toast (used by `pica artifact publish --open`).
-pub(crate) fn try_open_with_toast(
-    conn: &ControlConnArgs,
-    workspace: &Path,
-    path: &Path,
-    toast: Option<&str>,
-) -> bool {
-    if conn.headless {
-        return false;
-    }
-    let payload = JsonArgs::default()
-        .set("path", path.display().to_string())
-        .opt_str(
-            "toast",
-            toast
-                .map(str::trim)
-                .filter(|msg| !msg.is_empty())
-                .map(str::to_owned)
-                .as_ref(),
-        )
-        .build();
-    let client = conn.effective_client();
-    send_live_command(
-        conn.ipc_dir.as_deref(),
-        Some(workspace.to_path_buf()),
-        "ui_open",
-        payload,
-        Some(&client),
-    )
-    .is_ok()
-}
-
 /// Runs `pica status`.
 pub fn run_status(args: &StatusArgs, output: &mut dyn Write) -> Result<Outcome, CliError> {
     match send_live_command(
@@ -639,36 +540,15 @@ pub fn run_status(args: &StatusArgs, output: &mut dyn Write) -> Result<Outcome, 
         }
         Err(LiveDispatchError::Offline(_)) => {
             let ws = canonical_dir(&args.workspace);
-            let daemon = send_daemon_command(
-                args.ipc.ipc_dir.as_deref(),
-                None,
-                "daemon_status",
-                json!({}),
-                Some("pica-cli"),
-            )
-            .ok();
-            let daemon_running = daemon.is_some();
-            let mut offline = json!({
+            let offline = json!({
                 "live": false,
-                "daemon_running": daemon_running,
                 "workspace": ws.display().to_string(),
             });
-            if let Some(d) = daemon
-                && let Some(obj) = offline.as_object_mut()
-            {
-                obj.insert("daemon".to_owned(), d);
-            }
             if args.ipc.json {
                 write_json_pretty(output, &offline)?;
             } else {
                 writeln!(output, "status: offline (desktop not running)")
                     .map_err(|e| CliError::io("writing output", e))?;
-                writeln!(
-                    output,
-                    "daemon: {}",
-                    if daemon_running { "running" } else { "stopped" }
-                )
-                .map_err(|e| CliError::io("writing output", e))?;
                 writeln!(output, "workspace: {}", ws.display())
                     .map_err(|e| CliError::io("writing output", e))?;
             }

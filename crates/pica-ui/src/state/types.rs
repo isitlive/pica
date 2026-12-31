@@ -191,13 +191,12 @@ pub(crate) struct CaretAffinityState {
     pub upstream_right_dx: f32,
 }
 
-/// Active tab inside the right-side collapsible inspector rail (`Outline | Bookmarks | Plugins`).
+/// Active tab inside the right-side collapsible inspector rail (`Outline | Bookmarks`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub(crate) enum RightInspectorTab {
     #[default]
     Outline,
     Bookmarks,
-    PluginPanel,
 }
 
 /// UI-local state for one native window over the shared workspace.

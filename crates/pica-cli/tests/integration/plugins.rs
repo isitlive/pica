@@ -10,76 +10,28 @@ use pica_cli::Outcome;
 use serde_json::Value;
 
 #[test]
-fn plugins_list_reports_official_and_external_plugins() {
+fn plugins_list_reports_official_plugins() {
     let cfg = tempfile::tempdir().unwrap();
-    let ws = workspace(&[
-        (
-            ".pica-plugins/normalizer/plugin.toml",
-            br#"
-id = "pica.example.heading-normalizer"
-name = "Heading Normalizer"
-version = "1.0.0"
-description = "External PsychoScript heading normalizer plugin."
-layer = 1
-backend = "psychoscript"
-entry = "init.js"
-permissions = ["doc.read", "doc.write_tx"]
-slots = ["command.palette"]
-"#,
-        ),
-        (
-            ".pica-plugins/normalizer/init.js",
-            b"module.exports = { runCommand() { return {}; } };\n",
-        ),
-    ]);
 
-    let list = run(&[
-        "plugins",
-        "--config-dir",
-        s(cfg.path()),
-        "--json",
-        "list",
-        "--workspace",
-        s(ws.path()),
-    ]);
+    let list = run(&["plugins", "--config-dir", s(cfg.path()), "--json", "list"]);
     assert_eq!(list.result.unwrap(), Outcome::Success);
     let parsed: Value = serde_json::from_str(&list.stdout).unwrap();
     let plugins = parsed["plugins"].as_array().unwrap();
 
-    let official: Vec<&Value> = plugins
-        .iter()
-        .filter(|p| p["layer"] == "official")
-        .collect();
-    assert_eq!(official.len(), pica_settings::OFFICIAL_PLUGINS.len());
-    assert_eq!(official.len(), 4);
-    let gh = official
+    assert_eq!(plugins.len(), pica_settings::OFFICIAL_PLUGINS.len());
+    assert_eq!(plugins.len(), 4);
+    let gh = plugins
         .iter()
         .find(|p| p["id"] == "github")
         .expect("github official plugin");
     assert_eq!(gh["enabled"], false);
-    for (entry, canonical) in official.iter().zip(pica_settings::OFFICIAL_PLUGINS.iter()) {
+    for (entry, canonical) in plugins.iter().zip(pica_settings::OFFICIAL_PLUGINS.iter()) {
+        assert_eq!(entry["layer"], "official");
         assert_eq!(entry["id"], canonical.id);
         assert_eq!(entry["category"], canonical.category.slug());
         assert_eq!(entry["enabled"], canonical.default_enabled);
         assert_eq!(entry["description"], canonical.cli_description);
     }
-
-    // External Layer 1 plugins are discovered statically (dormant 0 B, default disabled).
-    let ext = plugins
-        .iter()
-        .find(|p| p["id"] == "pica.example.heading-normalizer")
-        .expect("discovered external plugin");
-    assert_eq!(ext["layer"], "layer1-external");
-    assert_eq!(ext["category"], "psychoscript");
-    assert_eq!(ext["enabled"], false);
-    assert_eq!(ext["source"], "workspace");
-    assert_eq!(ext["memory_bytes"].as_u64().unwrap(), 0);
-    // Removed mock sample plugins must never appear.
-    assert!(
-        !plugins
-            .iter()
-            .any(|p| p["id"] == "pica.sample.callout-card" || p["id"] == "pica.sample.doc-stats")
-    );
 }
 
 #[test]
