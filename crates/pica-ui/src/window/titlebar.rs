@@ -1,14 +1,11 @@
 //! Shared title bar controls.
 
 use rune::{Color, El, Tx, icon};
-use rune_kit::glyphs;
 
-use super::lifecycle::open_workspace_window;
 use crate::state::{WindowHost as _, WorkbenchState};
 use crate::theme::WorkbenchTheme;
 use crate::ui_kit::button_base;
 
-pub(crate) const NEW_WINDOW_KEY: &str = "new-workspace-window";
 pub(crate) const TITLEBAR_SIDEBAR_KEY: &str = "titlebar-toggle-sidebar";
 pub(crate) const TITLEBAR_OPEN_LAUNCHER_KEY: &str = "titlebar-open-launcher";
 pub(crate) const INSPECTOR_TOGGLE_KEY: &str = "toggle-outline-inspector";
@@ -93,17 +90,5 @@ pub(crate) fn outline_inspector_button(open: bool, theme: WorkbenchTheme) -> El 
                 }
             }
         },
-    )
-}
-
-pub(crate) fn new_window_button(theme: WorkbenchTheme) -> El {
-    titlebar_icon_btn(
-        NEW_WINDOW_KEY,
-        &glyphs::PLUS,
-        crate::i18n::tr("shell.new_window_btn"),
-        crate::i18n::tr("menu.new_window"),
-        false,
-        theme,
-        open_workspace_window,
     )
 }

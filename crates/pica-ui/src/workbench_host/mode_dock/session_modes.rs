@@ -640,7 +640,15 @@ pub(crate) fn sync_window_title(state: &mut WorkbenchState, window_key: &str, tx
                         ActiveSurface::Pdf(p) | ActiveSurface::Resource(p) => {
                             Some(p.file_name().to_owned())
                         }
-                        ActiveSurface::FolderBrowser => Some(crate::i18n::tr("folders.title")),
+                        ActiveSurface::FolderBrowser => {
+                            let folder = w.sub.folder_browser.folder.as_str();
+                            let name = if folder.is_empty() {
+                                w.sub.files_panel.workspace_label().to_owned()
+                            } else {
+                                folder.rsplit('/').next().unwrap_or(folder).to_owned()
+                            };
+                            Some(name)
+                        }
                     }
                 };
                 (w.sub.session_mode.clone(), item)

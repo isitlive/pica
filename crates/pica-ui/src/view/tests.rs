@@ -916,8 +916,14 @@ fn workspace_search_runs_per_window_over_the_shared_workspace() {
         .open_markdown("第一篇.md")
         .boot((900.0, 650.0), true);
     let first = rt.active_doc();
-    rt.open_navigation();
-    rt.click_frame(crate::window::NEW_WINDOW_KEY);
+    rt.with_tx(|state, tx| {
+        crate::workbench_host::dispatch_menu_command(
+            state,
+            MAIN_WINDOW_KEY,
+            crate::menus::MenuCommand::Action(pica_workbench::actions::NEW_WINDOW_ID),
+            tx,
+        );
+    });
     let key = "workspace-1".to_owned();
     rt.with_window(&key, |window| {
         window.key(cmd_shift_key('f'));
@@ -1118,8 +1124,14 @@ fn settings_preview_is_shared_and_noted_in_the_other_window() {
     open_settings(&mut rt);
     rt.click_frame(crate::settings::THEME_DARK_KEY);
 
-    rt.open_navigation();
-    rt.click_frame(crate::window::NEW_WINDOW_KEY);
+    rt.with_tx(|state, tx| {
+        crate::workbench_host::dispatch_menu_command(
+            state,
+            MAIN_WINDOW_KEY,
+            crate::menus::MenuCommand::Action(pica_workbench::actions::NEW_WINDOW_ID),
+            tx,
+        );
+    });
     let key = "workspace-1".to_owned();
     rt.with_window(&key, |window| {
         window.key(crate::test_support::cmd_key(','));
@@ -3175,12 +3187,16 @@ fn issue_441_titlebar_launcher_button_exposes_clear_bilingual_semantics_and_open
             .open_markdown("note.md")
             .boot((920.0, 640.0), false);
 
-        // 1. Workspace mode (#728): the titlebar omits the redundant 2x2 Launcher icon
-        //    so it never visually collides with the Files sidebar Gallery button below it.
+        // 1. Workspace mode (#728): the titlebar omits both the redundant 2x2 Launcher icon
+        //    and the misleading `+` new-window button beside tabs.
         rt.open_navigation();
         assert!(
             !rt.has_key(crate::window::TITLEBAR_OPEN_LAUNCHER_KEY),
             "workspace titlebar must not render a duplicate launcher icon ({locale})"
+        );
+        assert!(
+            !rt.has_key("new-workspace-window"),
+            "workspace titlebar must not render a misleading `+` new-window button ({locale})"
         );
 
         // 2. Quick Note launched from a workspace keeps its explicit Return-to-Workspace

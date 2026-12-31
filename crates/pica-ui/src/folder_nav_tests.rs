@@ -11,7 +11,7 @@ use crate::folders::{
     FOLDER_NEW_NOTE_KEY, FOLDER_SORT_KEY, FolderSort, FolderViewMode,
 };
 use crate::menus::MenuCommand;
-use crate::state::MAIN_WINDOW_KEY;
+use crate::state::{MAIN_WINDOW_KEY, WindowHost as _};
 use crate::test_support::TestWorkbench;
 use crate::view::EDITOR_KEY;
 use crate::workbench_host::{ActiveSurface, dispatch_menu_command};
@@ -554,18 +554,21 @@ fn issue_728_sidebar_gallery_button_toggles_off_back_to_document_and_handles_emp
     rt.with_tx(|s, _| {
         s.with_window_ctx(MAIN_WINDOW_KEY, |ctx| {
             ctx.window.sub.sidebar_collapsed = false;
-            ctx.window.sub.files_panel.refresh(ctx.workspace);
-            let course = ctx.workspace.resolve("课程").expect("course");
-            ctx.window
-                .sub
-                .files_panel
-                .sync_active_folder(Some(&course), ctx.workspace);
         });
     });
     rt.settle();
 
-    // Titlebar has no duplicate 2x2 Launcher button; sidebar owns the single Gallery toggle.
+    // Opening a nested document auto-reveals its ancestor folder in the sidebar tree
+    // so what the user sees selected matches the Gallery target.
+    let course_dir = rt.state.workspace.resolve("课程").expect("course");
+    assert!(
+        rt.main_win().sub.files_panel.is_expanded(&course_dir),
+        "startup nested document must reveal its ancestor directory in Files sidebar"
+    );
+
+    // Titlebar has neither duplicate 2x2 Launcher icon nor misleading `+` new-window button.
     assert!(!rt.has_key(crate::window::TITLEBAR_OPEN_LAUNCHER_KEY));
+    assert!(!rt.has_key("new-workspace-window"));
     let doc_id = rt.active_doc();
     let end_offset = rt.doc_text(doc_id).len();
     rt.with_tx(|_, tx| tx.focus(EDITOR_KEY, false));
@@ -574,14 +577,22 @@ fn issue_728_sidebar_gallery_button_toggles_off_back_to_document_and_handles_emp
 
     let idle_btn = rt.element(FILES_SIDEBAR_GALLERY_KEY);
     assert_eq!(idle_btn.label.as_deref(), Some("在画廊中浏览「课程」"));
+    assert!(!rt.has_key("location-return"));
 
-    // 1st click opens Gallery for `课程` and updates button label to Close.
+    // 1st click opens Gallery for `课程`, names the tab after the folder, and updates button label.
     rt.click_settle(FILES_SIDEBAR_GALLERY_KEY);
     assert_eq!(
         rt.main_win().sub.active_surface,
         ActiveSurface::FolderBrowser
     );
     assert_eq!(rt.main_win().sub.folder_browser.folder, "课程");
+    assert_eq!(
+        crate::workbench_chrome::pane_tab_title(
+            &rt.state.view(Some(MAIN_WINDOW_KEY)).unwrap(),
+            &crate::dock::PaneTab::Folders,
+        ),
+        "课程"
+    );
     let active_btn = rt.element(FILES_SIDEBAR_GALLERY_KEY);
     assert_eq!(active_btn.label.as_deref(), Some("关闭「课程」画廊"));
 
@@ -600,11 +611,16 @@ fn issue_728_sidebar_gallery_button_toggles_off_back_to_document_and_handles_emp
         ActiveSurface::FolderBrowser
     );
 
-    // 2nd click on the highlighted sidebar toggle closes Gallery, returns to `课程/第一讲.md`,
-    // and restores editor focus so typing immediately modifies the document.
+    // 2nd click on the highlighted sidebar toggle closes Gallery, unwinds the gallery history
+    // entry so no spurious `← 后退` appears, returns to `课程/第一讲.md`, and restores editor focus.
     rt.click_settle(FILES_SIDEBAR_GALLERY_KEY);
     assert_eq!(rt.main_win().sub.active_surface, ActiveSurface::Document);
     assert_eq!(rt.active_doc(), doc_id);
+    assert!(
+        !rt.main_win().sub.dock.history.has_previous(),
+        "toggling gallery on then off from a single document must not leave a spurious Back entry"
+    );
+    assert!(!rt.has_key("location-return"));
     assert_eq!(
         rt.element(FILES_SIDEBAR_GALLERY_KEY).label.as_deref(),
         Some("在画廊中浏览「课程」")
@@ -614,6 +630,42 @@ fn issue_728_sidebar_gallery_button_toggles_off_back_to_document_and_handles_emp
         rt.doc_text(doc_id).ends_with("正文！"),
         "toggling off gallery must restore editor focus, got: {:?}",
         rt.doc_text(doc_id)
+    );
+
+    // Real prior history (doc A -> doc B -> Gallery -> toggle off Gallery) stays intact.
+    rt.with_tx(|s, tx| {
+        let _ = crate::workbench_host::open_workspace_path(
+            s,
+            MAIN_WINDOW_KEY,
+            "资料/参考.md",
+            false,
+            tx,
+        );
+    });
+    rt.settle();
+    let ref_id = rt.active_doc();
+    assert_ne!(ref_id, doc_id);
+    rt.click_settle(FILES_SIDEBAR_GALLERY_KEY);
+    assert_eq!(rt.main_win().sub.folder_browser.folder, "资料");
+    assert_eq!(
+        crate::workbench_chrome::pane_tab_title(
+            &rt.state.view(Some(MAIN_WINDOW_KEY)).unwrap(),
+            &crate::dock::PaneTab::Folders,
+        ),
+        "资料"
+    );
+    rt.click_settle(FILES_SIDEBAR_GALLERY_KEY);
+    assert_eq!(rt.main_win().sub.active_surface, ActiveSurface::Document);
+    assert_eq!(rt.active_doc(), ref_id);
+    assert!(rt.main_win().sub.dock.history.has_previous());
+    rt.with_tx(|s, tx| {
+        dispatch_menu_command(s, MAIN_WINDOW_KEY, MenuCommand::GoBack, tx);
+    });
+    rt.settle();
+    assert_eq!(
+        rt.active_doc(),
+        doc_id,
+        "Back after toggling off gallery must still return to the prior document"
     );
 
     // Switching sidebar folder while Gallery is active navigates to the new folder first,
@@ -648,7 +700,8 @@ fn issue_728_sidebar_gallery_button_toggles_off_back_to_document_and_handles_emp
     assert_eq!(rt.main_win().sub.active_surface, ActiveSurface::Document);
     assert_eq!(rt.active_doc(), doc_id);
 
-    // Empty workspace (no open document): toggle opens Gallery, then cleanly returns to empty stage.
+    // Empty workspace (no open document): toggle opens Gallery (named after workspace root),
+    // then cleanly returns to empty stage.
     let mut empty_rt = TestWorkbench::new()
         .unwatched()
         .with_file("课程/第一讲.md", "# 第一讲\n")
@@ -661,6 +714,7 @@ fn issue_728_sidebar_gallery_button_toggles_off_back_to_document_and_handles_emp
     });
     empty_rt.settle();
     assert!(!empty_rt.has_key(crate::window::TITLEBAR_OPEN_LAUNCHER_KEY));
+    assert!(!empty_rt.has_key("new-workspace-window"));
     assert_eq!(
         empty_rt.main_win().sub.dock.active().unwrap().tab_count(),
         0
@@ -670,6 +724,19 @@ fn issue_728_sidebar_gallery_button_toggles_off_back_to_document_and_handles_emp
     assert_eq!(
         empty_rt.main_win().sub.active_surface,
         ActiveSurface::FolderBrowser
+    );
+    let expected_ws_name = empty_rt
+        .main_win()
+        .sub
+        .files_panel
+        .workspace_label()
+        .to_owned();
+    assert_eq!(
+        crate::workbench_chrome::pane_tab_title(
+            &empty_rt.state.view(Some(MAIN_WINDOW_KEY)).unwrap(),
+            &crate::dock::PaneTab::Folders,
+        ),
+        expected_ws_name
     );
     assert_eq!(
         empty_rt.main_win().sub.dock.active().unwrap().tab_count(),

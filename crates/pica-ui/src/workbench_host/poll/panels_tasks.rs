@@ -40,10 +40,19 @@ pub(super) fn poll_caret_blink_and_surface_sync(
     if ctx.window.sub.active_surface == ActiveSurface::Document
         && ctx.window.sub.files_panel.active_path() != active_path
     {
-        ctx.window
-            .sub
-            .files_panel
-            .set_active_in_session(active_path.cloned(), ctx.workspace);
+        if active_path.is_none()
+            || ctx
+                .window
+                .sub
+                .files_panel
+                .follow_active(active_path, ctx.workspace)
+                .is_none()
+        {
+            ctx.window
+                .sub
+                .files_panel
+                .set_active_in_session(active_path.cloned(), ctx.workspace);
+        }
         changed = true;
     }
 

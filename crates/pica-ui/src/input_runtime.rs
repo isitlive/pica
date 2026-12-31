@@ -46,8 +46,14 @@ fn boot_single(source: &str) -> (TestRuntime, DocumentId) {
 }
 
 fn open_second_window(rt: &mut TestRuntime, relative: &str) -> String {
-    rt.open_navigation();
-    rt.click_frame(crate::window::NEW_WINDOW_KEY);
+    rt.with_tx(|state, tx| {
+        crate::workbench_host::dispatch_menu_command(
+            state,
+            MAIN_WINDOW_KEY,
+            crate::menus::MenuCommand::Action(pica_workbench::actions::NEW_WINDOW_ID),
+            tx,
+        );
+    });
     let keys = rt.shared_window_keys();
     assert_eq!(keys.len(), 1, "exactly one secondary window: {keys:?}");
     let key = keys[0].to_owned();

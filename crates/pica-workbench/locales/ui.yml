@@ -1828,9 +1828,6 @@ shell:
   load_disk_failed:
     en: "Cannot load the disk version: %{error}"
     zh-CN: "无法加载磁盘版本：%{error}"
-  new_window_btn:
-    en: "New window"
-    zh-CN: "新建窗口"
   unsaved_changes:
     en: "Unsaved changes"
     zh-CN: "有未保存更改"

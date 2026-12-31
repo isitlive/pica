@@ -224,9 +224,10 @@ pub(super) fn titlebar(
                     inspector_open,
                     theme,
                 ));
-            } else if prefs {
-                // Keep trailing width constant while Settings overlays the stage so
-                // the titlebar tab strip never jumps horizontally on open/close.
+            } else if prefs || tool {
+                // Keep trailing width constant while Settings or Folder Gallery
+                // hides the right inspector toggle so the titlebar tab strip
+                // never jumps horizontally on open/close.
                 tools = tools.child(
                     el().key("titlebar-inspector-placeholder")
                         .size(28.0, 28.0)

@@ -26,12 +26,12 @@ pub(crate) use self::lifecycle::{
 pub(crate) use self::lifecycle::{
     input_source_changed, parse_file_url_or_path, primary_window_closed, reopen_request,
 };
+#[cfg(test)]
+pub(crate) use self::titlebar::TITLEBAR_SIDEBAR_KEY;
 pub(crate) use self::titlebar::{
-    INSPECTOR_TOGGLE_KEY, TITLEBAR_OPEN_LAUNCHER_KEY, new_window_button, outline_inspector_button,
+    INSPECTOR_TOGGLE_KEY, TITLEBAR_OPEN_LAUNCHER_KEY, outline_inspector_button,
     sidebar_toggle_button,
 };
-#[cfg(test)]
-pub(crate) use self::titlebar::{NEW_WINDOW_KEY, TITLEBAR_SIDEBAR_KEY};
 
 #[cfg(test)]
 #[path = "../window_tests.rs"]
