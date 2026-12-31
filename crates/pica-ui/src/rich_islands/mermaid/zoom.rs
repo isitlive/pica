@@ -26,6 +26,49 @@ pub(super) fn zoom_toolbar<S: 'static>(
     on_export_png: Option<impl Fn(&mut S, &mut Tx) + 'static>,
     extra_actions: Option<El>,
 ) -> El {
+    zoom_toolbar_inner(
+        diagram_key,
+        zoom,
+        theme,
+        zoom_lens,
+        true,
+        on_edit,
+        on_export_png,
+        extra_actions,
+    )
+}
+
+/// Compact zoom strip without the redundant `"Mermaid"` caption (used inside
+/// the Mermaid floating editor card whose header already titles the diagram).
+pub(super) fn zoom_toolbar_quiet<S: 'static>(
+    diagram_key: &str,
+    zoom: &ZoomPan,
+    theme: WorkbenchTheme,
+    zoom_lens: impl for<'a> Fn(&'a mut S) -> &'a mut ZoomPan + Clone + 'static,
+) -> El {
+    zoom_toolbar_inner(
+        diagram_key,
+        zoom,
+        theme,
+        zoom_lens,
+        false,
+        None::<fn(&mut S, &mut Tx)>,
+        None::<fn(&mut S, &mut Tx)>,
+        None,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn zoom_toolbar_inner<S: 'static>(
+    diagram_key: &str,
+    zoom: &ZoomPan,
+    theme: WorkbenchTheme,
+    zoom_lens: impl for<'a> Fn(&'a mut S) -> &'a mut ZoomPan + Clone + 'static,
+    show_title: bool,
+    on_edit: Option<impl Fn(&mut S, &mut Tx) + 'static>,
+    on_export_png: Option<impl Fn(&mut S, &mut Tx) + 'static>,
+    extra_actions: Option<El>,
+) -> El {
     let kit = theme.kit();
     let pct = (zoom.scale() * 100.0).round() as u32;
     let out_lens = zoom_lens.clone();
@@ -73,7 +116,7 @@ pub(super) fn zoom_toolbar<S: 'static>(
         .py(4.0)
         .gap(6.0)
         .items_center()
-        .child(text("Mermaid").font(theme.mono_xs).color(theme.muted))
+        .children(show_title.then(|| text("Mermaid").font(theme.mono_xs).color(theme.muted)))
         .child(spacer())
         .child(
             Button::new(format!("{pct}%"))

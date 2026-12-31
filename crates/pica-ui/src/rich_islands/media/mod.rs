@@ -160,7 +160,8 @@ pub(crate) fn media_instance_element_key(document: &str, embed: &MediaEmbed) -> 
 
 #[allow(unused_imports)]
 pub(crate) use self::view::{
-    MediaCallbacks, MediaResizeCb, MediaSelectImageCb, media_island_view_scoped,
+    MediaCallbacks, MediaPreviewImageCb, MediaResizeCb, MediaSelectImageCb,
+    media_island_view_scoped,
 };
 #[cfg(test)]
 #[allow(unused_imports)]

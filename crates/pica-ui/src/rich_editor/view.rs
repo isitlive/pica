@@ -4,7 +4,7 @@
 //! zero nested decorative cards, zero glow/glassmorphism noise, and draft-only
 //! commits (`Apply` / `⌘↵`) with low-frequency debounced previews.
 
-use rune::{Color, El, Key, KeyEvent, ScrollSpec, col, el, icon, row, text};
+use rune::{Cursor, El, Key, KeyEvent, Phase, ScrollSpec, col, el, icon, row, text};
 use rune_kit::{Button, ButtonVariant, CodeEditor, ControlSize, ScrollBar as _, glyphs};
 
 use crate::i18n::tr;
@@ -14,10 +14,14 @@ use crate::theme::WorkbenchTheme;
 use crate::view::blocks::object_toolbar::{ICON_EDIT_PEN, ICON_EXPORT_FILE, rich_icon_button};
 
 use super::{
+    DEFAULT_MATH_SPLIT_RATIO, DEFAULT_MERMAID_SPLIT_RATIO, MAX_SPLIT_RATIO, MIN_SPLIT_RATIO,
     RichBlockDraft, RichDraftKind, apply_and_save_rich_editor, apply_rich_editor_draft,
     copy_rich_editor_draft, dismiss_rich_editor, export_rich_editor_draft,
     force_discard_rich_editor, keep_editing_rich_editor, request_dismiss_rich_editor,
 };
+
+/// Height of the draggable horizontal split handle between preview and code panes.
+const SPLIT_HANDLE_HEIGHT: f32 = 10.0;
 
 /// Mounts the centered Z-axis floating editor dialog onto root `overlays`
 /// without altering the underlying document viewport layout or scroll offset.
@@ -29,12 +33,21 @@ pub(crate) fn mount_rich_block_editor_overlay(
     overlays: &mut Vec<El>,
 ) {
     let Some(draft) = window_view.window.sub.rich_editor.active.as_ref() else {
+        if let Some(preview) = window_view.window.sub.rich_editor.image_preview.as_ref() {
+            super::image_preview::mount_image_preview_overlay(
+                window_view,
+                preview,
+                wk,
+                theme,
+                overlays,
+            );
+        }
         return;
     };
     let vp_w = window_view.window.sub.viewport_width.max(640.0);
     let vp_h = window_view.window.sub.viewport_height.max(420.0);
     let sheet_w = (vp_w - 72.0).clamp(420.0, 960.0).floor();
-    let sheet_max_h = (vp_h - 68.0).clamp(320.0, 760.0).floor();
+    let sheet_max_h = (vp_h - 88.0).clamp(320.0, 760.0).floor();
     let scale = window_view.window.display_scale.max(1.0);
     let dirty = draft.is_dirty();
     let confirming_discard = dirty && window_view.window.sub.rich_editor.confirming_discard;
@@ -43,7 +56,7 @@ pub(crate) fn mount_rich_block_editor_overlay(
     let header = build_header(draft, wk, dirty, pending_preview, theme);
     let discard_bar = confirming_discard.then(|| build_discard_confirm_bar(wk, theme));
     let body_sheet_h = if confirming_discard {
-        (sheet_max_h - 40.0).max(280.0)
+        (sheet_max_h - 46.0).max(280.0)
     } else {
         sheet_max_h
     };
@@ -58,52 +71,51 @@ pub(crate) fn mount_rich_block_editor_overlay(
         scale,
     );
 
+    let card_border = theme.rule.alpha(if theme.dark { 0.65 } else { 0.85 });
     let wk_key = wk.clone();
     let wk_esc = wk.clone();
-    let dialog = col()
-        .key("rich-editor-dialog")
-        .role("dialog")
-        .label(draft.title())
-        .w(sheet_w)
-        .max_w(sheet_w)
-        .h(sheet_max_h)
-        .max_h(sheet_max_h);
-    let dialog = dialog
-        .radius(10.0)
-        .clip_rounded(10.0)
-        .fill(theme.paper)
-        .border(1.0, theme.rule)
-        .shadow(
-            14.0,
-            36.0,
-            Color::BLACK.alpha(if theme.dark { 0.45 } else { 0.16 }),
-        )
-        .transition(crate::ui_kit::overlay_transition(0.97))
-        .on_press(|_s: &mut WorkbenchState, tx: &mut rune::Tx| tx.live_only())
-        .on_escape(wk_esc.on_tx(dismiss_rich_editor))
-        .on_key_preview(
-            move |s: &mut WorkbenchState, ev: &KeyEvent, tx: &mut rune::Tx| {
-                let primary = if cfg!(any(target_os = "macos", target_os = "ios")) {
-                    ev.mods.cmd
-                } else {
-                    ev.mods.ctrl
-                };
-                if primary && !ev.mods.alt && !ev.mods.shift && matches!(ev.key, Key::Enter) {
-                    apply_rich_editor_draft(s, wk_key.as_str(), tx);
-                    return true;
-                }
-                let is_save_key = matches!(&ev.key, Key::Command('s' | 'S'))
-                    || matches!(&ev.key, Key::Text(t) if t.eq_ignore_ascii_case("s"));
-                if primary && !ev.mods.alt && !ev.mods.shift && is_save_key {
-                    apply_and_save_rich_editor(s, wk_key.as_str(), tx);
-                    return true;
-                }
-                false
-            },
-        )
-        .child(header)
-        .children(discard_bar)
-        .child(body);
+    let dialog = crate::elevation::apply_elevation(
+        col()
+            .key("rich-editor-dialog")
+            .role("dialog")
+            .label(draft.title())
+            .w(sheet_w)
+            .max_w(sheet_w)
+            .h(sheet_max_h)
+            .max_h(sheet_max_h)
+            .radius(crate::workbench_chrome::FRAME_RADIUS)
+            .clip_rounded(crate::workbench_chrome::FRAME_RADIUS)
+            .fill(theme.canvas)
+            .border(1.0, card_border)
+            .transition(crate::ui_kit::overlay_transition(0.97))
+            .on_press(|_s: &mut WorkbenchState, tx: &mut rune::Tx| tx.live_only())
+            .on_escape(wk_esc.on_tx(dismiss_rich_editor))
+            .on_key_preview(
+                move |s: &mut WorkbenchState, ev: &KeyEvent, tx: &mut rune::Tx| {
+                    let primary = if cfg!(any(target_os = "macos", target_os = "ios")) {
+                        ev.mods.cmd
+                    } else {
+                        ev.mods.ctrl
+                    };
+                    if primary && !ev.mods.alt && !ev.mods.shift && matches!(ev.key, Key::Enter) {
+                        apply_rich_editor_draft(s, wk_key.as_str(), tx);
+                        return true;
+                    }
+                    let is_save_key = matches!(&ev.key, Key::Command('s' | 'S'))
+                        || matches!(&ev.key, Key::Text(t) if t.eq_ignore_ascii_case("s"));
+                    if primary && !ev.mods.alt && !ev.mods.shift && is_save_key {
+                        apply_and_save_rich_editor(s, wk_key.as_str(), tx);
+                        return true;
+                    }
+                    false
+                },
+            )
+            .child(header)
+            .children(discard_bar)
+            .child(body),
+        crate::elevation::ElevationLevel::Overlay,
+        theme.dark,
+    );
 
     let wk_bg = wk.clone();
     overlays.push(
@@ -112,7 +124,7 @@ pub(crate) fn mount_rich_block_editor_overlay(
             .role("presentation")
             .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
             .center()
-            .fill(Color::BLACK.alpha(if theme.dark { 0.44 } else { 0.22 }))
+            .fill(theme.kit().c.scrim)
             .transition(crate::ui_kit::scrim_transition())
             .modal(true, |_: &mut WorkbenchState| {})
             .on_press(wk_bg.on_tx(|s, k, tx| request_dismiss_rich_editor(s, k, false, tx)))
@@ -124,49 +136,52 @@ fn build_discard_confirm_bar(wk: &WinKey, theme: WorkbenchTheme) -> El {
     let kit = theme.kit();
     let wk_keep = wk.clone();
     let wk_discard = wk.clone();
-    let (_, warn_bg) = theme.callout_colors(crate::theme::CalloutFamily::Warning);
-    row()
-        .key("rich-editor-discard-banner")
-        .w_full()
-        .h(40.0)
-        .min_w(0.0)
-        .shrink_by(0.0)
-        .px(16.0)
-        .items_center()
-        .justify_between()
-        .gap(10.0)
-        .fill(warn_bg)
-        .border_sides([0.0, 0.0, 1.0, 0.0], theme.rule.alpha(0.55))
-        .child(
-            text(tr("editor.rich_editor_discard_prompt"))
-                .font(theme.detail)
-                .color(theme.ink)
-                .truncate()
-                .grow(1.0)
-                .min_w(0.0),
-        )
-        .child(
-            row()
-                .items_center()
-                .gap(6.0)
-                .shrink_by(0.0)
-                .child(
-                    Button::new(tr("editor.rich_editor_keep_editing"))
-                        .variant(ButtonVariant::GhostMuted)
-                        .control_size(ControlSize::Small)
-                        .on_press(wk_keep.on_tx(keep_editing_rich_editor))
-                        .build(&kit)
-                        .key("rich-editor-keep-editing"),
-                )
-                .child(
-                    Button::new(tr("editor.rich_editor_discard_confirm"))
-                        .variant(ButtonVariant::Danger)
-                        .control_size(ControlSize::Small)
-                        .on_press(wk_discard.on_tx(force_discard_rich_editor))
-                        .build(&kit)
-                        .key("rich-editor-confirm-discard"),
-                ),
-        )
+    let (warn_fg, warn_bg) = theme.callout_colors(crate::theme::CalloutFamily::Warning);
+    col().w_full().px(10.0).pb(8.0).shrink_by(0.0).child(
+        row()
+            .key("rich-editor-discard-banner")
+            .w_full()
+            .h(38.0)
+            .min_w(0.0)
+            .shrink_by(0.0)
+            .px(12.0)
+            .items_center()
+            .justify_between()
+            .gap(10.0)
+            .radius(8.0)
+            .fill(warn_bg)
+            .border(1.0, warn_fg.alpha(0.30))
+            .child(
+                text(tr("editor.rich_editor_discard_prompt"))
+                    .font(theme.detail)
+                    .color(theme.ink)
+                    .truncate()
+                    .grow(1.0)
+                    .min_w(0.0),
+            )
+            .child(
+                row()
+                    .items_center()
+                    .gap(6.0)
+                    .shrink_by(0.0)
+                    .child(
+                        Button::new(tr("editor.rich_editor_keep_editing"))
+                            .variant(ButtonVariant::GhostMuted)
+                            .control_size(ControlSize::Small)
+                            .on_press(wk_keep.on_tx(keep_editing_rich_editor))
+                            .build(&kit)
+                            .key("rich-editor-keep-editing"),
+                    )
+                    .child(
+                        Button::new(tr("editor.rich_editor_discard_confirm"))
+                            .variant(ButtonVariant::Danger)
+                            .control_size(ControlSize::Small)
+                            .on_press(wk_discard.on_tx(force_discard_rich_editor))
+                            .build(&kit)
+                            .key("rich-editor-confirm-discard"),
+                    ),
+            ),
+    )
 }
 
 fn build_header(
@@ -284,14 +299,13 @@ fn build_header(
     row()
         .key("rich-editor-header")
         .w_full()
-        .h(44.0)
+        .h(42.0)
         .min_w(0.0)
         .shrink_by(0.0)
-        .px(16.0)
+        .px(14.0)
         .items_center()
         .justify_between()
         .gap(12.0)
-        .border_sides([0.0, 0.0, 1.0, 0.0], theme.rule.alpha(0.55))
         .child(left)
         .child(right)
 }
@@ -308,7 +322,19 @@ fn build_body(
     scale: f32,
 ) -> El {
     let kit = theme.kit();
-    let body_h = (sheet_max_h - 46.0).max(240.0).floor();
+    let card_border = theme.rule.alpha(if theme.dark { 0.65 } else { 0.85 });
+    // Outer border (2px) + header (42px) + bottom trough inset (10px).
+    let body_h = (sheet_max_h - 54.0).max(220.0).floor();
+    let inner_card_w = (sheet_w - 22.0).max(240.0);
+    let usable_h = (body_h - SPLIT_HANDLE_HEIGHT).max(170.0);
+    let min_editor_h = 100.0_f32.min(usable_h * 0.45);
+    let min_preview_h = (usable_h * MIN_SPLIT_RATIO)
+        .max(108.0)
+        .min((usable_h - min_editor_h).max(80.0));
+    let max_preview_h = (usable_h * MAX_SPLIT_RATIO)
+        .min((usable_h - min_editor_h).max(min_preview_h))
+        .max(min_preview_h);
+
     match &draft.kind {
         RichDraftKind::Math {
             source,
@@ -322,8 +348,16 @@ fn build_body(
                 &applied.typography,
                 &applied.styles,
             );
-            let preview_h = (body_h * 0.44).clamp(120.0, 290.0).floor();
-            let editor_h = (body_h - preview_h).max(130.0).floor();
+            let ratio = window_view
+                .window
+                .sub
+                .rich_editor
+                .math_split_ratio
+                .clamp(MIN_SPLIT_RATIO, MAX_SPLIT_RATIO);
+            let preview_h = (usable_h * ratio)
+                .round()
+                .clamp(min_preview_h, max_preview_h);
+            let editor_h = (usable_h - preview_h).max(min_editor_h).floor();
             let preview_inner = block_math_preview_immediate(
                 &state.app.islands.math,
                 preview_source,
@@ -331,7 +365,7 @@ fn build_body(
                 &sheet,
                 scale,
                 eq_label.as_deref(),
-                Some((sheet_w - 64.0).max(220.0)),
+                Some((inner_card_w - 48.0).max(200.0)),
             )
             .key("rich-editor-preview-capture");
             let preview_scroll = col()
@@ -349,14 +383,25 @@ fn build_body(
                 .child(preview_inner)
                 .scroll_bar(&kit);
             let preview_pane = el()
+                .key("rich-editor-preview-card")
                 .w_full()
                 .h(preview_h)
                 .min_w(0.0)
                 .shrink_by(0.0)
-                .clip_rounded(0.0)
+                .radius(8.0)
+                .clip_rounded(8.0)
                 .fill(theme.paper)
-                .border_sides([0.0, 0.0, 1.0, 0.0], theme.rule.alpha(0.50))
+                .border(1.0, card_border)
                 .child(preview_scroll);
+            let split_handle = build_split_handle(
+                wk,
+                false,
+                preview_h,
+                usable_h,
+                min_preview_h,
+                max_preview_h,
+                theme,
+            );
             let wk_edit = wk.clone();
             let editor = CodeEditor::new(source)
                 .key("rich-editor-source")
@@ -367,7 +412,7 @@ fn build_body(
                 .highlight_active_line(true)
                 .highlight_matching_brackets(true)
                 .plain()
-                .height(editor_h)
+                .height((editor_h - 2.0).max(80.0))
                 .on_edit(move |s: &mut WorkbenchState| {
                     let Some(w) = s.windows.get_mut(wk_edit.as_str()) else {
                         unreachable!("window missing during rich editor edit");
@@ -383,12 +428,15 @@ fn build_body(
                 })
                 .build(&kit);
             let editor_pane = col()
+                .key("rich-editor-source-card")
                 .w_full()
                 .h(editor_h)
                 .min_w(0.0)
                 .min_h(0.0)
-                .clip_rounded(0.0)
-                .fill(theme.canvas)
+                .radius(8.0)
+                .clip_rounded(8.0)
+                .fill(theme.paper)
+                .border(1.0, card_border)
                 .child(editor);
             col()
                 .key("rich-editor-body-math")
@@ -396,7 +444,10 @@ fn build_body(
                 .grow(1.0)
                 .min_w(0.0)
                 .min_h(0.0)
+                .px(10.0)
+                .pb(10.0)
                 .child(preview_pane)
+                .child(split_handle)
                 .child(editor_pane)
         }
         RichDraftKind::Mermaid {
@@ -404,39 +455,53 @@ fn build_body(
             preview_source,
             ..
         } => {
-            let wide = sheet_w >= 700.0;
-            let preview_w = if wide {
-                (sheet_w * 0.54 - 36.0).max(240.0)
-            } else {
-                (sheet_w - 48.0).max(220.0)
-            };
+            let ratio = window_view
+                .window
+                .sub
+                .rich_editor
+                .mermaid_split_ratio
+                .clamp(MIN_SPLIT_RATIO, MAX_SPLIT_RATIO);
+            let preview_h = (usable_h * ratio)
+                .round()
+                .clamp(min_preview_h, max_preview_h);
+            let editor_h = (usable_h - preview_h).max(min_editor_h).floor();
+            let preview_w = (inner_card_w - 2.0).max(220.0);
             let zoom_lens = wk.lens(|w| &mut w.sub.rich_editor.mermaid_zoom);
             let diagram = state
                 .app
                 .islands
                 .mermaid
-                .render_zoomable_card::<WorkbenchState>(
+                .render_editor_preview_canvas::<WorkbenchState>(
                     "rich-editor-mermaid-slot",
+                    "rich-editor-preview-capture",
                     preview_source,
                     theme,
                     preview_w,
-                    Some(&window_view.window.sub.rich_editor.mermaid_zoom),
+                    (preview_h - 2.0).max(96.0),
+                    &window_view.window.sub.rich_editor.mermaid_zoom,
                     zoom_lens,
-                    None::<fn(&mut WorkbenchState, &mut rune::Tx)>,
-                    None::<fn(&mut WorkbenchState, &mut rune::Tx)>,
-                )
-                .key("rich-editor-preview-capture");
+                );
+            let preview_pane = el()
+                .key("rich-editor-preview")
+                .w_full()
+                .h(preview_h)
+                .min_w(0.0)
+                .shrink_by(0.0)
+                .radius(8.0)
+                .clip_rounded(8.0)
+                .fill(theme.paper)
+                .border(1.0, card_border)
+                .child(diagram);
+            let split_handle = build_split_handle(
+                wk,
+                true,
+                preview_h,
+                usable_h,
+                min_preview_h,
+                max_preview_h,
+                theme,
+            );
             let wk_edit = wk.clone();
-            let preview_h = if wide {
-                body_h
-            } else {
-                (body_h * 0.46).clamp(140.0, 300.0).floor()
-            };
-            let editor_h = if wide {
-                body_h
-            } else {
-                (body_h - preview_h).max(130.0).floor()
-            };
             let editor = CodeEditor::new(source)
                 .key("rich-editor-source")
                 .label(tr("editor.rich_editor_mermaid"))
@@ -446,7 +511,7 @@ fn build_body(
                 .highlight_active_line(true)
                 .highlight_matching_brackets(true)
                 .plain()
-                .height(editor_h)
+                .height((editor_h - 2.0).max(80.0))
                 .on_edit(move |s: &mut WorkbenchState| {
                     let Some(w) = s.windows.get_mut(wk_edit.as_str()) else {
                         unreachable!("window missing during rich editor edit");
@@ -461,74 +526,120 @@ fn build_body(
                     source
                 })
                 .build(&kit);
-            let preview_scroll = col()
-                .key("rich-editor-preview")
+            let editor_pane = col()
+                .key("rich-editor-source-card")
                 .w_full()
-                .h_full()
+                .h(editor_h)
                 .min_w(0.0)
                 .min_h(0.0)
-                .padding(14.0)
-                .items_center()
-                .scroll(ScrollSpec {
-                    stick_bottom: false,
-                })
-                .child(diagram)
-                .scroll_bar(&kit);
-            if wide {
-                let left_w = (sheet_w * 0.46).floor().max(260.0);
-                row()
-                    .key("rich-editor-body-mermaid-wide")
-                    .w_full()
-                    .grow(1.0)
-                    .min_w(0.0)
-                    .min_h(0.0)
-                    .items_stretch()
-                    .child(
-                        col()
-                            .w(left_w)
-                            .h(body_h)
-                            .min_w(240.0)
-                            .clip_rounded(0.0)
-                            .fill(theme.canvas)
-                            .border_sides([0.0, 1.0, 0.0, 0.0], theme.rule.alpha(0.45))
-                            .child(editor),
-                    )
-                    .child(
-                        el().grow(1.0)
-                            .h(body_h)
-                            .min_w(0.0)
-                            .clip_rounded(0.0)
-                            .fill(theme.paper)
-                            .child(preview_scroll),
-                    )
-            } else {
-                col()
-                    .key("rich-editor-body-mermaid-stacked")
-                    .w_full()
-                    .grow(1.0)
-                    .min_w(0.0)
-                    .min_h(0.0)
-                    .child(
-                        el().w_full()
-                            .h(preview_h)
-                            .min_w(0.0)
-                            .shrink_by(0.0)
-                            .clip_rounded(0.0)
-                            .fill(theme.paper)
-                            .border_sides([0.0, 0.0, 1.0, 0.0], theme.rule.alpha(0.45))
-                            .child(preview_scroll),
-                    )
-                    .child(
-                        col()
-                            .w_full()
-                            .h(editor_h)
-                            .min_w(0.0)
-                            .min_h(0.0)
-                            .clip_rounded(0.0)
-                            .fill(theme.canvas)
-                            .child(editor),
-                    )
-            }
+                .radius(8.0)
+                .clip_rounded(8.0)
+                .fill(theme.paper)
+                .border(1.0, card_border)
+                .child(editor);
+            col()
+                .key("rich-editor-body-mermaid-stacked")
+                .w_full()
+                .grow(1.0)
+                .min_w(0.0)
+                .min_h(0.0)
+                .px(10.0)
+                .pb(10.0)
+                .child(preview_pane)
+                .child(split_handle)
+                .child(editor_pane)
         }
     }
+}
+
+/// Interactive horizontal drag handle (`Cursor::ResizeNs`) sitting inside the
+/// `theme.canvas` trough between the top preview card and bottom code card
+/// (matching Pica's `vertical_resize_handle`). Dragging downward grows the
+/// preview card, dragging upward grows the code card, and double-clicking
+/// restores the default split ratio.
+fn build_split_handle(
+    wk: &WinKey,
+    is_mermaid: bool,
+    start_preview_h: f32,
+    usable_h: f32,
+    min_preview_h: f32,
+    max_preview_h: f32,
+    theme: WorkbenchTheme,
+) -> El {
+    let default_ratio = if is_mermaid {
+        DEFAULT_MERMAID_SPLIT_RATIO
+    } else {
+        DEFAULT_MATH_SPLIT_RATIO
+    };
+    let label = tr("editor.rich_editor_resize_split");
+    let wk_drag = wk.clone();
+    row()
+        .key("rich-editor-split-handle")
+        .role("separator")
+        .preserve_focus_on_press(true)
+        .label(label.clone())
+        .help(label)
+        .w_full()
+        .h(SPLIT_HANDLE_HEIGHT)
+        .shrink_by(0.0)
+        .center()
+        .radius(4.0)
+        .cursor(Cursor::ResizeNs)
+        .hover(theme.accent.alpha(if theme.dark { 0.16 } else { 0.12 }))
+        .on_drag(move |s: &mut WorkbenchState, drag, tx| {
+            let apply_ratio = |state: &mut WorkbenchState, next_ratio: f32| {
+                let clamped = next_ratio.clamp(MIN_SPLIT_RATIO, MAX_SPLIT_RATIO);
+                if let Some(w) = state.windows.get_mut(wk_drag.as_str()) {
+                    if is_mermaid {
+                        w.sub.rich_editor.mermaid_split_ratio = clamped;
+                    } else {
+                        w.sub.rich_editor.math_split_ratio = clamped;
+                    }
+                }
+            };
+            match drag.phase {
+                Phase::Down if drag.clicks >= 2 => {
+                    drag.data = f32::NAN;
+                    apply_ratio(s, default_ratio);
+                    tx.instant();
+                }
+                Phase::Down => {
+                    drag.data = start_preview_h.clamp(min_preview_h, max_preview_h);
+                    tx.live_only();
+                }
+                Phase::Move => {
+                    if drag.clicks >= 2 || !drag.data.is_finite() {
+                        tx.live_only();
+                        return;
+                    }
+                    let next_h = (drag.data + drag.dy)
+                        .round()
+                        .clamp(min_preview_h, max_preview_h);
+                    apply_ratio(s, next_h / usable_h.max(1.0));
+                    tx.instant();
+                }
+                Phase::Up => {
+                    if drag.clicks >= 2 || !drag.data.is_finite() {
+                        tx.live_only();
+                        return;
+                    }
+                    let final_h = if drag.cancelled() {
+                        drag.data.clamp(min_preview_h, max_preview_h)
+                    } else {
+                        (drag.data + drag.dy)
+                            .round()
+                            .clamp(min_preview_h, max_preview_h)
+                    };
+                    apply_ratio(s, final_h / usable_h.max(1.0));
+                    tx.instant();
+                }
+            }
+        })
+        .child(
+            el().w(40.0)
+                .h(3.0)
+                .radius(1.5)
+                .fill(theme.rule.alpha(if theme.dark { 0.85 } else { 0.95 }))
+                .a11y_hidden(),
+        )
 }

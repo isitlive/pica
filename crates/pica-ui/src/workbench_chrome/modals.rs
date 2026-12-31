@@ -511,32 +511,31 @@ fn dismiss_move(s: &mut WorkbenchState, k: &str, tx: &mut rune::Tx) {
 }
 
 fn move_card(content: El, compact: bool, wk: &WinKey, theme: WorkbenchTheme) -> El {
-    let card = col()
-        .key("move-to-workspace-modal")
-        .role("dialog")
-        .label(tr("shell.move_modal_title"))
-        .w_full()
-        .max_w(480.0)
-        .padding(if compact { 14.0 } else { 18.0 })
-        .radius(12.0)
-        .clip_rounded(12.0)
-        .fill(theme.paper)
-        .border(1.0, theme.rule.alpha(0.6))
-        .shadow(
-            10.0,
-            28.0,
-            Color::BLACK.alpha(if theme.dark { 0.42 } else { 0.16 }),
-        )
-        .transition(crate::ui_kit::overlay_transition(0.97))
-        .on_press(|_s: &mut WorkbenchState, tx: &mut rune::Tx| tx.live_only())
-        .child(content);
+    let card = crate::elevation::apply_elevation(
+        col()
+            .key("move-to-workspace-modal")
+            .role("dialog")
+            .label(tr("shell.move_modal_title"))
+            .w_full()
+            .max_w(480.0)
+            .padding(if compact { 14.0 } else { 18.0 })
+            .radius(crate::workbench_chrome::FRAME_RADIUS)
+            .clip_rounded(crate::workbench_chrome::FRAME_RADIUS)
+            .fill(theme.paper)
+            .border(1.0, theme.rule.alpha(if theme.dark { 0.65 } else { 0.85 }))
+            .transition(crate::ui_kit::overlay_transition(0.97))
+            .on_press(|_s: &mut WorkbenchState, tx: &mut rune::Tx| tx.live_only())
+            .child(content),
+        crate::elevation::ElevationLevel::Overlay,
+        theme.dark,
+    );
     col()
         .key("move-to-workspace-backdrop")
         .role("presentation")
         .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
         .center()
         .px(24.0)
-        .fill(Color::BLACK.alpha(if theme.dark { 0.56 } else { 0.34 }))
+        .fill(theme.kit().c.scrim)
         .transition(crate::ui_kit::scrim_transition())
         .modal(true, |_: &mut WorkbenchState| {})
         .on_press(wk.on_tx(dismiss_move))

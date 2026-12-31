@@ -648,10 +648,10 @@ pub(crate) fn local_history_overlay_view(
             })
             .h_full()
             .max_h(if large && rows.is_empty() { 156. } else { 760. })
-            .clip_rounded(12.0)
+            .clip_rounded(10.0)
             .on_press(|_: &mut S| {}),
         theme,
-        12.0,
+        10.0,
     )
     .transition(crate::ui_kit::overlay_transition(0.97));
     row()

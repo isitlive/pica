@@ -408,9 +408,10 @@ pub(crate) fn view<S: 'static>(
             .child(el().w_full().h(1.0).fill(theme.rule.alpha(0.5)))
             .child(scrolled_body)
             .child(el().w_full().h(1.0).fill(theme.rule.alpha(0.5)))
-            .child(footer.shrink_by(0.)),
+            .child(footer.shrink_by(0.))
+            .clip_rounded(10.0),
         theme,
-        12.0,
+        10.0,
     )
     .w_full()
     .max_w(PANEL_WIDTH)

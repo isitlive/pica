@@ -630,25 +630,30 @@ pub(crate) fn decision_card_modal<S: 'static>(
     .min_w(0.0)
     .max_h(440.0);
 
-    let dialog_card = col()
-        .key(APPROVAL_CARD_KEY)
-        .role("dialog")
-        .label(tr("plugins_runtime.approval_title"))
-        .w_full()
-        .max_w(540.0)
-        .min_w(0.0)
-        .px(18.0)
-        .py(16.0)
-        .gap(12.0)
-        .radius(10.0)
-        .fill(theme.raised)
-        .border(1.0, theme.rule)
-        .on_press(|_s: &mut S, tx: &mut Tx| tx.live_only())
-        .child(header)
-        .child(el().w_full().h(1.0).fill(theme.rule.alpha(0.65)))
-        .child(scroll_body)
-        .child(el().w_full().h(1.0).fill(theme.rule.alpha(0.65)))
-        .child(footer);
+    let dialog_card = crate::elevation::apply_elevation(
+        col()
+            .key(APPROVAL_CARD_KEY)
+            .role("dialog")
+            .label(tr("plugins_runtime.approval_title"))
+            .w_full()
+            .max_w(540.0)
+            .min_w(0.0)
+            .px(18.0)
+            .py(16.0)
+            .gap(12.0)
+            .radius(10.0)
+            .clip_rounded(10.0)
+            .fill(theme.raised)
+            .border(1.0, theme.rule.alpha(if theme.dark { 0.65 } else { 0.85 }))
+            .on_press(|_s: &mut S, tx: &mut Tx| tx.live_only())
+            .child(header)
+            .child(el().w_full().h(1.0).fill(theme.rule.alpha(0.65)))
+            .child(scroll_body)
+            .child(el().w_full().h(1.0).fill(theme.rule.alpha(0.65)))
+            .child(footer),
+        crate::elevation::ElevationLevel::Overlay,
+        theme.dark,
+    );
 
     let dismiss_cb = on_deny;
     row()

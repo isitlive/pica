@@ -14,7 +14,7 @@ mod zoom_map;
 pub(crate) use native::render_mermaid_svg;
 use zoom::{
     append_card_actions, attach_edit_press, diagram_a11y_label, error_fallback_card,
-    loading_placeholder_card, measured_lens, zoom_toolbar,
+    loading_placeholder_card, measured_lens, zoom_toolbar, zoom_toolbar_quiet,
 };
 pub(crate) use zoom_map::{MermaidZoomMap, collect_mermaid_block_offsets};
 
@@ -28,7 +28,8 @@ use pica_workspace::DocumentId;
 use rune::{Color, Cursor, El, Tx, Waker, col, el, row, spacer, task, text};
 use rune_kit::zoom_pan::ZOOM_STEP;
 use rune_kit::{
-    Button, ButtonVariant, Canvas, ControlSize, IconButton, IconButtonVariant, ZoomPan, glyphs,
+    Button, ButtonVariant, Canvas, ControlSize, IconButton, IconButtonVariant, WheelMode, ZoomPan,
+    glyphs,
 };
 use rune_mermaid::{DiagramStyle, Hover, MermaidError, try_prepare_drawing};
 

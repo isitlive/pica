@@ -40,6 +40,7 @@ impl MermaidStore {
 
     /// Renders a Mermaid diagram (interactive `ZoomPan` when wider than `max_width`),
     /// framelessly when both `on_edit` and `on_export_png` are `None`.
+    #[cfg(test)]
     #[must_use]
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn render_zoomable_card<S: 'static>(
@@ -64,6 +65,109 @@ impl MermaidStore {
             on_export_png,
             None,
         )
+    }
+
+    /// Renders a Mermaid diagram inside a fixed-height floating editor preview
+    /// pane with an always-available zoom toolbar and interactive `ZoomPan` canvas
+    /// that fills `[viewport_w, viewport_h]` smoothly as the user drags the split.
+    #[must_use]
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn render_editor_preview_canvas<S: 'static>(
+        &self,
+        diagram_key: &str,
+        capture_key: &str,
+        source: &str,
+        theme: WorkbenchTheme,
+        viewport_w: f32,
+        viewport_h: f32,
+        zoom: &ZoomPan,
+        zoom_lens: impl for<'a> Fn(&'a mut S) -> &'a mut ZoomPan + Clone + 'static,
+    ) -> El {
+        const TOOLBAR_H: f32 = 34.0;
+        let vw = sanitize_viewport_width(viewport_w);
+        let vh = viewport_h.max(100.0);
+        let canvas_h = (vh - TOOLBAR_H).max(66.0);
+        let trimmed = source.trim();
+        let outcome = match self.lookup_or_schedule(source, trimmed, theme) {
+            LookupResult::Ready(diagram) => {
+                let mut inner = lock(&self.shared.inner);
+                if inner.last_ready.len() >= MAX_CACHE_ENTRIES
+                    && !inner.last_ready.contains_key(diagram_key)
+                {
+                    inner.last_ready.clear();
+                }
+                inner
+                    .last_ready
+                    .insert(diagram_key.to_owned(), (theme.dark, Arc::clone(&diagram)));
+                LookupResult::Ready(diagram)
+            }
+            LookupResult::Pending => lock(&self.shared.inner)
+                .last_ready
+                .get(diagram_key)
+                .filter(|(dark, _)| *dark == theme.dark)
+                .map_or(LookupResult::Pending, |(_, d)| {
+                    LookupResult::Ready(Arc::clone(d))
+                }),
+            failed => failed,
+        };
+        match outcome {
+            LookupResult::Ready(diagram) => {
+                let fit_w = (vw - 32.0).max(64.0) / diagram.size[0].max(1.0);
+                let fit_h = (canvas_h - 24.0).max(48.0) / diagram.size[1].max(1.0);
+                let min_scale = 0.2_f32.min(fit_w).min(fit_h).max(0.05);
+                let drawing_el = diagram.drawing(diagram.size[0], diagram.size[1]);
+                let canvas = Canvas::new(zoom_lens.clone(), diagram.size, drawing_el)
+                    .key(format!("{diagram_key}-canvas"))
+                    .label(diagram_a11y_label(trimmed))
+                    .min_scale(min_scale)
+                    .max_scale(6.0)
+                    .padding(16.0)
+                    .wheel_mode(WheelMode::Zoom)
+                    .build(zoom, [vw, canvas_h]);
+
+                let toolbar = zoom_toolbar_quiet(diagram_key, zoom, theme, zoom_lens)
+                    .h(TOOLBAR_H)
+                    .px(10.0)
+                    .shrink_by(0.0);
+
+                col()
+                    .key(diagram_key.to_owned())
+                    .motion(rune::Spring::NONE)
+                    .role("region")
+                    .label(diagram_a11y_label(trimmed))
+                    .w_full()
+                    .h(vh)
+                    .min_w(0.0)
+                    .min_h(0.0)
+                    .child(toolbar)
+                    .child(
+                        el().key(capture_key.to_owned())
+                            .w_full()
+                            .h(canvas_h)
+                            .min_w(0.0)
+                            .min_h(0.0)
+                            .child(canvas),
+                    )
+            }
+            LookupResult::Failed(message) => col()
+                .key(diagram_key.to_owned())
+                .w_full()
+                .h(vh)
+                .min_w(0.0)
+                .min_h(0.0)
+                .padding(16.0)
+                .scroll(rune::ScrollSpec::default())
+                .child(error_fallback_card(diagram_key, trimmed, &message, theme)),
+            LookupResult::Pending => col()
+                .key(diagram_key.to_owned())
+                .w_full()
+                .h(vh)
+                .min_w(0.0)
+                .min_h(0.0)
+                .padding(16.0)
+                .center()
+                .child(loading_placeholder_card(diagram_key, trimmed, theme)),
+        }
     }
 
     #[must_use]

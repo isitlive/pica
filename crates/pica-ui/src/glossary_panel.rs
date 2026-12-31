@@ -488,7 +488,7 @@ pub(crate) fn glossary_browser_overlay_view<S: 'static>(
     .min_w(0.0)
     .h(if records.is_empty() { 104.0 } else { 340.0 });
 
-    let panel = frosted_surface(card.child(scroll_list), theme, 10.0)
+    let panel = frosted_surface(card.child(scroll_list).clip_rounded(10.0), theme, 10.0)
         .w_full()
         .max_w(620.0)
         .transition(crate::ui_kit::overlay_transition(0.97))
@@ -507,7 +507,7 @@ pub(crate) fn glossary_browser_overlay_view<S: 'static>(
         .center()
         .px(24.0)
         .py(24.0)
-        .fill(Color::BLACK.alpha(if theme.dark { 0.45 } else { 0.25 }))
+        .fill(theme.kit().c.scrim)
         .transition(crate::ui_kit::scrim_transition())
         .modal(true, |_: &mut S| {})
         .on_key_preview(

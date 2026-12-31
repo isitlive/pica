@@ -37,6 +37,45 @@ pub(crate) fn dispatch_menu_command(
             MenuCommand::Save => {
                 crate::rich_editor::apply_and_save_rich_editor(state, window_key, tx);
             }
+            MenuCommand::ZoomIn => {
+                if let Some(p) = state
+                    .windows
+                    .get_mut(window_key)
+                    .and_then(|w| w.sub.rich_editor.image_preview.as_mut())
+                {
+                    p.zoom_in(tx);
+                }
+            }
+            MenuCommand::ZoomOut => {
+                if let Some(p) = state
+                    .windows
+                    .get_mut(window_key)
+                    .and_then(|w| w.sub.rich_editor.image_preview.as_mut())
+                {
+                    p.zoom_out(tx);
+                }
+            }
+            MenuCommand::ZoomReset => {
+                if let Some(p) = state
+                    .windows
+                    .get_mut(window_key)
+                    .and_then(|w| w.sub.rich_editor.image_preview.as_mut())
+                {
+                    p.fit(tx);
+                }
+            }
+            MenuCommand::Copy => {
+                let copy_target = state
+                    .windows
+                    .get(window_key)
+                    .and_then(|w| w.sub.rich_editor.image_preview.as_ref())
+                    .and_then(|p| Some((p.doc_id, p.current_item()?.destination.clone())));
+                if let Some((doc_id, dest)) = copy_target {
+                    let _ = crate::rich_editor::copy_image_to_clipboard(
+                        state, window_key, doc_id, &dest, tx,
+                    );
+                }
+            }
             MenuCommand::Command(Cmd::Quit) => {
                 dispatch_command_effect(state, window_key, CommandEffect::Quit, tx);
             }

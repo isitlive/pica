@@ -153,6 +153,7 @@ pub(in crate::view) fn make_table_callbacks(
     let wk_pres = wk.clone();
     let wk_live = wk.clone();
     let wk_link = wk.clone();
+    let wk_img = wk.clone();
     TableCallbacks::<WorkbenchState> {
         inspector_trigger: false,
         on_cell_click: Rc::new(move |s, table_range, r, c, tx| {
@@ -245,6 +246,17 @@ pub(in crate::view) fn make_table_callbacks(
                     w.sub.table_resize_preview = preview;
                 });
             }
+        })),
+        on_preview_image: Some(Rc::new(move |s, dest, alt, tx| {
+            let _ = crate::rich_editor::open_image_preview_at(
+                s,
+                wk_img.as_str(),
+                doc_id,
+                dest,
+                alt,
+                None,
+                tx,
+            );
         })),
     }
 }

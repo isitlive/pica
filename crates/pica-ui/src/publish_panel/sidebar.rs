@@ -271,7 +271,7 @@ impl PublishSidebarState {
                 .max_w(520.0)
                 .h(460.0)
                 .max_h(560.0)
-                .clip_rounded(12.0)
+                .clip_rounded(10.0)
                 .role("dialog")
                 .label(i18n::tr("publish_center.panel"))
                 .on_press(|_s: &mut S, tx: &mut Tx| tx.live_only())
@@ -294,7 +294,7 @@ impl PublishSidebarState {
                         ),
                 ),
             theme,
-            12.0,
+            10.0,
         );
         overlays.push(
             col()
