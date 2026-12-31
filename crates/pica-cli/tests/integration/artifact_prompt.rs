@@ -139,7 +139,7 @@ tags: [daily, pica]
     assert_eq!(dry_json["path"], "00-日报/2026-12-11-研发日报.md");
     assert!(!ws.path().join("00-日报/2026-12-11-研发日报.md").exists());
 
-    // 3. Respect workspace write policy (`read-only` refuses write; `review-required` queues proposal).
+    // 3. Respect write policy. An ephemeral process cannot retain a proposal.
     let ro_err = run_cli(
         &[
             "artifact",
@@ -169,7 +169,7 @@ tags: [daily, pica]
     );
     assert!(!ws.path().join("00-日报/2026-12-11-研发日报.md").exists());
 
-    let (outcome, review_out) = run_cli(
+    let review_error = run_cli(
         &[
             "artifact",
             "publish",
@@ -188,10 +188,11 @@ tags: [daily, pica]
         ],
         valid_v1,
     )
-    .expect("review-required queues proposal");
-    assert_eq!(outcome, Outcome::Success);
-    let review_json: Value = serde_json::from_str(&review_out).expect("review json");
-    assert_eq!(review_json["status"], "pending_review");
+    .expect_err("one-shot review must not advertise a lost proposal");
+    assert!(
+        review_error.to_string().contains("review_host_required"),
+        "{review_error}"
+    );
     assert!(!ws.path().join("00-日报/2026-12-11-研发日报.md").exists());
 
     // 4. Publish v1 cleanly via piped stdin (auto-apply default in headless mode).

@@ -1015,6 +1015,9 @@ find:
   hide_replace:
     en: "Hide replacement field"
     zh-CN: "收起替换"
+  collapse:
+    en: "Hide"
+    zh-CN: "收起"
   scanning:
     en: "Searching…"
     zh-CN: "查找中…"
@@ -1067,8 +1070,8 @@ find:
     en: "Find in document"
     zh-CN: "在文档中查找"
   placeholder_replace_with:
-    en: "Replace with"
-    zh-CN: "替换为"
+    en: "With…"
+    zh-CN: "新文字"
   replace_all_label:
     en: "Replace all"
     zh-CN: "全部替换"
@@ -1195,6 +1198,36 @@ review:
   inline_next:
     en: "Next change"
     zh-CN: "下一处改动"
+  outdated:
+    en: "Outdated"
+    zh-CN: "提案已过期"
+  outdated_count:
+    en: "%{count} changes · %{outdated} outdated"
+    zh-CN: "%{count} 处改动 · %{outdated} 处已过期"
+  outdated_hint:
+    en: "Text changed. Ask the agent to check this edit again."
+    zh-CN: "正文已改动，请让 Agent 重新核对。"
+  dismiss_outdated:
+    en: "Dismiss edit"
+    zh-CN: "移除此项"
+  question:
+    en: "Please confirm · %{note}"
+    zh-CN: "待你确认 · %{note}"
+  question_count:
+    en: "%{count} to confirm"
+    zh-CN: "%{count} 处待确认"
+  keep_original:
+    en: "Keep original"
+    zh-CN: "保留原文"
+  accept_draft:
+    en: "Accept in draft"
+    zh-CN: "采纳到草稿"
+  keep_edits:
+    en: "Keep edits"
+    zh-CN: "保留已改内容"
+  revert_edits:
+    en: "Undo edits"
+    zh-CN: "撤销已改内容"
   inline_keep:
     en: "Accept"
     zh-CN: "采纳"
@@ -1225,6 +1258,30 @@ review:
   mode_clean_short:
     en: "Clean"
     zh-CN: "终稿"
+  single_draft:
+    en: "1 unsaved change"
+    zh-CN: "1 处未保存"
+  single_saved:
+    en: "1 saved change"
+    zh-CN: "1 处已保存"
+  single_decision:
+    en: "Review proposal"
+    zh-CN: "1 处待确认"
+  mixed_decisions:
+    en: "%{edits} edited · %{pending} to review"
+    zh-CN: "已改 %{edits} 处 · 待确认 %{pending} 处"
+  locate:
+    en: "Show change"
+    zh-CN: "定位"
+  save_on_keep:
+    en: "Accept and save"
+    zh-CN: "采纳并保存"
+  mark_reviewed:
+    en: "Mark reviewed"
+    zh-CN: "标为已阅"
+  undo_saved:
+    en: "Undo change"
+    zh-CN: "撤销改动"
   changes_trigger_singular:
     en: "1 change"
     zh-CN: "1 处改动"
@@ -4672,12 +4729,18 @@ agent_center:
   permission_label:
     en: "Write access"
     zh-CN: "写入权限"
-  writable:
-    en: "Writable · Review"
-    zh-CN: "可写 · 审阅"
   read_only:
     en: "Read-only"
-    zh-CN: "只读锁定"
+    zh-CN: "只读"
+  propose:
+    en: "Propose"
+    zh-CN: "先提案"
+  inline:
+    en: "Inline"
+    zh-CN: "文内审阅"
+  auto_save:
+    en: "Auto-save"
+    zh-CN: "自动保存"
   status_ready:
     en: "Ready"
     zh-CN: "就绪"
@@ -4690,12 +4753,27 @@ agent_center:
   status_locked_pending:
     en: "Agent RO · %{count} to review"
     zh-CN: "Agent 只读 · 待审 %{count}"
-  empty_writable:
-    en: "No pending Agent changes. External edits open inline for review."
-    zh-CN: "当前没有待审更改。Agent 写入会直接在文中以修订模式呈现。"
   empty_locked:
-    en: "Read-only lock is active. External Agent writes are blocked."
-    zh-CN: "只读安全锁已开启，外部 Agent 写入命令会被拦截。"
+    en: "Connected agents can read and preview edits. You can still edit and save."
+    zh-CN: "连接到桌面的 Agent 只能读取和预演。你仍可编辑和保存。"
+  propose_detail:
+    en: "Edits appear as suggestions. The original stays unchanged until accepted."
+    zh-CN: "修改先显示为提案，采纳前保留原文。"
+  inline_detail:
+    en: "Text edits appear in your draft. New files are saved immediately."
+    zh-CN: "正文修改先进入草稿，新建文件会直接保存。"
+  inline_limited_detail:
+    en: "Text edits appear in your draft. Creating a file via CLI requires a proposal."
+    zh-CN: "正文修改先进入草稿。CLI 新建文件时需先提案。"
+  auto_save_detail:
+    en: "Agents can change and save files without waiting for approval."
+    zh-CN: "Agent 可以直接修改并保存文件，无需等你确认。"
+  limited:
+    en: "Connected CLI commands cannot exceed this mode."
+    zh-CN: "已限制 CLI，命令无法提高写入权限。"
+  override:
+    en: "CLI commands can override this default."
+    zh-CN: "CLI 可用 --mode 更改默认权限。"
 
 publish_center:
   panel:
@@ -6544,9 +6622,6 @@ bottom_dock:
   review_empty_title:
     en: "No pending Agent edits"
     zh-CN: "当前没有待审的 Agent 变更"
-  review_empty_hint:
-    en: "Edits from external AI agents via pica CLI appear here and inline in your document for review before saving."
-    zh-CN: "外部 AI Agent 通过 pica CLI 提交的修改会实时显示在这里与正文中，经你确认后才会落盘。"
   hunk_before:
     en: "Before"
     zh-CN: "原稿"
@@ -6697,17 +6772,23 @@ permissions:
     en: "Continue"
     zh-CN: "进入 Pica"
   agent_write_title:
-    en: "AI Agent Write Permission"
-    zh-CN: "AI Agent 写入权限"
-  agent_write_desc:
-    en: "Allow review-mode edits from MCP / CLI agents, or lock notes to read-only."
-    zh-CN: "允许 MCP / CLI 以审阅模式修改笔记，或锁定为只读。"
-  agent_mode_writable:
-    en: "Writable (Review)"
-    zh-CN: "可写 · 需审阅"
-  agent_mode_readonly:
-    en: "Read-only lock"
-    zh-CN: "只读锁定"
+    en: "Default access for connected agents"
+    zh-CN: "桌面端 Agent 默认写入权限"
+  cli_limit:
+    en: "Limit CLI writes to this mode"
+    zh-CN: "限制 CLI 的最高写入权限"
+  cli_limit_off:
+    en: "Connected CLI commands can use --mode to save directly. Independent offline commands use their own settings."
+    zh-CN: "连接到桌面的 CLI 可用 --mode 直接保存。独立离线命令另行控制。"
+  cli_limit_on:
+    en: "Connected CLI commands can request less access. Save and review decisions stay in the desktop. Offline commands are independent."
+    zh-CN: "连接到桌面的 CLI 只能按当前或更低权限执行，保存和审阅由你在桌面确认。离线命令独立运行。"
+  cli_locked:
+    en: "Read-only always blocks connected CLI writes. Offline commands are independent."
+    zh-CN: "只读时始终禁止连接到桌面的 CLI 写入。离线命令独立运行。"
+  cli_auto:
+    en: "Auto-save already grants full write access. Choose Propose or Inline to set a limit."
+    zh-CN: "自动保存已允许直接写入。选择先提案或文内审阅后可设置上限。"
   plugins_perm_title:
     en: "Third-Party Plugins"
     zh-CN: "第三方插件权限"

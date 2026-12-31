@@ -154,15 +154,18 @@ pub(in crate::workbench_host::ipc_save) fn drain_live_workspace_effects_with_rev
                     );
                 }
             }
-            if !change.in_memory_only && !change.saved && change.save_error.is_none() {
+            let mut save_error = change.save_error.clone();
+            if !change.in_memory_only && !change.saved && save_error.is_none() {
                 // Desktop `AutoApply` defers disk fsync to the non-blocking SaveFlow worker
                 // so agent bursts never stall the UI thread (#599 L4).
-                let _ = state
+                save_error = state
                     .app
                     .save_flow
-                    .start_autosave(&mut state.workspace, change.document);
+                    .start_autosave(&mut state.workspace, change.document)
+                    .err()
+                    .map(|err| err.to_string());
             }
-            if let Some(err) = &change.save_error {
+            if let Some(err) = save_error {
                 let msg = format!("{}: {err}", change.path);
                 state.app.record_runtime_error(
                     pica_workbench::RuntimeErrorSeverity::Error,
@@ -173,6 +176,7 @@ pub(in crate::workbench_host::ipc_save) fn drain_live_workspace_effects_with_rev
                     window.sub.toasts.push_error(msg, now_clock, Some(tx));
                 });
             } else if !change.in_memory_only
+                && state.active_doc_id(window_key) != Some(change.document)
                 && let TransactionOrigin::Agent { client } = &change.origin
             {
                 state.with_window_mut(window_key, |window| {
@@ -257,6 +261,7 @@ pub(in crate::workbench_host) fn serialize_manifest(
     serde_json::json!({
         "id": manifest.id.get(),
         "client": manifest.client,
+        "review_note": manifest.review_note,
         "kind": manifest.kind,
         "paths": manifest.paths,
         "skipped": manifest.skipped,
@@ -274,12 +279,13 @@ pub(in crate::workbench_host) fn serialize_proposal_outcome(
         ProposalOutcome::Edited {
             path,
             revision,
+            saved,
             save_error,
         } => serde_json::json!({
             "kind": "edited",
             "path": path.as_str(),
             "revision": revision.get(),
-            "saved": save_error.is_none(),
+            "saved": saved,
             "save_error": save_error.as_ref().map(|e| e.message.clone()),
         }),
         ProposalOutcome::Created { path } => serde_json::json!({

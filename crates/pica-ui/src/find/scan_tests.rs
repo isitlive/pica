@@ -278,6 +278,121 @@ fn a_refined_query_keeps_the_first_hit_and_escape_releases_matches() {
 }
 
 #[test]
+fn cancelling_an_incremental_preview_resumes_typing_at_the_original_caret() {
+    for click_close in [true, false] {
+        let mut rt = runtime("one two one tail");
+        let id = rt.active_doc();
+        rt.place_caret(4);
+        rt.press_cmd('f');
+        for part in ["o", "ne"] {
+            rt.press_key(Key::Text(part.into()));
+            rt.settle();
+        }
+        assert_eq!(rt.selection(id), (8, 11));
+        if click_close {
+            rt.click_settle(CLOSE_KEY);
+        } else {
+            rt.press_key(Key::Text("z".into()));
+            rt.settle();
+            assert_eq!(rt.main_win().find.total(), 0);
+            rt.press_key(Key::Escape);
+            rt.settle();
+        }
+        assert_eq!(rt.selection(id), (4, 4));
+        rt.press_key(Key::Text("继续".into()));
+        assert_eq!(rt.doc_text(id), "one 继续two one tail");
+    }
+}
+
+#[test]
+fn an_explicit_find_step_or_manual_caret_wins_over_the_original_selection() {
+    for (action, expected) in [("preview", (4, 7)), ("jump", (0, 3)), ("click", (12, 12))] {
+        let mut rt = runtime("one two one tail");
+        let id = rt.active_doc();
+        rt.select_range(4..7);
+        rt.press_cmd('f');
+        rt.settle();
+        rt.press_key(Key::Text("one".into()));
+        rt.settle();
+        assert_eq!(rt.selection(id), (8, 11));
+        match action {
+            "jump" => rt.press_key(Key::Enter),
+            "click" => rt.place_caret(12),
+            _ => {}
+        }
+        rt.settle();
+        rt.click_settle(CLOSE_KEY);
+        assert_eq!(rt.selection(id), expected, "{action}");
+    }
+}
+
+#[test]
+fn dismissing_a_long_find_preview_restores_scroll_only_in_editing_mode() {
+    let lead = "中间段落。\n\n".repeat(900);
+    for reading in [false, true] {
+        let mut rt = runtime(&format!("写到这里\n\n{lead}需要核对\n\n尾声\n"));
+        let id = rt.active_doc();
+        if reading {
+            rt.with_tx(|s, _| {
+                s.set_projection(pica_editor::ProjectionPolicy::Reading);
+            });
+        }
+        rt.focus_editor();
+        rt.press_cmd('f');
+        rt.press_key(Key::Text("需要核对".into()));
+        rt.settle_frames(36);
+        assert!(rt.main_win().editor_scroll_y.get() > 100.);
+        rt.press_key(Key::Escape);
+        rt.settle_frames(36);
+        if reading {
+            assert!(rt.main_win().editor_scroll_y.get() > 100.);
+        } else {
+            assert_eq!(rt.selection(id), (0, 0));
+            assert!(rt.main_win().editor_scroll_y.get() < 2.);
+        }
+    }
+}
+
+#[test]
+fn closing_after_replace_never_overwrites_the_next_hit_or_the_replacement() {
+    for (replace_all, replacement, expected) in [
+        (false, "小猫", "小猫! cat"),
+        (true, "小猫", "小猫! 小猫"),
+        (false, "cat", "cat! cat"),
+        (false, "", "! cat"),
+    ] {
+        let mut rt = runtime("cat cat");
+        let id = rt.active_doc();
+        rt.select_range(0..3);
+        rt.press(replace_key());
+        rt.settle();
+        if !replacement.is_empty() {
+            rt.press_key(Key::Text(replacement.into()));
+            rt.settle();
+        }
+        rt.state
+            .route(MAIN_WINDOW_KEY, |v| v.replace_match(replace_all));
+        rt.settle();
+        if !replace_all {
+            let start = replacement.len() + 1;
+            assert_eq!(rt.selection(id), (start, start + 3));
+        }
+        rt.press_key(Key::Escape);
+        rt.settle();
+        let end = replacement.len();
+        assert_eq!(rt.selection(id), (end, end));
+        rt.press_key(Key::Text("!".into()));
+        assert_eq!(rt.doc_text(id), expected);
+        rt.press_cmd('z');
+        assert_eq!(rt.doc_text(id), expected.replace('!', ""));
+        if replacement != "cat" {
+            rt.press_cmd('z');
+            assert_eq!(rt.doc_text(id), "cat cat");
+        }
+    }
+}
+
+#[test]
 fn short_query_prefill_rebinding_and_moving_away_from_a_hit_are_safe() {
     let mut rt = runtime("cat cat\ncat");
     let id = rt.active_doc();
@@ -349,6 +464,7 @@ fn long_note_results_follow_the_query_and_revision_and_never_move_a_different_ta
     assert_eq!(rt.main_win().find.active(), Some(3));
     let row = "湖泊 实验记录，继续观测。\n\n".len();
     assert_eq!(rt.selection(first), (row * 2, row * 2 + 6));
+    assert!(rt.main_win().find.scan.preview.is_none());
 
     rt.state.route(MAIN_WINDOW_KEY, |view| {
         schedule(view, "继续");
@@ -587,5 +703,66 @@ fn identical_replacements_advance_one_or_report_no_changes_without_dirtying_the_
             rt.state.route(MAIN_WINDOW_KEY, |view| view.undo()),
             Some(false)
         );
+    }
+}
+
+#[test]
+fn typing_and_expanding_find_leave_the_first_heading_and_close_button_in_place() {
+    use pica_settings::Language::{English, SimplifiedChinese};
+    for (width, toggle, language) in [
+        (500., None, SimplifiedChinese),
+        (680., None, SimplifiedChinese),
+        (1440., None, SimplifiedChinese),
+        (640., Some("titlebar-toggle-sidebar"), SimplifiedChinese),
+        (768., Some("titlebar-toggle-sidebar"), SimplifiedChinese),
+        (640., Some("activity-focus"), SimplifiedChinese),
+        (640., Some("activity-focus"), English),
+    ] {
+        let locale = crate::i18n::resolve(language, &[]);
+        let _locale = crate::i18n::with_test_locale(locale);
+        let mut rt = TestWorkbench::new()
+            .unwatched()
+            .with_file("note.md", "# 写作时怎样保持专注\n\n下一段。\n")
+            .with_settings(move |s| s.general.language = language)
+            .open_markdown("note.md")
+            .boot_strict((width, 760.), false);
+        rt.focus_editor();
+        rt.settle();
+        if let Some(toggle) = toggle {
+            rt.click_settle(toggle);
+        }
+        let before = rt.element_rect(crate::view::EDITOR_KEY)[1];
+        rt.press_cmd('f');
+        rt.settle();
+        let close = rt.element_rect(CLOSE_KEY);
+        let toggle_rect = rt.element_rect(REPLACE_TOGGLE_KEY);
+        let query = rt.element_rect(QUERY_KEY);
+        rt.press_key(Key::Text("写作".into()));
+        rt.settle();
+        assert_eq!(rt.element_rect(CLOSE_KEY), close);
+        assert_eq!(rt.element_rect(QUERY_KEY), query);
+        rt.click_settle(REPLACE_TOGGLE_KEY);
+        let [_, top, _, height] = rt.element_rect(FIND_PANEL_KEY);
+        let [_, first_line, _, _] = rt.element_rect(crate::view::SELECTION_MARK);
+        assert!(
+            top + height <= first_line,
+            "width {width}, bar {top}+{height}, hit {first_line}"
+        );
+        assert_eq!(rt.element_rect(CLOSE_KEY), close);
+        assert_eq!(rt.element_rect(REPLACE_TOGGLE_KEY), toggle_rect);
+        assert_eq!(rt.element_rect(crate::view::EDITOR_KEY)[1], before);
+        assert!(rt.element(REPLACEMENT_KEY).focused);
+        let replace_w = rt.element_rect(REPLACEMENT_KEY)[2];
+        let query_w = rt.element_rect(QUERY_KEY)[2];
+        if toggle == Some("activity-focus") {
+            assert!((query_w - replace_w).abs() < 1.);
+        }
+        assert!(
+            replace_w.min(query_w) >= 44.,
+            "{language:?} {query_w} {replace_w}"
+        );
+        rt.press_key(Key::Escape);
+        rt.settle();
+        assert!(rt.element(crate::view::EDITOR_KEY).focused);
     }
 }

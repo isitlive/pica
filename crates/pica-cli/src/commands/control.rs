@@ -243,11 +243,50 @@ fn map_tool_failure(failure: pica_mcp::ToolFailure) -> ControlDispatchError {
     }
 }
 
+/// A one-shot server drops its in-memory proposals and edits on exit.
+/// An explicit review request must not report success for an unreachable change.
+fn require_review_host(
+    conn: &ControlConnArgs,
+    command: &str,
+    args: &Value,
+) -> Result<(), ControlDispatchError> {
+    let Some(mode @ (ModeArg::InlineReview | ModeArg::ReviewRequired)) = conn.mode else {
+        return Ok(());
+    };
+    let needs_review = |name: &str, params: &Value| {
+        (pica_mcp::is_write_command(name) || name == "doc_export")
+            && params.get("dry_run").and_then(Value::as_bool) != Some(true)
+    };
+    let batch_write = command == "pica_batch"
+        && args.get("dry_run").and_then(Value::as_bool) != Some(true)
+        && args
+            .get("operations")
+            .and_then(Value::as_array)
+            .is_some_and(|ops| {
+                ops.iter().any(|op| {
+                    op["command"]
+                        .as_str()
+                        .is_some_and(|c| needs_review(c, &op["args"]))
+                })
+            });
+    if needs_review(command, args) || batch_write {
+        return Err(ControlDispatchError::Cli(CliError::CommandFailed {
+            code: "review_host_required".to_owned(),
+            message: format!(
+                "--mode {} needs this workspace open in Pica desktop. Run with --live to keep the review available. No changes were made.",
+                mode.as_str()
+            ),
+        }));
+    }
+    Ok(())
+}
+
 fn run_headless_command(
     conn: &ControlConnArgs,
     command: &str,
     mut args: Value,
 ) -> Result<Value, ControlDispatchError> {
+    require_review_host(conn, command, &args)?;
     let session = WorkspaceSession::open_unwatched(&conn.workspace, WorkspaceConfig::default())
         .map_err(CliError::from)?;
     let mode = conn.mode.map_or(WriteMode::AutoApply, map_mode);
@@ -647,6 +686,10 @@ pub fn run_status(args: &StatusArgs, output: &mut dyn Write) -> Result<Outcome, 
                     .map_err(|e| CliError::io("writing output", e))?;
                 writeln!(output, "write_mode: {mode}")
                     .map_err(|e| CliError::io("writing output", e))?;
+                if let Some(limit) = data.get("cli_mode_limit").and_then(Value::as_str) {
+                    writeln!(output, "cli_mode_limit: {limit}")
+                        .map_err(|e| CliError::io("writing output", e))?;
+                }
                 writeln!(output, "pending_proposals: {proposals}")
                     .map_err(|e| CliError::io("writing output", e))?;
                 if runtime_errors > 0 {
@@ -772,7 +815,7 @@ pub fn run_doc(
     input: &mut dyn BufRead,
     output: &mut dyn Write,
 ) -> Result<Outcome, CliError> {
-    let (command, payload) = match &args.action {
+    let (command, mut payload) = match &args.action {
         DocAction::List { dir } => (
             "workspace_list",
             JsonArgs::default().opt_str("dir", dir.as_ref()).build(),
@@ -1184,7 +1227,32 @@ pub fn run_doc(
         ),
     };
 
-    let (data, _live) = match dispatch_live_or_headless_detailed(&args.conn, command, payload) {
+    let review_conn;
+    let conn = if let Some(raw) = args.review_note.as_deref() {
+        let note = pica_mcp::validate_review_note(command, raw)
+            .map_err(|message| CliError::Usage(message.to_owned()))?;
+        if args.conn.headless
+            || args
+                .conn
+                .mode
+                .is_some_and(|mode| mode != ModeArg::ReviewRequired)
+            || payload["dry_run"] == true
+        {
+            return Err(CliError::Usage(
+                "--review-note requires a live proposal. Omit --headless, --dry-run and other --mode values.".into(),
+            ));
+        }
+        payload["review_note"] = json!(note);
+        review_conn = ControlConnArgs {
+            live: true,
+            mode: Some(ModeArg::ReviewRequired),
+            ..args.conn.clone()
+        };
+        &review_conn
+    } else {
+        &args.conn
+    };
+    let (data, _live) = match dispatch_live_or_headless_detailed(conn, command, payload) {
         Ok(res) => res,
         Err(ControlDispatchError::StaleRef(stale)) => {
             return emit_stale_ref(&stale, args.conn.json, output);

@@ -49,7 +49,8 @@ impl CaretDisplay {
                 .caret_affinity
                 .filter(|a| a.affinity == crate::state::CaretAffinity::Upstream)
                 .map(|a| a.upstream_right_dx);
-            let badge_scale = (!window.settings_panel.is_open()
+            let badge_scale = (modality.has_caret_hint()
+                && !window.settings_panel.is_open()
                 && !window.syntax_studio.is_open()
                 && window.ime_indicator_visible(window.sub.last_clock_secs)
                 && !ime_uses_corner(window, theme))

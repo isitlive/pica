@@ -15,7 +15,7 @@ use super::cli_ui::{
     cli_ui_projection, cli_ui_reload_settings, cli_ui_save,
 };
 use super::save_effects::canonical_path_lossy;
-use super::{CliResult, active_doc_projection, active_surface_slug, cli_err};
+use super::{CliResult, active_doc_projection, active_surface_slug, cli_err, opt_bool};
 use crate::ipc_mcp_host::SingleInstanceHost;
 use crate::state::WorkbenchState;
 use crate::workbench_host::{flush_session_now, open_recent_path};
@@ -176,6 +176,35 @@ pub(crate) fn handle_cli_command_tracked(
         return (Err(err), false);
     }
 
+    // These Live CLI controls bypass MCP execution and can commit or discard
+    // edits directly. Local buttons and keyboard commands remain available.
+    let direct_write = matches!(
+        command,
+        "ui_save"
+            | "ui_changes_keep"
+            | "ui_changes_revert"
+            | "ui_conflict_resolve"
+            | "ui_cow_merge"
+            | "ui_cow_discard"
+            | "ui_proposal_accept"
+            | "ui_proposal_reject"
+    ) || (command == "ui_close_tab" && opt_bool(&args, "force"));
+    if direct_write
+        && (state.applied_settings(window_key).mcp.cli_mode_limited()
+            || mode.and_then(crate::ipc_mcp_host::parse_write_mode_override)
+                == Some(pica_mcp::WriteMode::ReadOnly))
+    {
+        return (
+            Err(cli_err(
+                "write_forbidden",
+                format!(
+                    "{command} requires a local decision under the current CLI write limit. Use the desktop to confirm"
+                ),
+            )),
+            false,
+        );
+    }
+
     let (result, ui_mutated) = match command {
         "ui_open" => (
             cli_ui_open(state, window_key, workspace_hint, &args, tx),
@@ -316,7 +345,8 @@ fn cli_ui_status_value(state: &WorkbenchState, window_key: &str) -> serde_json::
             }
         }
     }
-    let write_mode = match state.applied_settings(window_key).mcp.write_mode {
+    let settings = state.applied_settings(window_key);
+    let write_mode = match settings.mcp.write_mode {
         McpWriteMode::ReadOnly => "read-only",
         McpWriteMode::InlineReview => "inline-review",
         McpWriteMode::ReviewRequired => "review-required",
@@ -451,6 +481,7 @@ fn cli_ui_status_value(state: &WorkbenchState, window_key: &str) -> serde_json::
         "inline_changes": state.app.inline_review.total_count(),
         "pending_proposals": state.workspace.mcp().proposals().count(),
         "write_mode": write_mode,
+        "cli_mode_limit": settings.mcp.cli_mode_limited().then_some(write_mode),
         "agent_read_only": write_mode == "read-only",
         "runtime_errors": {
             "count": runtime_error_entries.len(),

@@ -1,6 +1,6 @@
 # AI Agent 控制面与底部审阅
 
-Pica 不要求你把全部笔记上传给某一家云端 AI，也不在编辑器里硬塞一个聊天侧边栏。相反，它提供了一套 **CLI-First、Live-First、强校验且人类拥有最终签收权** 的本地控制面，让 Claude Code、Codex、OpenClaw 等任意 Agent 与你并肩协作。
+Pica 让 Claude Code、Codex、OpenClaw 等工具通过本地 `pica` 命令读取工作区、修改 Markdown，并在编辑器中留下需要你判断的问题。
 
 ---
 
@@ -13,7 +13,7 @@ Pica 不要求你把全部笔记上传给某一家云端 AI，也不在编辑器
 npx skills add isitlive/pica
 
 # 方式二：直接从本机已安装的 pica 二进制写出当前版本 Skill
-pica skill --install
+pica skill --install .claude/skills/pica
 ```
 
 Agent 每次接入工作区的第 0 步都会先执行版本对齐校验：
@@ -26,39 +26,47 @@ pica skill --expect-version 1.7.0 --json
 
 ---
 
-## 2. 逐块边框高亮审阅、底部悬浮胶囊与统一底部工作台
+## 2. 在正文里审阅
 
-在桌面端，与 AI 协作的一切权限开关、待审清单与逐块精细验收都收束在极度克制且直观的地标中：
+打开状态栏的 `Agent` 可以查看改动清单，或临时切换到只读。解锁后会恢复本次会话中上次使用的可写模式。
 
-- **正文逐块圆角边框高亮**：无论 Agent 是插入多段内容还是重写整节，Pica 都会按顶层 Markdown 块（段落、标题、表格、代码块、公式块）自动精准拆分为独立审阅块，并在正文原位用清晰的圆角主题边框圈出每一处改动（当前聚焦块加粗高亮），让你一眼看清修改边界并逐块独立采纳或放弃。
-- **底部居中悬浮审阅胶囊**：只要存在未验收的 Agent 改动，文档底部居中便浮现审阅胶囊（**顶部排版零跳变**，与选区工具栏互斥自动避让），提供：
-  - **默认呈现干净 `终稿` + `按住看原文`**：默认展示排版整洁的终稿视图，长按「按住看原文」瞬时切换为修改前完整原文，松手即回，零认知负担核对语感变化；需要看行内红绿增删时一键切到 **`修订`**；
-  - **醒目 `↑ / ↓` 跳转与逐项/全局双重力度**：高对比度带框 **`↑ / ↓`** 按钮快速逐处跳转，紧邻 **`放弃此项 / 采纳此项`**（<kbd>Alt</kbd>+<kbd>↑</kbd>/<kbd>↓</kbd>、<kbd>Alt</kbd>+<kbd>↵</kbd>、<kbd>Alt</kbd>+<kbd>⌫</kbd>）与右侧 **`全部放弃 / 全部采纳`**，兼顾逐块精审与一键签收；
-  - 常规 Agent 文内编辑不再向右上或活动中心塞入噪音任务卡片。
-- **静谧状态栏入口 + 统一底部工作台「Agent 审阅」标签页**：状态栏空闲时仅展示安静的 `Agent` 图标（仅在待审 `Agent · 待审 N` 或 `🔒 只读` 时亮起徽标）；点击直接打开可拖拽调高的底部工作台 **「Agent 审阅」** 标签页，常驻「`可写 · 审阅 / 🔒 只读锁定`」切换与全宽逐块 Diff 列表，点击任意一条直达正文对应块。
+- **常规修改**。按住看原文，松开回到修改后的文字。单处改动只显示一组操作。多处改动用 `Alt+↑/↓` 跳转，`Alt+Enter` 采纳当前项，`Alt+Backspace` 放弃当前项。
+- **需要你确认**。Agent 遇到事实或含义冲突时，可以把这一处单独提案。问题和原文一起显示，批量保留或撤销常规修改会留下这些问题。带问题的提案由你在桌面逐一决定，CLI 不能代为采纳或拒绝。正文有新改动时，旧提案会提示重新核对。
+- **保存状态**。采纳正文提案时，若文档里已有未保存的手写文字，会先采纳到草稿。你可以继续写，稍后再一起保存。
+
+以下例子假设 `plan.md` 中的 `schedule` 一节只有一句话。请使用刚读取的版本号。`--review-note` 自动启用 `--live --mode review-required`，支持正文、章节和 Frontmatter 修改。问题限一行、1 至 160 个字符，只随提案显示。
+
+```bash
+pica doc read plan.md --live --json
+pica doc edit-section plan.md --revision 7 --section schedule --op replace \
+  --markdown '周五提交。' --review-note '正文写周三，会议纪要写周五。以哪天为准？' --json
+pica proposal list --live --json
+```
 
 <PicaShot
   light="/images/agent-center-light.png"
   dark="/images/agent-center-dark.png"
   alt="Pica 底部工作台 Agent 审阅与权限控制（亮色）"
   alt-dark="Pica 底部工作台 Agent 审阅与权限控制（暗色）"
-  caption="点击底部状态栏 Agent 入口可随时切换「可写 · 审阅 / 只读锁定」并在全宽逐块 Diff 清单中跳转与验收每一处 Agent 改动。"
+  caption="在 Agent 清单里查阅改动，点击即可跳到正文中的对应位置。"
 />
 
 ---
 
-## 3. Live-First 通信模型与四级写入权限
+## 3. 决定 Agent 可以写到哪一步
 
-当桌面端正在运行且匹配当前工作区时，`pica` CLI 自动通过当前用户本地 Unix Socket（`pica-ipc` v2）直连桌面活跃内存 `Rope` 与 Undo 栈；桌面未运行时则自动无头回退到完全相同的 `pica-markdown` CST 引擎（也可用 `--live` / `--headless` 显式指定）。
+在目标目录运行 `pica status --json`，核对工作区、默认模式 `write_mode` 和 CLI 上限 `cli_mode_limit`。协作时加 `--live`，连接中断就会停止。独立守护进程和离线命令单独运行。单次无头写入默认直接保存，要求审阅且没有持续会话时会返回 `review_host_required`。
 
-所有修改类命令都强制携带 `--revision` 乐观锁——如果你在 Agent 思考期间亲手修改了文档，写入会立即收到 `REVISION_CONFLICT` 而拒绝盲写覆盖。
-
-| 写入策略 | 行为与适用场景 |
+| 设置 → 权限 | 修改已有文档的正文时 |
 | --- | --- |
-| **`inline-review`（默认）** | 校验版本号后改动直接进入内存 `Rope`（支持连续 20+ 次链式编辑而不锁死版本号），但**你显式采纳之前绝不落盘**；底部审阅胶囊与正文原位呈现增删改，破坏性操作（重命名、覆盖导出等）依然单独确认 |
-| **`review-required`** | 改动先进入带唯一 `proposal_id` 与 Diff 的提案队列，经 `AgentCenter` 或 `pica proposal list/show/accept/reject` 逐条批准 |
-| **`auto-apply`** | 经乐观锁校验后直接应用，适合受信任的自动化脚本与多 Agent 并发（支持 `pica op cow` 三方自动合并） |
-| **`read-only`** | 在状态栏锁定为 `🔒 Agent 只读`，拒绝一切写入，仅允许读取上下文、搜索与诊断 |
+| 只读 `read-only` | 只允许读取、检索和预演。本人仍可在编辑器中写作和保存。 |
+| 先提案 `review-required` | 返回 `proposal_id`，采纳前不改正文。采纳时再校验版本。 |
+| 文内审阅 `inline-review`（桌面默认） | 修改进入草稿，手动保存会写入文件。默认新建文件会直接保存，重命名和覆盖导出先提案。 |
+| 自动保存 `auto-apply` | 立即修改并请求保存。保存可能在后台完成。 |
+
+「限制 CLI 的最高写入权限」默认关闭，CLI 可用 `--mode` 调整默认模式。开启后，先提案和文内审阅成为已连接 CLI 的权限上限，保存和审阅决定留在桌面。此时新建文件请用 `--mode review-required`。只读始终禁止已连接的 CLI 写入。
+
+让 Agent 在核实常规修改后，汇总文件、数量和保存状态。如果命令返回 `save_pending: true`，请再运行 `pica doc read plan.md --live --json`。只有 `saved: true` 或同版本回读确认 `dirty: false` 时，才能报告已保存。
 
 ---
 
@@ -75,14 +83,14 @@ Pica 为 Agent 设计了超越“脆性行号 + 全文重写”的语义工具�
 - **实时界面上下文**：`pica ui context --json` 返回当前激活笔记路径、`revision`、光标/选区、标题面包屑与未确认的 Agent 变更；
 - **渲染保障验证与 `.pica-lint.toml` 自定义规则**：
   ```bash
-  # 单次原子操作：精准修改 + 只格式化触碰块 + 全量校验（RaTeX 排版 + Mermaid 渲染 + 本地媒体 + 自定义规则）
-  pica doc apply notes/tide.md \
-    --revision 14 \
+  # 用刚读取的真实 block_ref 预演修改，只格式化涉及的块并校验结果
+  pica doc apply notes/tide.md --live --dry-run \
+    --edits-json '[{"block_ref":"#3~k7f2","replacement":"Revised."}]' \
     --client "claude-code" \
     --format-touched --verify --json
 
   # 独立渲染保障校验（支持 --stdin 无盘校验；返回 render_guarantee.guaranteed_clean_render）
-  pica verify notes/tide.md --json
+  pica verify notes/tide.md --live --json
   ```
   - `.pica-lint.toml` 支持 `[[custom_rules]]`（`VML005` 作用域自定义正则规则与一键替换 QuickFix），并静默兼容旧配置中的 `[aesthetics]` 字段。
 - **全局随手记收件箱（`pica inbox`）与运行诊断**：通过 `pica inbox {list, read, new, move, merge}` 读写并将随手记连图带文归类移入或合并到任意工作区（支持 `--dry-run --json`）；通过 `pica status --json` 中的 `runtime_errors` 查看桌面会话真实运行错误日志。

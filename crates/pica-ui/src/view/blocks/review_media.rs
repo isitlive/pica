@@ -534,45 +534,51 @@ pub(in crate::view) fn wrap_block_with_inline_review(
             );
         }
 
-        // Discard / Accept work in Reading mode too (#585 §5.3) and auto-advance (#585 §5.1)!
-        btns = btns
-            .child(
-                crate::ui_kit::action_chip_tx(
-                    format!("{key_prefix}agent-hunk-revert-{first_id}"),
-                    crate::i18n::tr("review.inline_undo"),
-                    crate::ui_kit::Tone::Danger,
-                    false,
-                    false,
-                    theme,
-                    wk_rev.on_tx(move |s, k, tx| {
-                        let _ = crate::workbench_host::inline_review_revert_hunks_and_advance(
-                            s,
-                            k,
-                            &ids_revert,
-                            tx,
-                        );
-                    }),
+        // A lone change has its one decision pair in the fixed dock.
+        // Keep local decisions available in inactive panes and grouped blocks.
+        if ctx.state.window.active_document_id() != Some(ctx.id)
+            || ctx.state.window.active_pane_id(ctx.id) != Some(ctx.pane_id)
+            || !super::super::single_inline_change(ctx.host)
+        {
+            btns = btns
+                .child(
+                    crate::ui_kit::action_chip_tx(
+                        format!("{key_prefix}agent-hunk-revert-{first_id}"),
+                        crate::i18n::tr("review.inline_undo"),
+                        crate::ui_kit::Tone::Danger,
+                        false,
+                        false,
+                        theme,
+                        wk_rev.on_tx(move |s, k, tx| {
+                            let _ = crate::workbench_host::inline_review_revert_hunks_and_advance(
+                                s,
+                                k,
+                                &ids_revert,
+                                tx,
+                            );
+                        }),
+                    )
+                    .h(20.0)
+                    .preserve_focus_on_press(true),
                 )
-                .h(20.0)
-                .preserve_focus_on_press(true),
-            )
-            .child(
-                crate::ui_kit::action_chip_tx(
-                    format!("{key_prefix}agent-hunk-keep-{first_id}"),
-                    crate::i18n::tr("review.inline_keep"),
-                    crate::ui_kit::Tone::Primary,
-                    true,
-                    false,
-                    theme,
-                    wk_keep.on_tx(move |s, k, tx| {
-                        let _ = crate::workbench_host::inline_review_keep_hunks_and_advance(
-                            s, k, &ids_keep, tx,
-                        );
-                    }),
-                )
-                .h(20.0)
-                .preserve_focus_on_press(true),
-            );
+                .child(
+                    crate::ui_kit::action_chip_tx(
+                        format!("{key_prefix}agent-hunk-keep-{first_id}"),
+                        crate::i18n::tr("review.inline_keep"),
+                        crate::ui_kit::Tone::Primary,
+                        true,
+                        false,
+                        theme,
+                        wk_keep.on_tx(move |s, k, tx| {
+                            let _ = crate::workbench_host::inline_review_keep_hunks_and_advance(
+                                s, k, &ids_keep, tx,
+                            );
+                        }),
+                    )
+                    .h(20.0)
+                    .preserve_focus_on_press(true),
+                );
+        }
 
         row()
             .key(format!("{key_prefix}agent-hunk-actions-{first_id}"))

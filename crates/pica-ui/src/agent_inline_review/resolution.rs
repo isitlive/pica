@@ -1,6 +1,16 @@
 //! Keep, revert and navigate pending inline changes.
 use super::*;
 
+/// Position in the workspace list and the decision available in this pane.
+/// An off-screen file, file operation, or merge conflict needs an explicit visit.
+pub(crate) struct ReviewNavigation {
+    pub(crate) total: usize,
+    pub(crate) files: usize,
+    pub(crate) proposals: usize,
+    pub(crate) position: Option<usize>,
+    pub(crate) current: Option<ReviewNavTarget>,
+}
+
 impl InlineReviewStore {
     /// Confirms and keeps one hunk (`id`). When that resolves the last pending hunk
     /// on a document with in-memory Agent edits, persists the document atomically.
@@ -121,10 +131,10 @@ impl InlineReviewStore {
             self.docs_pending_save.remove(&hunk.document);
             self.docs_had_user_draft.remove(&hunk.document);
         }
-        // Only write to disk on revert if the Agent's edit had already been written to disk
-        // (`AutoApply`, `!hunk.unsaved_in_memory`), OR if all hunks on this doc were reverted
-        // AND the user did NOT have unsaved hand-written draft edits in the buffer!
-        if !hunk.unsaved_in_memory || (!still_has_hunks && !had_user_draft) {
+        // Reverting a previously saved edit must never flush newer handwriting
+        // or a different, still pending, in-memory edit along with it.
+        if !had_user_draft && (!still_has_hunks || !self.docs_pending_save.contains(&hunk.document))
+        {
             self.try_save_document(workspace, hunk.document);
         }
         self.generation = self.generation.saturating_add(1);
@@ -160,13 +170,10 @@ impl InlineReviewStore {
             return Ok(0);
         }
         let count = target_hunks.len();
-        let any_saved_on_disk = target_hunks.iter().any(|h| !h.unsaved_in_memory);
         let had_user_draft = self.docs_had_user_draft.remove(&doc_id);
         let reverted = self.apply_reverts_for_doc(workspace, doc_id, target_hunks, timestamp);
         self.docs_pending_save.remove(&doc_id);
-        if reverted.is_ok()
-            && (any_saved_on_disk || (!had_user_draft && workspace.document(doc_id).is_some()))
-        {
+        if reverted.is_ok() && !had_user_draft && workspace.document(doc_id).is_some() {
             self.try_save_document(workspace, doc_id);
         }
         if self.active_hunk_id.is_none() {
@@ -262,12 +269,6 @@ impl InlineReviewStore {
         all
     }
 
-    /// Active navigation target currently focused in the unified review flow.
-    #[must_use]
-    pub(crate) fn active_target(&self) -> Option<ReviewNavTarget> {
-        self.active_nav_target()
-    }
-
     /// Returns `true` when the user is actively focusing a review target.
     #[must_use]
     pub(crate) const fn has_active_nav_focus(&self) -> bool {
@@ -275,6 +276,34 @@ impl InlineReviewStore {
             && (self.active_hunk_id.is_some()
                 || self.active_conflict_id.is_some()
                 || self.active_proposal_target.is_some())
+    }
+
+    /// Show the first question's controls instead of expanding a routine edit.
+    /// Preserve a review already in progress, the caret and scroll position.
+    pub(crate) fn prefer_question(
+        &mut self,
+        workspace: &crate::ipc_mcp_host::LiveWorkspace,
+        active_doc: DocumentId,
+    ) {
+        if self.has_active_nav_focus() || self.active_conflict_id.is_some() {
+            return;
+        }
+        let Some(path) = workspace.document_path(active_doc) else {
+            return;
+        };
+        let question = workspace.mcp().proposals().find(|p| {
+            p.review_note.is_some()
+                && matches!(&p.action,
+                pica_mcp::ProposalAction::Edits { path: candidate, edits, .. }
+                    if candidate == path && !edits.is_empty())
+        });
+        if let Some(proposal) = question {
+            self.focus_target(ReviewNavTarget::ProposalEdit {
+                proposal_id: proposal.id.get(),
+                edit_index: 0,
+            });
+            self.nav_cursor_visited = false;
+        }
     }
 
     /// Explicitly focuses one review target (e.g. clicking a pending block or
@@ -325,7 +354,7 @@ impl InlineReviewStore {
         let all = self.collect_nav_entries(workspace, active_doc);
         let chosen = if let Some(cur) = self.active_nav_target() {
             all.iter()
-                .find(|entry| entry.target == cur)
+                .find(|entry| entry.document == active_doc && entry.target == cur)
                 .or_else(|| all.first())
                 .cloned()
         } else {
@@ -350,6 +379,19 @@ impl InlineReviewStore {
         workspace: &crate::ipc_mcp_host::LiveWorkspace,
     ) -> Vec<UnifiedFileChangeEntry> {
         let mut by_path: BTreeMap<WorkspacePath, UnifiedFileChangeEntry> = BTreeMap::new();
+        let decisions: BTreeMap<_, _> = workspace
+            .mcp()
+            .proposals()
+            .map(|p| {
+                (
+                    p.id.get(),
+                    (
+                        p.review_note.as_deref(),
+                        workspace.mcp().is_stale_text_proposal(p),
+                    ),
+                )
+            })
+            .collect();
         for entry in self.collect_nav_entries(workspace, None) {
             if matches!(entry.target, ReviewNavTarget::ProposalFile(_)) {
                 continue;
@@ -364,6 +406,8 @@ impl InlineReviewStore {
                         hunk_count: 0,
                         conflict_count: 0,
                         proposal_ids: Vec::new(),
+                        questions: Vec::new(),
+                        has_stale: false,
                         first_target: entry.target,
                         first_range: entry.range.clone(),
                     });
@@ -377,6 +421,16 @@ impl InlineReviewStore {
                 ReviewNavTarget::ProposalEdit { proposal_id, .. } => {
                     if !item.proposal_ids.contains(&proposal_id) {
                         item.proposal_ids.push(proposal_id);
+                        let (note, stale) =
+                            decisions.get(&proposal_id).copied().unwrap_or_default();
+                        item.has_stale |= stale;
+                        if let Some(note) = note {
+                            if item.questions.is_empty() {
+                                item.first_target = entry.target;
+                                item.first_range = entry.range.clone();
+                            }
+                            item.questions.push((note.to_owned(), entry));
+                        }
                     }
                 }
                 ReviewNavTarget::ProposalFile(_) => {}
@@ -457,26 +511,48 @@ impl InlineReviewStore {
         }
     }
 
-    /// Returns `(current_1based_or_0, total)` for displaying navigation progress
-    /// beside the review bar's `↑` / `↓` controls.
+    /// Resolve toolbar actions and keyboard decisions against the same live
+    /// list. The last visited change can belong to a different window or tab.
     #[must_use]
-    pub(crate) fn nav_position(
+    pub(crate) fn navigation(
         &self,
         workspace: &crate::ipc_mcp_host::LiveWorkspace,
-        active_doc: Option<DocumentId>,
-    ) -> Option<(usize, usize)> {
-        let all = self.collect_nav_entries(workspace, active_doc);
-        if all.is_empty() {
-            return None;
+        active_doc: DocumentId,
+    ) -> ReviewNavigation {
+        let all = self.collect_nav_entries(workspace, Some(active_doc));
+
+        let active = self.active_nav_target();
+        let index = all
+            .iter()
+            .position(|entry| entry.document == Some(active_doc) && Some(entry.target) == active);
+        let chosen = index.map(|i| &all[i]).or_else(|| {
+            all.first()
+                .filter(|entry| entry.document == Some(active_doc))
+        });
+        ReviewNavigation {
+            total: all.len(),
+            files: all
+                .iter()
+                .map(|e| &e.path)
+                .collect::<std::collections::BTreeSet<_>>()
+                .len(),
+            proposals: all
+                .iter()
+                .filter(|e| {
+                    matches!(
+                        e.target,
+                        ReviewNavTarget::ProposalEdit { .. } | ReviewNavTarget::ProposalFile(_)
+                    )
+                })
+                .count(),
+            position: index.filter(|_| self.nav_cursor_visited).map(|i| i + 1),
+            current: chosen.map(|e| e.target).filter(|t| {
+                matches!(
+                    t,
+                    ReviewNavTarget::Hunk(_) | ReviewNavTarget::ProposalEdit { .. }
+                )
+            }),
         }
-        let current = if self.nav_cursor_visited {
-            self.active_nav_target()
-                .and_then(|cur| all.iter().position(|entry| entry.target == cur))
-                .map_or(0, |idx| idx + 1)
-        } else {
-            0
-        };
-        Some((current, all.len()))
     }
 
     /// Advances (`forward = true`) or rewinds (`forward = false`) across all pending

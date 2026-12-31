@@ -221,6 +221,123 @@ fn live_flag_refuses_headless_fallback_when_desktop_is_offline() {
 }
 
 #[test]
+fn offline_review_edits_cannot_disappear_with_the_process() {
+    let dir = workspace(&[("a.md", b"# A\n\nOriginal.\n")]);
+    let ipc = tempfile::tempdir().unwrap();
+    for mode in ["review-required", "inline-review"] {
+        for explicit in [true, false] {
+            let mut cmd = vec![
+                "doc",
+                "--workspace",
+                s(dir.path()),
+                "--ipc-dir",
+                s(ipc.path()),
+                "--mode",
+                mode,
+            ];
+            if explicit {
+                cmd.push("--headless");
+            }
+            let mut read = cmd.clone();
+            read.extend(["read", "a.md"]);
+            assert_eq!(run(&read).result.unwrap(), Outcome::Success);
+            cmd.extend([
+                "edit-section",
+                "a.md",
+                "--section",
+                "a",
+                "--op",
+                "replace",
+                "--markdown",
+                "New.",
+            ]);
+            let err = run(&cmd).result.unwrap_err().to_string();
+            assert!(
+                err.contains("review_host_required") && err.contains("--live"),
+                "{err}"
+            );
+            assert_eq!(
+                fs::read(dir.path().join("a.md")).unwrap(),
+                b"# A\n\nOriginal.\n"
+            );
+        }
+    }
+}
+
+#[test]
+fn review_note_requires_a_live_proposal_and_never_falls_back_to_disk() {
+    let dir = workspace(&[("a.md", b"# A\n\nOriginal.\n")]);
+    let ipc = tempfile::tempdir().unwrap();
+    let long = "问".repeat(161);
+    for (question, extra) in [
+        ("Which day?", &[][..]),
+        ("Which day?", &["--headless"]),
+        ("Which day?", &["--mode", "auto-apply"]),
+        ("Which day?", &["--mode", "inline-review"]),
+        ("Which day?", &["--dry-run"]),
+        ("   ", &[]),
+        ("line one\nline two", &[]),
+        (long.as_str(), &[]),
+    ] {
+        let mut cmd = vec![
+            "doc",
+            "edit-section",
+            "a.md",
+            "--workspace",
+            s(dir.path()),
+            "--ipc-dir",
+            s(ipc.path()),
+            "--section",
+            "a",
+            "--revision",
+            "1",
+            "--op",
+            "replace",
+            "--markdown",
+            "Friday.",
+            "--review-note",
+            question,
+        ];
+        cmd.extend_from_slice(extra);
+        let err = run(&cmd).result.unwrap_err().to_string();
+        assert!(
+            err.contains("live") || err.contains("review note") || err.contains("desktop"),
+            "{err}"
+        );
+        assert_eq!(
+            fs::read(dir.path().join("a.md")).unwrap(),
+            b"# A\n\nOriginal.\n"
+        );
+    }
+}
+
+#[test]
+fn one_shot_batch_review_refuses_writes_before_the_first_step_but_keeps_dry_runs() {
+    let dir = workspace(&[]);
+    let batch = serde_json::json!({
+        "operations": [{"command":"doc_create", "args":{"path":"a.md", "content":"A"}}],
+    })
+    .to_string();
+    let mut cmd = vec![
+        "call",
+        "pica_batch",
+        "--workspace",
+        s(dir.path()),
+        "--headless",
+        "--mode",
+        "review-required",
+        "--args-json",
+        &batch,
+    ];
+    let err = run(&cmd).result.unwrap_err().to_string();
+    assert!(err.contains("review_host_required"), "{err}");
+    assert!(!dir.path().join("a.md").exists());
+    cmd.push("--dry-run");
+    assert_eq!(run(&cmd).result.unwrap(), Outcome::Success);
+    assert!(!dir.path().join("a.md").exists());
+}
+
+#[test]
 fn read_only_mode_blocks_writes_in_headless_mode() {
     let dir = workspace(&[("a.md", b"# A\n")]);
     let ipc_dir = tempfile::tempdir().unwrap();

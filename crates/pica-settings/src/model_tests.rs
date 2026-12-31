@@ -286,6 +286,8 @@ fn mcp_layout_language_theme_and_backup_round_trip_and_reject_bad_inputs() {
     let defaults = Settings::from_toml("version = 7\n[mcp]\n").expect("default MCP");
     assert!(defaults.plugins.enabled("live_mcp"));
     assert_eq!(defaults.mcp.write_mode, McpWriteMode::InlineReview);
+    assert!(!defaults.mcp.limit_cli_mode);
+    assert!(!defaults.to_toml().unwrap().contains("limit_cli_mode"));
     for (mode, written) in [
         (McpWriteMode::ReadOnly, "read_only"),
         (McpWriteMode::InlineReview, "inline_review"),
@@ -299,6 +301,10 @@ fn mcp_layout_language_theme_and_backup_round_trip_and_reject_bad_inputs() {
         assert!(encoded.contains("live_mcp = false"));
         assert!(encoded.contains(&format!("write_mode = \"{written}\"")));
         assert_eq!(Settings::from_toml(&encoded).expect("parse mcp"), s);
+        assert_eq!(s.mcp.cli_mode_limited(), mode == McpWriteMode::ReadOnly);
+        s.mcp.limit_cli_mode = true;
+        assert_eq!(s.mcp.cli_mode_limited(), mode != McpWriteMode::AutoApply);
+        assert_eq!(Settings::from_toml(&s.to_toml().unwrap()).unwrap(), s);
     }
 
     for (language, written) in [

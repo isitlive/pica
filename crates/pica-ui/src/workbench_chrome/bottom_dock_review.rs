@@ -50,7 +50,7 @@ pub(super) fn agent_review_panel_view(
             .child(editorial_empty_state(
                 "bottom-dock-review-empty-card",
                 tr("bottom_dock.review_empty_title"),
-                tr("bottom_dock.review_empty_hint"),
+                crate::status_chrome::agent_access_hint(&state.applied_settings(wk.as_str()).mcp),
                 theme,
             ))
             .scroll_bar(&kit);
@@ -66,7 +66,13 @@ pub(super) fn agent_review_panel_view(
         let is_current = active_doc.is_some() && entry.document == active_doc;
         let full_rel = entry.path.as_str().to_owned();
         let (dir_prefix, file_name) = split_rel_path(&full_rel);
-        let count_text = tr_fmt!("review.changes_file_count", count => entry.change_count);
+        let count_text = if entry.has_stale {
+            crate::i18n::tr("review.outdated")
+        } else if entry.questions.is_empty() {
+            tr_fmt!("review.changes_file_count", count => entry.change_count)
+        } else {
+            tr_fmt!("review.question_count", count => entry.questions.len())
+        };
 
         let jump_path = entry.path.clone();
         let jump_doc = entry.document;
@@ -122,7 +128,7 @@ pub(super) fn agent_review_panel_view(
         );
 
         let file_jump_btn = button_base(
-            format!("agent-review-change-file-{idx}"),
+            format!("bottom-dock-review-change-file-{idx}"),
             format!("{full_rel} ({count_text})"),
             theme,
         )
@@ -157,57 +163,101 @@ pub(super) fn agent_review_panel_view(
             .fill(theme.sunken)
             .border_sides([0.0, 0.0, 1.0, 0.0], theme.rule.alpha(0.55))
             .child(file_jump_btn)
-            .child(
-                row()
-                    .shrink_by(0.0)
-                    .items_center()
-                    .gap(5.0)
-                    .child(
-                        action_chip_tx(
-                            format!("bottom-dock-review-file-discard-{idx}"),
-                            tr("bottom_dock.file_revert"),
-                            Tone::Danger,
-                            false,
-                            false,
-                            theme,
-                            wk.on_tx(move |s, k, tx| {
-                                crate::workbench_host::inline_review_decide_file_unified(
-                                    s,
-                                    k,
-                                    dec_doc,
-                                    &dec_props_rej,
-                                    false,
-                                    tx,
-                                );
-                            }),
+            .children(
+                (!entry.has_stale
+                    && entry.questions.is_empty()
+                    && (entry.change_count > 1 || !entry.proposal_ids.is_empty()))
+                .then(|| {
+                    row()
+                        .shrink_by(0.0)
+                        .items_center()
+                        .gap(5.0)
+                        .child(
+                            action_chip_tx(
+                                format!("bottom-dock-review-file-discard-{idx}"),
+                                tr("bottom_dock.file_revert"),
+                                Tone::Danger,
+                                false,
+                                false,
+                                theme,
+                                wk.on_tx(move |s, k, tx| {
+                                    crate::workbench_host::inline_review_decide_file_unified(
+                                        s,
+                                        k,
+                                        dec_doc,
+                                        &dec_props_rej,
+                                        false,
+                                        tx,
+                                    );
+                                }),
+                            )
+                            .h(22.0)
+                            .preserve_focus_on_press(true),
                         )
-                        .h(22.0)
-                        .preserve_focus_on_press(true),
-                    )
-                    .child(
-                        action_chip_tx(
-                            format!("bottom-dock-review-file-keep-{idx}"),
-                            tr("bottom_dock.file_keep"),
-                            Tone::Subtle,
-                            true,
-                            false,
-                            theme,
-                            wk.on_tx(move |s, k, tx| {
-                                crate::workbench_host::inline_review_decide_file_unified(
-                                    s,
-                                    k,
-                                    dec_doc,
-                                    &dec_props_acc,
-                                    true,
-                                    tx,
-                                );
-                            }),
+                        .child(
+                            action_chip_tx(
+                                format!("bottom-dock-review-file-keep-{idx}"),
+                                tr("bottom_dock.file_keep"),
+                                Tone::Subtle,
+                                true,
+                                false,
+                                theme,
+                                wk.on_tx(move |s, k, tx| {
+                                    crate::workbench_host::inline_review_decide_file_unified(
+                                        s,
+                                        k,
+                                        dec_doc,
+                                        &dec_props_acc,
+                                        true,
+                                        tx,
+                                    );
+                                }),
+                            )
+                            .h(22.0)
+                            .preserve_focus_on_press(true),
                         )
-                        .h(22.0)
-                        .preserve_focus_on_press(true),
-                    ),
+                }),
             );
         content = content.child(file_header);
+        for (note, destination) in entry.questions {
+            let ReviewNavTarget::ProposalEdit { proposal_id, .. } = destination.target else {
+                continue;
+            };
+            let label = tr_fmt!("review.question", note => note);
+            content = content.child(
+                button_base(
+                    format!("bottom-dock-question-{proposal_id}"),
+                    label.clone(),
+                    theme,
+                )
+                .preserve_focus_on_press(true)
+                .help(tr("bottom_dock.open_in_editor"))
+                .w_full()
+                .min_w(0.0)
+                .px(16.0)
+                .py(7.0)
+                .hover(theme.hover)
+                .on_press(wk.on_tx(move |s, k, tx| {
+                    crate::workbench_host::inline_review_jump_to_file(
+                        s,
+                        k,
+                        destination.path.clone(),
+                        destination.document,
+                        destination.target,
+                        destination.range.clone(),
+                        tx,
+                    );
+                }))
+                .child(
+                    text(label)
+                        .font(theme.label_sm)
+                        .color(theme.ink)
+                        .min_w(0.0)
+                        .wrap_anywhere()
+                        .a11y_hidden(),
+                ),
+            );
+        }
 
         // Render individual hunks for this document with real before/after previews
         if let Some(doc_id) = entry.document
@@ -577,7 +627,11 @@ fn render_hunk_row(
                 .child(
                     action_chip_tx(
                         format!("bottom-dock-hunk-revert-{hid}"),
-                        tr("review.inline_undo"),
+                        tr(if hunk.unsaved_in_memory {
+                            "review.inline_undo"
+                        } else {
+                            "review.undo_saved"
+                        }),
                         Tone::Danger,
                         false,
                         false,
@@ -597,7 +651,11 @@ fn render_hunk_row(
                 .child(
                     action_chip_tx(
                         format!("bottom-dock-hunk-keep-{hid}"),
-                        tr("review.inline_keep"),
+                        tr(if hunk.unsaved_in_memory {
+                            "review.inline_keep"
+                        } else {
+                            "review.mark_reviewed"
+                        }),
                         Tone::Subtle,
                         true,
                         false,

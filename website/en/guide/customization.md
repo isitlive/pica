@@ -4,7 +4,7 @@ Pica works cleanly out of the box for serious writing. When you want to fine-tun
 
 ---
 
-## 1. Instant-Save Full-Stage Settings (3 Groups, 8 Sections, Grouped Cards)
+## 1. Instant-Save Full-Stage Settings (3 Groups, 9 Sections, Grouped Cards)
 
 Press <kbd>⌘,</kbd> (Windows/Linux <kbd>Ctrl+,</kbd>) to open full-stage Settings with a clean, flash-free cut (<kbd>⌘W</kbd> or <kbd>Esc</kbd> closes only Settings without touching your background tabs). Related preferences sit inside crisp rounded cards with hairline row dividers and **save atomically on the spot** with instant search across all sections:
 
@@ -17,6 +17,7 @@ Press <kbd>⌘,</kbd> (Windows/Linux <kbd>Ctrl+,</kbd>) to open full-stage Setti
 | **Workspace** | **Files & Storage** | Autosave policy, active usage vs. writing time, Human vs. Agent contribution, Pica-managed storage scope (Markdown / `.pica-assets` / reference PDFs, excluding `.git`), full directory breakdown, and cleanup tools |
 | | **Backup** | Shown when `backup_sync` is enabled: Local / S3 / R2 / OSS / MinIO / WebDAV schedules, encryption, and snapshot restore |
 | **App** | **Plugins** | Hot-toggle the **4 official built-in plugins** (marked with a green verified badge), install/uninstall local `plugin.toml` third-party plugins, and run Plugin Doctor |
+| | **Permissions** | Choose the default mode for connected agents. Turn on **Limit CLI writes to this mode** to enforce Propose or Inline. Read-only always applies to connected commands. [See examples](/en/agents/) |
 | | **About** | Version info, `pica` CLI path status, bundled export runtime check, session runtime error log, and verified release updates |
 
 ---

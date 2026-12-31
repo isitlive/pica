@@ -3,7 +3,11 @@
 #[allow(unused_imports)]
 use super::{blocks::*, document::*, launcher::*, leaves::*, *};
 
-pub(crate) fn find_view(state: &WindowView<'_>, cx: &mut Cx<WorkbenchState>) -> El {
+pub(crate) fn find_view(
+    state: &WindowView<'_>,
+    cx: &mut Cx<WorkbenchState>,
+    panel_width: f32,
+) -> El {
     if !state.window.find.is_open() {
         return el();
     }
@@ -25,7 +29,7 @@ pub(crate) fn find_view(state: &WindowView<'_>, cx: &mut Cx<WorkbenchState>) -> 
         let key = WorkbenchState::event_key(tx).to_owned();
         if state
             .route(&key, |view| {
-                view.close_find();
+                view.dismiss_find(tx);
                 crate::window::shortcuts::restore_surface_focus(view.window, tx);
             })
             .is_none()
@@ -36,6 +40,8 @@ pub(crate) fn find_view(state: &WindowView<'_>, cx: &mut Cx<WorkbenchState>) -> 
     crate::find::view(
         &state.window.find,
         state.projection().is_some_and(|mode| mode.is_read_only()),
+        panel_width,
+        crate::workbench_chrome::actions::focused(state.window) && panel_width >= 580.,
         crate::settings_host::applied_theme(state, cx.system_dark()),
         move |state| {
             state

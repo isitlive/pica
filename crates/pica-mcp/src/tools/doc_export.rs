@@ -89,9 +89,13 @@ impl Tool for DocExport {
             ExportIntent::Review(action) => {
                 let action = ProposalAction::Export(action);
                 let review = ProposalReview::capture(&mut ctx.gate, &action)?;
-                let id = ctx
-                    .proposals
-                    .add(ctx.client, ctx.owner.clone(), action, review)?;
+                let id = ctx.proposals.add(
+                    ctx.client,
+                    ctx.owner.clone(),
+                    action,
+                    review,
+                    ctx.review_note.take(),
+                )?;
                 Ok(json!({ "status": "pending_review", "proposal_id": id.get() }))
             }
         }

@@ -32,6 +32,29 @@ fn server(mode: WriteMode, files: &[(&str, &str)]) -> (tempfile::TempDir, McpSer
 }
 
 #[test]
+fn dry_run_never_creates_or_discards_branches() {
+    let (_dir, mut srv) = server(WriteMode::InlineReview, &[]);
+    for command in ["cow_begin", "cow_discard"] {
+        assert!(srv.command_can_write(command));
+        let before = srv.cow_branch_count();
+        let preview = srv
+            .execute_command(
+                "agent",
+                command,
+                json!({"dry_run": true}),
+                Some(WriteMode::ReadOnly),
+            )
+            .unwrap();
+        assert_eq!(preview["dry_run"], true);
+        assert_eq!(srv.cow_branch_count(), before);
+        srv.execute_command("agent", command, json!({}), None)
+            .unwrap();
+        assert_ne!(srv.cow_branch_count(), before);
+    }
+    assert_eq!(srv.cow_branch_count(), 0);
+}
+
+#[test]
 fn three_way_merge_combines_disjoint_lines_and_same_line_tokens() {
     let base = "# Doc\n\nAlpha line.\n\nBeta line.\n\nGamma line.\n";
     let ours = "# Doc\n\nAlpha updated by human.\n\nBeta line.\n\nGamma line.\n";

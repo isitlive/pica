@@ -112,22 +112,35 @@ fn settings_permissions_section_reaches_onboarding_page_and_syncs_agent_lock() {
     assert!(rt.has_key("settings-permissions-open-onboarding"));
     assert!(rt.main_win().sub.permissions.snapshot.probed_once);
 
-    // Toggle Agent Write Permission to Read-Only and back inside Settings -> Permissions.
-    assert_ne!(
-        rt.state.applied_settings(MAIN_WINDOW_KEY).mcp.write_mode,
-        McpWriteMode::ReadOnly
-    );
-    rt.with_tx(|_, tx| tx.scroll_into_view("settings-permissions-agent-write"));
+    // The same four modes should be reachable and accurately reflected on
+    // the permissions page without resetting the optional CLI ceiling.
+    rt.with_tx(|_, tx| tx.scroll_into_view("settings-permissions-agent-limit"));
     rt.settle();
-    rt.click_settle("settings-permissions-agent-write/segment1");
-    assert_eq!(
-        rt.state.applied_settings(MAIN_WINDOW_KEY).mcp.write_mode,
-        McpWriteMode::ReadOnly
+    assert!(
+        !rt.state
+            .applied_settings(MAIN_WINDOW_KEY)
+            .mcp
+            .cli_mode_limited()
     );
-    rt.click_settle("settings-permissions-agent-write/segment0");
-    assert_eq!(
-        rt.state.applied_settings(MAIN_WINDOW_KEY).mcp.write_mode,
-        McpWriteMode::InlineReview
+    rt.click_settle("settings-permissions-agent-limit");
+    for (index, expected, limited) in [
+        (1, McpWriteMode::ReviewRequired, true),
+        (0, McpWriteMode::ReadOnly, true),
+        (3, McpWriteMode::AutoApply, false),
+        (2, McpWriteMode::InlineReview, true),
+    ] {
+        rt.click_settle(&format!("settings-permissions-agent-write/segment{index}"));
+        let policy = &rt.state.applied_settings(MAIN_WINDOW_KEY).mcp;
+        assert_eq!(policy.write_mode, expected);
+        assert!(policy.limit_cli_mode);
+        assert_eq!(policy.cli_mode_limited(), limited);
+    }
+    rt.click_settle("settings-permissions-agent-limit");
+    assert!(
+        !rt.state
+            .applied_settings(MAIN_WINDOW_KEY)
+            .mcp
+            .cli_mode_limited()
     );
 
     // Clicking "Manage plugins" jumps straight to Settings -> Plugins.

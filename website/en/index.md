@@ -26,7 +26,7 @@ features:
   - title: Rich Content Built for Serious Long-Form Work
     details: Zero-jump switching across Live, Source, and Reading views; built-in RaTeX math, native GPU Mermaid diagrams, 80+ language pure-Rust syntax highlighting, 2D tables, line bookmarks, pure-Rust PDF reader, and a local glossary vault.
   - title: CLI-First, Reviewable AI Collaboration
-    details: 34 pica CLI commands and a version-locked Skill connect any terminal agent directly to your live workspace. Optimistic revision locking, inline-review by default, a unified status-bar Agent Center, and a bottom floating review dock with Hold for Original.
+    details: Desktop puts text edits in your draft by default. Hold to compare with the original, review individual changes, and see questions separately. Settings can limit writes from connected CLI commands.
   - title: Bundled Offline Publishing & Deduplicated Backup
     details: Pandoc-free portable Markdown plus bundled offline Pandoc, Typst, and Noto Sans SC exports; content-addressed deduplicated backup (Local / S3 / WebDAV); dormant-first pure-Rust sandboxed plugins; zero telemetry.
 ---

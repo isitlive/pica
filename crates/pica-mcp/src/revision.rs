@@ -39,13 +39,18 @@ pub(crate) struct RevisionLedger {
 }
 
 impl RevisionLedger {
+    /// A read-only preview must never allocate a new token.
+    pub(crate) fn known_token(&self, id: DocumentId, revision: Revision) -> Option<RevisionToken> {
+        self.entries
+            .get(&id)
+            .and_then(|&(known, token)| (known == revision).then_some(token))
+    }
+
     /// The token of `id` at `revision`: the stored one while the revision is
     /// unchanged, otherwise the next value of the server-wide counter
     /// (starting at 1).
     pub(crate) fn token(&mut self, id: DocumentId, revision: Revision) -> RevisionToken {
-        if let Some(&(known, token)) = self.entries.get(&id)
-            && known == revision
-        {
+        if let Some(token) = self.known_token(id, revision) {
             return token;
         }
         self.last = self.last.saturating_add(1);

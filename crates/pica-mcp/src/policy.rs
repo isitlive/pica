@@ -34,6 +34,7 @@ pub(crate) fn submit(
         let review = ProposalReview::capture(&mut ctx.gate, &action)?;
         let synthetic = PendingAgentProposal {
             id: ProposalId::new(0),
+            review_note: None,
             client: ctx.client.to_owned(),
             action,
             owner: ctx.owner.clone(),
@@ -131,12 +132,10 @@ pub(crate) fn submit(
                         ctx.client,
                         &action,
                         ctx.agent_changes,
-                        false,
-                        true,
+                        EditSave::Inline,
                     )?;
                     let mut val = outcome.to_value();
                     if let Some(obj) = val.as_object_mut() {
-                        obj.insert("saved".to_owned(), Value::Bool(false));
                         obj.insert("inline_review".to_owned(), Value::Bool(true));
                     }
                     Ok(val)
@@ -147,16 +146,19 @@ pub(crate) fn submit(
                         ctx.client,
                         &action,
                         ctx.agent_changes,
-                        true,
-                        false,
+                        EditSave::Immediate,
                     )?;
                     Ok(outcome.to_value())
                 }
                 ProposalAction::Rename { .. } | ProposalAction::Export(_) => {
                     let review = ProposalReview::capture(&mut ctx.gate, &action)?;
-                    let id = ctx
-                        .proposals
-                        .add(ctx.client, ctx.owner.clone(), action, review)?;
+                    let id = ctx.proposals.add(
+                        ctx.client,
+                        ctx.owner.clone(),
+                        action,
+                        review,
+                        ctx.review_note.take(),
+                    )?;
                     Ok(json!({ "status": "pending_review", "proposal_id": id.get() }))
                 }
             }
@@ -165,9 +167,13 @@ pub(crate) fn submit(
             let action = prepare(&mut ctx.gate)?;
             let _ = ctx.gate.take_used_cow_snapshot();
             let review = ProposalReview::capture(&mut ctx.gate, &action)?;
-            let id = ctx
-                .proposals
-                .add(ctx.client, ctx.owner.clone(), action, review)?;
+            let id = ctx.proposals.add(
+                ctx.client,
+                ctx.owner.clone(),
+                action,
+                review,
+                ctx.review_note.take(),
+            )?;
             Ok(json!({ "status": "pending_review", "proposal_id": id.get() }))
         }
         WriteMode::AutoApply => {
@@ -180,6 +186,7 @@ pub(crate) fn submit(
             } = &action
             {
                 let persist = !ctx.defer_auto_apply_save;
+                let before = ctx.agent_changes.len();
                 if used_snapshot
                     && let Some((rev, merged)) = ctx.cow.auto_merge_concurrent_edits(
                         &mut ctx.gate,
@@ -192,6 +199,15 @@ pub(crate) fn submit(
                         persist,
                     )?
                 {
+                    // A clean automatic merge needs the same asynchronous save as
+                    // a regular desktop edit. Leave unresolved changes for review.
+                    let changes = &mut ctx.agent_changes[before..];
+                    let pending = !persist && merged.clean && !changes.is_empty();
+                    if pending {
+                        for change in changes.iter_mut() {
+                            change.in_memory_only = false;
+                        }
+                    }
                     return Ok(json!({
                         "status": if merged.clean {
                             "cow_auto_merged"
@@ -201,7 +217,8 @@ pub(crate) fn submit(
                         "path": path.as_str(),
                         "revision": rev.get(),
                         "merged_from_revision": base_revision.get(),
-                        "saved": persist && merged.clean,
+                        "saved": persist && merged.clean && changes.iter().all(|change| change.saved),
+                        "save_pending": pending,
                         "auto_merged_hunks": merged.hunks.len(),
                         "conflicts": merged.conflicts,
                         "clean": merged.clean,
@@ -228,10 +245,17 @@ pub(crate) fn submit(
                 ctx.client,
                 &action,
                 ctx.agent_changes,
-                !ctx.defer_auto_apply_save,
-                false,
+                if ctx.defer_auto_apply_save {
+                    EditSave::Deferred
+                } else {
+                    EditSave::Immediate
+                },
             )?;
-            Ok(outcome.to_value())
+            let mut value = outcome.to_value();
+            if ctx.defer_auto_apply_save && matches!(outcome, ProposalOutcome::Edited { .. }) {
+                value["save_pending"] = Value::Bool(true);
+            }
+            Ok(value)
         }
     }
 }
@@ -312,9 +336,13 @@ fn stage_action_in_cow(
         }
         ProposalAction::Export(_) => {
             let review = ProposalReview::capture(&mut ctx.gate, &action)?;
-            let id = ctx
-                .proposals
-                .add(ctx.client, ctx.owner.clone(), action, review)?;
+            let id = ctx.proposals.add(
+                ctx.client,
+                ctx.owner.clone(),
+                action,
+                review,
+                ctx.review_note.take(),
+            )?;
             Ok(json!({ "status": "pending_review", "proposal_id": id.get() }))
         }
     }
@@ -343,8 +371,9 @@ fn agent_transaction(client: &str, edits: &[TextEdit]) -> Transaction {
 ///
 /// The document is passed through the gate again, so a file that changed or a
 /// document that was closed and reopened since the proposal was made is a
-/// revision conflict. Edits are committed as one agent transaction and then
-/// saved atomically. A commit that succeeded stands: when only the save fails
+/// revision conflict. Accepting a proposal on an unsaved document updates
+/// its draft without implicitly saving unrelated work. On a clean document,
+/// save the edit atomically. A commit that succeeded stands: when only the save fails
 /// the outcome carries `save_error` and the document stays dirty in memory.
 ///
 /// # Errors
@@ -357,7 +386,15 @@ pub(crate) fn apply(
     action: &ProposalAction,
     agent_changes: &mut Vec<crate::AgentChange>,
 ) -> Result<ProposalOutcome, ToolFailure> {
-    apply_inner(gate, client, action, agent_changes, true, false)
+    apply_inner(gate, client, action, agent_changes, EditSave::OnAcceptance)
+}
+
+#[derive(Clone, Copy)]
+enum EditSave {
+    Inline,
+    Deferred,
+    Immediate,
+    OnAcceptance,
 }
 
 fn apply_inner(
@@ -365,8 +402,7 @@ fn apply_inner(
     client: &str,
     action: &ProposalAction,
     agent_changes: &mut Vec<crate::AgentChange>,
-    persist_to_disk: bool,
-    in_memory_only: bool,
+    save: EditSave,
 ) -> Result<ProposalOutcome, ToolFailure> {
     match action {
         ProposalAction::Edits {
@@ -381,6 +417,12 @@ fn apply_inner(
                 .document_mut(opened.id)
                 .ok_or_else(missing_document)?;
             let was_dirty_before = document.is_dirty();
+            let (persist_to_disk, in_memory_only) = match save {
+                EditSave::Inline => (false, true),
+                EditSave::Deferred => (false, false),
+                EditSave::Immediate => (true, false),
+                EditSave::OnAcceptance => (!was_dirty_before, was_dirty_before),
+            };
             let before_slices: Vec<String> = edits
                 .iter()
                 .map(|edit| document.text().slice(edit.range.clone()).into_owned())
@@ -411,6 +453,7 @@ fn apply_inner(
             Ok(ProposalOutcome::Edited {
                 path: path.clone(),
                 revision,
+                saved,
                 save_error,
             })
         }

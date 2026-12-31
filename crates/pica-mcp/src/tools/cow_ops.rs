@@ -67,6 +67,9 @@ impl Tool for CowBegin {
         } else {
             parse_args(args)?
         };
+        if ctx.dry_run {
+            return Ok(json!({ "dry_run": true, "active_branches": ctx.cow.branch_count() }));
+        }
         let id = ctx
             .cow
             .begin_branch(ctx.client, args.label.clone(), args.new_branch);
@@ -209,6 +212,9 @@ impl Tool for CowDiscard {
             .branch_id
             .map(CowBranchId::new)
             .or_else(|| ctx.cow.active_branch_for(ctx.client));
+        if ctx.dry_run {
+            return Ok(json!({ "dry_run": true, "active_branches": ctx.cow.branch_count() }));
+        }
         let discarded = ctx.cow.discard(target);
         Ok(json!({
             "discarded_branches": discarded,

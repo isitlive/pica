@@ -30,10 +30,11 @@ pub(crate) use self::inline_review::{
 pub(crate) use self::inline_review::{inline_review_keep_all, inline_review_resolve_conflict};
 pub(crate) use self::inline_review_flow::{
     inline_review_decide_active_and_advance, inline_review_decide_all_unified,
-    inline_review_decide_file_unified, inline_review_decide_proposal_and_advance,
-    inline_review_exit_nav_focus, inline_review_focus_target, inline_review_jump_to_file,
-    inline_review_keep_hunks_and_advance, inline_review_resolve_conflict_and_advance,
-    inline_review_revert_hunks_and_advance, inline_review_toggle_compare_expanded,
+    inline_review_decide_edit_and_advance, inline_review_decide_file_unified,
+    inline_review_decide_proposal_and_advance, inline_review_exit_nav_focus,
+    inline_review_focus_target, inline_review_jump_to_file, inline_review_keep_hunks_and_advance,
+    inline_review_resolve_conflict_and_advance, inline_review_revert_hunks_and_advance,
+    inline_review_toggle_compare_expanded,
 };
 #[cfg(test)]
 pub(crate) use self::save_effects::drain_live_workspace_effects;

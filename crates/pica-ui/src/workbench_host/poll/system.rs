@@ -15,6 +15,9 @@ pub(super) fn poll_ipc_and_appearance(
 ) -> bool {
     let mut changed = false;
     let applied_settings = state.applied_settings(window_key);
+    if applied_settings.mcp.write_mode != pica_settings::McpWriteMode::ReadOnly {
+        state.app.last_writable_mcp_mode = applied_settings.mcp.write_mode;
+    }
     state
         .workspace
         .mcp_mut()

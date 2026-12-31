@@ -1,5 +1,6 @@
 //! Rune-native Status Bar and unified Top-Center Toast Stack.
 
+mod agent_access;
 mod status_bar;
 mod status_bar_controls;
 mod toasts;
@@ -12,6 +13,11 @@ use rune_kit::{Button, ButtonVariant, ControlSize, IconButton, IconButtonVariant
 use crate::i18n::{tr, tr_fmt};
 use crate::theme::WorkbenchTheme;
 use crate::ui_kit::button_base;
+
+pub(crate) use agent_access::{
+    agent_access_hint, agent_access_toggle, agent_mode_detail, agent_mode_label,
+    review_batch_labels,
+};
 
 #[cfg(test)]
 #[allow(unused_imports)]

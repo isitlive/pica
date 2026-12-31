@@ -169,12 +169,12 @@ Control characters in a hit's text are printed as escape sequences.";
 pub enum ModeArg {
     /// Refuse every write.
     ReadOnly,
-    /// Apply routine edits into live memory for zero-friction inline Keep/Undo review;
-    /// destructive renames and export overwrites still confirm first.
+    /// Edit the live draft for review. Creating a file can write to disk.
+    /// Renames and export overwrites require a proposal.
     InlineReview,
-    /// Hold every write as a pre-commit proposal for a human to review.
+    /// Propose document edits for approval before changing the draft.
     ReviewRequired,
-    /// Apply and save writes immediately.
+    /// Apply edits and request a save. Check save_pending on desktop.
     AutoApply,
 }
 
@@ -210,10 +210,12 @@ pub struct ControlConnArgs {
     /// Force disk-backed headless execution even when Pica desktop is running.
     #[arg(long, global = true, conflicts_with = "live")]
     pub headless: bool,
-    /// Require the running Pica desktop; fail instead of falling back to headless mode.
+    /// Require this workspace in Pica desktop. Without --live, disconnected writes
+    /// can reach a daemon or a one-shot process that saves to disk by default.
     #[arg(long, global = true)]
     pub live: bool,
-    /// Write policy (`read-only`, `review-required`, `auto-apply`).
+    /// Requested write mode. Desktop permissions may restrict it. Use --live
+    /// for review-required (proposal) or inline-review (draft) edits.
     #[arg(long, global = true, value_enum)]
     pub mode: Option<ModeArg>,
     /// Caller identity recorded in edit attribution and Agent Review history

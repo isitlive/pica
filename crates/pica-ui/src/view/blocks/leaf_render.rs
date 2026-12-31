@@ -360,23 +360,7 @@ pub(super) fn finalize_block_wrapper(
             theme,
         );
     }
-    let block_proposals: Vec<&crate::agent_inline_review::InlineProposalHunkSnapshot> = ctx
-        .inline_proposals
-        .iter()
-        .filter(|p| range_anchor_block(ctx.document, &p.range) == block.index)
-        .collect();
-    if !block_proposals.is_empty() {
-        block_element = wrap_block_with_staged_proposals(
-            ctx,
-            &block.range,
-            block_element,
-            &block_proposals,
-            ctx.host.app.inline_review.active_proposal_target(),
-            ctx.policy.is_read_only(),
-            inline_diff_mode,
-            theme,
-        );
-    }
+    block_element = wrap_block_with_staged_proposals(ctx, block.index, &block.range, block_element);
     let is_plain_rendered_paragraph = is_live
         && !all_blank_leaves
         && !ctx.sheet.paragraph_margin_bottom_explicit

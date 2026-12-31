@@ -12,6 +12,7 @@ use crate::i18n::{tr, tr_fmt};
 use crate::permissions::PermissionsViewActions;
 use crate::setting_item::{self, SettingItemMeta};
 use crate::settings::{PanelLens, SettingsPanel};
+use crate::status_chrome::{agent_mode_detail, agent_mode_label};
 use crate::theme::WorkbenchTheme;
 
 use super::{SettingsSection, section_block};
@@ -25,29 +26,55 @@ pub(crate) fn permissions_section<S: 'static>(
     lens: PanelLens<S>,
 ) -> El {
     let kit = theme.kit();
-    let is_read_only = panel.draft().mcp.write_mode == McpWriteMode::ReadOnly;
+    const MODES: [McpWriteMode; 4] = [
+        McpWriteMode::ReadOnly,
+        McpWriteMode::ReviewRequired,
+        McpWriteMode::InlineReview,
+        McpWriteMode::AutoApply,
+    ];
+    let policy = &panel.draft().mcp;
+    let mode = policy.write_mode;
     let agent_lens = Rc::clone(&lens);
     let agent_item = setting_item::segmented_item(
         SettingItemMeta::new(
             "settings-permissions-agent-write",
             tr("permissions.agent_write_title"),
         )
-        .description(tr("permissions.agent_write_desc"))
+        .description(agent_mode_detail(mode, policy.limit_cli_mode))
         .stacked(),
-        &[
-            tr("permissions.agent_mode_writable"),
-            tr("permissions.agent_mode_readonly"),
-        ],
-        Some(usize::from(is_read_only)),
-        Some(360.0),
+        &MODES.map(agent_mode_label),
+        MODES.iter().position(|m| *m == mode),
+        Some(460.0),
         theme,
         move |host: &mut S, idx, _tx| {
-            let next = if idx == 1 {
-                McpWriteMode::ReadOnly
-            } else {
-                McpWriteMode::InlineReview
-            };
-            agent_lens(host).set_mcp_write_mode(next);
+            if let Some(next) = MODES.get(idx) {
+                agent_lens(host).set_mcp_write_mode(*next);
+            }
+        },
+    );
+
+    let limit_lens = Rc::clone(&lens);
+    let limited = policy.cli_mode_limited();
+    let limit_desc = match mode {
+        McpWriteMode::ReadOnly => tr("permissions.cli_locked"),
+        McpWriteMode::AutoApply => tr("permissions.cli_auto"),
+        _ if limited => tr("permissions.cli_limit_on"),
+        _ => tr("permissions.cli_limit_off"),
+    };
+    let limit_item = setting_item::boolean_item(
+        SettingItemMeta::new(
+            "settings-permissions-agent-limit",
+            tr("permissions.cli_limit"),
+        )
+        .description(limit_desc)
+        .disabled(matches!(
+            mode,
+            McpWriteMode::ReadOnly | McpWriteMode::AutoApply
+        )),
+        limited,
+        theme,
+        move |host| {
+            limit_lens(host).set_limit_cli_mode(!limited);
         },
     );
 
@@ -102,7 +129,7 @@ pub(crate) fn permissions_section<S: 'static>(
     let app_perms_card = setting_item::setting_group_card(
         "settings-group-permissions-app",
         Some(tr("permissions.group_app")),
-        vec![agent_item, plugins_row],
+        vec![agent_item, limit_item, plugins_row],
         theme,
     );
 

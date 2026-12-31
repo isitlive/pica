@@ -65,6 +65,8 @@ pub struct ProposalManifest {
     pub id: ProposalId,
     /// Agent that requested the change.
     pub client: String,
+    /// Plain-text reason to ask the user for a decision, when supplied.
+    pub review_note: Option<String>,
     /// Stable action category.
     pub kind: &'static str,
     /// Every affected path, sorted and deduplicated. A rename includes both
@@ -127,6 +129,7 @@ impl ProposalManifest {
         Self {
             id: proposal.id,
             client: proposal.client.clone(),
+            review_note: proposal.review_note.clone(),
             kind,
             paths,
             skipped,
@@ -236,6 +239,7 @@ impl ProposalPreviewPage {
         json!({
             "proposal_id": manifest.id.get(),
             "author": manifest.client,
+            "review_note": manifest.review_note,
             "author_principal": proposal.owner.principal,
             "action": proposal.action.review_details(),
             "manifest": {
@@ -518,7 +522,7 @@ fn string_prefix(text: &str, offset: usize, budget: usize) -> String {
         .to_owned()
 }
 
-fn hash_plan(action: &ProposalAction, base: &ReviewBase) -> Result<String, ToolFailure> {
+pub(crate) fn hash_plan(action: &ProposalAction, base: &ReviewBase) -> Result<String, ToolFailure> {
     let mut hash = Sha256::new();
     hash.update(b"pica/agent-review-plan/v2\0");
     match action {
@@ -704,6 +708,7 @@ mod tests {
         PendingAgentProposal {
             owner: crate::identity::ProposalOwner::default(),
             id: ProposalId::new(0),
+            review_note: None,
             client: "test-agent".to_owned(),
             action,
             review: ProposalReview {
@@ -762,6 +767,7 @@ mod tests {
         let proposal = PendingAgentProposal {
             owner: crate::identity::ProposalOwner::default(),
             id: ProposalId::new(0),
+            review_note: None,
             client: "test".to_owned(),
             action,
             review: ProposalReview {

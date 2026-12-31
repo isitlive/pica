@@ -8,7 +8,7 @@ use super::save_effects::{
     sync_live_editor_context,
 };
 use super::{CliResult, cli_err, opt_bool, opt_str, req_u64};
-use crate::ipc_mcp_host::parse_write_mode_override;
+use crate::ipc_mcp_host::{map_write_mode, parse_write_mode_override};
 use crate::state::WorkbenchState;
 
 pub(super) fn cli_ui_proposal_list(state: &mut WorkbenchState) -> CliResult {
@@ -50,13 +50,33 @@ pub(super) fn cli_ui_proposal_show(
     }))
 }
 
+fn cli_decision_id(
+    state: &WorkbenchState,
+    args: &serde_json::Value,
+    command: &str,
+) -> Result<u64, (String, String)> {
+    let id = req_u64(args, "id", command)?;
+    if state
+        .workspace
+        .mcp()
+        .proposals()
+        .any(|p| p.id.get() == id && p.review_note.is_some())
+    {
+        return Err(cli_err(
+            "write_forbidden",
+            "This proposal asks for a human decision. Review it in the document.",
+        ));
+    }
+    Ok(id)
+}
+
 pub(super) fn cli_ui_proposal_accept(
     state: &mut WorkbenchState,
     window_key: &str,
     args: &serde_json::Value,
     tx: &mut Tx,
 ) -> CliResult {
-    let id = req_u64(args, "id", "ui_proposal_accept")?;
+    let id = cli_decision_id(state, args, "ui_proposal_accept")?;
     let proposal_id = ProposalId::new(id);
     let plan_hash = match opt_str(args, "plan_hash") {
         Some(h) => h.to_owned(),
@@ -95,7 +115,7 @@ pub(super) fn cli_ui_proposal_reject(
     args: &serde_json::Value,
     tx: &mut Tx,
 ) -> CliResult {
-    let id = req_u64(args, "id", "ui_proposal_reject")?;
+    let id = cli_decision_id(state, args, "ui_proposal_reject")?;
     state
         .workspace
         .mcp_mut()
@@ -113,23 +133,39 @@ pub(super) fn cli_ui_proposal_reject(
     Ok(serde_json::json!({ "rejected": id }))
 }
 
-fn is_mutating_mcp_command(command: &str) -> bool {
-    matches!(
-        command,
-        "doc_apply_edits"
-            | "doc_edit"
-            | "doc_write"
-            | "doc_edit_section"
-            | "doc_create"
-            | "doc_rename"
-            | "doc_export"
-            | "doc_update_frontmatter"
-            | "doc_apply_quickfix"
-            | "doc_apply_lint_fixes"
-            | "doc_format"
-            | "doc_edit_table"
-            | "workspace_apply_safe_fixes"
-    )
+/// The desktop mode normally supplies a default. A hard read-only lock or an
+/// opted-in ceiling also restricts explicit overrides and direct side effects.
+/// Preflight each batch member, including non-atomic batches, before execution.
+fn check_cli_write(
+    server: &pica_mcp::McpServer,
+    policy: &pica_settings::McpSettings,
+    effective: WriteMode,
+    command: &str,
+    args: &serde_json::Value,
+) -> Result<(), (String, String)> {
+    if opt_bool(args, "dry_run") || !server.command_can_write(command) {
+        return Ok(());
+    }
+    let desktop = map_write_mode(policy.write_mode);
+    let reason = if desktop == WriteMode::ReadOnly || effective == WriteMode::ReadOnly {
+        "read-only mode is active"
+    } else if !policy.cli_mode_limited() {
+        return Ok(());
+    } else if effective == WriteMode::AutoApply
+        || (desktop == WriteMode::ReviewRequired && effective == WriteMode::InlineReview)
+    {
+        "the requested mode exceeds the desktop limit. Omit --mode or use --mode review-required"
+    } else if command == "doc_create" && effective == WriteMode::InlineReview {
+        "creating a file would save it immediately. Use --mode review-required"
+    } else if matches!(command, "doc_export" | "cow_merge" | "cow_discard") {
+        "this action requires a local decision under the desktop limit"
+    } else {
+        return Ok(());
+    };
+    Err(cli_err(
+        "write_forbidden",
+        format!("{command} blocked because {reason}"),
+    ))
 }
 
 fn command_needs_live_editor_context(command: &str, args: &serde_json::Value) -> bool {
@@ -195,23 +231,11 @@ pub(super) fn cli_mcp_command_tracked(
         },
         None => None,
     };
-    let write_mode = state.applied_settings(window_key).mcp.write_mode;
-    let agent_read_only = write_mode == pica_settings::McpWriteMode::ReadOnly;
-    if agent_read_only && is_mutating_mcp_command(command) && !opt_bool(&args, "dry_run") {
-        return (
-            Err(cli_err(
-                "write_forbidden",
-                format!(
-                    "Agent Read-Only Safety Lock is enabled: mutating command `{command}` is blocked"
-                ),
-            )),
-            false,
-        );
-    }
-    let effective_override = if agent_read_only {
-        Some(WriteMode::ReadOnly)
-    } else {
-        mode_override
+    let settings = state.applied_settings(window_key);
+    let policy = &settings.mcp;
+    let effective = mode_override.unwrap_or_else(|| map_write_mode(policy.write_mode));
+    let check_write = |command: &str, args: &serde_json::Value| {
+        check_cli_write(state.workspace.mcp(), policy, effective, command, args)
     };
     let caller = client.unwrap_or("pica-cli");
     let before_proposals = state.workspace.mcp().proposals().count();
@@ -238,32 +262,28 @@ pub(super) fn cli_mcp_command_tracked(
                 );
             }
         };
-        if agent_read_only
-            && !dry_run
-            && operations
+        if !dry_run
+            && let Err(err) = operations
                 .iter()
-                .any(|op| is_mutating_mcp_command(&op.command))
+                .try_for_each(|op| check_write(&op.command, &op.args))
         {
-            return (
-                Err(cli_err(
-                    "write_forbidden",
-                    "Agent Read-Only Safety Lock is enabled: mutating pica_batch is blocked",
-                )),
-                false,
-            );
+            return (Err(err), false);
         }
         state.workspace.mcp_mut().execute_batch(
             caller,
             operations,
             dry_run,
             atomic,
-            effective_override,
+            Some(effective),
         )
     } else {
+        if let Err(err) = check_write(command, &args) {
+            return (Err(err), false);
+        }
         state
             .workspace
             .mcp_mut()
-            .execute_command(caller, command, args, effective_override)
+            .execute_command(caller, command, args, Some(effective))
     };
     let ui_mutated = drain_live_workspace_effects(state, window_key, tx);
     let after_proposals = state.workspace.mcp().proposals().count();
@@ -275,6 +295,12 @@ pub(super) fn cli_mcp_command_tracked(
             .app
             .inline_review
             .sync_proposal_tracks(&mut state.workspace);
+        if let Some(doc) = state.active_doc_id(window_key) {
+            state
+                .app
+                .inline_review
+                .prefer_question(&state.workspace, doc);
+        }
     }
     if proposals_changed || cow_changed {
         state.publish_host_event(

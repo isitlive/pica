@@ -50,10 +50,10 @@ Even the status-bar **IME / Caps Lock indicator** obeys this physical discipline
 
 ---
 
-## 5. AI Moves Fast; Humans Hold the Pen
+## 5. Keep decisions in your hands
 
-Rather than bolting another chat pane onto an editor, Pica exposes a **structured, verifiable, undoable local control plane**:
+A short summary is usually enough for typo corrections. When a note gives two different deadlines, you need to see the original, the suggestion and the reason for the question.
 
 - **CLI-First**: Any agent that can run shell commands and read a Skill (Claude Code, Codex, OpenClaw, and custom scripts) speaks the same `pica` CLI—no vendor lock-in.
-- **No blind writes, no silent saves**: Every mutation requires an optimistic `--revision` lock. Desktop defaults to `inline-review`: edits appear live in memory and in the bottom floating review dock, where you can **Hold for Original** and accept or revert hunk by hunk before a single byte hits disk.
+- Desktop uses `inline-review` for edits to existing text by default. Hold to view the original. An agent can submit a question with `--review-note` and leave the original intact until you decide. [Permissions](/en/agents/) control when connected agents can save directly.
 - **First-principles convergence in the open**: Every intent domain and all eleven convergence waves are tracked transparently in [`docs/user-intent-ux.zh-CN.md`](https://github.com/isitlive/pica/blob/main/docs/user-intent-ux.zh-CN.md).

@@ -117,6 +117,11 @@ pub fn render_skill_markdown() -> String {
         "- Mock tests execute against an ephemeral in-memory Copy-on-Write workspace that is discarded automatically; real user files are never modified."
     );
     let _ = writeln!(out);
+    out.push_str(
+        r#"For a desktop workspace, run `pica status --workspace DIR --json`. Check the workspace, `write_mode` and `cli_mode_limit`. Use `--live` in that directory for reads and writes. Stop if the workspace is disconnected or the action is denied. A standalone write can save to disk by default. Only change modes or switch to disk editing with the user's permission.
+
+"#,
+    );
     let _ = writeln!(
         out,
         "## 1b. Self-Verifying `block_ref`, Non-Focus `pica open` & Error Recovery"
@@ -127,10 +132,10 @@ pub fn render_skill_markdown() -> String {
         out,
         "# List addressable `#3~k7f2` block fingerprints alongside document outline"
     );
-    let _ = writeln!(out, "pica doc outline notes/guide.md --json");
+    let _ = writeln!(out, "pica doc outline notes/guide.md --live --json");
     let _ = writeln!(
         out,
-        "pica doc read notes/guide.md --block-ref '#3~k7f2' --json"
+        "pica doc read notes/guide.md --live --block-ref '#3~k7f2' --json"
     );
     let _ = writeln!(out);
     let _ = writeln!(
@@ -139,7 +144,7 @@ pub fn render_skill_markdown() -> String {
     );
     let _ = writeln!(
         out,
-        "pica doc edit notes/guide.md --edits-json '[{{\"block_ref\":\"#3~k7f2\",\"replacement\":\"Revised.\"}}]' --dry-run --json"
+        "pica doc edit notes/guide.md --live --edits-json '[{{\"block_ref\":\"#3~k7f2\",\"replacement\":\"Revised.\"}}]' --dry-run --json"
     );
     let _ = writeln!(out);
     let _ = writeln!(
@@ -161,7 +166,7 @@ pub fn render_skill_markdown() -> String {
     let _ = writeln!(out);
     let _ = writeln!(
         out,
-        "Always run writes through touched-block formatting and verification so malformed LaTeX, Mermaid, broken links, or jagged tables are caught immediately instead of entering human review:"
+        "Use touched-block formatting and verification for routine edits. Check the result after each step. If it returns `pending_review`, wait for the user before making dependent edits."
     );
     let _ = writeln!(out);
     let _ = writeln!(out, "```sh");
@@ -171,7 +176,7 @@ pub fn render_skill_markdown() -> String {
     );
     let _ = writeln!(
         out,
-        "pica doc apply notes/guide.md --edits-json '[{{\"block_ref\":\"#3~k7f2\",\"replacement\":\"Revised.\"}}]' --format-touched --verify --json"
+        "pica doc apply notes/guide.md --live --edits-json '[{{\"block_ref\":\"#3~k7f2\",\"replacement\":\"Revised.\"}}]' --format-touched --verify --json"
     );
     let _ = writeln!(out);
     let _ = writeln!(
@@ -218,7 +223,7 @@ pub fn render_skill_markdown() -> String {
     let _ = writeln!(out);
     let _ = writeln!(
         out,
-        "Multiple Agents may edit the same Markdown document simultaneously without failing on `REVISION_CONFLICT` or overwriting each other:"
+        "Use independent branches for concurrent edits. Preview the merge for conflicts before changing the live document."
     );
     let _ = writeln!(out);
     let _ = writeln!(out, "```sh");
@@ -228,7 +233,7 @@ pub fn render_skill_markdown() -> String {
     );
     let _ = writeln!(
         out,
-        "pica op cow begin --label \"refine-intro\" --client \"Claude Code\""
+        "pica op cow begin --live --label \"refine-intro\" --client \"Claude Code\""
     );
     let _ = writeln!(out);
     let _ = writeln!(
@@ -237,20 +242,17 @@ pub fn render_skill_markdown() -> String {
     );
     let _ = writeln!(
         out,
-        "pica call doc_edit_section --client \"Claude Code\" --args '{{\"path\":\"guide.md\",\"expected_revision\":1,\"section_slug\":\"intro\",\"mode\":\"replace\",\"markdown\":\"## Intro\\n\\nRevised.\",\"cow\":true}}'"
+        "pica call doc_edit_section --live --client \"Claude Code\" --args-json '{{\"path\":\"guide.md\",\"expected_revision\":1,\"section_slug\":\"intro\",\"mode\":\"replace\",\"markdown\":\"Revised.\",\"cow\":true}}'"
     );
+    let _ = writeln!(out);
+    let _ = writeln!(out, "# 3. Inspect active branches");
+    let _ = writeln!(out, "pica op cow status --live --json");
     let _ = writeln!(out);
     let _ = writeln!(
         out,
-        "# 3. Inspect active branches & dry-run merge conflicts"
+        "# 4. Preview the merge. Merge only the intended branches with permission."
     );
-    let _ = writeln!(out, "pica op cow status --json");
-    let _ = writeln!(out);
-    let _ = writeln!(
-        out,
-        "# 4. 3-way / N-branch merge all branches into the unified editor review surface"
-    );
-    let _ = writeln!(out, "pica op cow merge --json");
+    let _ = writeln!(out, "pica op cow merge --live --dry-run --json");
     let _ = writeln!(out, "```");
     let _ = writeln!(out);
     let _ = writeln!(
@@ -266,20 +268,24 @@ pub fn render_skill_markdown() -> String {
         "- In default `inline-review` mode, concurrent edits referencing a recent shared base revision also auto-fork CoW and 3-way merge automatically."
     );
     let _ = writeln!(out);
-    let _ = writeln!(out, "## 3. Unified Review Surface");
-    let _ = writeln!(out);
-    let _ = writeln!(
-        out,
-        "- All Agent changes, merged CoW hunks, conflict choices, and staged proposals present inside ONE unified in-editor review bar and inline diff layer with direct `↑`/`↓` jumping."
+    out.push_str(
+        r#"## 3. Unified Review Surface
+
+- **Routine edits.** Follow the workspace mode. Group verified corrections in one short report with the file, count, checks actually run and save state. In `inline-review`, edits to existing text are drafts awaiting review. In `review-required`, a `proposal_id` means the text is still unchanged. In `auto-apply`, a save can be pending. `read-only` blocks edits.
+- **Questions.** Finish routine edits first. Read the current revision. Submit each ambiguous change separately with `--review-note` and a specific question (one line, 1–160 characters). This implies `--live --mode review-required` for text, section and frontmatter edits outside a CoW branch. The note stays out of the document. Leave the decision to the user. Wait for their decision and re-read the document before proposing another change to that file.
+- **Save state.** Report a save only when `saved` is true or a live read confirms the same revision with `dirty: false`. If `save_pending` is true, read back the document. Report any `save_error` or outstanding draft. Never accept your own proposals or save unrelated user edits.
+
+```sh
+pica doc read plan.md --live --json
+# Example for revision 7 and heading slug schedule
+pica doc edit-section plan.md --revision 7 --section schedule --op replace --markdown 'Submit on Friday.' --review-note 'The draft says Wednesday and the minutes say Friday. Which date should stand?' --json
+```
+
+"#,
     );
     let _ = writeln!(
         out,
-        "- Disk files are not overwritten until the user explicitly confirms Keep / Accept / Save."
-    );
-    let _ = writeln!(out);
-    let _ = writeln!(
-        out,
-        "## 4. Core Semantic Operations (`pica call <cmd> --args '{{...}}'`)"
+        "## 4. Core Semantic Operations (`pica call <cmd> --args-json '{{...}}'`)"
     );
     let _ = writeln!(out);
     let _ = writeln!(out, "| Command | Role | Supports CoW |");

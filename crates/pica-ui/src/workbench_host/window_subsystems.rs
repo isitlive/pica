@@ -145,6 +145,8 @@ pub(crate) struct WindowSubsystems {
     pub(crate) agent_decorations: AgentDecorationStore,
     /// Offline & OS-native spellcheck / grammar host and anchored QuickFix popover.
     pub(crate) spell: SpellHost,
+    /// Expanded controls for the current document selection.
+    pub(crate) selection_format_open: bool,
     /// Active floating popover owned directly by this window (mutually exclusive).
     pub(crate) active_popover: Option<ActivePopover>,
     /// Per-document ephemeral UI state (folds, frontmatter disclosure, save errors, bookmarks).
@@ -435,6 +437,7 @@ impl WindowSubsystems {
             media_import: MediaImportHost::new(),
             agent_decorations: AgentDecorationStore::default(),
             spell: SpellHost::new(isolated),
+            selection_format_open: false,
             active_popover: None,
             doc_ephemeral: BTreeMap::new(),
             local_history: if session_mode.is_single_file() && !isolated {

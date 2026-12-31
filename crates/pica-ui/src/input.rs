@@ -37,6 +37,9 @@ pub fn key(state: &mut WorkbenchState, event: &KeyEvent, tx: &mut Tx) -> bool {
 
     if let Some(outcome) = state
         .route(&key, |w| {
+            if !matches!(event.key, Key::Escape) {
+                w.window.sub.selection_format_open = false;
+            }
             let outcome = crate::slash_menu::handle_key_before_editor(w, event, tx);
             if outcome.is_some() {
                 reveal_after_mutation(w, tx);
@@ -477,7 +480,6 @@ fn key_window(state: &mut WindowViewMut<'_>, event: &KeyEvent, tx: &mut Tx) -> b
     };
     state.clear_vertical_goal();
     if handled && !matches!(event.key, Key::Escape) {
-        state.window.selection_format_open = false;
         crate::slash_menu::sync_after_input(state, matches!(&event.key, Key::Text(s) if s == "/"));
         if matches!(
             event.key,
@@ -504,16 +506,33 @@ fn handle_editor_escape(state: &mut WindowViewMut<'_>, tx: &mut Tx) -> bool {
         state.window.sub.clear_popover();
     } else if state.window.sub.spell.close_popover() {
     } else if state.window.find.is_open() {
-        state.close_find();
+        state.dismiss_find(tx);
         crate::window::shortcuts::restore_surface_focus(state.window, tx);
     } else if state.window.sub.table_menu.active_cell.is_some() {
         state.window.sub.table_menu.close();
         state.window.sub.table_menu.table_range = None;
         state.window.sub.table_menu.active_cell = None;
-    } else if state.window.selection_format_open {
-        state.window.selection_format_open = false;
+    } else if state.window.sub.selection_format_open {
+        state.window.sub.selection_format_open = false;
     } else {
-        return false;
+        // Escape dismisses one layer at a time. Keep the moving end of a
+        // backward selection, too, so the next keystroke cannot replace it.
+        let Some((_, pane)) = state
+            .active_document()
+            .and_then(|id| state.document_and_pane(id))
+        else {
+            return false;
+        };
+        let selections = pane.selections();
+        let primary = selections.primary();
+        if primary.is_empty() && selections.selections().len() == 1 {
+            return false;
+        }
+        if !tx.key_repeat() {
+            let head = primary.head;
+            state.select_buffer_range(head..head, false);
+            reveal_after_edit(state, tx);
+        }
     }
     true
 }

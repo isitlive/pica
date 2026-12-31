@@ -219,8 +219,16 @@ impl FindPanel {
     /// The counter or error shown next to the query.
     #[must_use]
     pub fn status_text(&self) -> String {
+        self.status(false)
+    }
+
+    fn status(&self, compact: bool) -> String {
         if let Some(error) = &self.error {
-            return error.clone();
+            return if compact {
+                crate::i18n::tr("find.invalid")
+            } else {
+                error.clone()
+            };
         }
         if self.query.text.is_empty() {
             return crate::i18n::tr("find.type_to_find");
@@ -241,6 +249,7 @@ impl FindPanel {
         }
         match (self.total, self.active) {
             (0, _) => crate::i18n::tr("find.no_results"),
+            (total, Some(active)) if compact => format!("{active}/{total}"),
             (total, Some(active)) => {
                 crate::i18n::tr_fmt!("find.of_total", active => active, total => total)
             }
@@ -306,6 +315,8 @@ impl<S: 'static> FindActions<S> {
 pub fn view<S: 'static>(
     panel: &FindPanel,
     read_only: bool,
+    panel_width: f32,
+    single_line: bool,
     theme: WorkbenchTheme,
     lens: impl for<'a> Fn(&'a mut S) -> &'a mut FindPanel + 'static,
     actions: FindActions<S>,
@@ -332,7 +343,7 @@ pub fn view<S: 'static>(
         .autofocus()
         .grow(1.0)
         .min_w(0.0)
-        .py(5.0)
+        .py(3.0)
         .on_edit({
             let lens = Rc::clone(&lens);
             move |host| lens(host).query_edit()
@@ -360,25 +371,23 @@ pub fn view<S: 'static>(
             let next = Rc::clone(&next);
             move |host, tx| next(host, tx)
         });
+    // Keep each control in the same place while typing. Narrow sheets
+    // keep the three matching options on the second row.
+    let narrow = panel_width < 456.;
+    let compact = single_line || narrow;
     let query = row()
         .grow(1.0)
-        .min_w(120.0)
-        .h(30.0)
-        .px(9.0)
+        .min_w(0.0)
+        .h(26.0)
+        .px(if compact { 6.0 } else { 9.0 })
         .gap(6.0)
         .items_center()
         .radius(6.0)
         .fill(theme.paper)
         .border(1.0, theme.rule)
-        .child(icon(&glyphs::SEARCH, 13.0).color(theme.muted).a11y_hidden())
+        .children((!compact).then(|| icon(&glyphs::SEARCH, 13.0).color(theme.muted).a11y_hidden()))
         .child(query_input);
 
-    let detail = panel.status_text();
-    let status = if panel.error.is_some() {
-        crate::i18n::tr("find.invalid")
-    } else {
-        detail.clone()
-    };
     let status_color = if panel.error().is_some() {
         theme.error
     } else {
@@ -389,145 +398,161 @@ pub fn view<S: 'static>(
     let toggle_lens = Rc::clone(&lens);
     let expanded = panel.expanded && !read_only;
 
-    let find_row = row()
-        .w_full()
-        .min_w(0.0)
-        .flex_wrap()
-        .items_center()
-        .gap(5.0)
-        .child(query)
-        .children((!panel.query.text.is_empty()).then(|| {
-            text(status.clone())
-                .key(STATUS_KEY)
-                .role("status")
-                .help(detail.clone())
-                .label(detail)
-                .font(theme.detail)
-                .color(status_color)
-                .px(4.0)
-                .max_w(148.)
-                .truncate()
-        }))
-        .child(
-            IconButton::new(&glyphs::CHEVRON_UP)
-                .variant(IconButtonVariant::GhostMuted)
-                .control_size(ControlSize::Small)
-                .disabled(no_results && !panel.scan.is_running())
-                .label(crate::i18n::tr("find.previous"))
-                .on_press(move |host: &mut S, tx: &mut rune::Tx| {
-                    focus_find_field(tx, QUERY_KEY);
-                    previous(host, tx);
-                })
-                .build(&kit)
-                .preserve_focus_on_press(true)
-                .key(PREVIOUS_KEY),
-        )
-        .child(
-            IconButton::new(&glyphs::CHEVRON_DOWN)
-                .variant(IconButtonVariant::GhostMuted)
-                .control_size(ControlSize::Small)
-                .disabled(no_results && !panel.scan.is_running())
-                .label(crate::i18n::tr("find.next"))
-                .on_press(move |host: &mut S, tx: &mut rune::Tx| {
-                    focus_find_field(tx, QUERY_KEY);
-                    next(host, tx);
-                })
-                .build(&kit)
-                .preserve_focus_on_press(true)
-                .key(NEXT_KEY),
-        )
-        .child(toggle_button::<S>(
-            CASE_KEY,
-            "Aa",
-            crate::i18n::tr("find.case"),
-            options.case_sensitive,
-            theme,
-            Rc::clone(&lens),
-            Rc::clone(&search),
-            FindPanel::toggle_case_sensitive,
-        ))
-        .child(toggle_button::<S>(
-            WORD_KEY,
-            "Ab",
-            crate::i18n::tr("find.whole_word"),
-            options.whole_word,
-            theme,
-            Rc::clone(&lens),
-            Rc::clone(&search),
-            FindPanel::toggle_whole_word,
-        ))
-        .child(toggle_button::<S>(
-            REGEX_KEY,
-            ".*",
-            crate::i18n::tr("find.regex"),
-            options.regex,
-            theme,
-            Rc::clone(&lens),
-            Rc::clone(&search),
-            FindPanel::toggle_regex,
-        ))
-        .children((!read_only).then(|| {
-            let label = crate::i18n::tr(if expanded {
-                "find.hide_replace"
-            } else {
-                "find.show_replace"
-            });
-            button_base(REPLACE_TOGGLE_KEY, label.clone(), theme)
-                .help(label)
-                .checked(expanded)
-                .shrink_by(0.0)
-                .h(27.)
-                .px(6.)
-                .gap(3.)
-                .items_center()
-                .radius(6.)
-                .fill(if expanded {
-                    theme.active_tab
+    let flags = || {
+        row()
+            .shrink_by(0.0)
+            .items_center()
+            .gap(3.0)
+            .child(toggle_button::<S>(
+                CASE_KEY,
+                "Aa",
+                crate::i18n::tr("find.case"),
+                options.case_sensitive,
+                theme,
+                Rc::clone(&lens),
+                Rc::clone(&search),
+                FindPanel::toggle_case_sensitive,
+            ))
+            .child(toggle_button::<S>(
+                WORD_KEY,
+                "Ab",
+                crate::i18n::tr("find.whole_word"),
+                options.whole_word,
+                theme,
+                Rc::clone(&lens),
+                Rc::clone(&search),
+                FindPanel::toggle_whole_word,
+            ))
+            .child(toggle_button::<S>(
+                REGEX_KEY,
+                ".*",
+                crate::i18n::tr("find.regex"),
+                options.regex,
+                theme,
+                Rc::clone(&lens),
+                Rc::clone(&search),
+                FindPanel::toggle_regex,
+            ))
+    };
+    let controls =
+        row()
+            .items_center()
+            .gap(3.0)
+            .shrink_by(0.)
+            // Reserve space even before the first keystroke. Keep the full
+            // localized description available on hover and to screen readers.
+            .child(row().w(74.0).shrink_by(0.0).center().children(
+                (!panel.query.text.is_empty()).then(|| {
+                    let detail = panel.status_text();
+                    text(panel.status(true))
+                        .key(STATUS_KEY)
+                        .role("status")
+                        .help(detail.clone())
+                        .label(detail)
+                        .font(theme.detail.features(crate::theme::TNUM))
+                        .color(status_color)
+                        .min_w(0.0)
+                        .truncate()
+                }),
+            ))
+            .child(
+                IconButton::new(&glyphs::CHEVRON_UP)
+                    .variant(IconButtonVariant::GhostMuted)
+                    .control_size(ControlSize::Small)
+                    .disabled(no_results && !panel.scan.is_running())
+                    .label(crate::i18n::tr("find.previous"))
+                    .on_press(move |host: &mut S, tx: &mut rune::Tx| {
+                        focus_find_field(tx, QUERY_KEY);
+                        previous(host, tx);
+                    })
+                    .build(&kit)
+                    .preserve_focus_on_press(true)
+                    .key(PREVIOUS_KEY),
+            )
+            .child(
+                IconButton::new(&glyphs::CHEVRON_DOWN)
+                    .variant(IconButtonVariant::GhostMuted)
+                    .control_size(ControlSize::Small)
+                    .disabled(no_results && !panel.scan.is_running())
+                    .label(crate::i18n::tr("find.next"))
+                    .on_press(move |host: &mut S, tx: &mut rune::Tx| {
+                        focus_find_field(tx, QUERY_KEY);
+                        next(host, tx);
+                    })
+                    .build(&kit)
+                    .preserve_focus_on_press(true)
+                    .key(NEXT_KEY),
+            )
+            .children((!narrow).then(flags))
+            .children((!read_only).then(|| {
+                let label = crate::i18n::tr(if expanded {
+                    "find.hide_replace"
                 } else {
-                    Color::TRANSPARENT
-                })
-                .on_press(move |host: &mut S, tx: &mut rune::Tx| {
-                    let p = toggle_lens(host);
-                    p.expanded = !p.expanded;
-                    tx.focus_when_shown(
-                        if p.expanded {
-                            REPLACEMENT_KEY
+                    "find.show_replace"
+                });
+                button_base(REPLACE_TOGGLE_KEY, label.clone(), theme)
+                    .help(label)
+                    .checked(expanded)
+                    .shrink_by(0.0)
+                    // The disclosure toggles between Replace and Hide.
+                    // Neither localized label may move the other controls.
+                    .h(26.)
+                    .w(74.)
+                    .px(4.)
+                    .gap(3.)
+                    .center()
+                    .radius(6.)
+                    .fill(if expanded {
+                        theme.active_tab
+                    } else {
+                        Color::TRANSPARENT
+                    })
+                    .on_press(move |host: &mut S, tx: &mut rune::Tx| {
+                        let p = toggle_lens(host);
+                        p.expanded = !p.expanded;
+                        tx.focus_when_shown(
+                            if p.expanded {
+                                REPLACEMENT_KEY
+                            } else {
+                                QUERY_KEY
+                            },
+                            false,
+                        );
+                    })
+                    .child(
+                        text(crate::i18n::tr(if expanded {
+                            "find.collapse"
                         } else {
-                            QUERY_KEY
-                        },
-                        false,
-                    );
-                })
-                .child(
-                    text(crate::i18n::tr("find.replace"))
+                            "find.replace"
+                        }))
                         .font(theme.detail)
                         .color(if expanded { theme.accent } else { theme.ink })
                         .a11y_hidden(),
-                )
-                .child(
-                    icon(
-                        if expanded {
-                            &glyphs::CHEVRON_UP
-                        } else {
-                            &glyphs::CHEVRON_DOWN
-                        },
-                        11.,
                     )
-                    .color(theme.muted)
-                    .a11y_hidden(),
-                )
-        }))
-        .child(
-            IconButton::new(&glyphs::CLOSE)
-                .variant(IconButtonVariant::GhostMuted)
-                .control_size(ControlSize::Small)
-                .label(crate::i18n::tr("find.close"))
-                .on_press(move |host: &mut S, tx: &mut rune::Tx| close(host, tx))
-                .build(&kit)
-                .key(CLOSE_KEY),
-        );
+                    .child(
+                        icon(
+                            if expanded {
+                                &glyphs::CHEVRON_UP
+                            } else {
+                                &glyphs::CHEVRON_DOWN
+                            },
+                            11.,
+                        )
+                        .color(theme.muted)
+                        .a11y_hidden(),
+                    )
+            }))
+            .child(
+                IconButton::new(&glyphs::CLOSE)
+                    .variant(IconButtonVariant::GhostMuted)
+                    .control_size(ControlSize::Small)
+                    .label(crate::i18n::tr("find.close"))
+                    .on_press(move |host: &mut S, tx: &mut rune::Tx| close(host, tx))
+                    .build(&kit)
+                    .key(CLOSE_KEY),
+            );
 
-    let replace_row = expanded.then(|| {
+    let mut fields = expanded.then(|| {
         let replacement_input = text_input(&panel.replacement, theme.ui)
             .key(REPLACEMENT_KEY)
             .role("textbox")
@@ -544,7 +569,7 @@ pub fn view<S: 'static>(
             .caret(theme.accent, theme.selection)
             .grow(1.0)
             .min_w(0.0)
-            .py(5.0)
+            .py(3.0)
             .on_edit({
                 let lens = Rc::clone(&lens);
                 move |host| lens(host).replacement_edit()
@@ -573,60 +598,74 @@ pub fn view<S: 'static>(
                 move |host, tx| replace(host, tx)
             });
         let replacement = row()
+            .key("find-replacement-field")
             .grow(1.0)
             .min_w(0.0)
-            .h(30.0)
-            .px(9.0)
+            .h(26.0)
+            .px(if compact { 6.0 } else { 9.0 })
             .items_center()
             .radius(6.0)
             .fill(theme.paper)
             .border(1.0, theme.rule)
             .child(replacement_input);
 
-        row()
-            .w_full()
-            .items_center()
-            .gap(6.0)
-            .child(replacement)
-            .child(
-                Button::new(crate::i18n::tr("find.replace"))
-                    .variant(ButtonVariant::Neutral)
-                    .control_size(ControlSize::Small)
-                    .disabled(no_results || panel.scan.is_running() || panel.scan.replacing())
-                    .help(crate::i18n::tr("find.replace_tooltip"))
-                    .on_press(move |host: &mut S, tx: &mut rune::Tx| {
-                        focus_find_field(tx, REPLACEMENT_KEY);
-                        replace(host, tx);
-                    })
-                    .build(&kit)
-                    .preserve_focus_on_press(true)
-                    .key(REPLACE_KEY),
-            )
-            .child(
-                Button::new(crate::i18n::tr("find.replace_all_label"))
-                    .variant(ButtonVariant::Ghost)
-                    .control_size(ControlSize::Small)
-                    .disabled(no_results || panel.scan.is_running() || panel.scan.replacing())
-                    .help(crate::i18n::tr("find.replace_all_tooltip"))
-                    .on_press(move |host: &mut S, tx: &mut rune::Tx| {
-                        focus_find_field(tx, REPLACEMENT_KEY);
-                        replace_all(host, tx);
-                    })
-                    .build(&kit)
-                    .preserve_focus_on_press(true)
-                    .key(REPLACE_ALL_KEY),
-            )
+        [
+            replacement.w(0.),
+            Button::new(crate::i18n::tr("find.replace"))
+                .variant(ButtonVariant::Neutral)
+                .control_size(ControlSize::Small)
+                .disabled(no_results || panel.scan.is_running() || panel.scan.replacing())
+                .help(crate::i18n::tr("find.replace_tooltip"))
+                .on_press(move |host: &mut S, tx: &mut rune::Tx| {
+                    focus_find_field(tx, REPLACEMENT_KEY);
+                    replace(host, tx);
+                })
+                .build(&kit)
+                .preserve_focus_on_press(true)
+                .key(REPLACE_KEY),
+            Button::new(crate::i18n::tr("find.replace_all_label"))
+                .variant(ButtonVariant::Ghost)
+                .control_size(ControlSize::Small)
+                .disabled(no_results || panel.scan.is_running() || panel.scan.replacing())
+                .help(crate::i18n::tr("find.replace_all_tooltip"))
+                .on_press(move |host: &mut S, tx: &mut rune::Tx| {
+                    focus_find_field(tx, REPLACEMENT_KEY);
+                    replace_all(host, tx);
+                })
+                .build(&kit)
+                .preserve_focus_on_press(true)
+                .key(REPLACE_ALL_KEY),
+        ]
     });
 
+    // Without the header in focus mode, put the fields in a single row.
+    // Give the inputs equal shares of the space left by localized controls.
+    let mut find_row = row().w_full().items_center().gap(3.0).child(query.w(0.));
+    if single_line {
+        find_row = find_row.children(fields.take().into_iter().flatten());
+    }
+    let find_row = find_row.child(controls);
+    let replace_row = (fields.is_some() || narrow).then(|| {
+        let mut second = row()
+            .w_full()
+            .items_center()
+            .gap(if narrow { 3.0 } else { 6.0 });
+        if let Some(fields) = fields {
+            second = second.children(fields);
+        } else {
+            second = second.child(row().grow(1.0));
+        }
+        second.children(narrow.then(flags))
+    });
     let card = col()
         .key(FIND_PANEL_KEY)
         .role("search")
         .label(crate::i18n::tr("find.placeholder_find_doc"))
         .w_full()
-        .max_w(560.0)
-        .px(12.0)
-        .py(8.0)
-        .gap(6.0)
+        .max_w(panel_width)
+        .px(8.0)
+        .py(if single_line { 2.0 } else { 4.0 })
+        .gap(4.0)
         .child(find_row)
         .children(replace_row);
     crate::theme::frosted_surface(card, theme, 10.0)

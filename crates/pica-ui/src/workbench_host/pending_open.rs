@@ -58,6 +58,7 @@ impl WindowSubsystems {
     /// switching tabs, panes, or surfaces or losing window focus never leaves
     /// floating popovers orphaned over unrelated content (#553).
     pub(crate) fn close_transient_popovers(&mut self) {
+        self.selection_format_open = false;
         self.active_popover = None;
         self.slash_menu.close();
         self.spell.close_popover();

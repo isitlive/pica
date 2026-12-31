@@ -62,7 +62,14 @@ impl WorkbenchState {
     /// (inline hunks + multi-agent merge conflicts + active CoW branches + staged proposals).
     #[must_use]
     pub(crate) fn unified_review_pending_count(&self, _window: &WindowState) -> usize {
-        self.workspace.mcp().proposals().count()
+        self.workspace
+            .mcp()
+            .proposals()
+            .map(|proposal| match &proposal.action {
+                pica_mcp::ProposalAction::Edits { edits, .. } => edits.len(),
+                _ => 1,
+            })
+            .sum::<usize>()
             + self.app.inline_review.total_count()
             + self.app.inline_review.total_conflicts()
             + self.workspace.mcp().cow_branch_count()
