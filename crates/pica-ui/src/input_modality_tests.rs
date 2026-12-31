@@ -541,8 +541,16 @@ fn ime_indicator_preferences_control_off_on_switch_always_caret_corner_and_blur(
     rt.click(EDITOR_KEY);
     rt.settle();
 
-    // Default: Always + Caret shows unified above-caret badge and hides corner badge.
+    // Always + Caret waits for an actual signal. Unknown stays readable in
+    // the status bar without floating a question mark above the first line.
     assert!(rt.has_key(EDITOR_CARET));
+    assert!(!rt.has_key(EDITOR_CARET_MODALITY));
+    assert_eq!(
+        rt.element("status-input-modality").text.as_deref(),
+        Some("?")
+    );
+    rt.set_input_source(InputSource::new().with_source_id("keyboard-us"));
+    rt.settle();
     assert!(rt.has_key(EDITOR_CARET_MODALITY));
     assert!(!rt.has_key(EDITOR_IME_CORNER_KEY));
     crate::layout_audit::audit_runtime(&rt).assert_clean("ime-582-always-caret");
@@ -560,6 +568,7 @@ fn ime_indicator_preferences_control_off_on_switch_always_caret_corner_and_blur(
     crate::layout_audit::audit_runtime(&rt).assert_clean("ime-582-off");
 
     // Mode::Always + Position::Corner renders calm corner badge (zero caret flags).
+    rt.set_input_source(InputSource::new());
     rt.with_tx(|s, _| {
         let w = s.windows.get_mut(crate::state::MAIN_WINDOW_KEY).unwrap();
         w.settings_panel

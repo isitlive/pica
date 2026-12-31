@@ -299,6 +299,15 @@ impl CaretModality {
         matches!(self.case, CaseState::ShiftUpper) || (self.composing && self.preedit_uppercase)
     }
 
+    /// An unreported mode belongs in the status bar. A bare question mark
+    /// above the insertion point gives no guidance about the next keystroke.
+    #[must_use]
+    pub(crate) const fn has_caret_hint(self) -> bool {
+        self.composing
+            || !matches!(self.language, InputLanguage::Unknown)
+            || !matches!(self.case, CaseState::Lower)
+    }
+
     /// At the caret, language comes first. A modifier must never replace it.
     /// A live inline preedit already occupies the line, so keep its slim cap.
     #[must_use]
