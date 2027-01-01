@@ -290,14 +290,24 @@ pub(super) fn directory_distribution(ws: &WorkspaceStats, theme: WorkbenchTheme)
     let all_active: Vec<&DirectoryNoteStats> =
         ws.directory_notes.iter().filter(|d| d.lines > 0).collect();
     let kit = theme.kit();
+    /// Avoid nesting a tiny fixed-height scroll area inside the scrollable
+    /// Settings page when the directory list fits comfortably inline (#740).
+    const INLINE_DIR_LIST_MAX: usize = 20;
+    const SCROLL_DIR_LIST_MAX_H: f32 = 320.0;
     let full_list = (all_active.len() > MAX_NAMED_SLICES).then(|| {
+        let needs_scroll = all_active.len() > INLINE_DIR_LIST_MAX;
         let mut rows = col()
             .key("stats-dir-all-scroll")
             .w_full()
             .min_w(0.0)
-            .gap(4.0)
-            .pr(8.0)
-            .scroll(rune::ScrollSpec::default());
+            .gap(4.0);
+        if needs_scroll {
+            rows = rows
+                .max_h(SCROLL_DIR_LIST_MAX_H)
+                .pr(8.0)
+                .pb(6.0)
+                .scroll(rune::ScrollSpec::default());
+        }
         for (idx, entry) in all_active.iter().enumerate() {
             let label = if entry.name.is_empty() {
                 tr("stats.dir_root")
@@ -355,6 +365,13 @@ pub(super) fn directory_distribution(ws: &WorkspaceStats, theme: WorkbenchTheme)
                     ),
             );
         }
+        let body = if needs_scroll {
+            rune_kit::scroll_bar(&kit, "stats-dir-all-bar", "stats-dir-all-scroll", rows)
+                .w_full()
+                .max_h(SCROLL_DIR_LIST_MAX_H)
+        } else {
+            rows
+        };
         col()
             .key("stats-dir-all-section")
             .w_full()
@@ -367,11 +384,7 @@ pub(super) fn directory_distribution(ws: &WorkspaceStats, theme: WorkbenchTheme)
                     .font(theme.caption_strong)
                     .color(theme.muted),
             )
-            .child(
-                rune_kit::scroll_bar(&kit, "stats-dir-all-bar", "stats-dir-all-scroll", rows)
-                    .w_full()
-                    .max_h(240.0),
-            )
+            .child(body)
     });
 
     Some(

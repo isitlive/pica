@@ -1147,3 +1147,69 @@ fn shortcut_search_ranks_exact_matches_and_explains_fixed_bindings_in_the_record
         assert_eq!(p.keybindings().chord(FORMAT_DOCUMENT_ID), previous.as_ref());
     }
 }
+
+#[test]
+fn keybindings_are_categorized_localized_and_ime_inputs_do_not_clip() {
+    let _zh = crate::i18n::with_test_locale(crate::i18n::SIMPLIFIED_CHINESE);
+    let mut rt = runtime(panel("main", &session()));
+    rt.state
+        .panel
+        .set_active_section(SettingsSection::Keybindings);
+    settle(&mut rt);
+
+    for group in [
+        "settings-group-keybindings-window-tabs",
+        "settings-group-keybindings-files-workspace",
+        "settings-group-keybindings-navigation-view",
+        "settings-group-keybindings-search-bookmarks",
+        "settings-group-keybindings-editing-formatting",
+    ] {
+        assert!(
+            has_live_key(&rt, group),
+            "missing shortcut category {group}"
+        );
+    }
+    assert!(has_live_key(&rt, "settings-kb-fixed-switch-tab"));
+    assert!(has_live_key(&rt, "settings-kb-fixed-heading-level"));
+    assert_eq!(
+        crate::keybindings::fixed_binding_title("Paste Plain Text"),
+        "粘贴为纯文本"
+    );
+    assert_eq!(
+        crate::keybindings::fixed_binding_title("Strikethrough"),
+        "删除线"
+    );
+    assert_eq!(
+        crate::keybindings::fixed_binding_title("Heading Level"),
+        "标题"
+    );
+
+    // IME mapping engine slug input must be wide enough for its Chinese placeholder.
+    rt.state.panel.set_active_section(SettingsSection::Editor);
+    settle(&mut rt);
+    let slug_rect = element(&rt, "settings-ime-engine-key").rect;
+    let badge_rect = element(&rt, "settings-ime-engine-val").rect;
+    assert!(
+        slug_rect[2] >= 220.0,
+        "engine slug input too narrow for placeholder: {slug_rect:?}"
+    );
+    assert!(
+        badge_rect[2] >= 120.0,
+        "engine badge input too narrow: {badge_rect:?}"
+    );
+    assert!(
+        (slug_rect[1] - badge_rect[1]).abs() < 1.0,
+        "engine inputs should sit cleanly on the same row on desktop"
+    );
+
+    // Settings search for "agent" / "mcp" lands directly on SettingsSection::Agent.
+    rt.click("settings-search");
+    rt.key(KeyEvent::from(Key::Text("agent".to_owned())));
+    settle(&mut rt);
+    assert_eq!(
+        rt.state.panel.effective_section(),
+        Some(SettingsSection::Agent)
+    );
+    assert!(has_live_key(&rt, "settings-nav-agent"));
+    assert!(has_live_key(&rt, "settings-card-agent"));
+}

@@ -216,10 +216,25 @@ pub(crate) fn scan_workspace_stats(root: &Path) -> WorkspaceStats {
                 if name_str == ".git" {
                     stack.push((path, rel_path, true, None));
                 } else if !inside_git
-                    && matches!(name_str.as_ref(), "target" | "node_modules" | ".pica-cache")
+                    && matches!(
+                        name_str.as_ref(),
+                        "target"
+                            | "node_modules"
+                            | ".pica-cache"
+                            | ".pica-comments"
+                            | ".pica-publish"
+                            | ".venv"
+                            | "venv"
+                            | "__pycache__"
+                            | ".pytest_cache"
+                            | ".mypy_cache"
+                            | ".ruff_cache"
+                            | ".tox"
+                            | ".nox"
+                    )
                 {
-                    // Skip ephemeral build/cache folders when measuring notes & media,
-                    // while still measuring real repository & `.git` footprint cleanly.
+                    // Skip ephemeral build/cache/virtualenv and internal Pica metadata folders
+                    // when measuring notes & media, while still measuring real repository & `.git` footprint cleanly.
                     continue;
                 } else {
                     let next_top = top_dir.clone().or_else(|| Some(name_str.into_owned()));

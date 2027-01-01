@@ -60,6 +60,7 @@ pub(crate) struct SettingsPanel {
     pub(super) export_health_task: TaskSlot<RuntimeStatus>,
     pub(super) feishu_probe_task: TaskSlot<Result<String, String>>,
     pub(super) last_plugin_transition: Option<PluginTransition>,
+    pub(super) copied_agent_cmd: Option<&'static str>,
     pub(super) error: Option<String>,
     pub(super) status: Option<String>,
 }
@@ -123,6 +124,7 @@ impl SettingsPanel {
             feishu_probe_task: TaskSlot::with_waker(waker.clone()),
             waker,
             last_plugin_transition: None,
+            copied_agent_cmd: None,
             error: None,
             status: None,
         }
@@ -305,6 +307,14 @@ impl SettingsPanel {
         &mut self.search
     }
 
+    pub(crate) const fn copied_agent_cmd(&self) -> Option<&'static str> {
+        self.copied_agent_cmd
+    }
+
+    pub(crate) fn set_copied_agent_cmd(&mut self, cmd_id: Option<&'static str>) {
+        self.copied_agent_cmd = cmd_id;
+    }
+
     /// Currently active concrete Settings section (always visible; never an aggregate page).
     #[cfg(test)]
     #[must_use]
@@ -318,6 +328,7 @@ impl SettingsPanel {
         if self.active_section != section {
             self.cancel_recording();
             self.status = None;
+            self.copied_agent_cmd = None;
         }
         if !section.matches_panel(self) {
             self.clear_search();

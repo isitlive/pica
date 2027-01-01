@@ -1,19 +1,19 @@
 use std::rc::Rc;
 
 use rune::{El, ShortcutError, col, row, text};
-use rune_kit::Keybind;
 use rune_kit::headless::{ShortcutRecorder, ShortcutRejection};
+use rune_kit::{ControlSize, IconButton, IconButtonVariant, Keybind, glyphs};
 
 use crate::i18n::{tr, tr_fmt};
 use crate::keybindings::rune_shortcut_to_chord;
 use crate::settings::{PanelLens, SettingsPanel};
 use crate::theme::WorkbenchTheme;
 
-use super::shortcut_search::{ShortcutTarget, fixed_row, matching_shortcuts};
+use super::shortcut_search::{ShortcutCategory, ShortcutTarget, fixed_row, matching_shortcuts};
 use super::{section_block, small_button};
 
-/// Builds the Keybindings section using `rune_kit::ShortcutRecorder` for every
-/// rebindable workbench action plus conflict confirmation and Reset All.
+/// Builds the categorized Keybindings section using `rune_kit::ShortcutRecorder`
+/// for every rebindable workbench action plus conflict confirmation and Reset All.
 pub(crate) fn keybindings_section<S: 'static>(
     panel: &SettingsPanel,
     theme: WorkbenchTheme,
@@ -90,12 +90,24 @@ pub(crate) fn keybindings_section<S: 'static>(
     }
 
     let mut has_overrides = false;
-    let mut shortcut_rows: Vec<El> = Vec::new();
+    let mut grouped: Vec<(ShortcutCategory, bool, Vec<El>)> = ShortcutCategory::ALL
+        .into_iter()
+        .map(|cat| (cat, false, Vec::new()))
+        .collect();
+
     for item in matching_shortcuts(panel) {
+        let Some((_, has_exact, bucket)) =
+            grouped.iter_mut().find(|(cat, _, _)| *cat == item.category)
+        else {
+            continue;
+        };
+        if item.exact {
+            *has_exact = true;
+        }
         let action_id = match item.target {
             ShortcutTarget::Editable(id) => id,
             ShortcutTarget::Fixed { key, label } => {
-                shortcut_rows.push(fixed_row(key, item.title, label, theme));
+                bucket.push(fixed_row(key, item.title, label, theme));
                 continue;
             }
         };
@@ -195,21 +207,20 @@ pub(crate) fn keybindings_section<S: 'static>(
         let clear = if panel.keybindings().chord(action_id).is_some() {
             let unbind = Rc::clone(&lens);
             let label = tr("settings.kb_clear");
-            crate::ui_kit::icon_button(
-                format!("settings-kb-unbind-{action_id}"),
-                "×",
-                format!("{label} · {title}"),
-                28.0,
-                theme,
-                move |host| {
+            IconButton::new(&glyphs::CLOSE)
+                .variant(IconButtonVariant::GhostMuted)
+                .control_size(ControlSize::Small)
+                .label(format!("{label} · {title}"))
+                .help(label)
+                .on_press(move |host: &mut S| {
                     let _ = unbind(host).unbind_action(action_id);
-                },
-            )
-            .help(label)
+                })
+                .build(&kit)
+                .key(format!("settings-kb-unbind-{action_id}"))
         } else {
             rune::el().w(28.0)
         };
-        shortcut_rows.push(
+        bucket.push(
             row()
                 .key(format!("settings-kb-row-{action_id}"))
                 .flex_wrap()
@@ -228,11 +239,20 @@ pub(crate) fn keybindings_section<S: 'static>(
         );
     }
 
-    if !shortcut_rows.is_empty() {
+    // When searching, float any category containing an exact chord match to the top
+    // so exact hits like `Cmd+P` or `Cmd+F` always appear first.
+    if !query.is_empty() {
+        grouped.sort_by_key(|(_, has_exact, _)| !*has_exact);
+    }
+
+    for (category, _, rows) in grouped {
+        if rows.is_empty() {
+            continue;
+        }
         block = block.child(crate::setting_item::setting_group_card(
-            "settings-group-keybindings",
-            None,
-            shortcut_rows,
+            format!("settings-group-keybindings-{}", category.key_suffix()),
+            Some(category.title()),
+            rows,
             theme,
         ));
     }
