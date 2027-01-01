@@ -38,7 +38,7 @@ pica-ui = { path = "crates/pica-ui" }
 # Upstream `d76f1054` runs entirely on first-party `rune-gpu`, `rune-wgsl`, `rune-window`,
 # `rune-font`, `rune-text`, and `rune-audio` (MIT) — zero MPL-2.0 crates
 # and zero `[patch.crates-io]` overrides required.
-rune = { git = "https://github.com/anomalyco/rune.git", rev = "d76f10546e42156b41f57b42aee556b977b54ec3", default-features = false, features = [
+rune = { git = "https://github.com/anomalyco/rune.git", rev = "3bad5b2767c3772278b2542552e08d720e076aa5", default-features = false, features = [
     "aat",
     "accessibility",
     "animated",
@@ -82,10 +82,10 @@ rune = { git = "https://github.com/anomalyco/rune.git", rev = "d76f10546e42156b4
     "windows-media",
     "x11",
 ] }
-rune-kit = { package = "rune-kit-core", git = "https://github.com/anomalyco/rune.git", rev = "d76f10546e42156b41f57b42aee556b977b54ec3", default-features = false, features = ["code-editor", "extra-widgets", "menu", "serde", "shell-layout", "zoom-pan"] }
-procwatch = { git = "https://github.com/anomalyco/rune.git", rev = "d76f10546e42156b41f57b42aee556b977b54ec3" }
-rune-mermaid = { git = "https://github.com/anomalyco/rune.git", rev = "d76f10546e42156b41f57b42aee556b977b54ec3" }
-rune-highlights = { git = "https://github.com/anomalyco/rune.git", rev = "d76f10546e42156b41f57b42aee556b977b54ec3" }
+rune-kit = { package = "rune-kit-core", git = "https://github.com/anomalyco/rune.git", rev = "3bad5b2767c3772278b2542552e08d720e076aa5", default-features = false, features = ["code-editor", "extra-widgets", "menu", "serde", "shell-layout", "zoom-pan"] }
+procwatch = { git = "https://github.com/anomalyco/rune.git", rev = "3bad5b2767c3772278b2542552e08d720e076aa5" }
+rune-mermaid = { git = "https://github.com/anomalyco/rune.git", rev = "3bad5b2767c3772278b2542552e08d720e076aa5" }
+rune-highlights = { git = "https://github.com/anomalyco/rune.git", rev = "3bad5b2767c3772278b2542552e08d720e076aa5" }
 base64 = "0.23"
 bitflags = "2"
 clap = { version = "4", features = ["derive"] }
