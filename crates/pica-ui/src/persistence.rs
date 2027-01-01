@@ -1,8 +1,10 @@
 //! Non-blocking atomic save flow, autosave controller, crash-recovery draft
 //! writer, session state restore/persistence, and `AppState` recents.
 
+use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
@@ -33,21 +35,30 @@ pub(crate) const RECOVERY_DEBOUNCE: Duration = Duration::from_millis(400);
 pub(crate) const SESSION_DEBOUNCE: Duration = Duration::from_millis(1_500);
 
 mod save;
-pub(crate) use save::{FinishedSave, SaveFlow};
+pub(crate) use save::{FinishedSave, SaveAllSyncResult, SaveFlow};
 
 /// Autosave state machine (`Off` / `AfterDelay` / `OnFocusChange`).
 #[derive(Clone, Debug, Default)]
 pub(crate) struct AutosaveController {
     pending_deadlines: BTreeMap<DocumentId, Instant>,
     conflicted: BTreeSet<DocumentId>,
-    restored_unedited: BTreeSet<DocumentId>,
+    // A restore and the first subsequent edit can happen in different windows.
+    restored_unedited: Rc<RefCell<BTreeSet<DocumentId>>>,
     last_failure_kind: BTreeMap<DocumentId, std::io::ErrorKind>,
 }
 
 impl AutosaveController {
+    /// Share the workspace's draft protection while keeping timers window-local.
+    pub(crate) fn for_peer(&self) -> Self {
+        Self {
+            restored_unedited: Rc::clone(&self.restored_unedited),
+            ..Self::default()
+        }
+    }
+
     /// Marks a document edited so `AfterDelay` schedules a save deadline.
     pub(crate) fn note_edit(&mut self, document: DocumentId, files: &FilesSettings, now: Instant) {
-        self.restored_unedited.remove(&document);
+        self.restored_unedited.borrow_mut().remove(&document);
         if files.auto_save == AutoSaveMode::AfterDelay {
             let delay = Duration::from_millis(u64::from(files.auto_save_delay_ms));
             self.pending_deadlines.insert(document, now + delay);
@@ -79,7 +90,7 @@ impl AutosaveController {
 
     /// Marks a crash-recovered draft as not yet user-edited.
     pub(crate) fn mark_restored_draft(&mut self, document: DocumentId) {
-        self.restored_unedited.insert(document);
+        self.restored_unedited.borrow_mut().insert(document);
     }
 
     /// Whether `document` is eligible to be automatically saved before showing an
@@ -94,7 +105,7 @@ impl AutosaveController {
     ) -> bool {
         files.auto_save != AutoSaveMode::Off
             && !self.conflicted.contains(&document)
-            && !self.restored_unedited.contains(&document)
+            && !self.restored_unedited.borrow().contains(&document)
             && composing_doc != Some(document)
     }
 
@@ -154,7 +165,7 @@ impl AutosaveController {
             .filter_map(|(&id, &deadline)| {
                 if deadline <= now
                     && !self.conflicted.contains(&id)
-                    && !self.restored_unedited.contains(&id)
+                    && !self.restored_unedited.borrow().contains(&id)
                     && composing_doc != Some(id)
                 {
                     Some(id)
@@ -184,7 +195,7 @@ impl AutosaveController {
             .iter()
             .filter_map(|(&id, &deadline)| {
                 (!self.conflicted.contains(&id)
-                    && !self.restored_unedited.contains(&id)
+                    && !self.restored_unedited.borrow().contains(&id)
                     && composing_doc != Some(id))
                 .then_some(deadline)
             })
@@ -207,7 +218,7 @@ impl AutosaveController {
             .copied()
             .filter(|id| {
                 !self.conflicted.contains(id)
-                    && !self.restored_unedited.contains(id)
+                    && !self.restored_unedited.borrow().contains(id)
                     && composing_doc != Some(*id)
             })
             .collect()

@@ -312,6 +312,8 @@ impl WorkspaceSession {
     /// # Errors
     ///
     /// Returns [`WorkspaceError::NotFound`] when `from` is missing,
+    /// [`WorkspaceError::DocumentOpen`] when an externally removed destination
+    /// still belongs to an open document,
     /// [`WorkspaceError::SaveInProgress`] when a background save of an open
     /// document at or under `from` is in flight,
     /// [`WorkspaceError::AlreadyExists`] when `to` exists (a case-only rename of
@@ -376,7 +378,15 @@ impl WorkspaceSession {
                     return Err(WorkspaceError::AlreadyExists { path: shown(to) });
                 }
             }
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                // Missing entries can still own live buffers and recovery drafts.
+                // Moving a directory must also respect every binding below it.
+                if self.registry.iter().any(|(_, open)| {
+                    open.canonical.starts_with(&to_abs) || open.path.rebase(to, to).is_some()
+                }) {
+                    return Err(WorkspaceError::DocumentOpen { path: shown(to) });
+                }
+            }
             Err(error) => return Err(WorkspaceError::from_io(shown(to), error)),
         }
         let new_parent = to_abs

@@ -1,7 +1,7 @@
 //! Text, structural Markdown, formatting, and clipboard editing on [`WindowViewMut`].
 
 use pica_buffer::{BufferOffset, SelectionSet};
-use pica_editor::{ProjectionPolicy, commands};
+use pica_editor::{DocumentSession, PaneId, ProjectionPolicy, SessionError, commands};
 
 use super::host::*;
 
@@ -63,6 +63,33 @@ impl WindowViewMut<'_> {
         }
     }
 
+    /// A table key can move the caret, fill missing cells or append a row.
+    /// Only a committed change should schedule persistence or release a restored draft.
+    pub(crate) fn run_table_navigation(
+        &mut self,
+        navigate: impl FnOnce(&mut DocumentSession, PaneId) -> Result<bool, SessionError>,
+    ) -> bool {
+        let Some(id) = self.active_document() else {
+            return false;
+        };
+        let Some(pane_id) = self.window.active_pane_id(id) else {
+            return false;
+        };
+        let Some(document) = self.workspace.document_mut(id) else {
+            return false;
+        };
+        let before = document.revision();
+        let handled = matches!(navigate(document, pane_id), Ok(true));
+        if document.revision() != before {
+            self.note_document_mutated(id);
+            return true;
+        }
+        if handled {
+            self.sync_table_menu(id);
+        }
+        handled
+    }
+
     /// Applies Pica's Enter command (`Shift+Enter` inserts a soft continuation
     /// line break inside lists/quotes or `<br>` in tables; plain `Enter`
     /// advances/appends rows inside rendered 2D tables or continues Markdown structure).
@@ -74,15 +101,8 @@ impl WindowViewMut<'_> {
             return self.edit(commands::soft_enter);
         }
         if self.projection().is_some_and(ProjectionPolicy::is_rendered)
-            && let Some(id) = self.active_document()
-            && let Some(pane_id) = self.window.active_pane_id(id)
-            && let Some(doc) = self.workspace.document_mut(id)
-            && matches!(
-                crate::rich_islands::table::table_enter_row(doc, pane_id),
-                Ok(true)
-            )
+            && self.run_table_navigation(crate::rich_islands::table::table_enter_row)
         {
-            self.note_document_mutated(id);
             return true;
         }
         self.enter()
@@ -282,9 +302,8 @@ impl WindowViewMut<'_> {
             return true;
         }
         let is_live_table = self.projection().is_some_and(ProjectionPolicy::is_rendered);
-        if let Some(document) = self.workspace.document_mut(id) {
-            let rev_before = document.revision();
-            let nav_result = if is_live_table {
+        if self.run_table_navigation(|document, pane_id| {
+            if is_live_table {
                 crate::rich_islands::table::table_tab_or_append_row(document, pane_id, shift)
             } else {
                 let dir = if shift {
@@ -293,15 +312,9 @@ impl WindowViewMut<'_> {
                     pica_editor::TableNavigation::Next
                 };
                 crate::rich_islands::table::navigate_table(document, pane_id, dir)
-            };
-            if matches!(nav_result, Ok(true)) {
-                if document.revision() != rev_before {
-                    self.note_document_mutated(id);
-                } else {
-                    self.sync_table_menu(id);
-                }
-                return true;
             }
+        }) {
+            return true;
         }
         if in_table {
             return true;
@@ -380,7 +393,7 @@ impl WindowViewMut<'_> {
         }
     }
 
-    /// Copies the active selection(s) as both Markdown (`text/plain`) and HTML (`text/html`).
+    /// Copies source text with a private clipboard format for Markdown documents.
     pub fn copy_clipboard(&self, tx: &mut rune::Tx) -> bool {
         let Some(id) = self.active_document() else {
             return false;
@@ -392,7 +405,7 @@ impl WindowViewMut<'_> {
         crate::clipboard::copy_selection(document, pane, is_markdown, tx).is_some()
     }
 
-    /// Cuts the active selection(s) as rich Markdown + HTML.
+    /// Cuts the active selection(s) using the same clipboard formats as copy.
     pub fn cut_clipboard(&mut self, tx: &mut rune::Tx) -> bool {
         if self.is_read_only() {
             return false;

@@ -360,16 +360,17 @@ pub(super) fn render_surface(
                     && !window.is_search_open())
                 .then(|| {
                     let fmt_label = tr("shell.format_short");
-                    let fmt_shortcut = if cfg!(target_os = "macos") {
-                        "⌥⇧F"
-                    } else {
-                        "Alt+Shift+F"
-                    };
+                    let fmt_help = state
+                        .app
+                        .keybindings
+                        .borrow()
+                        .label(pica_workbench::actions::FORMAT_DOCUMENT_ID)
+                        .map_or_else(|| fmt_label.clone(), |keys| format!("{fmt_label} ({keys})"));
                     location_tool_btn(
                         "format-doc-btn",
                         &crate::status_chrome::ICON_PENCIL,
-                        fmt_label.clone(),
-                        format!("{fmt_label} ({fmt_shortcut})"),
+                        fmt_label,
+                        fmt_help,
                         compact_actions,
                         theme,
                         wk.on_tx(|s, k, tx| {

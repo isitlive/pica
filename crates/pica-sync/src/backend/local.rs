@@ -46,7 +46,11 @@ impl SyncBackend for LocalDirBackend {
 
     fn head_object(&self, key: &str) -> SyncResult<bool> {
         let target = self.resolve(key)?;
-        Ok(target.is_file())
+        match fs::metadata(&target) {
+            Ok(meta) => Ok(meta.is_file()),
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(false),
+            Err(err) => Err(SyncError::io(target, err)),
+        }
     }
 
     fn list_prefix(&self, prefix: &str) -> SyncResult<Vec<String>> {

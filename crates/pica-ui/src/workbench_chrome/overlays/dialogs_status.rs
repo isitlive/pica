@@ -99,7 +99,7 @@ pub(super) fn mount_unsaved_prompt_dialog(
                 tr("review.close_guard_discard"),
             )
         }
-        UnsavedContent::Documents if prompt.documents.len() == 1 => {
+        UnsavedContent::Documents { .. } if prompt.documents.len() == 1 => {
             let name = state
                 .workspace
                 .document_path(prompt.documents[0])
@@ -115,7 +115,7 @@ pub(super) fn mount_unsaved_prompt_dialog(
                 tr("documents.dont_save"),
             )
         }
-        UnsavedContent::Documents => (
+        UnsavedContent::Documents { .. } => (
             tr("documents.unsaved"),
             tr("documents.save_changes_detail"),
             Some(tr("documents.save_all")),

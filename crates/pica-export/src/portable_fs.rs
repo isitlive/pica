@@ -1,7 +1,7 @@
 //! Staging-directory lifecycle and output-path validation helpers for portable
 //! directory exports and static sites.
 
-use std::path::Path;
+use std::path::{Component, Path, PathBuf};
 
 use pica_media::{mark_process_start, sweep_stale_staging};
 use tempfile::TempDir;
@@ -52,6 +52,40 @@ pub(crate) fn validate_file_name(name: &str) -> Result<(), ExportError> {
         Err(ExportError::invalid_argument(
             "the document file name must be a plain file name",
         ))
+    }
+}
+
+/// Resolve symlinks through the deepest existing ancestor before comparing a
+/// proposed output or cache path with the workspace root.
+pub(crate) fn resolve_target(output: &Path) -> Result<PathBuf, ExportError> {
+    let absolute = std::path::absolute(output)
+        .map_err(|error| ExportError::io("resolving the output directory", error))?;
+    let mut missing = Vec::new();
+    let mut existing = absolute.as_path();
+    loop {
+        match existing.canonicalize() {
+            Ok(real) => {
+                let mut resolved = real;
+                resolved.extend(missing.iter().rev());
+                return Ok(resolved);
+            }
+            Err(_) => {
+                let Some(name) = existing.file_name() else {
+                    return Ok(absolute);
+                };
+                if matches!(
+                    Path::new(name).components().next(),
+                    Some(Component::ParentDir)
+                ) {
+                    return Ok(absolute);
+                }
+                missing.push(name.to_owned());
+                let Some(parent) = existing.parent() else {
+                    return Ok(absolute);
+                };
+                existing = parent;
+            }
+        }
     }
 }
 

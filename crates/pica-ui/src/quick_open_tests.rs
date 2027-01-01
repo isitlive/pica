@@ -1,4 +1,70 @@
 use super::*;
+use crate::test_support::{TestWorkbench, platform_primary_mods};
+
+#[test]
+fn quick_open_split_before_ranking_keeps_the_original_pane() {
+    let mut rt = TestWorkbench::new()
+        .unwatched()
+        .with_file("one.md", "Source")
+        .with_file("two.md", "Target")
+        .open_markdown("one.md")
+        .live()
+        .boot_strict((1400., 760.), false);
+    let first = rt.main_win().sub.dock.active_pane;
+    let source = rt.active_doc();
+    rt.press_cmd('p');
+    rt.key(Key::Text("two.md".into()).into());
+    assert!(rt.main_win().sub.quick_open.busy());
+    rt.press(KeyEvent {
+        key: Key::Enter,
+        mods: platform_primary_mods(),
+    });
+    assert!(rt.settle_until(3000, 3, |r| {
+        !r.state.windows[crate::state::MAIN_WINDOW_KEY]
+            .sub
+            .quick_open
+            .is_open()
+    }));
+    assert_eq!(rt.active_text(), "Target");
+    let dock = &rt.main_win().sub.dock;
+    assert_eq!(dock.pane_count(), 2);
+    assert_eq!(
+        dock.panes[&first].active_tab(),
+        Some(&crate::dock::PaneTab::Document(source))
+    );
+}
+
+#[test]
+fn quick_open_section_is_one_back_step_across_documents() {
+    let lead = format!("# Other\n\n{}", "Introduction.\n\n".repeat(10));
+    let mut rt = TestWorkbench::new()
+        .unwatched()
+        .with_file("one.md", "Source")
+        .with_file("two.md", format!("{lead}## Destination\n\nTarget\n"))
+        .open_markdown("one.md")
+        .live()
+        .boot_strict((1200., 760.), false);
+    let source = rt.active_doc();
+    rt.place_caret(3);
+    rt.press_cmd('p');
+    rt.key(Key::Text("Destination".into()).into());
+    rt.press_key(Key::Enter);
+    assert!(rt.settle_until(3000, 3, |r| {
+        !r.state.windows[crate::state::MAIN_WINDOW_KEY]
+            .sub
+            .quick_open
+            .is_open()
+    }));
+    let target = rt.active_doc();
+    assert_ne!(target, source);
+    assert_eq!(rt.caret_head(target), lead.len());
+    rt.click_settle("location-return");
+    assert_eq!(rt.active_doc(), source);
+    assert_eq!(rt.caret_head(source), 3);
+    rt.click_settle("location-forward");
+    assert_eq!(rt.active_doc(), target);
+    assert_eq!(rt.caret_head(target), lead.len());
+}
 
 #[test]
 fn late_titles_and_unsaved_sections_outrank_filename_prefixes_across_large_workspaces() {
@@ -101,18 +167,22 @@ fn pending_query_never_opens_the_previous_result_or_survives_dismissal() {
     panel.open = true;
     panel.all_files = Arc::new(vec![file; 2001]);
     panel.rows = rows_for(&panel.all_files, &[], "");
-    assert!(panel.confirm(true).is_some());
+    let intent = Confirm {
+        split: false,
+        allow_workspace_search: true,
+    };
+    assert!(panel.confirm(intent).is_some());
     panel.query = TextEdit::new("a.different.query");
     panel.schedule_rank();
     assert!(panel.rows.is_empty());
-    assert!(panel.submit(true).is_none());
+    assert!(panel.submit(intent).is_none());
     assert!(panel.take_ready_action().is_none());
     panel.close();
     assert!(panel.take_ready_action().is_none());
     assert!(panel.all_files.is_empty());
     panel.open = true;
     panel.loading = true;
-    assert!(panel.submit(true).is_none());
+    assert!(panel.submit(intent).is_none());
     panel.loading = false;
     assert_eq!(
         panel.take_ready_action(),
@@ -126,10 +196,13 @@ fn zero_match_falls_back_to_workspace_search() {
     let mut qo = QuickOpen::new();
     qo.set_query("needle");
     assert_eq!(
-        qo.confirm(true),
+        qo.confirm(Confirm {
+            split: false,
+            allow_workspace_search: true
+        }),
         Some(QuickOpenAction::SearchWorkspace("needle".to_owned()))
     );
-    assert_eq!(qo.confirm(false), None);
+    assert_eq!(qo.confirm(Confirm::default()), None);
 }
 
 #[test]

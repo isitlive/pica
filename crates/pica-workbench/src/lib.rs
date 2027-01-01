@@ -17,8 +17,6 @@ pub mod i18n;
 pub mod keybindings;
 /// Safe external/workspace link resolution and PDF fragment parsing.
 pub mod links;
-/// Persistent structured workbench notices with generation guards.
-pub mod notices;
 /// Deferred derived-work gate for hidden sidebar panels.
 pub mod panel_gate;
 /// Official bundled plugin catalog and activation gating.
@@ -45,7 +43,6 @@ mod workspace;
 pub mod write_gate;
 
 pub use history::{CLOSED_CAP, ClosedStack, HISTORY_CAP, History, Place};
-pub use notices::{NoticeCollection, NoticeDraft, NoticeEntry, NoticeKind, NoticeSeverity};
 pub use panel_gate::{PanelGate, Pending};
 pub use position::{LineColumn, line_column};
 pub use quit::{QuitAttempt, QuitConfirmation, QuitDecision, QuitInput};

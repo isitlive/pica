@@ -89,6 +89,7 @@ Pica Desktop is the single source of truth for Agent write permissions. The CLI 
 - **`auto`**: All text edits and file operations execute and save immediately without entering the review queue.
 - **Optimistic concurrency**: Always pass `--revision <REV>` (from `pica doc read --live --json`) or self-verifying `block_ref`. On `REVISION_CONFLICT` or `STALE_REF`, re-read the live document and retry against the fresh state.
 - **Read-only inspection**: Use `pica ui changes --live --json` to inspect pending inline hunks and pending file operations.
+- **Backup and sync**: Desktop backup and sync cannot approve pending inline edits. Wait for the user to resolve them before retrying. On a shared repository, sync an out-of-date device before publishing another backup.
 - **Save state**: Report a save only when `saved` is `true` or a live read confirms the same revision with `dirty: false`. Report any `save_error` or pending draft honestly.
 
 ```sh

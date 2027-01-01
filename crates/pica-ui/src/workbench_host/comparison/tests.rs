@@ -3,6 +3,45 @@ use crate::state::{MAIN_WINDOW_KEY, WorkbenchRead};
 use crate::test_support::{TestRuntime, TestWorkbench};
 use pica_buffer::BufferOffset;
 
+#[test]
+fn workspace_regex_preserves_significant_spaces_for_replace_all() {
+    use crate::workspace_search::{SEARCH_FIELD_KEY, SEARCH_REGEX_KEY};
+    use rune::Key;
+
+    let mut rt = TestWorkbench::new()
+        .unwatched()
+        .with_file("source.md", "foo bar foobar")
+        .open_markdown("source.md")
+        .live()
+        .boot_strict((1400., 760.), false);
+    rt.press(crate::test_support::shortcut_shift_key('f'));
+    rt.settle();
+    rt.click_settle(SEARCH_REGEX_KEY);
+    rt.click_frame(SEARCH_FIELD_KEY);
+    rt.press_key(Key::Text("foo ".into()));
+    assert!(rt.settle_until(3000, 3, |r| {
+        r.state.windows[MAIN_WINDOW_KEY]
+            .search_host
+            .search()
+            .selected_request()
+            .is_some()
+    }));
+    rt.press_key(Key::Enter);
+    rt.settle();
+    assert_eq!(rt.state.selected_text().as_deref(), Some("foo "));
+    rt.press_cmd('f');
+    rt.settle();
+    assert!(rt.main_win().find.options().regex);
+    assert!(
+        rt.settle_until(3000, 3, |r| r.state.windows[MAIN_WINDOW_KEY].find.total()
+            > 0)
+    );
+    rt.click_settle(crate::find::REPLACE_TOGGLE_KEY);
+    rt.press_key(Key::Text("X".into()));
+    rt.click_settle(crate::find::REPLACE_ALL_KEY);
+    assert_eq!(rt.active_text(), "Xbar foobar");
+}
+
 fn boot() -> TestRuntime {
     let mut rt = TestWorkbench::new()
         .unwatched()

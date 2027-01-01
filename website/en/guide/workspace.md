@@ -6,6 +6,8 @@ Pica turns any ordinary folder into a high-density research and writing environm
 
 ## 1. Unified Floating Cards, Floating Tab List & 4-Pane Splits
 
+When zooming in or narrowing the window leaves less room, Settings moves the section list into a picker at the top. Use the search field beside it to filter sections.
+
 - **Unified floating rounded-card shell**: Symmetrical `8pt` recessed canvas gutters frame matching `10pt` rounded paper cards (Files/Search/Quick Note sidebar, editor stage, right Outline/Bookmarks inspector, draggable bottom workbench dock, and Settings card), aligning all top headers on a `38pt` baseline while the left Activity Bar streamlines to 4 high-value icons (`Files`, `Search`, `Quick Note`, `Focus Mode`). Focus Mode hides chrome to turn the document card into a centered "paper on a desk" with uniform `8pt` margins.
 - **Zero-shift floating Tab List**: With multiple open tabs, click the titlebar tab-overflow button to open a compact vertical tab list floating right beneath it—showing active highlight, parent folder disambiguation, unsaved dots, per-tab close, and `Close others` **without pushing any card below**.
 - **Left sidebar (`Files` & `Search`)**: Respects `.gitignore` and `.picaignore`, supports drag-and-drop moves, starring, and CST-powered renames that safely update relative links across your vault (unsaved drafts follow the new path, and any un-rewritten references are clearly reported). Selecting a folder opens a **Folder Gallery / List view** with excerpt previews.
@@ -48,6 +50,8 @@ Built for academic manuscripts, specs, and long-form notes:
 ---
 
 ## 5. Local History & External Conflict Protection
+
+If devices share a backup repository, sync changes from other devices before making a backup. If Pica cannot list snapshots, check connectivity and directory permissions. Resolve pending text edits in Agent Review first. Backing up does not approve them.
 
 Pica deduplicates local snapshots in your user-data directory on open and save:
 

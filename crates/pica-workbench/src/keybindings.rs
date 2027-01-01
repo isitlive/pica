@@ -412,8 +412,8 @@ impl ResolvedBindings {
 
 /// Resolves all registered action bindings against user overrides in `store`.
 ///
-/// Unbinding entries (`""`) are applied before new bindings so swapping two
-/// commands' shortcuts succeeds cleanly.
+/// Resolve replacements together so a swap or a chain of reassigned shortcuts
+/// does not depend on the sort order of the action IDs.
 #[must_use]
 pub fn resolve_bindings(
     store: &KeybindingsStore,
@@ -428,7 +428,7 @@ pub fn resolve_bindings(
         resolved.chords.insert(spec.id.to_owned(), default_chord);
     }
 
-    // Pass 1: apply explicit unbinds first.
+    let mut replacements = Vec::new();
     for (id, value) in store.entries() {
         let Some(spec) = crate::actions::action_by_id(id) else {
             resolved.issues.push(BindingIssue {
@@ -446,18 +446,6 @@ pub fn resolve_bindings(
         }
         if value.trim().is_empty() {
             resolved.chords.insert(id.clone(), None);
-        }
-    }
-
-    // Pass 2: validate and apply non-empty overrides.
-    for (id, value) in store.entries() {
-        if value.trim().is_empty() {
-            continue;
-        }
-        let Some(spec) = crate::actions::action_by_id(id) else {
-            continue;
-        };
-        if !spec.rebindable {
             continue;
         }
         let chord = match KeyChord::parse(value) {
@@ -477,22 +465,36 @@ pub fn resolve_bindings(
             });
             continue;
         }
-        if let Some(conflict) = resolved.check_conflict(id, &chord, fixed) {
-            let reason = match conflict {
-                BindingConflict::Rebindable { action_id } => {
-                    format!("conflicts with {action_id}")
-                }
-                BindingConflict::Builtin { owner } => {
-                    format!("conflicts with built-in shortcut {owner}")
-                }
-            };
-            resolved.issues.push(BindingIssue {
-                action_id: id.clone(),
-                reason,
-            });
-            continue;
+        replacements.push((id.clone(), chord));
+    }
+
+    // Release all candidate defaults before checking conflicts. A rejected
+    // replacement keeps its default, so recheck the others against it.
+    'retry: while !replacements.is_empty() {
+        let mut trial = resolved.clone();
+        for (id, _) in &replacements {
+            trial.chords.insert(id.clone(), None);
         }
-        resolved.chords.insert(id.clone(), Some(chord));
+        for (index, (id, chord)) in replacements.iter().enumerate() {
+            if let Some(conflict) = trial.check_conflict(id, chord, fixed) {
+                let reason = match conflict {
+                    BindingConflict::Rebindable { action_id } => {
+                        format!("conflicts with {action_id}")
+                    }
+                    BindingConflict::Builtin { owner } => {
+                        format!("conflicts with built-in shortcut {owner}")
+                    }
+                };
+                resolved.issues.push(BindingIssue {
+                    action_id: id.clone(),
+                    reason,
+                });
+                replacements.remove(index);
+                continue 'retry;
+            }
+            trial.chords.insert(id.clone(), Some(chord.clone()));
+        }
+        return trial;
     }
 
     resolved
@@ -633,6 +635,38 @@ mod tests {
 
         let minus = KeyChord::parse("ctrl--").expect("minus key");
         assert_eq!(minus.strokes[0].key, "-");
+    }
+
+    #[test]
+    fn reassigned_defaults_resolve_together_including_swaps() {
+        use crate::actions::{FIND_DOCUMENT_ID, REPLACE_DOCUMENT_ID};
+
+        let platform = ShortcutPlatform::Other;
+        let fixed = builtin_fixed_bindings(platform);
+        for (replacement, expected_find, expected_replace, issue_count) in [
+            ("ctrl-j", "ctrl-h", "ctrl-j", 0),
+            ("ctrl-f", "ctrl-h", "ctrl-f", 0),
+            ("ctrl-s", "ctrl-f", "ctrl-h", 2),
+        ] {
+            let mut store = KeybindingsStore::in_memory();
+            store
+                .replace(BTreeMap::from([
+                    (FIND_DOCUMENT_ID.to_owned(), "ctrl-h".to_owned()),
+                    (REPLACE_DOCUMENT_ID.to_owned(), replacement.to_owned()),
+                ]))
+                .expect("store overrides");
+            let resolved = resolve_bindings(&store, platform, &fixed);
+            assert_eq!(resolved.issues().len(), issue_count, "{replacement}");
+            for (id, spec) in [
+                (FIND_DOCUMENT_ID, expected_find),
+                (REPLACE_DOCUMENT_ID, expected_replace),
+            ] {
+                assert_eq!(
+                    resolved.chord(id),
+                    Some(&KeyChord::parse(spec).expect("chord"))
+                );
+            }
+        }
     }
 
     #[test]

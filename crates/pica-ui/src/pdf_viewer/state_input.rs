@@ -120,9 +120,9 @@ impl PdfTabState {
     }
 
     /// Validates and commits the Go-to-Page dialog; returns the 1-based target page on success.
-    pub(crate) fn confirm_goto(&mut self, tx: Option<&mut Tx>) -> Option<usize> {
+    pub(crate) fn confirm_goto(&mut self, mut tx: Option<&mut Tx>) -> Option<usize> {
         let page = self.goto.validate(self.page_count())?;
-        self.goto.close();
+        self.close_goto(tx.as_deref_mut());
         self.jump_to_page_at(page, None, tx)
     }
 
@@ -150,7 +150,7 @@ impl PdfTabState {
         }
     }
 
-    /// Handles PDF viewer keyboard shortcuts (`Mod+F`, `Mod+=`/`-`/`0`/`9`, `Mod+C`, `Mod+A`,
+    /// Handles PDF viewer keyboard shortcuts (`Mod+F`, `Mod+=`/`-`/`0`/`Shift+0`, `Mod+C`, `Mod+A`,
     /// `PageUp`/`PageDown`/`Home`/`End`/`Escape`, and active Find / Go-to-Page keys).
     pub(crate) fn handle_key(&mut self, event: &KeyEvent, tx: &mut Tx) -> PdfKeyResult {
         if self.goto.is_open() {
@@ -172,6 +172,14 @@ impl PdfTabState {
 
         let primary = event.mods.primary() || event.mods.ctrl;
         if primary && !event.mods.alt {
+            // Mod+9 belongs to tab navigation. Shift+0 may arrive as `)`.
+            if event.mods.shift
+                && (tx.key_base() == Some('0')
+                    || matches!(key_ascii_char(&event.key), Some('0' | ')')))
+            {
+                self.fit_page(Some(tx));
+                return PdfKeyResult::Handled;
+            }
             if let Some(ch) = key_ascii_char(&event.key) {
                 match ch {
                     'f' => {
@@ -188,10 +196,6 @@ impl PdfTabState {
                     }
                     '0' => {
                         self.reset_zoom(Some(tx));
-                        return PdfKeyResult::Handled;
-                    }
-                    '9' => {
-                        self.fit_page(Some(tx));
                         return PdfKeyResult::Handled;
                     }
                     'c' => {

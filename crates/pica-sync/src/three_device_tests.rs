@@ -263,9 +263,21 @@ impl ThreeDeviceEnv {
             }
             ChaosOp::Backup { dev } => {
                 self.backends[dev].set_fault(false);
-                self.engine(dev)
-                    .backup("chaos-backup", |_| {})
-                    .map_err(|e| format!("dev {dev} backup failed: {e}"))?;
+                let engine = self.engine(dev);
+                match engine.backup("chaos-backup", |_| {}) {
+                    Ok(_) => {}
+                    Err(SyncError::SyncRequired) => {
+                        // A stale device must merge peer changes before retrying a backup.
+                        engine
+                            .sync(ConflictPolicy::KeepBoth, "before backup", |_| {})
+                            .map_err(|e| format!("dev {dev} pre-backup sync failed: {e}"))?;
+                        let report = engine
+                            .backup("retry", |_| {})
+                            .map_err(|e| format!("dev {dev} backup retry failed: {e}"))?;
+                        assert!(report.unchanged);
+                    }
+                    Err(e) => return Err(format!("dev {dev} backup failed: {e}")),
+                }
             }
             ChaosOp::Gc { dev } => {
                 self.backends[dev].set_fault(false);

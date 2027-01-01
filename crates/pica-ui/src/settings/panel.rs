@@ -42,6 +42,7 @@ pub(crate) struct SettingsPanel {
     pub(super) typography_form: Box<TypographyForm>,
     pub(super) core_form: Box<CoreSettingsForm>,
     pub(super) search: TextEdit,
+    pub(super) section_picker: rune_kit::SelectState,
     pub(super) active_section: SettingsSection,
     pub(super) keybindings: SharedKeybindings,
     pub(super) recorders: BTreeMap<String, ShortcutRecorderState>,
@@ -107,6 +108,7 @@ impl SettingsPanel {
             typography_form,
             core_form,
             search: TextEdit::default(),
+            section_picker: rune_kit::SelectState::default(),
             active_section: SettingsSection::General,
             keybindings,
             recorders,
@@ -254,6 +256,7 @@ impl SettingsPanel {
         let was_open = self.open;
         self.open = open;
         if was_open && !open {
+            self.section_picker = rune_kit::SelectState::default();
             self.clear_search();
             self.status = None;
             self.confirm_reset_config = false;

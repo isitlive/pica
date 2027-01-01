@@ -195,6 +195,21 @@ pub fn load_unless_cancelled(
     path: &Path,
     cancelled: impl Fn() -> bool,
 ) -> Result<Option<PdfDocument>, PdfError> {
+    load_checked(root, path, cancelled, |_, _| true)
+}
+
+/// Like [`load_unless_cancelled`], checking the canonical path and the same
+/// bounded bytes that will be parsed before passing them to the PDF parser.
+///
+/// # Errors
+///
+/// Returns [`PdfError::Invalid`] if the check fails, or the errors of [`load`].
+pub fn load_checked(
+    root: &Path,
+    path: &Path,
+    cancelled: impl Fn() -> bool,
+    verify: impl FnOnce(&Path, &[u8]) -> bool,
+) -> Result<Option<PdfDocument>, PdfError> {
     if cancelled() {
         return Ok(None);
     }
@@ -235,6 +250,9 @@ pub fn load_unless_cancelled(
     }
     if bytes.len() as u64 > MAX_FILE_BYTES {
         return Err(PdfError::FileTooLarge);
+    }
+    if !verify(&real, &bytes) {
+        return Err(PdfError::Invalid);
     }
     let version = FileVersion::of_metadata(&metadata);
     parse_with_version(Arc::new(bytes), version, cancelled)

@@ -12,14 +12,15 @@ use pica_buffer::{Bias, BufferOffset, LineEnding, Rope, Selection, SelectionSet,
 use pica_markdown::{RedNode, SyntaxKind, TokenKind};
 use std::ops::Range;
 
-/// Returns the selections of `pane` with every end moved to a grapheme
-/// cluster boundary, so edits built from them never split a cluster.
+/// Returns the selections of `pane` with carets snapped left and non-empty
+/// selections expanded to whole graphemes, including partial search hits.
 ///
 /// An end between the two bytes of an escaped pipe in a table cell (`\|`)
 /// moves out of it too: a caret before the backslash, a selection outwards
 /// so it covers both bytes. An edit never separates the escape from its
 /// pipe (#55).
-pub(crate) fn snapped_selections(session: &DocumentSession, pane: &PaneState) -> SelectionSet {
+#[must_use]
+pub fn snapped_selections(session: &DocumentSession, pane: &PaneState) -> SelectionSet {
     snap_selections(session, pane.selections())
 }
 
@@ -32,9 +33,11 @@ pub(crate) fn snap_selections(
     let text = session.text();
     let syntax = session.syntax();
     let snap = |offset: BufferOffset, outward: Bias| {
-        let offset = text.clip_offset(offset, Bias::Left);
+        let offset = text.clip_offset(offset, outward);
         let offset = if text.is_grapheme_boundary(offset) {
             offset
+        } else if outward == Bias::Right {
+            text.next_grapheme_boundary(offset)
         } else {
             text.prev_grapheme_boundary(offset)
         };

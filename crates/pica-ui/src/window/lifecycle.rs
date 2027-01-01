@@ -441,16 +441,12 @@ fn open_unsaved_modal_for_dirty(
             .unwrap_or_default()
     };
     if !dirty_docs.is_empty() {
-        crate::workbench_host::mount_unsaved(
-            state,
-            window_key,
-            crate::workbench_host::UnsavedPrompt {
-                content: crate::workbench_host::UnsavedContent::Documents,
-                documents: dirty_docs,
-                action,
-            },
-            tx,
+        let prompt = crate::workbench_host::UnsavedPrompt::for_documents(
+            &state.workspace,
+            dirty_docs,
+            action,
         );
+        crate::workbench_host::mount_unsaved(state, window_key, prompt, tx);
     }
 }
 
@@ -473,7 +469,9 @@ pub(super) fn close_request(state: &mut WorkbenchState, tx: &mut Tx) -> CloseRes
             open_unsaved_modal_for_dirty(
                 state,
                 &dirty,
-                crate::workbench_host::PendingDirtyAction::CloseWindow,
+                // The prompt may be hosted by a secondary window, but closing
+                // the primary host still affects the entire workspace.
+                crate::workbench_host::PendingDirtyAction::QuitApp,
                 true,
                 tx,
             );

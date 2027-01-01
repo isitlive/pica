@@ -134,6 +134,7 @@ impl WorkbenchState {
             w.sub.session_persistence.flush_pending();
         }
         let keys: Vec<String> = self.windows.keys().cloned().collect();
+        let autosave = crate::persistence::AutosaveController::default();
         for key in keys {
             let (prev_profile, prev_wb_frame, prev_nb_size) = self
                 .windows
@@ -156,6 +157,7 @@ impl WorkbenchState {
                 auxiliary,
                 mode.clone(),
             )?;
+            next_win.sub.autosave = autosave.for_peer();
             next_win.window_size_profile = prev_profile;
             if let Some(previous) = self.windows.get(&key) {
                 next_win.update_viewport(previous.sub.viewport_width, previous.sub.viewport_height);
@@ -208,17 +210,18 @@ impl WorkbenchState {
             ));
         }
         let settings = self.settings.clone();
-        self.windows.insert(
-            key.to_owned(),
-            WindowState::new(
-                &self.workspace,
-                key,
-                settings,
-                self.app.keybindings.clone(),
-                self.isolated,
-                true,
-            )?,
-        );
+        let mut window = WindowState::new(
+            &self.workspace,
+            key,
+            settings,
+            self.app.keybindings.clone(),
+            self.isolated,
+            true,
+        )?;
+        if let Some(main) = self.windows.get(MAIN_WINDOW_KEY) {
+            window.sub.autosave = main.sub.autosave.for_peer();
+        }
+        self.windows.insert(key.to_owned(), window);
         if let Some(waker) = self.search_waker.as_ref()
             && let Some(window) = self.windows.get_mut(key)
         {

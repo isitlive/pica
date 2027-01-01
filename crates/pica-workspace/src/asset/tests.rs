@@ -283,6 +283,47 @@ fn audio_is_streamed_named_by_hash_and_deduplicated_across_names() {
     assert_eq!(stored_files(root.path(), "资源 files").len(), 1);
 }
 
+#[test]
+fn streamed_attachments_preserve_labels_and_media_only_import_rules() {
+    let (_root, session, document) = workspace();
+    let sources = tempfile::tempdir().expect("sources");
+    let store = session.asset_store("assets").expect("store");
+    let meta = AssetImportMeta {
+        origin: AssetOrigin::FilePicker,
+        original_name: None,
+    };
+    let import = |path: &Path| {
+        store
+            .import_attachment_with_meta(&document, path, ImportHooks::default(), &meta)
+            .expect("attachment")
+    };
+    let audio = source(&sources, "voice.wav", &wav(16));
+    let first = store.import_file(&document, &audio).expect("audio");
+    let duplicate = import(&audio);
+    assert!(duplicate.reused);
+    assert_eq!(
+        duplicate.markdown,
+        format!("![voice]({})", first.destination)
+    );
+
+    let svg = source(&sources, "icon.svg", br#"<svg width="4" height="4"></svg>"#);
+    let file = source(&sources, "data.CSV", b"a,b\n1,2\n");
+    for (path, kind, label, suffix) in [
+        (svg, AssetKind::Image, "![icon.svg]", ".svg"),
+        (file, AssetKind::File, "[data.CSV]", ".csv"),
+    ] {
+        assert!(matches!(
+            store.import_file(&document, &path),
+            Err(AssetError::UnsupportedFormat)
+        ));
+        let asset = import(&path);
+        assert_eq!(asset.kind, kind);
+        assert!(asset.path.as_str().ends_with(suffix));
+        assert_eq!(asset.markdown, format!("{label}({})", asset.destination));
+        assert!(import(&path).reused);
+    }
+}
+
 /// Larger than one streaming chunk, so progress and cancellation have steps.
 const CHUNK_FOR_TESTS: usize = 1024 * 1024;
 

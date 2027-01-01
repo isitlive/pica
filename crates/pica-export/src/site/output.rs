@@ -8,13 +8,13 @@
 //! refused instead of being replaced: only Pica's own output is ever removed.
 
 use std::collections::HashSet;
-use std::path::{Component, Path, PathBuf};
+use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
 use super::SiteFile;
 use crate::error::ExportError;
-use crate::portable::publish;
+use crate::portable_fs::{publish, resolve_target};
 
 /// The file that marks a directory as the output of a Pica site export.
 pub(super) const MARKER: &str = ".pica-site";
@@ -156,40 +156,6 @@ fn collect_unknown(
         }
     }
     Ok(())
-}
-
-/// The absolute path of `output` with symbolic links resolved as far as it
-/// exists, so the comparison with the workspace root cannot be dodged.
-pub(super) fn resolve_target(output: &Path) -> Result<PathBuf, ExportError> {
-    let absolute = std::path::absolute(output)
-        .map_err(|error| ExportError::io("resolving the output directory", error))?;
-    let mut missing = Vec::new();
-    let mut existing = absolute.as_path();
-    loop {
-        match existing.canonicalize() {
-            Ok(real) => {
-                let mut resolved = real;
-                resolved.extend(missing.iter().rev());
-                return Ok(resolved);
-            }
-            Err(_) => {
-                let Some(name) = existing.file_name() else {
-                    return Ok(absolute);
-                };
-                if matches!(
-                    Path::new(name).components().next(),
-                    Some(Component::ParentDir)
-                ) {
-                    return Ok(absolute);
-                }
-                missing.push(name.to_owned());
-                let Some(parent) = existing.parent() else {
-                    return Ok(absolute);
-                };
-                existing = parent;
-            }
-        }
-    }
 }
 
 /// Moves the finished `stage` to `output`. A marked directory is moved aside

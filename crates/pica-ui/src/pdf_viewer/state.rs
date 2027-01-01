@@ -6,7 +6,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use pica_pdf::{
     ContinuousLayout, FileVersion, LinkTarget, PageText, PdfDocument, PdfError, PdfLink,
-    TextSelection, load_unless_cancelled,
+    TextSelection, load_checked,
 };
 use pica_workbench::links::{LinkAction, pdf_uri_action};
 use pica_workspace::WorkspacePath;
@@ -479,8 +479,19 @@ impl PdfTabState {
         self.load_cancel = Some(Arc::clone(&cancel));
         let root = self.root.clone();
         let abs = self.abs_path();
+        let path = self.path.clone();
         let spawned = self.load_task.start("pica-pdf-load", move || {
-            load_unless_cancelled(&root, &abs, || cancel.load(Ordering::Relaxed))
+            load_checked(
+                &root,
+                &abs,
+                || cancel.load(Ordering::Relaxed),
+                |real, bytes| {
+                    !pica_workspace::is_managed_media_path(&path)
+                        || (real == abs
+                            && pica_workspace::AssetLedger::managed_pdf_digest(&root, &path)
+                                .is_some_and(|digest| digest == pica_sync::sha256_hex(bytes)))
+                },
+            )
         });
         self.cache.reset_document(self.load_task.generation());
         if let Err(err) = spawned {

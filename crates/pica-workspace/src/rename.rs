@@ -141,7 +141,7 @@ impl RenameReferences {
     ) -> Result<Self, WorkspaceError> {
         let mut updates = Vec::new();
         let mut failure = None;
-        let skipped = snapshot.scan_with_progress(cancel, progress, |source| {
+        let skipped = snapshot.scan_with_progress(Some(from), cancel, progress, |source| {
             let Some(document) = index_document_with_cancel(snapshot, &source, cancel) else {
                 return false;
             };

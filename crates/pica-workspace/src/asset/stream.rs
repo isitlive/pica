@@ -1,4 +1,4 @@
-//! Streaming import of audio and video: the source is hashed and copied to a
+//! Streaming import of media and attachments: the source is hashed and copied to a
 //! staging file in fixed-size chunks, verified, then moved into place without
 //! replacing anything. The staging file is removed on every failure, and
 //! leftovers of a killed run are swept before the next one starts.
@@ -42,6 +42,12 @@ fn is_import_staging(name: &str) -> bool {
     name.starts_with(STAGING_PREFIX) && name.ends_with(STAGING_SUFFIX)
 }
 
+pub(super) enum StreamFormat<'a> {
+    Media(&'a MediaProbe),
+    Svg,
+    File(String),
+}
+
 impl AssetStore {
     #[allow(clippy::too_many_arguments)]
     pub(super) fn import_stream(
@@ -49,13 +55,18 @@ impl AssetStore {
         document: &WorkspacePath,
         source: &Path,
         mut input: File,
-        probe: &MediaProbe,
+        format: StreamFormat<'_>,
         expected: u64,
         hooks: ImportHooks<'_>,
         meta: &AssetImportMeta,
     ) -> Result<StoredAsset, AssetError> {
-        let kind = AssetKind::from(probe.kind);
-        let extension = stored_extension(probe, source);
+        let (kind, extension) = match &format {
+            StreamFormat::Media(probe) => {
+                (AssetKind::from(probe.kind), stored_extension(probe, source))
+            }
+            StreamFormat::Svg => (AssetKind::Image, "svg"),
+            StreamFormat::File(extension) => (AssetKind::File, extension.as_str()),
+        };
 
         // The directory must exist to hold the staging file; the final name is
         // only known once the hash is.
@@ -77,7 +88,9 @@ impl AssetStore {
             .as_file()
             .sync_all()
             .map_err(|error| WorkspaceError::from_io(shown(&self.directory), error))?;
-        verify_staged(&mut staging, probe)?;
+        if let StreamFormat::Media(probe) = &format {
+            verify_staged(&mut staging, probe)?;
+        }
 
         let (path, real) = self.destination(kind, &copied.digest, extension)?;
         let reused = match std::fs::metadata(&real) {
@@ -110,88 +123,12 @@ impl AssetStore {
             document,
             meta,
         );
-        let label = source
-            .file_stem()
-            .map(|stem| stem.to_string_lossy().into_owned())
-            .unwrap_or_default();
-        let (destination, markdown) = self.reference(document, &path, &label);
-        Ok(StoredAsset {
-            path,
-            destination,
-            markdown,
-            kind,
-            dimensions: None,
-            bytes: copied.bytes,
-            reused,
-        })
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    pub(super) fn import_unprobed_stream(
-        &self,
-        document: &WorkspacePath,
-        source: &Path,
-        mut input: File,
-        kind: AssetKind,
-        extension: &str,
-        expected: u64,
-        hooks: ImportHooks<'_>,
-        meta: &AssetImportMeta,
-        is_embed: bool,
-    ) -> Result<StoredAsset, AssetError> {
-        let directory = self.prepare_directory()?;
-        sweep_stale_staging(&directory, &is_import_staging);
-        let mut staging = staging_file(&directory)?;
-        let copied = copy_hashed(
-            &mut input,
-            staging.as_file_mut(),
-            kind.max_bytes(),
-            &|| hooks.is_cancelled(),
-            &mut |done| hooks.report(done, expected),
-        )
-        .map_err(|error| asset_error(error, kind, source, &self.directory))?;
-        if copied.bytes != expected {
-            return Err(AssetError::SourceChanged);
-        }
-        staging
-            .as_file()
-            .sync_all()
-            .map_err(|error| WorkspaceError::from_io(shown(&self.directory), error))?;
-
-        let (path, real) = self.destination(kind, &copied.digest, extension)?;
-        let reused = match std::fs::metadata(&real) {
-            Ok(_) => {
-                self.verify_existing(&path, &real, &copied, kind, hooks)?;
-                true
-            }
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-                let real = self.prepare_parent(&path)?;
-                match staging.persist_noclobber(&real) {
-                    Ok(_) => false,
-                    Err(error) if error.error.kind() == std::io::ErrorKind::AlreadyExists => {
-                        self.verify_existing(&path, &real, &copied, kind, hooks)?;
-                        true
-                    }
-                    Err(error) => {
-                        return Err(WorkspaceError::from_io(shown(&path), error.error).into());
-                    }
-                }
-            }
-            Err(error) => return Err(WorkspaceError::from_io(shown(&path), error).into()),
+        let (name, is_embed) = match format {
+            StreamFormat::Media(_) => (source.file_stem(), true),
+            StreamFormat::Svg => (source.file_name(), true),
+            StreamFormat::File(_) => (source.file_name(), false),
         };
-        self.record_provenance_if_managed(
-            &copied.digest,
-            &path,
-            kind,
-            copied.bytes,
-            None,
-            document,
-            meta,
-        );
-        let label = source
-            .file_name()
-            .map(|name| name.to_string_lossy().into_owned())
-            .unwrap_or_default();
+        let label = name.unwrap_or_default().to_string_lossy();
         let (destination, markdown) = self.reference_with_embed(document, &path, &label, is_embed);
         Ok(StoredAsset {
             path,

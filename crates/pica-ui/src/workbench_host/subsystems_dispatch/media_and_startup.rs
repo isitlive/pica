@@ -13,7 +13,7 @@ use rune::Tx;
 use crate::comparison::ComparisonKind;
 use crate::github_panel::{DocsPublishContext, ManagerLaunchContext, OverviewBuilder};
 use crate::media_import::partition_dropped_files;
-use crate::persistence::{SaveFlow, capped_session_tabs};
+use crate::persistence::capped_session_tabs;
 use crate::publish_panel::WizardLaunch;
 use crate::site_export::{SaveAllOutcome, SiteExportCommand, prompt_output_folder};
 use crate::state::{WindowHost as _, WorkbenchState};
@@ -279,14 +279,21 @@ pub(in crate::workbench_host) fn start_site_export(
         })
         .flatten();
     if let Some(SiteExportCommand::SaveAllFirst) = cmd {
-        let _ = state
+        let outcome = match state
             .app
             .save_flow
-            .wait_for_documents(&mut state.workspace, &[]);
-        let outcome = if SaveFlow::save_all_sync(&mut state.workspace).is_ok() {
-            SaveAllOutcome::Saved
-        } else {
-            SaveAllOutcome::Failed
+            .save_all_sync(&mut state.workspace, &state.app.inline_review)
+        {
+            crate::persistence::SaveAllSyncResult::Saved => SaveAllOutcome::Saved,
+            crate::persistence::SaveAllSyncResult::BlockedByPendingReview(count) => {
+                state.toast_warning(
+                    window_key,
+                    crate::i18n::tr_fmt!("review.save_blocked_pending", count => count),
+                    tx,
+                );
+                SaveAllOutcome::Failed
+            }
+            crate::persistence::SaveAllSyncResult::Failed => SaveAllOutcome::Failed,
         };
         let root = state.workspace.root().to_path_buf();
         let config = *state.workspace.config();

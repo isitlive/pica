@@ -17,6 +17,47 @@ use crate::view::EDITOR_KEY;
 use crate::workbench_host::{ActiveSurface, dispatch_menu_command};
 
 #[test]
+fn moving_gitignored_note_rebases_its_own_links_only() {
+    let mut rt = TestWorkbench::new()
+        .unwatched()
+        .with_file(".gitignore", "/draft.md\n/private.md\n")
+        .with_file("ref.md", "# Reference")
+        .with_file("draft.md", "[ref](ref.md#reference)")
+        .with_file("private.md", "[draft](draft.md)")
+        .with_file("docs/ref.md", "# Another note")
+        .open_markdown("ref.md")
+        .live()
+        .boot_strict((1200., 800.), false);
+    rt.open_navigation();
+    rt.with_tx(|state, _| {
+        state.with_window_ctx(MAIN_WINDOW_KEY, |ctx| {
+            ctx.window
+                .sub
+                .files_panel
+                .restore_gitignore_visibility(true, ctx.workspace);
+        });
+    });
+    rt.settle();
+    let (x, y) = rt.find("files-row-draft.md").unwrap();
+    let (dx, dy) = rt.find("files-row-docs").unwrap();
+    rt.pointer_move(x, y);
+    rt.pointer_down(x, y);
+    rt.pointer_move(x + 12., y);
+    rt.pointer_move(dx, dy);
+    rt.pointer_up(dx, dy);
+    rt.settle();
+    let root = rt.state.workspace.root();
+    assert_eq!(
+        std::fs::read_to_string(root.join("docs/draft.md")).unwrap(),
+        "[ref](../ref.md#reference)"
+    );
+    assert_eq!(
+        std::fs::read_to_string(root.join("private.md")).unwrap(),
+        "[draft](draft.md)"
+    );
+}
+
+#[test]
 fn renaming_a_starred_note_then_its_folder_keeps_recent_and_star_paths_current() {
     let recovery = tempfile::tempdir().unwrap();
     let store = pica_workspace::RecoveryStore::new(recovery.path().to_path_buf());

@@ -328,15 +328,10 @@ pub(crate) fn view<S: 'static>(
                             return true;
                         }
                     }
-                    if primary || event.mods.alt {
-                        let panel = key_lens(state);
-                        if let Some(row) = panel.visible_rows().get(panel.selected) {
-                            let path = row.path.clone();
-                            key_action(state, QuickOpenAction::OpenSplit(path), tx);
-                            return true;
-                        }
-                    }
-                    let action = key_lens(state).submit(allow_workspace_search);
+                    let action = key_lens(state).submit(Confirm {
+                        split: primary || event.mods.alt,
+                        allow_workspace_search,
+                    });
                     if let Some(action) = action {
                         key_action(state, action, tx);
                     }

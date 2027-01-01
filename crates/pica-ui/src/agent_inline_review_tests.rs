@@ -1482,6 +1482,23 @@ fn p0_save_autosave_and_close_guards_never_silently_persist_pending_agent_edits(
     );
     assert!(rt.main_win().sub.toasts.latest().is_some());
 
+    // Backup and sync must not implicitly accept a pending edit during their save-all step.
+    for command in [
+        crate::commands::CommandId::BackupNow,
+        crate::commands::CommandId::SyncNow,
+    ] {
+        rt.with_tx(|s, tx| {
+            crate::workbench_chrome::actions::run(s, MAIN_WINDOW_KEY, command, tx);
+        });
+        rt.settle();
+        assert_eq!(
+            fs::read_to_string(root.join("guarded.md")).unwrap(),
+            original
+        );
+        assert!(rt.state.app.inline_review.has_pending_for(doc_id));
+        assert!(rt.main_win().sub.sync_panel.snapshots().is_empty());
+    }
+
     // 2. Typing in another paragraph does NOT arm AfterDelay autosave while the Agent hunk is pending.
     rt.place_caret(rt.active_text().len());
     rt.press_key(rune::Key::Text("!".into()));

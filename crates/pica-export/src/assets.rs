@@ -441,19 +441,14 @@ fn lower_callouts_for_pdf(value: &mut serde_json::Value) {
                                 .and_then(Value::as_array)
                                 .cloned()
                                 .unwrap_or_default();
-                            let plain_title: String = title_inlines
-                                .iter()
-                                .filter_map(|v| match v.get("t").and_then(Value::as_str) {
-                                    Some("Str") => v.get("c").and_then(Value::as_str),
-                                    Some("Space") => Some(" "),
-                                    _ => None,
-                                })
-                                .collect();
+                            // Only the plain fallback label duplicates the kind tag.
+                            // Formatted nodes may carry the entire user-written title.
+                            let default_title = matches!(title_inlines.as_slice(), [label]
+                                if label["t"] == "Str" && label["c"].as_str()
+                                    .is_some_and(|s| s.eq_ignore_ascii_case(&kind_tag)));
                             let mut header_inlines =
                                 vec![crate::ast::node::str_(&format!("[{kind_tag}]"))];
-                            if !plain_title.trim().is_empty()
-                                && !plain_title.trim().eq_ignore_ascii_case(&kind_tag)
-                            {
+                            if !title_inlines.is_empty() && !default_title {
                                 header_inlines.push(crate::ast::node::space());
                                 header_inlines.extend(title_inlines);
                             }

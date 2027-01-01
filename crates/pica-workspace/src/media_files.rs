@@ -6,7 +6,7 @@
 
 use std::path::{Component, Path, PathBuf};
 
-use crate::asset::is_importable_media_path;
+use crate::asset::{AssetKind, AssetLedger, AssetOrigin, is_importable_media_path};
 use crate::atomic::write_atomic;
 use crate::error::WorkspaceError;
 use crate::path::WorkspacePath;
@@ -21,6 +21,48 @@ pub struct MediaFiles {
     root: PathBuf,
     note_dir: Vec<String>,
     config: WorkspaceConfig,
+}
+
+impl AssetLedger {
+    /// Returns the expected SHA-256 for a directly stored, registered PDF attachment.
+    /// The PDF loader must check the bytes it actually reads against this digest.
+    #[must_use]
+    pub fn managed_pdf_digest(root: &Path, path: &WorkspacePath) -> Option<String> {
+        let mut parts = path.components();
+        if parts.next()? != crate::MANAGED_MEDIA_DIR
+            || parts.next()? != AssetKind::File.vault_subdir()
+        {
+            return None;
+        }
+        let prefix = parts.next()?.strip_prefix("pica-")?.strip_suffix(".pdf")?;
+        if parts.next().is_some()
+            || prefix.len() != 32
+            || !prefix.bytes().all(|b| b.is_ascii_hexdigit())
+        {
+            return None;
+        }
+        let real = sandbox::check_real(root, path, &shown(path)).ok()?;
+        if real != sandbox::join_workspace_rel(root, path.as_str()) {
+            return None;
+        }
+        let metadata = std::fs::symlink_metadata(real).ok()?;
+        if !metadata.is_file() || metadata.len() > AssetKind::File.max_bytes() {
+            return None;
+        }
+        let (ledger, _) = Self::load_for_update(&root.join(crate::MANAGED_MEDIA_DIR)).ok()?;
+        let entry = ledger.by_relative_path(path.as_str())?;
+        let digest = entry.asset_id.strip_prefix("sha256:")?;
+        (entry.kind == AssetKind::File
+            && entry.origin != AssetOrigin::Discovered
+            && entry.bytes == metadata.len()
+            && ledger.entries.get(&entry.asset_id) == Some(entry)
+            && digest.len() == 64
+            && digest.starts_with(prefix)
+            && digest
+                .bytes()
+                .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase()))
+        .then(|| digest.to_owned())
+    }
 }
 
 impl WorkspaceSession {

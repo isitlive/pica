@@ -335,22 +335,8 @@ impl ProposalStore {
         id: ProposalId,
         changes: &mut Vec<crate::AgentChange>,
     ) -> Result<ProposalOutcome, AgentError> {
-        self.accept_with(gate, id, |gate, proposal| {
-            crate::policy::apply(gate, &proposal.client, &proposal.action, changes)
-        })
-    }
-
-    pub(crate) fn accept_with(
-        &mut self,
-        gate: &mut DocGate<'_>,
-        id: ProposalId,
-        apply: impl FnOnce(
-            &mut DocGate<'_>,
-            &PendingAgentProposal,
-        ) -> Result<ProposalOutcome, ToolFailure>,
-    ) -> Result<ProposalOutcome, AgentError> {
         let proposal = self.get(id).ok_or(AgentError::ProposalNotFound(id))?;
-        let mut outcome = apply(gate, proposal)?;
+        let mut outcome = crate::policy::apply(gate, &proposal.client, &proposal.action, changes)?;
         if let Some(proposal) = self.remove(id) {
             self.queue_rename_remainder(&proposal.client, &mut outcome);
         }

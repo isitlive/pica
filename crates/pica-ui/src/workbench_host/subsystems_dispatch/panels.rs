@@ -11,7 +11,6 @@ use super::media_and_startup::{
 use crate::commands::CommandEffect;
 use crate::feishu_panel::{FeishuCommand, FeishuHostAction};
 use crate::github_panel::GitHubHostAction;
-use crate::persistence::SaveFlow;
 use crate::problems::{ProblemsAction, ProblemsCommand};
 use crate::publish_panel::{PublishHostAction, WizardLaunch};
 use crate::state::{WindowHost as _, WindowState, WorkbenchState};
@@ -110,18 +109,29 @@ pub(crate) fn dispatch_sync_action(
 ) {
     match action {
         SyncHostAction::SaveAllThen(op) => {
-            let _ = state
+            match state
                 .app
                 .save_flow
-                .wait_for_documents(&mut state.workspace, &[]);
-            let saved_ok = SaveFlow::save_all_sync(&mut state.workspace).is_ok();
-            state.with_window_mut(window_key, |window| {
-                if saved_ok {
-                    window.sub.sync_panel.proceed(op);
-                } else {
-                    window.sub.sync_panel.save_failed();
+                .save_all_sync(&mut state.workspace, &state.app.inline_review)
+            {
+                crate::persistence::SaveAllSyncResult::Saved => {
+                    state.with_window_mut(window_key, |window| {
+                        window.sub.sync_panel.proceed(op);
+                    });
                 }
-            });
+                crate::persistence::SaveAllSyncResult::BlockedByPendingReview(count) => {
+                    state.toast_warning(
+                        window_key,
+                        crate::i18n::tr_fmt!("review.save_blocked_pending", count => count),
+                        tx,
+                    );
+                }
+                crate::persistence::SaveAllSyncResult::Failed => {
+                    state.with_window_mut(window_key, |window| {
+                        window.sub.sync_panel.save_failed();
+                    });
+                }
+            }
         }
         SyncHostAction::ReconcileOpenDocs => {
             state.with_window_ctx(window_key, |ctx| {

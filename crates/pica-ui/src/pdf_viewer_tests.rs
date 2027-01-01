@@ -273,6 +273,59 @@ fn pdf_link_routing_screens_external_uris_and_resolves_internal_pages() {
 }
 
 #[test]
+fn migrated_pdf_link_jumps_to_page_and_rejects_changed_bytes_on_reload() {
+    use pica_workbench::links::{LinkAction, link_action};
+    use pica_workspace::{NoteHandoffOptions, TargetCollisionPolicy, handoff_note_to_workspace};
+
+    let (_source, source_root, _, mut bytes) = workspace_pdf_fixture(&[("", ""), ("", "")]);
+    std::fs::write(source_root.join("a.md"), "[Guide](guide.pdf#page=2)").unwrap();
+    let target = TempDir::new().unwrap();
+    let report = handoff_note_to_workspace(&NoteHandoffOptions {
+        source_root,
+        source_rel: "a.md".into(),
+        markdown_override: None,
+        target_root: target.path().to_owned(),
+        target_dir: "notes".into(),
+        desired_filename: "a.md".into(),
+        collision_policy: TargetCollisionPolicy::AutoSuffix,
+        remove_source: true,
+        clean_source_vault: false,
+    })
+    .unwrap();
+    let session = WorkspaceSession::open(target.path(), Default::default()).unwrap();
+    let note = session.resolve(&report.target_rel_path).unwrap();
+    let text = std::fs::read_to_string(report.target_abs_path).unwrap();
+    let dest = text
+        .strip_prefix("[Guide](")
+        .unwrap()
+        .strip_suffix(')')
+        .unwrap();
+    let LinkAction::OpenPdf {
+        path,
+        page: Some(2),
+    } = link_action(dest, Some(&note), &session)
+    else {
+        panic!("cannot follow migrated link {dest}");
+    };
+    assert!(!session.is_explicit_open_target(&path).unwrap());
+    let mut tab = PdfTabState::new(session.root().to_owned(), path.clone());
+    tab.jump_to_page(2);
+    wait_until(|| {
+        tab.poll();
+        !matches!(tab.load_state(), PdfLoadState::Loading)
+    });
+    assert_eq!(tab.current_page(), 2);
+    bytes[7] = b'5'; // Still a valid PDF of the same size, but no longer the imported file.
+    std::fs::write(session.absolute(&path), bytes).unwrap();
+    tab.reload();
+    wait_until(|| {
+        tab.poll();
+        !matches!(tab.load_state(), PdfLoadState::Loading)
+    });
+    assert!(matches!(tab.load_state(), PdfLoadState::Failed(_)));
+}
+
+#[test]
 fn async_load_layout_page_jump_selection_reload_and_visibility_eviction() {
     let link_annot = "<< /Type /Annot /Subtype /Link /Rect [10 10 100 50] /Dest [9 0 R /Fit] >> \
                       << /Type /Annot /Subtype /Link /Rect [110 10 200 50] /A << /S /URI /URI (https://example.org) >> >> \
@@ -381,14 +434,10 @@ fn async_load_layout_page_jump_selection_reload_and_visibility_eviction() {
     };
     assert_eq!(tab.handle_key(&mod_zero, &mut tx), PdfKeyResult::Handled);
     assert_eq!(tab.zoom(), PdfZoomMode::FitWidth);
-    let mod_nine = KeyEvent {
-        key: Key::Command('9'),
-        mods: Mods {
-            cmd: true,
-            ..Mods::default()
-        },
-    };
-    assert_eq!(tab.handle_key(&mod_nine, &mut tx), PdfKeyResult::Handled);
+    let mod_nine = crate::test_support::cmd_key('9');
+    assert_eq!(tab.handle_key(&mod_nine, &mut tx), PdfKeyResult::Ignored);
+    let fit_page = crate::test_support::cmd_shift_key(')');
+    assert_eq!(tab.handle_key(&fit_page, &mut tx), PdfKeyResult::Handled);
     assert_eq!(tab.zoom(), PdfZoomMode::FitPage);
     let home = KeyEvent {
         key: Key::Home,
@@ -748,6 +797,47 @@ fn invalid_pdf_never_reports_a_page_and_retry_replaces_the_error_with_real_page_
         );
         assert!(rt.has_key("status-pdf-zoom"));
     }
+}
+
+#[test]
+fn pdf_fit_page_shortcut_reaches_viewer_through_window_capture() {
+    let data = build_fixture_pdf(&[("", "")]);
+    let mut rt = open_pdf_test_app(&data, (800., 600.));
+    wait_for_key(&mut rt, "status-pdf");
+    let pane = rt.main_win().sub.dock.active_pane.key();
+    let viewer = format!("{pane}-pdf-viewer");
+    rt.with_tx(|_, tx| tx.focus(viewer, false));
+    rt.press(crate::test_support::cmd_shift_key('0'));
+    assert_eq!(
+        rt.main_win_mut().sub.active_pdf_tab_mut().unwrap().zoom(),
+        PdfZoomMode::FitPage
+    );
+    rt.press_cmd('0');
+    assert_eq!(
+        rt.main_win_mut().sub.active_pdf_tab_mut().unwrap().zoom(),
+        PdfZoomMode::FitWidth
+    );
+}
+
+#[test]
+fn pdf_goto_keeps_tab_focus_and_returns_to_viewer() {
+    let data = build_fixture_pdf(&[("", ""), ("", "")]);
+    let mut rt = open_pdf_test_app(&data, (800., 600.));
+    wait_for_key(&mut rt, "status-pdf");
+    let pane = rt.main_win().sub.dock.active_pane.key();
+    let key = |suffix: &str| format!("{pane}-pdf-{suffix}");
+    rt.pointer_click(&key("page-indicator"));
+    rt.settle();
+    assert!(rt.element(&key("goto-input")).focused);
+    rt.press(crate::test_support::shift_key(Key::Tab));
+    assert!(rt.element(&key("goto-confirm")).focused);
+    rt.press_key(Key::Tab);
+    assert!(rt.element(&key("goto-input")).focused);
+    rt.press_key(Key::Text("2".to_owned()));
+    rt.press_key(Key::Enter);
+    rt.settle();
+    assert!(!rt.has_key(&key("goto-overlay")));
+    assert!(rt.element(&key("viewer")).focused);
 }
 
 #[test]

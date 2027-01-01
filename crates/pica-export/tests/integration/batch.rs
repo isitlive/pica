@@ -536,6 +536,22 @@ fn output_directory_safety_guard_and_workspace_sandbox_enforce_boundaries() {
         );
     }
 
+    #[cfg(unix)]
+    {
+        let alias = tmp.path().join("alias");
+        std::os::unix::fs::symlink(&ws, &alias).unwrap();
+        let mut req = BatchExportRequest::new(
+            ws.clone(),
+            alias.join("missing/out"),
+            BatchTargetFormat::Markdown,
+        );
+        req.all = true;
+        req.overwrite = true;
+        let err = plan_batch_export(&req, &MockEnv::missing()).unwrap_err();
+        assert!(err.to_string().contains("outside the workspace"));
+        assert!(!ws.join("missing").exists());
+    }
+
     // 2. Refuse non-empty unfamiliar directory unless `--overwrite` is explicitly passed.
     let foreign = tmp.path().join("foreign");
     write_file(&foreign, "keep.txt", b"precious");

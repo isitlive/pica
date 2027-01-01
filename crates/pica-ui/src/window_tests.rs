@@ -216,6 +216,52 @@ fn real_window_ime_and_unknown_keys_cannot_edit_another_window() {
 }
 
 #[test]
+fn quit_prompt_rechecks_edits_made_in_a_second_window() {
+    let (_temp, state) = workspace();
+    let mut runtime = runtime(state);
+    let key = open_second(&mut runtime);
+    let second = runtime.state.route_open(&key, "second.md").unwrap();
+    runtime.click("editor");
+    runtime.frame(0.1);
+    runtime.key(Key::Text("A".into()).into());
+    runtime.frame(0.1);
+    assert!(runtime.state.is_dirty());
+    runtime.update(|s, tx| {
+        crate::workbench_chrome::actions::run(
+            s,
+            MAIN_WINDOW_KEY,
+            crate::commands::CommandId::Quit,
+            tx,
+        );
+    });
+    runtime.frame(0.1);
+    runtime.settle_all();
+    assert!(runtime.find("unsaved-prompt-save").is_some());
+    runtime.with_window(&key, |window| {
+        window.frame(0.1);
+        window.click("editor");
+        window.frame(0.1);
+        window.key(Key::Text("B".into()).into());
+        window.frame(0.1);
+    });
+    assert_eq!(runtime.state.document_is_dirty(second), Some(true));
+    runtime.click("unsaved-prompt-save");
+    runtime.frame(0.1);
+    runtime.settle_all();
+    assert_ne!(runtime.shell_request, Some(rune::el::Shell::Quit));
+    let prompt = runtime.state.windows[MAIN_WINDOW_KEY]
+        .sub
+        .unsaved_prompt
+        .as_ref()
+        .unwrap();
+    assert!(prompt.documents.contains(&second));
+    runtime.click("unsaved-prompt-save");
+    runtime.frame(0.1);
+    assert_eq!(runtime.shell_request, Some(rune::el::Shell::Quit));
+    assert_eq!(runtime.state.document_is_dirty(second), Some(false));
+}
+
+#[test]
 fn primary_close_checks_dirty_secondary_windows() {
     let (_temp, state) = workspace();
     let mut runtime = runtime(state);

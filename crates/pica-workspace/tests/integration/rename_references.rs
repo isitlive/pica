@@ -16,6 +16,41 @@ fn resolve(workspace: &WorkspaceSession, path: &str) -> WorkspacePath {
 }
 
 #[test]
+fn moving_a_gitignored_open_note_uses_its_unsaved_links() {
+    let root = tempfile::tempdir().unwrap();
+    std::fs::create_dir(root.path().join("drafts")).unwrap();
+    std::fs::write(root.path().join(".gitignore"), "drafts/\n").unwrap();
+    std::fs::write(root.path().join("drafts/a.md"), "original\n").unwrap();
+    std::fs::write(root.path().join("ref.md"), "Reference\n").unwrap();
+    let mut ws = workspace(root.path());
+    let from = resolve(&ws, "drafts/a.md");
+    let to = resolve(&ws, "a.md");
+    assert!(!ws.is_listed(&from).unwrap());
+    let id = ws.open_document(&from).unwrap();
+    ws.document_mut(id)
+        .unwrap()
+        .commit(
+            None,
+            &Transaction::new(vec![TextEdit::insert(
+                BufferOffset::ZERO,
+                "[ref](../ref.md)\n",
+            )]),
+            None,
+            Timestamp::default(),
+        )
+        .unwrap();
+    ws.rename_with_references(&from, &to).unwrap();
+    assert_eq!(
+        ws.document(id).unwrap().text().to_string(),
+        "[ref](ref.md)\noriginal\n"
+    );
+    assert_eq!(
+        std::fs::read_to_string(root.path().join("a.md")).unwrap(),
+        "original\n"
+    );
+}
+
+#[test]
 fn file_rename_updates_only_destinations_and_preserves_bytes() {
     let root = tempfile::tempdir().unwrap();
     std::fs::create_dir_all(root.path().join("docs")).unwrap();

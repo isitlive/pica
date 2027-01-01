@@ -48,7 +48,7 @@ struct CachedHash {
     sha256: String,
 }
 
-/// Local sync state (last synced snapshot baseline + known uploaded blobs) stored
+/// Local sync state (last synced snapshot baseline and interrupted downloads) stored
 /// in Pica's OS application data directory (`sync-cache/<workspace-hash>/`).
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 struct LocalSyncState {
@@ -56,6 +56,50 @@ struct LocalSyncState {
     #[serde(default)]
     device_id: String,
     baseline_snapshot_id: Option<String>,
+    // A partial pull advances only the paths actually written. None records a deletion.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    applied: BTreeMap<String, Option<String>>,
+    // Persist intent before mutating files so a crash can be reconciled by content.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pending: BTreeMap<String, Option<String>>,
+}
+
+impl LocalSyncState {
+    fn has_partial_pull(&self) -> bool {
+        !self.applied.is_empty() || !self.pending.is_empty()
+    }
+
+    fn require_visible_head(&self, latest: Option<&SnapshotManifest>) -> SyncResult<()> {
+        if latest.is_none() && (self.baseline_snapshot_id.is_some() || self.has_partial_pull()) {
+            return Err(SyncError::Backend(
+                "previously synced repository has no visible snapshots. Check storage and retry"
+                    .into(),
+            ));
+        }
+        Ok(())
+    }
+
+    fn check_parent(
+        &self,
+        latest: Option<&SnapshotManifest>,
+        merged: Option<&SyncPlan>,
+    ) -> SyncResult<()> {
+        let expected = match merged {
+            Some(plan) => plan.remote_snapshot_id.as_deref(),
+            None if self.has_partial_pull() => return Err(SyncError::SyncRequired),
+            None => self.baseline_snapshot_id.as_deref(),
+        };
+        if expected != latest.map(|s| s.id.as_str()) {
+            return Err(SyncError::SyncRequired);
+        }
+        Ok(())
+    }
+
+    fn record_applied(&mut self, path: &str) {
+        if let Some((key, hash)) = self.pending.remove_entry(path) {
+            self.applied.insert(key, hash);
+        }
+    }
 }
 
 /// Remote per-device baseline cursor stored at `cursors/<device-id>.json` so
@@ -193,6 +237,8 @@ impl<'a> SyncEngine<'a> {
         let entries = self.scan_local_entries_inner(&mut |_| {}, false)?;
         let latest = self.latest_snapshot()?;
         let latest = latest.as_ref();
+        let state = self.load_local_state_readonly();
+        state.require_visible_head(latest)?;
 
         if let Some(prev) = latest
             && entries_match_content(&prev.entries, &entries)
@@ -216,6 +262,7 @@ impl<'a> SyncEngine<'a> {
             });
         }
 
+        state.check_parent(latest, None)?;
         let mut unique_map: BTreeMap<String, (Vec<String>, u64)> = BTreeMap::new();
         for entry in &entries {
             unique_map
@@ -269,18 +316,29 @@ impl<'a> SyncEngine<'a> {
     pub fn backup(
         &self,
         note: &str,
+        on_progress: impl FnMut(SyncProgress),
+    ) -> SyncResult<BackupReport> {
+        let state = self.load_local_state();
+        self.publish_snapshot(note, on_progress, &state, None)
+    }
+
+    // A sync may publish against the exact snapshot it merged. Plain backups
+    // must never turn an older workspace into a replacement for a peer's head.
+    fn publish_snapshot(
+        &self,
+        note: &str,
         mut on_progress: impl FnMut(SyncProgress),
+        state: &LocalSyncState,
+        merged: Option<&SyncPlan>,
     ) -> SyncResult<BackupReport> {
         let mut entries = self.scan_local_entries(&mut on_progress)?;
-        let mut state = self.load_local_state();
         let latest = self.latest_snapshot()?;
         let latest = latest.as_ref();
-
+        state.require_visible_head(latest)?;
         if let Some(prev) = latest
             && entries_match_content(&prev.entries, &entries)
         {
-            state.baseline_snapshot_id = Some(prev.id.clone());
-            self.save_local_state(&state);
+            self.commit_baseline(state, &prev.id)?;
             let total_bytes: u64 = entries.iter().map(|e| e.bytes).sum();
             let unique_blobs = entries
                 .iter()
@@ -297,6 +355,8 @@ impl<'a> SyncEngine<'a> {
                 deduped_bytes: total_bytes,
             });
         }
+
+        state.check_parent(latest, merged)?;
 
         // Deduplicate by SHA-256 while retaining every sibling path so a TOCTOU edit
         // on the first path still lets another unmodified path supply the original blob.
@@ -388,10 +448,10 @@ impl<'a> SyncEngine<'a> {
         let snap_key = snapshot_object_key(&manifest.id);
         let manifest_json = serde_json::to_vec(&manifest)
             .map_err(|e| SyncError::Format(format!("serialize snapshot: {e}")))?;
+        self.check_remote_head(manifest.parent_id.as_deref())?;
         self.put_encrypted_or_plain(&snap_key, &manifest_json)?;
 
-        state.baseline_snapshot_id = Some(manifest.id.clone());
-        self.save_local_state(&state);
+        self.commit_baseline(state, &manifest.id)?;
         on_progress(SyncProgress {
             completed: total_unique,
             total: total_unique,
@@ -455,14 +515,18 @@ impl<'a> SyncEngine<'a> {
     /// Computes a 3-way sync plan comparing local workspace, last synced baseline,
     /// and the latest remote snapshot without mutating disk or remote storage.
     pub fn plan_sync(&self) -> SyncResult<SyncPlan> {
-        self.plan_sync_inner(false)
+        self.plan_sync_inner(false, &mut self.load_local_state_readonly())
     }
 
-    fn plan_sync_inner(&self, persist_index: bool) -> SyncResult<SyncPlan> {
+    fn plan_sync_inner(
+        &self,
+        persist_index: bool,
+        state: &mut LocalSyncState,
+    ) -> SyncResult<SyncPlan> {
         let local_list = self.scan_local_entries_inner(&mut |_| {}, persist_index)?;
-        let state = self.load_local_state_readonly();
         let remote_latest = self.latest_snapshot()?;
         let remote_latest = remote_latest.as_ref();
+        state.require_visible_head(remote_latest)?;
         let baseline_owned = match state.baseline_snapshot_id.as_deref() {
             Some(id) if remote_latest.is_some_and(|r| r.id == id) => None,
             Some(id) => self.read_snapshot_by_key(&snapshot_object_key(id))?,
@@ -475,9 +539,28 @@ impl<'a> SyncEngine<'a> {
 
         let local_map: BTreeMap<&str, &SnapshotEntry> =
             local_list.iter().map(|e| (e.path.as_str(), e)).collect();
-        let base_map: BTreeMap<&str, &SnapshotEntry> = baseline
-            .map(|b| b.entries.iter().map(|e| (e.path.as_str(), e)).collect())
+        // If the process stopped before it could record the result, only count
+        // writes whose target content actually reached disk. Dry runs do this in memory.
+        for (path, target) in std::mem::take(&mut state.pending) {
+            if local_map.get(path.as_str()).map(|e| e.sha256.as_str()) == target.as_deref() {
+                state.applied.insert(path, target);
+            }
+        }
+        let mut base_map: BTreeMap<&str, &str> = baseline
+            .map(|b| {
+                b.entries
+                    .iter()
+                    .map(|e| (e.path.as_str(), e.sha256.as_str()))
+                    .collect()
+            })
             .unwrap_or_default();
+        for (path, sha) in &state.applied {
+            if let Some(sha) = sha {
+                base_map.insert(path, sha);
+            } else {
+                base_map.remove(path.as_str());
+            }
+        }
         let remote_map: BTreeMap<&str, &SnapshotEntry> = remote_latest
             .map(|r| r.entries.iter().map(|e| (e.path.as_str(), e)).collect())
             .unwrap_or_default();
@@ -495,16 +578,15 @@ impl<'a> SyncEngine<'a> {
 
         for path in all_paths {
             let l = local_map.get(path).copied();
-            let b = base_map.get(path).copied();
+            let b_sha = base_map.get(path).copied();
             let r = remote_map.get(path).copied();
             let l_sha = l.map(|e| e.sha256.as_str());
-            let b_sha = b.map(|e| e.sha256.as_str());
             let r_sha = r.map(|e| e.sha256.as_str());
 
             if l_sha == r_sha {
                 continue;
             }
-            match (l, b, r) {
+            match (l, b_sha, r) {
                 // Only local changed (remote matches baseline)
                 (Some(le), None, None) => plan.local_added.push(le.clone()),
                 (Some(le), Some(_), Some(_)) if r_sha == b_sha => {
@@ -543,7 +625,7 @@ impl<'a> SyncEngine<'a> {
         &self,
         policy: ConflictPolicy,
         note: &str,
-        mut on_progress: impl FnMut(SyncProgress),
+        on_progress: impl FnMut(SyncProgress),
     ) -> SyncResult<SyncReport> {
         if self.local_state_is_corrupt() {
             return Err(SyncError::Format(
@@ -551,16 +633,14 @@ impl<'a> SyncEngine<'a> {
                     .to_owned(),
             ));
         }
-        let plan = self.plan_sync_inner(true)?;
+        let mut state = self.load_local_state();
+        let was_interrupted = state.has_partial_pull();
+        let plan = self.plan_sync_inner(true, &mut state)?;
         if plan.is_up_to_date() {
-            let mut state = self.load_local_state();
-            if plan.remote_snapshot_id.is_some()
-                && state.baseline_snapshot_id != plan.remote_snapshot_id
+            if let Some(id) = &plan.remote_snapshot_id
+                && (state.baseline_snapshot_id != plan.remote_snapshot_id || was_interrupted)
             {
-                state
-                    .baseline_snapshot_id
-                    .clone_from(&plan.remote_snapshot_id);
-                self.save_local_state(&state);
+                self.commit_baseline(&state, id)?;
             }
             return Ok(SyncReport {
                 snapshot_id: plan.remote_snapshot_id,
@@ -573,6 +653,42 @@ impl<'a> SyncEngine<'a> {
             });
         }
 
+        for entry in plan.remote_added.iter().chain(&plan.remote_modified) {
+            state
+                .pending
+                .insert(entry.path.clone(), Some(entry.sha256.clone()));
+        }
+        for path in &plan.remote_deleted {
+            state.pending.insert(path.clone(), None);
+        }
+        if policy == ConflictPolicy::TakeRemote {
+            for conflict in &plan.conflicts {
+                state
+                    .pending
+                    .insert(conflict.path.clone(), Some(conflict.remote.sha256.clone()));
+            }
+        }
+        if !state.pending.is_empty() {
+            self.check_remote_head(plan.remote_snapshot_id.as_deref())?;
+            self.save_local_state_without_cursor(&state)?;
+        }
+        let result = self.apply_sync(&plan, &mut state, policy, note, on_progress);
+        if result.is_err() && state.has_partial_pull() {
+            // Unattempted writes must not count as downloads on the next run.
+            state.pending.clear();
+            self.save_local_state_without_cursor(&state)?;
+        }
+        result
+    }
+
+    fn apply_sync(
+        &self,
+        plan: &SyncPlan,
+        state: &mut LocalSyncState,
+        policy: ConflictPolicy,
+        note: &str,
+        mut on_progress: impl FnMut(SyncProgress),
+    ) -> SyncResult<SyncReport> {
         let mut downloaded_files = 0_usize;
         let mut deleted_local_files = 0_usize;
         let mut conflict_copies = Vec::new();
@@ -590,16 +706,16 @@ impl<'a> SyncEngine<'a> {
                 phase: "Downloading remote files".into(),
             });
             self.materialize_blob_to_path(&entry.sha256, &entry.path)?;
+            state.record_applied(&entry.path);
             downloaded_files += 1;
         }
 
         // 2. Apply remote-only deletions locally.
         for rel in &plan.remote_deleted {
             let full = validate_workspace_rel_path(self.workspace_root, rel)?;
-            if full.is_file() {
-                fs::remove_file(&full).map_err(|e| SyncError::io(&full, e))?;
-                deleted_local_files += 1;
-            }
+            fs::remove_file(&full).map_err(|e| SyncError::io(&full, e))?;
+            state.record_applied(rel);
+            deleted_local_files += 1;
         }
 
         // 3. Resolve any conflicts per ConflictPolicy.
@@ -621,6 +737,7 @@ impl<'a> SyncEngine<'a> {
                 }
                 ConflictPolicy::TakeRemote => {
                     self.materialize_blob_to_path(&conflict.remote.sha256, &conflict.path)?;
+                    state.record_applied(&conflict.path);
                     downloaded_files += 1;
                 }
             }
@@ -631,15 +748,8 @@ impl<'a> SyncEngine<'a> {
         let needs_new_snapshot = plan.local_change_count() > 0
             || !conflict_copies.is_empty()
             || (!plan.conflicts.is_empty() && policy == ConflictPolicy::KeepLocal);
-        let latest_id = self.list_snapshot_ids_newest_first()?.into_iter().next();
-        if latest_id != plan.remote_snapshot_id {
-            return Err(SyncError::Backend(
-                "remote snapshot advanced during sync; retry sync to avoid lost update".into(),
-            ));
-        }
-
         if needs_new_snapshot {
-            let backup = self.backup(note, on_progress)?;
+            let backup = self.publish_snapshot(note, on_progress, state, Some(plan))?;
             Ok(SyncReport {
                 snapshot_id: Some(backup.snapshot_id),
                 downloaded_files,
@@ -650,13 +760,12 @@ impl<'a> SyncEngine<'a> {
                 conflict_copies,
             })
         } else {
-            let mut state = self.load_local_state();
-            state
-                .baseline_snapshot_id
-                .clone_from(&plan.remote_snapshot_id);
-            self.save_local_state(&state);
+            self.check_remote_head(plan.remote_snapshot_id.as_deref())?;
+            if let Some(id) = &plan.remote_snapshot_id {
+                self.commit_baseline(state, id)?;
+            }
             Ok(SyncReport {
-                snapshot_id: plan.remote_snapshot_id,
+                snapshot_id: plan.remote_snapshot_id.clone(),
                 downloaded_files,
                 deleted_local_files,
                 uploaded_blobs: 0,
@@ -701,9 +810,7 @@ impl<'a> SyncEngine<'a> {
             restored_bytes = restored_bytes.saturating_add(written);
         }
         if only_rel_path.is_none() {
-            let mut state = self.load_local_state();
-            state.baseline_snapshot_id = Some(manifest.id.clone());
-            self.save_local_state(&state);
+            self.commit_baseline(&self.load_local_state(), &manifest.id)?;
         }
         on_progress(SyncProgress {
             completed: targets.len(),
@@ -835,8 +942,6 @@ impl<'a> SyncEngine<'a> {
                 deleted_blobs += 1;
             }
         }
-        let state = self.load_local_state();
-        self.save_local_state_without_cursor(&state);
         Ok(GcReport {
             pruned_snapshots: pruned_ids.len(),
             kept_snapshots: kept_ids.len(),
@@ -890,6 +995,20 @@ impl<'a> SyncEngine<'a> {
         snapshot_io::list_snapshot_ids_newest_first(self.backend, self.crypto.as_ref())
     }
 
+    fn check_remote_head(&self, expected: Option<&str>) -> SyncResult<()> {
+        if self
+            .list_snapshot_ids_newest_first()?
+            .first()
+            .map(String::as_str)
+            != expected
+        {
+            return Err(SyncError::Backend(
+                "remote snapshot changed during operation. Retry sync to avoid lost updates".into(),
+            ));
+        }
+        Ok(())
+    }
+
     fn collect_live_hashes_for_ids(&self, kept_ids: &[String]) -> SyncResult<BTreeSet<String>> {
         snapshot_io::collect_live_hashes_for_ids(self.backend, self.crypto.as_ref(), kept_ids)
     }
@@ -920,13 +1039,12 @@ impl<'a> SyncEngine<'a> {
         let mut stack = vec![self.workspace_root.to_path_buf()];
 
         while let Some(dir) = stack.pop() {
-            let Ok(rd) = fs::read_dir(&dir) else {
-                continue;
-            };
-            for entry in rd.flatten() {
-                let Ok(ft) = entry.file_type() else {
-                    continue;
-                };
+            let rd = fs::read_dir(&dir).map_err(|e| SyncError::io(&dir, e))?;
+            for entry in rd {
+                let entry = entry.map_err(|e| SyncError::io(&dir, e))?;
+                let ft = entry
+                    .file_type()
+                    .map_err(|e| SyncError::io(entry.path(), e))?;
                 if ft.is_symlink() {
                     continue;
                 }
@@ -957,9 +1075,9 @@ impl<'a> SyncEngine<'a> {
                 {
                     continue;
                 }
-                let Ok(rel) = path.strip_prefix(self.workspace_root) else {
-                    continue;
-                };
+                let rel = path
+                    .strip_prefix(self.workspace_root)
+                    .map_err(|_| SyncError::UnsafePath(path.display().to_string()))?;
                 let rel_str = rel
                     .components()
                     .map(|c| c.as_os_str().to_string_lossy())
@@ -972,8 +1090,8 @@ impl<'a> SyncEngine<'a> {
                 let bytes = meta.len();
                 let (modified_secs, modified_nanos) = meta
                     .modified()
-                    .ok()
-                    .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+                    .map_err(|e| SyncError::io(&path, e))?
+                    .duration_since(UNIX_EPOCH)
                     .map_or((0, 0), |d| (d.as_secs(), d.subsec_nanos()));
                 files.push((rel_str, path, bytes, modified_secs, modified_nanos));
             }
@@ -1178,8 +1296,7 @@ impl<'a> SyncEngine<'a> {
             .filter(|s| s.repo_id == self.config.repo_id)
             .unwrap_or_else(|| LocalSyncState {
                 repo_id: self.config.repo_id.clone(),
-                device_id: String::new(),
-                baseline_snapshot_id: None,
+                ..LocalSyncState::default()
             });
         if state.device_id.is_empty() {
             state.device_id = derive_device_id(dir);
@@ -1187,19 +1304,28 @@ impl<'a> SyncEngine<'a> {
         state
     }
 
-    fn save_local_state(&self, state: &LocalSyncState) {
-        self.save_local_state_without_cursor(state);
-        self.publish_device_cursor(state);
+    fn commit_baseline(&self, state: &LocalSyncState, id: &str) -> SyncResult<()> {
+        let completed = LocalSyncState {
+            repo_id: state.repo_id.clone(),
+            device_id: state.device_id.clone(),
+            baseline_snapshot_id: Some(id.to_owned()),
+            ..LocalSyncState::default()
+        };
+        self.save_local_state_without_cursor(&completed)?;
+        self.publish_device_cursor(&completed);
+        Ok(())
     }
 
-    fn save_local_state_without_cursor(&self, state: &LocalSyncState) {
+    fn save_local_state_without_cursor(&self, state: &LocalSyncState) -> SyncResult<()> {
         let path = self.cache_dir().join("sync-state.json");
         if crate::atomic::is_corrupt_json_file::<LocalSyncState>(&path) {
-            return;
+            return Err(SyncError::Format(
+                "refusing to overwrite corrupt sync state".into(),
+            ));
         }
-        if let Ok(bytes) = serde_json::to_vec(state) {
-            let _ = crate::atomic::write_atomic_synced(&path, &bytes);
-        }
+        let bytes = serde_json::to_vec(state)
+            .map_err(|e| SyncError::Format(format!("serialize sync state: {e}")))?;
+        crate::atomic::write_atomic_synced(&path, &bytes)
     }
 
     fn publish_device_cursor(&self, state: &LocalSyncState) {

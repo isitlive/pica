@@ -45,6 +45,45 @@ fn boot_single(source: &str) -> (TestRuntime, DocumentId) {
     (rt, ids[0])
 }
 
+#[test]
+fn format_shortcut_respects_clear_and_rebind() {
+    use pica_workbench::{actions::FORMAT_DOCUMENT_ID, keybindings::KeyChord};
+
+    let source = "|a|b|\n|---|---|\n|long text|2|\n";
+    let mut rt = TestWorkbench::new()
+        .with_file("note.md", source)
+        .open_markdown("note.md")
+        .boot((900., 650.), false);
+    rt.focus_editor();
+    let id = rt.active_doc();
+    let old = KeyEvent {
+        key: Key::Text("F".to_owned()),
+        mods: Mods {
+            alt: true,
+            shift: true,
+            ..Mods::default()
+        },
+    };
+    rt.with_tx(|s, _| {
+        s.settings_panel_mut(MAIN_WINDOW_KEY)
+            .unwrap()
+            .unbind_action(FORMAT_DOCUMENT_ID)
+            .unwrap();
+    });
+    rt.press(old.clone());
+    assert_eq!(rt.doc_text(id), source);
+    rt.with_tx(|s, _| {
+        s.settings_panel_mut(MAIN_WINDOW_KEY)
+            .unwrap()
+            .rebind_action(FORMAT_DOCUMENT_ID, KeyChord::parse("f8").unwrap())
+            .unwrap();
+    });
+    rt.press(old);
+    assert_eq!(rt.doc_text(id), source);
+    rt.press_key(Key::Function(8));
+    assert_ne!(rt.doc_text(id), source);
+}
+
 fn open_second_window(rt: &mut TestRuntime, relative: &str) -> String {
     rt.with_tx(|state, tx| {
         crate::workbench_host::dispatch_menu_command(
@@ -488,6 +527,34 @@ fn memory_clipboard_copy_cut_and_command_paste_reach_the_root_once() {
     rt.paste("粘贴🙂");
     rt.step();
     assert_eq!(rt.active_text(), "粘贴🙂");
+}
+
+#[test]
+fn internal_markdown_copy_and_cut_preserve_source_without_changing_external_paste() {
+    let source = "\\(中文\\)\n│ 甲\n│ 乙";
+    let (mut rt, _) = boot_single(source);
+    let board = clipboard::memory();
+    rt.use_clipboard(&board);
+    rt.set_projection(ProjectionPolicy::LiveWysiwyg);
+    rt.press_cmd('a');
+    rt.press_cmd('c');
+    assert_eq!(board.text().as_deref().map(String::as_str), Some(source));
+    rt.press_key(Key::Backspace);
+    rt.press_cmd('v');
+    rt.step();
+    assert_eq!(rt.active_text(), source);
+    rt.press_cmd('a');
+    rt.press_cmd('x');
+    assert_eq!(rt.active_text(), "");
+    rt.press_cmd('v');
+    rt.step();
+    assert_eq!(rt.active_text(), source);
+    rt.press_cmd('z');
+    assert_eq!(rt.active_text(), "");
+    board.set_text(source);
+    rt.press_cmd('v');
+    rt.step();
+    assert_eq!(rt.active_text(), "$中文$\n甲\n乙");
 }
 
 #[test]
@@ -951,6 +1018,45 @@ fn motion_keys_move_logical_rows_and_words_without_splitting_unicode() {
     rt.press_key(Key::Right);
     rt.press_key(Key::Backspace);
     assert_eq!(rt.active_text(), "alpha🙂\n短\nlast");
+}
+
+#[test]
+fn live_table_navigation_schedules_persistence_only_for_real_edits() {
+    let source = "| A | B | C |\n| --- | --- | --- |\n| 1 |\n";
+    for (key, col, edits) in [
+        (Key::Enter, 'A', false),
+        (Key::Down, 'C', true),
+        (Key::Enter, 'C', true),
+    ] {
+        let mut rt = TestWorkbench::new()
+            .with_file("note.md", source)
+            .auto_save(pica_settings::AutoSaveMode::AfterDelay)
+            .open_markdown("note.md")
+            .projection(ProjectionPolicy::LiveWysiwyg)
+            .boot_ime_app((900.0, 650.0), true);
+        rt.focus_editor();
+        let id = rt.active_doc();
+        let at = source.find(col).unwrap();
+        rt.place_caret(at);
+        let recovery = crate::persistence::RecoveryController::open(rt.root().join("recovery"));
+        rt.main_win_mut().sub.recovery = recovery;
+        rt.main_win_mut().sub.autosave.mark_restored_draft(id);
+        rt.press_key(key);
+        assert_ne!(rt.caret_head(id), at);
+        assert_eq!(rt.active_text() != source, edits);
+        let window = rt.main_win();
+        let files = &window.settings_panel.applied_settings().files;
+        assert_eq!(
+            window.sub.autosave.eligible_before_prompt(files, id, None),
+            edits
+        );
+        assert_eq!(window.sub.autosave.has_pending(id), edits);
+        assert_eq!(window.sub.recovery.has_pending(id), edits);
+        if edits {
+            rt.press_cmd('z');
+            assert_eq!(rt.active_text(), source);
+        }
+    }
 }
 
 #[test]
