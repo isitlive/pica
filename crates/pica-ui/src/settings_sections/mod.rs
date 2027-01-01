@@ -163,7 +163,7 @@ impl SettingsSection {
                 "typography font size line height spacing letter custom syntax rules inline block delimiter fold proof 字体 字号 行高 段落 间距 排版 自定义语法 规则 冲突检查 折叠 卡片 排版块"
             }
             Self::General => {
-                "general appearance theme dark light system accent language locale english chinese launch startup launcher quick note inbox tray menu bar 外观 主题 深色 浅色 配色 通用 语言 简体中文 启动 启动台 随手记 收件箱 菜单栏 托盘"
+                "general appearance theme dark light system accent language locale english chinese launch startup launcher quick note inbox tray menu bar zoom display calibrate scale monitor 外观 主题 深色 浅色 配色 通用 语言 简体中文 启动 启动台 随手记 收件箱 菜单栏 托盘 缩放 显示器 视角 校准 显示效果"
             }
             Self::Editor => {
                 "editor markdown view live source wysiwyg 编辑器 视图 实时预览 只读 阅读 源码"

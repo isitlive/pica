@@ -166,6 +166,7 @@ impl WorkbenchState {
                     .last_full_screen
                     .set(previous.last_full_screen.get());
                 next_win.pending_post_fullscreen_frame = previous.pending_post_fullscreen_frame;
+                next_win.sub.display_zoom = previous.sub.display_zoom.clone();
             }
             configure(&mut next_win, auxiliary);
             if next_win.sub.session_persistence.app_state.window.is_none() {

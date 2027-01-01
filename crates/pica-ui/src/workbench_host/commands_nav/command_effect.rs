@@ -214,6 +214,9 @@ pub(crate) fn dispatch_command_effect(
         CommandEffect::ZoomReset => {
             dispatch_menu_command(state, window_key, MenuCommand::ZoomReset, tx);
         }
+        CommandEffect::CalibrateDisplayZoom => {
+            dispatch_menu_command(state, window_key, MenuCommand::CalibrateDisplayZoom, tx);
+        }
         CommandEffect::ToggleSidebar => {
             if state.is_workspace_session(window_key) {
                 state.with_window_ctx(window_key, |ctx| {

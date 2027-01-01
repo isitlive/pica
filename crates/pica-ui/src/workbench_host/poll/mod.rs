@@ -316,6 +316,18 @@ pub(crate) fn poll_all(
         state.notify_document_mutated(window_key, *doc_id);
     }
 
+    let global_displays_epoch = state
+        .app
+        .displays_epoch
+        .load(std::sync::atomic::Ordering::Relaxed);
+    let needs_display_sync = state.windows.get(window_key).is_some_and(|w| {
+        w.sub.display_zoom.current_display.is_none()
+            || w.sub.display_zoom.last_displays_epoch != global_displays_epoch
+    });
+    if needs_display_sync {
+        changed |= crate::display_zoom::refresh_window_display(state, window_key, Some(tx));
+    }
+
     if let Some(target) = state
         .with_window_mut(window_key, |w| {
             w.settings_panel.requests_mut().open_syntax_studio.take()
@@ -323,6 +335,16 @@ pub(crate) fn poll_all(
         .flatten()
     {
         super::open_syntax_studio(state, window_key, target, Some(tx));
+        changed = true;
+    }
+
+    if state
+        .with_window_mut(window_key, |w| {
+            std::mem::take(&mut w.settings_panel.requests_mut().open_display_calibration)
+        })
+        .unwrap_or(false)
+    {
+        crate::display_zoom::open_calibration(state, window_key, tx);
         changed = true;
     }
 

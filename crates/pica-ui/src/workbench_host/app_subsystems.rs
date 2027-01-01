@@ -3,7 +3,7 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::Arc;
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, AtomicU64};
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use pica_github::{Client as GitHubClient, Endpoints as GitHubEndpoints};
@@ -63,6 +63,8 @@ pub(crate) struct AppSubsystems {
     pub(crate) perf_monitor: PerfMonitorHandle,
     /// Flag set by Rune's `App::on_ready` hook after the first frame is submitted.
     pub(crate) first_frame_ready: Arc<AtomicBool>,
+    /// Monotonic counter bumped by `App::on_displays` whenever monitors or scaling change.
+    pub(crate) displays_epoch: Arc<AtomicU64>,
     /// Keep-alive token for Rune's thread-rest cache reclamation hook.
     pub(crate) _rest_hook_token: Option<Arc<RichIslandHub>>,
     /// CLI-requested close-window keep-alive (`--keep-running`).
@@ -142,6 +144,7 @@ impl AppSubsystems {
             tray: TrayHost::new(),
             perf_monitor: PerfMonitorHandle::from_env(isolated),
             first_frame_ready: Arc::new(AtomicBool::new(false)),
+            displays_epoch: Arc::new(AtomicU64::new(1)),
             _rest_hook_token: None,
             force_keep_running: false,
             main_window_visible: true,

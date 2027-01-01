@@ -276,6 +276,7 @@ pub(crate) struct SettingsHostRequests {
     pub clean_empty_dirs: bool,
     pub media_collect: Option<pica_workspace::CollectDisposition>,
     pub open_syntax_studio: Option<crate::syntax_studio::StudioLaunchTarget>,
+    pub open_display_calibration: bool,
 }
 
 pub(super) fn number_state_for(spec: NumericSpec, value: f64) -> NumberFieldState {

@@ -91,6 +91,11 @@ pub(crate) fn view(state: &WorkbenchState, cx: &mut Cx<WorkbenchState>) -> El {
     let Some(window_view) = state.view(Some(&window_key)) else {
         return text("This window is no longer part of the workspace.");
     };
+    let ui_zoom = window_view.window.sub.display_zoom.effective_zoom();
+    if (ui_zoom - 1.0).abs() > 0.001 {
+        cx.zoom(ui_zoom);
+        cx.titlebar_height((crate::window::TITLEBAR_HEIGHT * ui_zoom.max(1.0)).round());
+    }
     window_view.window.last_system_dark.set(cx.system_dark());
     window_view.window.last_full_screen.set(cx.is_full_screen());
     let theme = crate::settings_host::applied_theme(&window_view, cx.system_dark());
@@ -107,6 +112,15 @@ pub(crate) fn view(state: &WorkbenchState, cx: &mut Cx<WorkbenchState>) -> El {
     let mut overlays: Vec<El> = Vec::new();
 
     if !state.has_workspace {
+        if window_view.window.sub.display_zoom.calibrating {
+            let on_zoom = window_key.on_action_tx(crate::display_zoom::apply_action);
+            overlays.push(crate::display_zoom::display_zoom_calibration_card(
+                &window_view.window.sub.display_zoom,
+                window_view.window.sub.viewport_width,
+                theme,
+                on_zoom,
+            ));
+        }
         return welcome_window_view(state, &window_view, cx, &window_key, theme, &mut overlays);
     }
 
@@ -438,10 +452,11 @@ pub(crate) fn view(state: &WorkbenchState, cx: &mut Cx<WorkbenchState>) -> El {
         .fill(theme.canvas)
         .on_layout_tx(window_key.on_action_tx(|s, k, rect: [f32; 4], tx| {
             if let Some(w) = s.windows.get_mut(k) {
+                let zoom = w.sub.display_zoom.effective_zoom();
                 crate::workbench_host::schedule_window_frame_save(
                     w,
-                    rect[2],
-                    rect[3],
+                    rect[2] * zoom,
+                    rect[3] * zoom,
                     tx.window_maximized() || w.last_full_screen.get(),
                 );
                 if !w.update_viewport(rect[2], rect[3]) {

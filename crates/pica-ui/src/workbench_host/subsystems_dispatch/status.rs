@@ -131,6 +131,9 @@ pub(crate) fn dispatch_status_action(
                 mark_session_dirty(state, window_key);
             }
         }
+        StatusAction::ToggleDisplayZoomCalibration => {
+            crate::display_zoom::toggle_calibration(state, window_key, tx);
+        }
     }
 }
 
@@ -143,11 +146,15 @@ pub(crate) fn dispatch_result_action(
 ) {
     match action.execute_platform(tx) {
         Ok(true) => {}
-        Ok(false) => {
-            if matches!(action, ResultAction::OpenUpdates) {
+        Ok(false) => match action {
+            ResultAction::OpenUpdates => {
                 dispatch_menu_command(state, window_key, MenuCommand::About, tx);
             }
-        }
+            ResultAction::OpenDisplayCalibration => {
+                crate::display_zoom::open_calibration(state, window_key, tx);
+            }
+            ResultAction::RevealPath(_) | ResultAction::OpenUrl(_) => {}
+        },
         Err(err) => state.toast_error(window_key, err, tx),
     }
 }

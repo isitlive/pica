@@ -19,6 +19,7 @@ mod custom_syntax;
 mod definitions;
 mod definitions_preview;
 mod diff_ui;
+mod display_zoom;
 mod dock;
 mod document;
 mod document_location;

@@ -323,6 +323,8 @@ pub(crate) enum ResultAction {
     OpenUrl(String),
     /// Review a new release in Settings without downloading anything.
     OpenUpdates,
+    /// Open the interactive per-display UI zoom calibration card.
+    OpenDisplayCalibration,
 }
 
 impl ResultAction {
@@ -333,6 +335,7 @@ impl ResultAction {
             Self::RevealPath(_) => tr("export.reveal"),
             Self::OpenUrl(_) => tr("github.docs_open_site"),
             Self::OpenUpdates => tr("settings.update_review"),
+            Self::OpenDisplayCalibration => tr("display_zoom.adjust_action"),
         }
     }
 
@@ -356,7 +359,7 @@ impl ResultAction {
                     .map(|()| true)
                     .map_err(|e| e.to_string())
             }
-            Self::OpenUpdates => Ok(false),
+            Self::OpenUpdates | Self::OpenDisplayCalibration => Ok(false),
         }
     }
 }

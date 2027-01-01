@@ -291,12 +291,28 @@ pub(crate) fn view_with_plugin_cards<S: 'static>(
                     .child(themes.build(&theme.kit()).key(THEME_GROUP_KEY)),
                 theme,
             );
+            let zoom_lens = Rc::clone(&lens);
+            let display_zoom_item = setting_item::custom_item(
+                SettingItemMeta::new("settings-display-zoom", tr("display_zoom.settings_title"))
+                    .description(tr("display_zoom.settings_desc")),
+                Button::new(tr("display_zoom.adjust_action"))
+                    .variant(ButtonVariant::Outline)
+                    .control_size(ControlSize::Small)
+                    .on_press(move |host: &mut S, _: &mut rune::Tx| {
+                        zoom_lens(host).requests_mut().open_display_calibration = true;
+                    })
+                    .build(&theme.kit())
+                    .key("settings-open-display-calibration")
+                    .cursor(Cursor::Pointer),
+                theme,
+            );
             let appearance_card = setting_item::setting_group_card(
                 "settings-group-appearance",
                 Some(tr("settings.group_appearance")),
                 vec![
                     theme_item,
                     crate::style_customizer::accent_picker_section(panel, theme, Rc::clone(&lens)),
+                    display_zoom_item,
                 ],
                 theme,
             );

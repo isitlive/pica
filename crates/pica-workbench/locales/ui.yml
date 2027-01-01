@@ -199,6 +199,9 @@ menu:
   actual_size:
     en: "Actual Size"
     zh-CN: "实际大小"
+  calibrate_display_zoom:
+    en: "Adjust Display Zoom…"
+    zh-CN: "调整当前屏幕显示效果…"
   window:
     en: "Window"
     zh-CN: "窗口"
@@ -6348,3 +6351,41 @@ permissions:
   open_settings_failed:
     en: "Could not open System Settings: %{error}"
     zh-CN: "无法打开系统设置：%{error}"
+
+display_zoom:
+  title:
+    en: "Adjust Display"
+    zh-CN: "调整显示效果"
+  primary_display:
+    en: "Primary Display"
+    zh-CN: "主显示器"
+  hint:
+    en: "Saved per physical display; stays consistent across OS scaling changes and cross-screen moves."
+    zh-CN: "已为该显示器记住等效视角；改系统缩放或跨屏拖窗时将自动保持一致。"
+  reset:
+    en: "Reset 100%"
+    zh-CN: "恢复 100%"
+  done:
+    en: "Done"
+    zh-CN: "完成"
+  adjust_action:
+    en: "Adjust Display"
+    zh-CN: "调整显示效果"
+  new_display_toast:
+    en: "New display detected: %{name}"
+    zh-CN: "检测到新显示器：%{name}"
+  new_display_desc:
+    en: "Tune overall UI zoom once for this screen’s viewing angle."
+    zh-CN: "可为当前屏幕调整一次整体显示效果与视角大小。"
+  status_tooltip:
+    en: "Display UI zoom %{percent}% — click to adjust"
+    zh-CN: "当前屏幕整体缩放 %{percent}% — 点击进入调整状态"
+  status_tooltip_named:
+    en: "%{name} · Display UI zoom %{percent}% — click to adjust"
+    zh-CN: "%{name} · 整体缩放 %{percent}% — 点击进入调整状态"
+  settings_title:
+    en: "Per-display UI zoom"
+    zh-CN: "按屏幕调整整体显示效果"
+  settings_desc:
+    en: "Calibrate whole-UI scale (editor, sidebar, tabs, and cards) for each monitor. Automatically compensates when OS display scaling changes (⌘+ / ⌘- / ⌘0)."
+    zh-CN: "为每块物理显示器单独校准整体显示缩放（正文、侧边栏、标签与卡片同步缩放），改系统缩放或跨屏时自动保持同等视角（⌘+ / ⌘- / ⌘0）。"
