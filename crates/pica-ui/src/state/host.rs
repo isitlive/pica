@@ -19,7 +19,7 @@ use super::types::*;
 /// Document text remains owned by each workspace `DocumentSession`. Snapshots
 /// returned by this type are derived for painting and are not editable state.
 pub struct WorkbenchState {
-    pub(crate) workspace: crate::ipc_mcp_host::LiveWorkspace,
+    pub(crate) workspace: crate::ipc_agent_host::LiveWorkspace,
     /// `false` when launched without a workspace folder (renders the Welcome screen).
     pub(crate) has_workspace: bool,
     /// Temporary empty directory kept alive only while `has_workspace == false`.
@@ -38,7 +38,7 @@ pub struct WorkbenchState {
     pub(crate) settings: crate::settings::SharedSettings,
     /// Whether this instance is isolated from user config/IPC (for tests).
     pub(crate) isolated: bool,
-    /// Shared application-wide subsystems (islands, GitHub, MCP, IPC, locale, quit).
+    /// Shared application-wide subsystems (islands, GitHub, Agent, IPC, locale, quit).
     pub(crate) app: crate::workbench_host::AppSubsystems,
     /// Anchors Rune's `tx.clock()` against wall-clock `Instant` so virtual-clock
     /// test frames advance `Instant`-based debounces without wall-clock sleeps.

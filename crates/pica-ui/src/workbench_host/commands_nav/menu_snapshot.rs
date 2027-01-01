@@ -3,7 +3,7 @@
 use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash as _, Hasher as _};
 
-use pica_settings::{McpWriteMode, PluginSettings, RecentEntry};
+use pica_settings::{AgentWriteMode, PluginSettings, RecentEntry};
 use pica_workbench::actions::ActionTarget;
 
 use crate::menus::MenuSnapshot;
@@ -76,7 +76,7 @@ pub(crate) fn build_menu_snapshot(state: &WorkbenchState, window_key: &str) -> M
         outline_visible: window.outline_inspector_open
             && window.right_inspector_tab == RightInspectorTab::Outline,
         focus_writing: window.focus_writing,
-        agent_read_only: applied.mcp.write_mode == McpWriteMode::ReadOnly,
+        agent_read_only: applied.agent.write_mode == AgentWriteMode::ReadOnly,
     }
 }
 
@@ -163,7 +163,7 @@ fn live_menu_signature(state: &WorkbenchState, window_key: &str) -> u64 {
             window.sub.dock.pane_count() > 1,
             (is_ws && !window.sub.sidebar_collapsed)
                 || (is_qn && !window.sub.inbox_sidebar_collapsed),
-            s.mcp.write_mode == McpWriteMode::ReadOnly,
+            s.agent.write_mode == AgentWriteMode::ReadOnly,
             window.sub.session_mode.is_single_file(),
             is_qn,
             window.outline_inspector_open

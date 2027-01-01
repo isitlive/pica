@@ -30,7 +30,7 @@ use crate::transaction::{Transaction, UndoPolicy};
 pub struct Revision(u64);
 
 impl Revision {
-    /// Wraps a raw revision number, for example one received from an MCP
+    /// Wraps a raw revision number, for example one received from a CLI Agent
     /// client as `expected_revision`.
     #[must_use]
     pub const fn new(value: u64) -> Self {

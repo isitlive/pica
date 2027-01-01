@@ -4,7 +4,7 @@
 use std::path::Path;
 
 use pica_editor::ProjectionPolicy;
-use pica_settings::{McpWriteMode, Settings};
+use pica_settings::{AgentWriteMode, Settings};
 use pica_workspace::DocumentId;
 use rune::Tx;
 
@@ -502,8 +502,8 @@ pub(super) fn cli_ui_audit(state: &WorkbenchState, window_key: &str) -> CliResul
             "theme_epoch": theme_epoch,
             "problems_count": problems_count,
             "inline_changes": state.app.inline_review.total_count(),
-            "pending_proposals": state.workspace.mcp().proposals().count(),
-            "agent_read_only": applied.mcp.write_mode == McpWriteMode::ReadOnly,
+            "pending_proposals": state.workspace.agent().proposals().count(),
+            "agent_read_only": applied.agent.write_mode == AgentWriteMode::ReadOnly,
         },
     }))
 }

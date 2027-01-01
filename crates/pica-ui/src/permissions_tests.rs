@@ -4,7 +4,7 @@
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
-use pica_settings::{AppState, McpWriteMode};
+use pica_settings::{AgentWriteMode, AppState};
 
 use super::{OnboardingReason, PermissionStatus, SystemSettingsPane, evaluate_startup_onboarding};
 use crate::settings_sections::SettingsSection;
@@ -127,18 +127,18 @@ fn settings_permissions_section_reaches_onboarding_page_and_syncs_agent_lock() {
     assert!(rt.has_key("settings-group-agent-mode"));
     assert!(rt.has_key("settings-group-agent-connect"));
     assert!(rt.has_key("settings-agent-copy-skill"));
-    assert!(rt.has_key("settings-agent-copy-mcp"));
+    assert!(rt.has_key("settings-agent-copy-capabilities"));
     assert!(rt.has_key("settings-agent-copy-status"));
 
     // All three write modes (`ReadOnly`, `Review`, `Auto`) are directly controllable
     // from Settings -> Agent and sync immediately to applied settings.
     for (index, expected) in [
-        (0, McpWriteMode::ReadOnly),
-        (2, McpWriteMode::Auto),
-        (1, McpWriteMode::Review),
+        (0, AgentWriteMode::ReadOnly),
+        (2, AgentWriteMode::Auto),
+        (1, AgentWriteMode::Review),
     ] {
         rt.click_settle(&format!("settings-agent-write-mode/segment{index}"));
-        let policy = &rt.state.applied_settings(MAIN_WINDOW_KEY).mcp;
+        let policy = &rt.state.applied_settings(MAIN_WINDOW_KEY).agent;
         assert_eq!(policy.write_mode, expected);
     }
 

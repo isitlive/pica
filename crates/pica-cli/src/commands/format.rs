@@ -3,13 +3,13 @@
 
 use std::io::{BufRead, Write};
 
+use pica_agent::verify_support::{parse_format_level, resolve_block_ref};
 use pica_buffer::{BufferMetadata, TextSource, Timestamp, Transaction};
 use pica_editor::DocumentSession;
 use pica_editor::format::{
     FormatLevel, FormatOptions, format_block_edits, format_edits_with_options,
 };
 use pica_markdown::DialectFlags;
-use pica_mcp::verify_support::{parse_format_level, resolve_block_ref};
 use pica_workspace::{WorkspaceConfig, WorkspaceError, WorkspaceSession};
 use serde_json::{Value, json};
 
@@ -94,7 +94,7 @@ pub fn run(
                     let edits = format_block_edits(document, block.range.clone(), &base_options);
                     (Some(block.block_ref), edits)
                 }
-                Err(failure) if failure.code == pica_mcp::ErrorCode::StaleRef => {
+                Err(failure) if failure.code == pica_agent::ErrorCode::StaleRef => {
                     workspace.close_document(id);
                     return emit_stale_ref_value(&failure.to_value(), args.json, out);
                 }
@@ -227,7 +227,7 @@ fn run_stdin(
                 Some(block.block_ref),
                 format_block_edits(&doc, block.range.clone(), options),
             ),
-            Err(failure) if failure.code == pica_mcp::ErrorCode::StaleRef => {
+            Err(failure) if failure.code == pica_agent::ErrorCode::StaleRef => {
                 return emit_stale_ref_value(&failure.to_value(), args.json, out);
             }
             Err(failure) => return Err(CliError::Usage(failure.message)),

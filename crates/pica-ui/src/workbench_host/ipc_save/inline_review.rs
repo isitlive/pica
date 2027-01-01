@@ -192,18 +192,18 @@ pub(crate) fn inline_review_decide_proposal(
     accept: bool,
     tx: &mut Tx,
 ) -> bool {
-    let target_id = pica_mcp::ProposalId::new(proposal_id);
+    let target_id = pica_agent::ProposalId::new(proposal_id);
     let outcome: Result<(), String> = if accept {
         state
             .workspace
-            .mcp_mut()
+            .agent_mut()
             .accept_proposal(target_id)
             .map(|_| ())
             .map_err(|err| err.to_string())
     } else {
         state
             .workspace
-            .mcp_mut()
+            .agent_mut()
             .reject_proposal(target_id)
             .map_err(|err| err.to_string())
     };
@@ -258,21 +258,22 @@ pub(crate) fn inline_review_decide_all_proposals(
     accept: bool,
     tx: &mut Tx,
 ) -> usize {
-    let ids: Vec<pica_mcp::ProposalId> = state.workspace.mcp().proposals().map(|p| p.id).collect();
+    let ids: Vec<pica_agent::ProposalId> =
+        state.workspace.agent().proposals().map(|p| p.id).collect();
     let mut handled = 0usize;
     let mut first_err: Option<String> = None;
     for id in ids {
         let res = if accept {
             state
                 .workspace
-                .mcp_mut()
+                .agent_mut()
                 .accept_proposal(id)
                 .map(|_| ())
                 .map_err(|err| err.to_string())
         } else {
             state
                 .workspace
-                .mcp_mut()
+                .agent_mut()
                 .reject_proposal(id)
                 .map_err(|err| err.to_string())
         };

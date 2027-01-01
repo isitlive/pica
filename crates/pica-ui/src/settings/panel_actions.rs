@@ -31,7 +31,7 @@ impl SettingsPanel {
             || self.draft.editor != committed.editor
             || self.draft.files != committed.files
             || self.draft.git != committed.git
-            || self.draft.mcp != committed.mcp
+            || self.draft.agent != committed.agent
             || self.draft.feishu != committed.feishu
             || self.draft.plugins != committed.plugins
     }
@@ -138,8 +138,8 @@ impl SettingsPanel {
     }
 
     /// Sets the Agent write policy (`read_only`, `review`, `auto`) and previews the draft live.
-    pub(crate) fn set_mcp_write_mode(&mut self, mode: pica_settings::McpWriteMode) -> bool {
-        Rc::make_mut(&mut self.draft).mcp.write_mode = mode;
+    pub(crate) fn set_agent_write_mode(&mut self, mode: pica_settings::AgentWriteMode) -> bool {
+        Rc::make_mut(&mut self.draft).agent.write_mode = mode;
         self.preview_draft()
     }
 

@@ -17,7 +17,7 @@ use crate::output::write_json_pretty;
 #[must_use]
 pub fn skill_fingerprint() -> String {
     let version = env!("CARGO_PKG_VERSION");
-    let catalog = pica_mcp::command_catalog_json();
+    let catalog = pica_agent::command_catalog_json();
     let payload = format!("{version}\n{catalog}");
     // 64-bit FNV-1a over version + canonical catalog JSON.
     let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
@@ -33,7 +33,7 @@ pub fn skill_fingerprint() -> String {
 #[must_use]
 pub fn render_skill_markdown() -> String {
     let version = env!("CARGO_PKG_VERSION");
-    let catalog = pica_mcp::command_catalog_json();
+    let catalog = pica_agent::command_catalog_json();
     let command_count = catalog["command_count"].as_u64().unwrap_or(0);
     let fingerprint = skill_fingerprint();
     let mut out = String::new();
@@ -347,7 +347,7 @@ pub fn run_skill(args: &SkillArgs, output: &mut dyn Write) -> Result<Outcome, Cl
 
     let markdown = render_skill_markdown();
     let fingerprint = skill_fingerprint();
-    let command_count = pica_mcp::command_catalog_json()["command_count"]
+    let command_count = pica_agent::command_catalog_json()["command_count"]
         .as_u64()
         .unwrap_or(0);
     let mut written = false;
@@ -422,7 +422,7 @@ pub fn run(
 }
 
 fn run_op_capabilities(as_json: bool, output: &mut dyn Write) -> Result<Outcome, CliError> {
-    let catalog = pica_mcp::command_catalog_json();
+    let catalog = pica_agent::command_catalog_json();
     if as_json {
         write_json_pretty(output, &catalog)?;
         return Ok(Outcome::Success);

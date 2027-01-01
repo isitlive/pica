@@ -87,7 +87,7 @@ pub(super) fn jump_to_destination(
             ctx.window.bottom_dock_height_live.set(h);
             ctx.window.sub.sync_visibility(ctx.workspace);
         });
-        let is_create = matches!(dest.target, ReviewNavTarget::ProposalFile(pid) if state.workspace.mcp().proposals().any(|p| p.id.get() == pid && matches!(p.action, pica_mcp::ProposalAction::Create { .. })));
+        let is_create = matches!(dest.target, ReviewNavTarget::ProposalFile(pid) if state.workspace.agent().proposals().any(|p| p.id.get() == pid && matches!(p.action, pica_agent::ProposalAction::Create { .. })));
         if is_create {
             return true;
         }
@@ -206,7 +206,7 @@ pub(crate) fn inline_review_decide_all_unified(
     } else {
         let _ = inline_review_revert_all(state);
     }
-    if state.workspace.mcp().proposals().next().is_some() {
+    if state.workspace.agent().proposals().next().is_some() {
         let _ = inline_review_decide_all_proposals(state, window_key, accept, tx);
     }
     state.app.inline_review.set_peek_original(false);

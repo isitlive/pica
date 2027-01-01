@@ -1,4 +1,4 @@
-//! Document save entry, live MCP effect broadcasting, and host toast helpers (#730).
+//! Document save entry, live Agent effect broadcasting, and host toast helpers (#730).
 
 use std::path::{Path, PathBuf};
 
@@ -51,14 +51,14 @@ pub(in crate::workbench_host) fn sync_live_editor_context(
             .active_doc_hunks;
         state
             .workspace
-            .mcp_mut()
+            .agent_mut()
             .set_live_editor(doc_id, &selections, None);
         state
             .workspace
-            .mcp_mut()
+            .agent_mut()
             .set_live_editor_inline_changes(inline_count);
     } else {
-        state.workspace.mcp_mut().clear_live_editor();
+        state.workspace.agent_mut().clear_live_editor();
     }
 }
 
@@ -81,8 +81,8 @@ pub(in crate::workbench_host::ipc_save) fn drain_live_workspace_effects_with_rev
     tx: &mut Tx,
     record_inline_review: bool,
 ) -> bool {
-    let changes = state.workspace.mcp_mut().take_agent_changes();
-    let reveal = state.workspace.mcp_mut().take_reveal();
+    let changes = state.workspace.agent_mut().take_agent_changes();
+    let reveal = state.workspace.agent_mut().take_reveal();
     let mut changed = false;
 
     if !changes.is_empty() {

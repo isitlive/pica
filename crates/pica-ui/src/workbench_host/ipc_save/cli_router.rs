@@ -3,8 +3,8 @@
 
 use std::path::Path;
 
-use pica_mcp::WriteMode;
-use pica_settings::McpWriteMode;
+use pica_agent::WriteMode;
+use pica_settings::AgentWriteMode;
 use rune::Tx;
 
 use super::cli_ui::{
@@ -15,7 +15,7 @@ use super::save_effects::{
     canonical_path_lossy, drain_live_workspace_effects, sync_live_editor_context,
 };
 use super::{CliResult, active_doc_projection, active_surface_slug, cli_err, opt_bool};
-use crate::ipc_mcp_host::{SingleInstanceHost, map_write_mode};
+use crate::ipc_agent_host::{SingleInstanceHost, map_write_mode};
 use crate::state::WorkbenchState;
 use crate::workbench_host::flush_session_now;
 
@@ -90,7 +90,7 @@ fn verify_workspace_alignment(
 }
 
 /// Dispatches a live CLI control-plane command against the running desktop's
-/// canonical [`crate::ipc_mcp_host::LiveWorkspace`] and Rune window chrome.
+/// canonical [`crate::ipc_agent_host::LiveWorkspace`] and Rune window chrome.
 #[cfg(test)]
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn handle_cli_command(
@@ -159,7 +159,7 @@ pub(crate) fn handle_cli_command_tracked(
 
     // Desktop strictly owns write permissions. Clients cannot escalate mode or
     // invoke removed self-approval/CoW commands.
-    let desktop_mode = state.applied_settings(window_key).mcp.write_mode;
+    let desktop_mode = state.applied_settings(window_key).agent.write_mode;
     let client_read_only = mode.map(str::trim).is_some_and(|raw| {
         raw.eq_ignore_ascii_case("read-only") || raw.eq_ignore_ascii_case("read_only")
     });
@@ -244,7 +244,7 @@ pub(crate) fn handle_cli_command_tracked(
         "ui_projection" => (cli_ui_projection(state, window_key, &args), true),
         "ui_reload_settings" => (cli_ui_reload_settings(state, &args, tx), true),
         other => {
-            cli_mcp_command_tracked(state, window_key, other, args, client, effective_mode, tx)
+            cli_agent_command_tracked(state, window_key, other, args, client, effective_mode, tx)
         }
     };
     (
@@ -272,7 +272,7 @@ fn command_needs_live_editor_context(command: &str, args: &serde_json::Value) ->
     false
 }
 
-fn cli_mcp_command_tracked(
+fn cli_agent_command_tracked(
     state: &mut WorkbenchState,
     window_key: &str,
     command: &str,
@@ -291,14 +291,14 @@ fn cli_mcp_command_tracked(
             .map(str::to_owned);
         let res = state
             .workspace
-            .mcp()
+            .agent()
             .command_guide(target.as_deref())
             .map_err(|failure| (failure.code.as_str().to_owned(), failure.message));
         return (res, false);
     }
 
     let caller = client.unwrap_or("pica-cli");
-    let before_proposals = state.workspace.mcp().proposals().count();
+    let before_proposals = state.workspace.agent().proposals().count();
     let outcome = if command == "pica_batch" {
         let dry_run = opt_bool(&args, "dry_run");
         let atomic = args
@@ -309,7 +309,7 @@ fn cli_mcp_command_tracked(
             .get("operations")
             .cloned()
             .unwrap_or(serde_json::Value::Null);
-        let operations: Vec<pica_mcp::BatchOperation> = match serde_json::from_value(ops_val) {
+        let operations: Vec<pica_agent::BatchOperation> = match serde_json::from_value(ops_val) {
             Ok(ops) => ops,
             Err(err) => {
                 return (
@@ -321,7 +321,7 @@ fn cli_mcp_command_tracked(
                 );
             }
         };
-        state.workspace.mcp_mut().execute_batch(
+        state.workspace.agent_mut().execute_batch(
             caller,
             operations,
             dry_run,
@@ -331,16 +331,16 @@ fn cli_mcp_command_tracked(
     } else {
         state
             .workspace
-            .mcp_mut()
+            .agent_mut()
             .execute_command(caller, command, args, Some(effective))
     };
     let ui_mutated = drain_live_workspace_effects(state, window_key, tx);
-    let after_proposals = state.workspace.mcp().proposals().count();
+    let after_proposals = state.workspace.agent().proposals().count();
     let proposals_changed = after_proposals != before_proposals;
     (
         outcome.map_err(|failure| {
             let code = failure.code.as_str().to_owned();
-            let msg = if failure.code == pica_mcp::ErrorCode::VerifyFailed {
+            let msg = if failure.code == pica_agent::ErrorCode::VerifyFailed {
                 failure.to_value().to_string()
             } else {
                 failure.message
@@ -351,11 +351,11 @@ fn cli_mcp_command_tracked(
     )
 }
 
-const fn write_mode_slug(mode: McpWriteMode) -> &'static str {
+const fn write_mode_slug(mode: AgentWriteMode) -> &'static str {
     match mode {
-        McpWriteMode::ReadOnly => "read-only",
-        McpWriteMode::Review => "review",
-        McpWriteMode::Auto => "auto",
+        AgentWriteMode::ReadOnly => "read-only",
+        AgentWriteMode::Review => "review",
+        AgentWriteMode::Auto => "auto",
     }
 }
 
@@ -391,7 +391,7 @@ fn cli_ui_status_value(state: &WorkbenchState, window_key: &str) -> serde_json::
         }
     }
     let settings = state.applied_settings(window_key);
-    let write_mode = write_mode_slug(settings.mcp.write_mode);
+    let write_mode = write_mode_slug(settings.agent.write_mode);
     let mut commands = vec![
         "ui_status",
         "ui_quit",
@@ -406,7 +406,7 @@ fn cli_ui_status_value(state: &WorkbenchState, window_key: &str) -> serde_json::
         "pica_batch",
         "pica_guide",
     ];
-    commands.extend(state.workspace.mcp().available_commands());
+    commands.extend(state.workspace.agent().available_commands());
     let workspaces: Vec<String> = active_root.iter().cloned().collect();
     let cached_documents = state.workspace.open_documents().count();
     let usage = procwatch::memory_usage();
@@ -494,7 +494,7 @@ fn cli_ui_status_value(state: &WorkbenchState, window_key: &str) -> serde_json::
         "projection": projection,
         "open_tabs": open_tabs,
         "inline_changes": state.app.inline_review.total_count(),
-        "pending_proposals": state.workspace.mcp().proposals().count(),
+        "pending_proposals": state.workspace.agent().proposals().count(),
         "write_mode": write_mode,
         "agent_read_only": write_mode == "read-only",
         "runtime_errors": {

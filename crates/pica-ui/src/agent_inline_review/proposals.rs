@@ -3,13 +3,13 @@
 
 use std::ops::Range;
 
+use pica_agent::ProposalAction;
 use pica_buffer::BufferOffset;
 use pica_editor::DocumentSession;
-use pica_mcp::ProposalAction;
 use pica_workbench::review_engine::AgentAttribution;
 use pica_workspace::WorkspacePath;
 
-use crate::ipc_mcp_host::LiveWorkspace;
+use crate::ipc_agent_host::LiveWorkspace;
 
 use super::{ReviewNavDestination, ReviewNavTarget};
 
@@ -64,7 +64,7 @@ pub(crate) fn clamp_offset_range(
 #[must_use]
 pub(crate) fn staged_file_proposals(workspace: &LiveWorkspace) -> Vec<StagedFileProposalSnapshot> {
     let mut out = Vec::new();
-    for proposal in workspace.mcp().proposals() {
+    for proposal in workspace.agent().proposals() {
         let client = AgentAttribution::from_client(&proposal.client).display_name;
         match &proposal.action {
             ProposalAction::Edits { .. } => {}
@@ -126,7 +126,7 @@ pub(crate) fn staged_file_proposals(workspace: &LiveWorkspace) -> Vec<StagedFile
 /// Collects navigation destinations for pending file-level operations.
 pub(super) fn collect_proposal_nav_entries(workspace: &LiveWorkspace) -> Vec<ReviewNavDestination> {
     let mut out = Vec::new();
-    for proposal in workspace.mcp().proposals() {
+    for proposal in workspace.agent().proposals() {
         let pid = proposal.id.get();
         match &proposal.action {
             ProposalAction::Edits { .. } => {}

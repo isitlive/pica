@@ -7,7 +7,7 @@ use std::sync::atomic::AtomicBool;
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use pica_github::{Client as GitHubClient, Endpoints as GitHubEndpoints};
-use pica_settings::{McpWriteMode, Settings, ThemeSetting};
+use pica_settings::{AgentWriteMode, Settings, ThemeSetting};
 use pica_workbench::plugins::ids as plugin_ids;
 use pica_workbench::quit::QuitConfirmation;
 use rune::{AppHandle, Waker};
@@ -15,7 +15,7 @@ use rune::{AppHandle, Waker};
 use crate::agent_inline_review::InlineReviewStore;
 use crate::github_panel::{GitHubHostState, LiveGitHubService};
 use crate::i18n::LocaleHost;
-use crate::ipc_mcp_host::SingleInstanceHost;
+use crate::ipc_agent_host::SingleInstanceHost;
 use crate::keybindings::{KeybindingsHost, SharedKeybindings};
 use crate::perf_monitor::PerfMonitorHandle;
 use crate::persistence::SaveFlow;
@@ -49,8 +49,8 @@ pub(crate) struct AppSubsystems {
     pub(crate) last_font_families: Option<(String, String)>,
     /// Plan A: live in-memory Agent changeset store for inline Keep/Undo review.
     pub(crate) inline_review: InlineReviewStore,
-    /// Last non-read-only MCP write mode remembered when engaging the Agent Read-Only Safety Lock.
-    pub(crate) last_writable_mcp_mode: McpWriteMode,
+    /// Last non-read-only Agent write mode remembered when engaging the Agent Read-Only Safety Lock.
+    pub(crate) last_writable_agent_mode: AgentWriteMode,
     /// Local-only persistent usage duration, daily open frequency, and lifetime line/word tracker.
     pub(crate) usage_tracker: AppUsageTracker,
     /// Last `pending_review_attention` rendered to the macOS Dock / taskbar icon.
@@ -132,8 +132,8 @@ impl AppSubsystems {
             quit_confirmation: QuitConfirmation::default(),
             last_font_families: None,
             inline_review: InlineReviewStore::default(),
-            last_writable_mcp_mode: match settings.mcp.write_mode {
-                McpWriteMode::ReadOnly => McpWriteMode::Review,
+            last_writable_agent_mode: match settings.agent.write_mode {
+                AgentWriteMode::ReadOnly => AgentWriteMode::Review,
                 other => other,
             },
             usage_tracker: AppUsageTracker::load(isolated),

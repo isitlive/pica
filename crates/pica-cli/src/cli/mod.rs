@@ -188,7 +188,7 @@ impl ControlConnArgs {
     /// `GEMINI_CLI`, `OPENCODE`, `AIDER_MODEL`), falling back to `"pica-cli"`.
     #[must_use]
     pub fn effective_client(&self) -> String {
-        pica_mcp::resolve_client_identity(self.client.as_deref(), "pica-cli")
+        pica_agent::resolve_client_identity(self.client.as_deref(), "pica-cli")
     }
 }
 

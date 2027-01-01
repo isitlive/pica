@@ -429,8 +429,9 @@ fn apply_workbench_settings(
             if custom.files.auto_save != before.files.auto_save {
                 w.settings_panel.set_auto_save_mode(custom.files.auto_save);
             }
-            if custom.mcp.write_mode != before.mcp.write_mode {
-                w.settings_panel.set_mcp_write_mode(custom.mcp.write_mode);
+            if custom.agent.write_mode != before.agent.write_mode {
+                w.settings_panel
+                    .set_agent_write_mode(custom.agent.write_mode);
             }
             for plugin in pica_workbench::plugins::OFFICIAL_PLUGINS {
                 if custom.plugins.enabled(plugin.id) != before.plugins.enabled(plugin.id) {
@@ -923,12 +924,12 @@ impl TestRuntime {
         self.rt.frame(FRAME_DT);
     }
 
-    pub(crate) fn apply_mcp_inline_edits(&mut self, agent: &str, edits: &[(&str, &str, &str)]) {
+    pub(crate) fn apply_agent_inline_edits(&mut self, agent: &str, edits: &[(&str, &str, &str)]) {
         self.rt.update(|s, tx| {
             for &(rel, old_str, new_str) in edits {
                 let read = s
                     .workspace
-                    .mcp_mut()
+                    .agent_mut()
                     .execute_command(agent, "doc_read", serde_json::json!({ "path": rel }), None)
                     .unwrap();
                 let rev = read["revision"].as_u64().unwrap();
@@ -937,7 +938,7 @@ impl TestRuntime {
                 let end = start + old_str.len();
                 let out = s
                     .workspace
-                    .mcp_mut()
+                    .agent_mut()
                     .execute_command(
                         agent,
                         "doc_apply_edits",
@@ -946,7 +947,7 @@ impl TestRuntime {
                             "expected_revision": rev,
                             "edits": [{"range": {"start": start, "end": end}, "replacement": new_str}]
                         }),
-                        Some(pica_mcp::WriteMode::Review),
+                        Some(pica_agent::WriteMode::Review),
                     )
                     .unwrap();
                 assert_eq!(out["inline_review"], true);

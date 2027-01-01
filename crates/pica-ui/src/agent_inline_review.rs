@@ -15,11 +15,11 @@ use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::ops::Range;
 
+use pica_agent::AgentChange;
 use pica_buffer::{
     BufferOffset, TextEdit, TextSource as _, Timestamp, Transaction, TransactionOrigin, UndoPolicy,
 };
 use pica_editor::{DocumentSession, TrackId};
-use pica_mcp::AgentChange;
 use pica_workbench::review_engine::AgentAttribution;
 use pica_workspace::{DocumentId, WorkspacePath, WorkspaceSession};
 

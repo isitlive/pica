@@ -355,7 +355,7 @@ impl WorkspaceSession {
         self.apply_rename_references_with_origin(plan, TransactionOrigin::User)
     }
 
-    /// Applies a reference plan with an explicit transaction origin. MCP uses
+    /// Applies a reference plan with an explicit transaction origin. Agent CLI uses
     /// this to make every open-document edit an attributed, undoable agent step.
     ///
     /// # Errors

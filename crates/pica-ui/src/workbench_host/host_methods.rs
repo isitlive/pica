@@ -7,7 +7,7 @@ use pica_workspace::DocumentId;
 use rune::Tx;
 
 use super::AppSubsystems;
-use crate::ipc_mcp_host::LiveWorkspace;
+use crate::ipc_agent_host::LiveWorkspace;
 use crate::state::{MAIN_WINDOW_KEY, WindowState, WorkbenchState};
 
 /// Split-borrowed per-window host context allowing simultaneous mutable access
@@ -58,7 +58,7 @@ impl WorkbenchState {
     /// (pending inline hunks + staged file operations).
     #[must_use]
     pub(crate) fn unified_review_pending_count(&self, _window: &WindowState) -> usize {
-        self.workspace.mcp().proposals().count() + self.app.inline_review.total_count()
+        self.workspace.agent().proposals().count() + self.app.inline_review.total_count()
     }
 
     /// Returns the applied [`Settings`] snapshot for `window_key`.

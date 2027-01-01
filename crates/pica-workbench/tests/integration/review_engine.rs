@@ -31,38 +31,27 @@ fn agent_attribution_normalizes_known_and_custom_clients() {
         assert_eq!(attr.to_task_actor(), actor);
     }
 
-    let custom = AgentAttribution::from_mcp_client_info("  My\tCustom\nBot  ");
+    let custom = AgentAttribution::from_client("  My\tCustom\nBot  ");
     assert_eq!(
         (custom.id.as_str(), custom.display_name.as_str()),
         ("my-custom-bot", "My Custom Bot")
     );
-    assert_eq!(custom.source_kind, AgentSourceKind::McpClientInfo);
+    assert_eq!(custom.source_kind, AgentSourceKind::ExplicitClient);
     assert_eq!(
         custom.to_task_actor(),
         TaskActor::Agent(Some("My Custom Bot".to_owned()))
     );
 
-    let from_env = AgentAttribution::resolve_with_env(None, None, |k| {
-        (k == "CLAUDECODE").then(|| "1".to_owned())
-    })
-    .expect("env");
+    let from_env =
+        AgentAttribution::resolve_with_env(None, |k| (k == "CLAUDECODE").then(|| "1".to_owned()))
+            .expect("env");
     assert_eq!(
         (from_env.display_name.as_str(), from_env.source_kind),
         ("Claude Code", AgentSourceKind::Environment)
     );
 
-    let from_mcp = AgentAttribution::resolve_with_env(None, Some("cursor-ide"), |k| {
-        (k == "CLAUDECODE").then(|| "1".to_owned())
-    })
-    .expect("mcp");
-    assert_eq!(
-        (from_mcp.display_name.as_str(), from_mcp.source_kind),
-        ("Cursor", AgentSourceKind::McpClientInfo)
-    );
-
-    let from_explicit =
-        AgentAttribution::resolve_with_env(Some("codex"), Some("cursor-ide"), |_| None)
-            .expect("explicit");
+    let from_explicit = AgentAttribution::resolve_with_env(Some("codex"), |_| Some("1".to_owned()))
+        .expect("explicit");
     assert_eq!(
         (
             from_explicit.display_name.as_str(),

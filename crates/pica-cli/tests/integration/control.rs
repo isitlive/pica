@@ -9,11 +9,11 @@ use std::fs;
 use std::thread;
 
 use crate::common::{run, run_with_stdin, s, workspace};
+#[cfg(unix)]
+use pica_agent::{AgentServer, ServerConfig, WriteMode};
 use pica_cli::Outcome;
 #[cfg(unix)]
 use pica_ipc::{ClientKind, Endpoint, Request, Response, SingleInstance};
-#[cfg(unix)]
-use pica_mcp::{McpServer, ServerConfig, WriteMode};
 #[cfg(unix)]
 use pica_workspace::{WorkspaceConfig, WorkspaceSession};
 use serde_json::Value;
@@ -266,19 +266,19 @@ fn live_ipc_socket_round_trip_serves_status_and_in_memory_document_reads() {
     // Simulate a running desktop process holding unsaved in-memory edits in ONE WorkspaceSession.
     let server_thread = thread::spawn(move || {
         let session = WorkspaceSession::open(&ws_path, WorkspaceConfig::default()).unwrap();
-        let mut mcp = McpServer::new(
+        let mut agent_srv = AgentServer::new(
             session,
             ServerConfig {
                 mode: WriteMode::Auto,
                 ..ServerConfig::default()
             },
         );
-        mcp.enable_live();
+        agent_srv.enable_live();
         // Open and mutate `live.md` in memory ONLY (not saved to disk) to prove CLI reads live RAM.
-        let rel = mcp.workspace().resolve("live.md").unwrap();
-        let id = mcp.workspace_mut().open_document(&rel).unwrap();
+        let rel = agent_srv.workspace().resolve("live.md").unwrap();
+        let id = agent_srv.workspace_mut().open_document(&rel).unwrap();
         {
-            let doc = mcp.workspace_mut().document_mut(id).unwrap();
+            let doc = agent_srv.workspace_mut().document_mut(id).unwrap();
             let end = doc.text().len();
             let tx = pica_buffer::Transaction::new(vec![pica_buffer::TextEdit::replace(
                 pica_buffer::BufferOffset::new(0)..pica_buffer::BufferOffset::new(end),
@@ -318,7 +318,7 @@ fn live_ipc_socket_round_trip_serves_status_and_in_memory_document_reads() {
                             }),
                         }
                     } else {
-                        match mcp.execute_command(
+                        match agent_srv.execute_command(
                             client.as_deref().unwrap_or("pica-cli"),
                             &command,
                             args,
@@ -384,14 +384,14 @@ fn multiprocess_pica_cli_binary_roundtrips_status_style_reload_and_ui_audit_over
     // Background daemon/desktop host serving real Unix-socket requests from real `pica` child processes.
     let server_thread = thread::spawn(move || {
         let session = WorkspaceSession::open(&ws_path, WorkspaceConfig::default()).unwrap();
-        let mut mcp = McpServer::new(
+        let mut agent_srv = AgentServer::new(
             session,
             ServerConfig {
                 mode: WriteMode::Auto,
                 ..ServerConfig::default()
             },
         );
-        mcp.enable_live();
+        agent_srv.enable_live();
         let mut live_settings = pica_settings::Settings::default();
         let mut reload_count = 0_usize;
 
@@ -458,7 +458,7 @@ fn multiprocess_pica_cli_binary_roundtrips_status_style_reload_and_ui_audit_over
                             },
                         }),
                     },
-                    _ => match mcp.execute_command(
+                    _ => match agent_srv.execute_command(
                         client.as_deref().unwrap_or("pica-cli"),
                         &command,
                         args,

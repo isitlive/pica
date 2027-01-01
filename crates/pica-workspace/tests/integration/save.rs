@@ -462,7 +462,7 @@ fn other_writers_refuse_while_a_save_is_in_flight() {
     let plan = ws.begin_save(id).unwrap();
     assert!(ws.is_saving(id));
 
-    // An MCP-style synchronous save, a second plan, Save As and a rename.
+    // An Agent-style synchronous save, a second plan, Save As and a rename.
     for result in [ws.save_document(id), ws.begin_save(id).map(|_| ())] {
         assert!(matches!(result, Err(WorkspaceError::SaveInProgress { .. })));
     }

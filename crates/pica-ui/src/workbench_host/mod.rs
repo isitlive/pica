@@ -1,5 +1,5 @@
 //! Master workbench orchestration bridging all desktop UI panels, overlays,
-//! multi-pane dock, persistence, IPC/MCP, and plugin lifecycle transitions into
+//! multi-pane dock, persistence, IPC/Agent, and plugin lifecycle transitions into
 //! [`crate::state::WorkbenchState`] and [`crate::state::WindowState`].
 
 // Re-exports kept for remaining `use super::*` submodules (`poll/`, `session_recovery/`,
@@ -38,7 +38,7 @@ use crate::feishu_panel::FeishuHostAction;
 #[allow(unused_imports)]
 use crate::files_panel::FilesAction;
 #[allow(unused_imports)]
-use crate::ipc_mcp_host::{IpcEvent, LiveWorkspace, map_write_mode};
+use crate::ipc_agent_host::{IpcEvent, LiveWorkspace, map_write_mode};
 #[allow(unused_imports)]
 use crate::media_import::{ImportEvent, commit_imported_references};
 #[allow(unused_imports)]

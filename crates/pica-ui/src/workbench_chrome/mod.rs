@@ -462,7 +462,7 @@ pub(crate) fn status_bar_section(
     let window = window_view.window;
     let applied = window.settings_panel.applied_settings();
     let plugins = applied.plugins.clone();
-    let agent_read_only = applied.mcp.write_mode == pica_settings::McpWriteMode::ReadOnly;
+    let agent_read_only = applied.agent.write_mode == pica_settings::AgentWriteMode::ReadOnly;
     let surface = window.sub.active_surface.clone();
     let dirty = active.is_some_and(|id| window_view.document_is_dirty(id).unwrap_or(false));
     let target = match &surface {

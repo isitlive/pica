@@ -94,7 +94,7 @@ pub enum TaskActor {
     Media,
     /// Official Feishu / Lark sync integration.
     Feishu,
-    /// External AI Agent (CLI / daemon / MCP), with optional client display name.
+    /// External AI Agent (CLI / IPC), with optional client display name.
     Agent(Option<String>),
 }
 

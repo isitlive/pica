@@ -3,10 +3,10 @@
 
 use std::io::{BufRead, Write};
 
+use pica_agent::verify_support::{parse_severity, resolve_block_ref};
 use pica_buffer::{BufferMetadata, Timestamp, Transaction};
 use pica_editor::DocumentSession;
 use pica_markdown::{DiagnosticSeverity, DialectFlags, LintConfig, diagnostics_with_lints};
-use pica_mcp::verify_support::{parse_severity, resolve_block_ref};
 use pica_workspace::{
     WorkspaceConfig, WorkspaceError, WorkspacePath, WorkspaceSession, safe_workspace_fix_edits,
 };
@@ -129,7 +129,7 @@ fn run_stdin(
     let block_span = if let Some(raw_ref) = args.block_ref.as_deref() {
         match resolve_block_ref(&doc, raw_ref) {
             Ok(block) => Some(block.range),
-            Err(failure) if failure.code == pica_mcp::ErrorCode::StaleRef => {
+            Err(failure) if failure.code == pica_agent::ErrorCode::StaleRef => {
                 return emit_stale_ref_value(&failure.to_value(), json_mode, out);
             }
             Err(failure) => return Err(CliError::Usage(failure.message)),
@@ -421,7 +421,7 @@ fn run_disk_fix(
             if let Some(raw_ref) = args.block_ref.as_deref() {
                 match resolve_block_ref(doc, raw_ref) {
                     Ok(block) => Some(block.range),
-                    Err(failure) if failure.code == pica_mcp::ErrorCode::StaleRef => {
+                    Err(failure) if failure.code == pica_agent::ErrorCode::StaleRef => {
                         session.close_document(id);
                         return emit_stale_ref_value(&failure.to_value(), json_mode, out);
                     }
@@ -551,7 +551,7 @@ fn check_file(
         let block_span = if let Some(raw_ref) = block_ref {
             match resolve_block_ref(document, raw_ref) {
                 Ok(block) => Some(block.range),
-                Err(failure) if failure.code == pica_mcp::ErrorCode::StaleRef => {
+                Err(failure) if failure.code == pica_agent::ErrorCode::StaleRef => {
                     stale_out = Some(failure.to_value());
                     None
                 }

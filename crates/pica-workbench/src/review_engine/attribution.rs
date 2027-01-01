@@ -1,10 +1,10 @@
 //! Agent attribution normalization.
 //!
-//! Maps raw `--client`, environment fingerprints (`CLAUDECODE`, `CODEX_SANDBOX`,
-//! `CURSOR_TRACE_ID`, `GEMINI_CLI`, `OPENCODE`, `AIDER_MODEL`), and MCP
-//! `clientInfo.name` values into clean display labels and [`TaskActor`] origins.
+//! Maps raw `--client` and environment fingerprints (`CLAUDECODE`,
+//! `CODEX_SANDBOX`, `CURSOR_TRACE_ID`, `GEMINI_CLI`, `OPENCODE`, `AIDER_MODEL`)
+//! into clean display labels and [`TaskActor`] origins.
 
-use pica_mcp::{agent_from_env, agent_from_env_lookup};
+use pica_agent::{agent_from_env, agent_from_env_lookup};
 
 use crate::tasks::TaskActor;
 
@@ -34,8 +34,6 @@ pub enum AgentSourceKind {
     ExplicitClient,
     /// Inferred from process environment variable fingerprints (`CLAUDECODE`, `CODEX_SANDBOX`, etc.).
     Environment,
-    /// Supplied by MCP `initialize` `clientInfo.name`.
-    McpClientInfo,
     /// Fallback when no explicit or inferred identity was available.
     #[default]
     Unknown,
@@ -48,7 +46,6 @@ impl AgentSourceKind {
         match self {
             Self::ExplicitClient => "explicit_client",
             Self::Environment => "environment",
-            Self::McpClientInfo => "mcp_client_info",
             Self::Unknown => "unknown",
         }
     }
@@ -76,8 +73,8 @@ impl AgentAttribution {
         }
     }
 
-    /// Normalizes a raw client identifier (`--client`, env var name, or MCP
-    /// `clientInfo.name`) into a canonical [`AgentAttribution`].
+    /// Normalizes a raw client identifier (`--client` or environment fingerprint)
+    /// into a canonical [`AgentAttribution`].
     #[must_use]
     pub fn normalize(raw: &str, source_kind: AgentSourceKind) -> Self {
         let sanitized = sanitize_display_name(raw);
@@ -109,13 +106,7 @@ impl AgentAttribution {
         Self::normalize(raw, AgentSourceKind::ExplicitClient)
     }
 
-    /// Normalizes an MCP `initialize` `clientInfo.name` value.
-    #[must_use]
-    pub fn from_mcp_client_info(name: &str) -> Self {
-        Self::normalize(name, AgentSourceKind::McpClientInfo)
-    }
-
-    /// Infers attribution from the current process environment via [`pica_mcp::agent_from_env`].
+    /// Infers attribution from the current process environment via [`pica_agent::agent_from_env`].
     #[must_use]
     pub fn from_env() -> Option<Self> {
         agent_from_env().map(|name| Self::normalize(name, AgentSourceKind::Environment))
@@ -131,22 +122,16 @@ impl AgentAttribution {
             .map(|name| Self::normalize(name, AgentSourceKind::Environment))
     }
 
-    /// Resolves attribution in priority order: explicit `--client` -> MCP `clientInfo.name`
+    /// Resolves attribution in priority order: explicit `--client`
     /// -> process environment fingerprints -> `None`.
     #[must_use]
-    pub fn resolve(explicit_client: Option<&str>, mcp_client_info: Option<&str>) -> Option<Self> {
-        Self::resolve_with_env(explicit_client, mcp_client_info, |key| {
-            std::env::var(key).ok()
-        })
+    pub fn resolve(explicit_client: Option<&str>) -> Option<Self> {
+        Self::resolve_with_env(explicit_client, |key| std::env::var(key).ok())
     }
 
     /// Pure variant of [`Self::resolve`] using a custom environment lookup.
     #[must_use]
-    pub fn resolve_with_env<F>(
-        explicit_client: Option<&str>,
-        mcp_client_info: Option<&str>,
-        lookup: F,
-    ) -> Option<Self>
+    pub fn resolve_with_env<F>(explicit_client: Option<&str>, lookup: F) -> Option<Self>
     where
         F: Fn(&str) -> Option<String>,
     {
@@ -155,12 +140,6 @@ impl AgentAttribution {
             .filter(|name| !name.is_empty() && !name.eq_ignore_ascii_case("unknown"))
         {
             return Some(Self::normalize(&raw, AgentSourceKind::ExplicitClient));
-        }
-        if let Some(raw) = mcp_client_info
-            .map(sanitize_display_name)
-            .filter(|name| !name.is_empty() && !name.eq_ignore_ascii_case("unknown"))
-        {
-            return Some(Self::normalize(&raw, AgentSourceKind::McpClientInfo));
         }
         Self::from_env_lookup(lookup)
     }

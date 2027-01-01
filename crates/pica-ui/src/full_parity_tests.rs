@@ -1264,7 +1264,7 @@ fn m4_live_control_plane_ipc_edits_open_buffer_highlights_and_handles_proposals(
     let root = state.workspace.root().to_path_buf();
     let ipc_dir = tempfile::tempdir().unwrap();
     state.app.single_instance = Some(
-        crate::ipc_mcp_host::SingleInstanceHost::acquire_at(ipc_dir.path().to_path_buf())
+        crate::ipc_agent_host::SingleInstanceHost::acquire_at(ipc_dir.path().to_path_buf())
             .unwrap()
             .unwrap(),
     );

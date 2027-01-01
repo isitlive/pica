@@ -1,9 +1,9 @@
 //! Dedicated `Settings -> Agent` section: 3-tier Agent write/review policy
-//! (`Read-only | Review | Auto`) plus copyable CLI & stdio MCP setup commands (#740).
+//! (`Read-only | Review | Auto`) plus copyable CLI & Skill setup commands (#740, #743).
 
 use std::rc::Rc;
 
-use pica_settings::McpWriteMode;
+use pica_settings::AgentWriteMode;
 use rune::{El, LiveRegion, col, row, text};
 use rune_kit::{Badge, BadgeVariant, ControlSize, IconButton, IconButtonVariant, glyphs};
 
@@ -16,7 +16,7 @@ use crate::theme::WorkbenchTheme;
 use super::section_block;
 
 const CMD_SKILL: &str = "pica skill --install ~/.claude/skills/pica";
-const CMD_MCP: &str = "pica mcp";
+const CMD_CAPABILITIES: &str = "pica op capabilities --json";
 const CMD_STATUS: &str = "pica status --json";
 
 /// Builds the dedicated `Settings -> Agent` page.
@@ -25,12 +25,12 @@ pub(crate) fn agent_section<S: 'static>(
     theme: WorkbenchTheme,
     lens: PanelLens<S>,
 ) -> El {
-    const MODES: [McpWriteMode; 3] = [
-        McpWriteMode::ReadOnly,
-        McpWriteMode::Review,
-        McpWriteMode::Auto,
+    const MODES: [AgentWriteMode; 3] = [
+        AgentWriteMode::ReadOnly,
+        AgentWriteMode::Review,
+        AgentWriteMode::Auto,
     ];
-    let mode = panel.draft().mcp.write_mode;
+    let mode = panel.draft().agent.write_mode;
     let mode_lens = Rc::clone(&lens);
     let mode_item = setting_item::segmented_item(
         SettingItemMeta::new(
@@ -45,7 +45,7 @@ pub(crate) fn agent_section<S: 'static>(
         theme,
         move |host: &mut S, idx, _tx| {
             if let Some(next) = MODES.get(idx) {
-                mode_lens(host).set_mcp_write_mode(*next);
+                mode_lens(host).set_agent_write_mode(*next);
             }
         },
     );
@@ -84,11 +84,11 @@ pub(crate) fn agent_section<S: 'static>(
             Rc::clone(&lens),
         ),
         command_row(
-            "mcp",
-            tr("agent_settings.cmd_mcp_title"),
-            tr("agent_settings.cmd_mcp_desc"),
-            CMD_MCP,
-            copied_id == Some("mcp"),
+            "capabilities",
+            tr("agent_settings.cmd_capabilities_title"),
+            tr("agent_settings.cmd_capabilities_desc"),
+            CMD_CAPABILITIES,
+            copied_id == Some("capabilities"),
             theme,
             Rc::clone(&lens),
         ),

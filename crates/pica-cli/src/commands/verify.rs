@@ -4,13 +4,13 @@
 
 use std::io::{BufRead, Write};
 
-use pica_buffer::BufferMetadata;
-use pica_editor::DocumentSession;
-use pica_markdown::{DialectFlags, LintConfig, diagnostics_with_lints};
-use pica_mcp::verify_support::{
+use pica_agent::verify_support::{
     VerifyCategoryCounts, VerifyDocOptions, check_workspace_syntax_conflicts, parse_format_level,
     resolve_block_ref, verify_one_document,
 };
+use pica_buffer::BufferMetadata;
+use pica_editor::DocumentSession;
+use pica_markdown::{DialectFlags, LintConfig, diagnostics_with_lints};
 use pica_workspace::{WorkspaceConfig, WorkspaceSession};
 use serde_json::{Value, json};
 
@@ -74,7 +74,7 @@ pub fn run(
         let (block_span, scoped_ref) = if let Some(raw_ref) = args.block_ref.as_deref() {
             match resolve_block_ref(doc, raw_ref) {
                 Ok(block) => (Some(block.range), Some(block.block_ref)),
-                Err(failure) if failure.code == pica_mcp::ErrorCode::StaleRef => {
+                Err(failure) if failure.code == pica_agent::ErrorCode::StaleRef => {
                     session.close_document(id);
                     return emit_stale_ref_value(&failure.to_value(), args.json, out);
                 }
@@ -168,7 +168,7 @@ fn run_stdin(
     let (block_span, scoped_ref) = if let Some(raw_ref) = args.block_ref.as_deref() {
         match resolve_block_ref(&doc, raw_ref) {
             Ok(block) => (Some(block.range), Some(block.block_ref)),
-            Err(failure) if failure.code == pica_mcp::ErrorCode::StaleRef => {
+            Err(failure) if failure.code == pica_agent::ErrorCode::StaleRef => {
                 return emit_stale_ref_value(&failure.to_value(), args.json, out);
             }
             Err(failure) => return Err(CliError::Usage(failure.message)),

@@ -317,15 +317,15 @@ fn doc_apply_format_touched_and_verify_rejects_broken_writes_and_accepts_clean_e
     );
 
     // 2. Also verify in `review` mode that a rejected write NEVER enters the review draft!
-    let mut server = pica_mcp::McpServer::new(
+    let mut server = pica_agent::AgentServer::new(
         pica_workspace::WorkspaceSession::open_unwatched(
             dir.path(),
             pica_workspace::WorkspaceConfig::default(),
         )
         .unwrap(),
-        pica_mcp::ServerConfig {
-            mode: pica_mcp::WriteMode::Review,
-            ..pica_mcp::ServerConfig::default()
+        pica_agent::ServerConfig {
+            mode: pica_agent::WriteMode::Review,
+            ..pica_agent::ServerConfig::default()
         },
     );
     let err = server
@@ -341,7 +341,7 @@ fn doc_apply_format_touched_and_verify_rejects_broken_writes_and_accepts_clean_e
             None,
         )
         .expect_err("broken mermaid must be rejected before review queue");
-    assert_eq!(err.code, pica_mcp::ErrorCode::VerifyFailed);
+    assert_eq!(err.code, pica_agent::ErrorCode::VerifyFailed);
     assert_eq!(
         server.proposals().count(),
         0,
@@ -389,8 +389,8 @@ fn live_desktop_ipc_roundtrip_for_check_format_verify_and_doc_apply_verify() {
     use std::sync::Arc;
     use std::sync::atomic::{AtomicBool, Ordering};
 
+    use pica_agent::{AgentServer, ServerConfig, WriteMode};
     use pica_ipc::{ClientKind, Endpoint, Request, Response, SingleInstance};
-    use pica_mcp::{McpServer, ServerConfig, WriteMode};
     use pica_workspace::{WorkspaceConfig, WorkspaceSession};
 
     let ipc_dir = tempfile::tempdir().unwrap();
@@ -404,14 +404,14 @@ fn live_desktop_ipc_roundtrip_for_check_format_verify_and_doc_apply_verify() {
     let server_handle = std::thread::spawn(move || {
         let session =
             WorkspaceSession::open_unwatched(&ws_path, WorkspaceConfig::default()).unwrap();
-        let mut mcp = McpServer::new(
+        let mut agent_srv = AgentServer::new(
             session,
             ServerConfig {
                 mode: WriteMode::Auto,
                 ..ServerConfig::default()
             },
         );
-        mcp.enable_live();
+        agent_srv.enable_live();
         while !stop_srv.load(Ordering::Relaxed) {
             let Some(pending) = listener.try_accept_pending().unwrap() else {
                 std::thread::sleep(std::time::Duration::from_millis(2));
@@ -426,14 +426,14 @@ fn live_desktop_ipc_roundtrip_for_check_format_verify_and_doc_apply_verify() {
                     args,
                     client,
                     ..
-                } => match mcp.execute_command(
+                } => match agent_srv.execute_command(
                     client.as_deref().unwrap_or("pica-cli"),
                     &command,
                     args,
                     None,
                 ) {
                     Ok(data) => Response::CommandResult { data },
-                    Err(failure) if failure.code == pica_mcp::ErrorCode::VerifyFailed => {
+                    Err(failure) if failure.code == pica_agent::ErrorCode::VerifyFailed => {
                         Response::error_with_hint(
                             failure.code.as_str(),
                             failure.message.clone(),

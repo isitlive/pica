@@ -2367,6 +2367,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "pica-agent"
+version = "1.9.2"
+dependencies = [
+ "base64 0.23.1",
+ "pica-buffer",
+ "pica-editor",
+ "pica-export",
+ "pica-markdown",
+ "pica-workspace",
+ "serde",
+ "serde_json",
+ "sha2 0.11.3",
+ "tempfile",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "pica-buffer"
 version = "1.9.2"
 dependencies = [
@@ -2382,6 +2399,7 @@ name = "pica-cli"
 version = "1.9.2"
 dependencies = [
  "clap",
+ "pica-agent",
  "pica-buffer",
  "pica-editor",
  "pica-export",
@@ -2389,7 +2407,6 @@ dependencies = [
  "pica-github",
  "pica-ipc",
  "pica-markdown",
- "pica-mcp",
  "pica-settings",
  "pica-sync",
  "pica-workspace",
@@ -2532,23 +2549,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "pica-mcp"
-version = "1.9.2"
-dependencies = [
- "base64 0.23.1",
- "pica-buffer",
- "pica-editor",
- "pica-export",
- "pica-markdown",
- "pica-workspace",
- "serde",
- "serde_json",
- "sha2 0.11.3",
- "tempfile",
- "thiserror 2.0.21",
-]
-
-[[package]]
 name = "pica-media"
 version = "1.9.2"
 dependencies = [
@@ -2627,6 +2627,7 @@ dependencies = [
  "ab_glyph",
  "chrono",
  "criterion",
+ "pica-agent",
  "pica-buffer",
  "pica-editor",
  "pica-export",
@@ -2635,7 +2636,6 @@ dependencies = [
  "pica-ipc",
  "pica-lark",
  "pica-markdown",
- "pica-mcp",
  "pica-media",
  "pica-pdf",
  "pica-publish",
@@ -2669,11 +2669,11 @@ dependencies = [
 name = "pica-workbench"
 version = "1.9.2"
 dependencies = [
+ "pica-agent",
  "pica-buffer",
  "pica-editor",
  "pica-export",
  "pica-markdown",
- "pica-mcp",
  "pica-settings",
  "pica-workspace",
  "rust-i18n",

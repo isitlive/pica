@@ -125,7 +125,7 @@ pub(crate) struct StatusBarProps {
     pub problem_count: usize,
     /// Pending Agent Review proposal/hunk/branch count.
     pub review_pending_count: usize,
-    /// Whether the Agent/MCP Read-Only Safety Lock is currently engaged.
+    /// Whether the Agent Read-Only Safety Lock is currently engaged.
     pub agent_read_only: bool,
     /// Whether the workspace unified bottom workbench dock is available.
     pub workspace_bottom_dock: bool,
@@ -179,7 +179,7 @@ pub(crate) enum StatusAction {
     /// Toggle the `Agent Review` tab inside the bottom workbench dock.
     ToggleReviewDock,
     /// Explicitly set the Agent write mode (`ReadOnly`, `Review`, or `Auto`).
-    SetAgentWriteMode(pica_settings::McpWriteMode),
+    SetAgentWriteMode(pica_settings::AgentWriteMode),
     /// Open Usage & Workspace Statistics popover.
     OpenStatistics,
     /// Trigger Feishu sync for the active linked note.

@@ -1,6 +1,6 @@
 //! The document outline and heading slugs (docs §5.2).
 //!
-//! One slug rule serves the outline, in-document `#anchor` links, the MCP
+//! One slug rule serves the outline, in-document `#anchor` links, the Agent
 //! `section_slug` and the export anchors, so they always agree.
 
 use std::collections::{HashMap, HashSet};

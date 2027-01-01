@@ -12,7 +12,7 @@
             │                                                │
             ▼                                                ▼
   pica-editor 纯命令层                           pica-cli → pica-ipc（Unix IPC / 无头回退）
-    → 原子 Transaction(User)                       → pica-mcp 语义内核 → Transaction(Agent)
+    → 原子 Transaction(User)                       → pica-agent 语义内核 → Transaction(Agent)
             │                                                │
             └───────────────────────┬────────────────────────┘
                                     ▼
@@ -54,7 +54,7 @@ pica-ui + apps/pica-desktop（唯一 Rune GPU 桌面宿主）
 | | `pica-ipc` | 本机当前用户 Unix Socket（Windows 认证回环 TCP）单实例与 CLI 控制面协议（v2，长度前缀 JSON） |
 | | `pica-pdf` | 纯 Rust `hayro` 只读 PDF 解析、页面几何、文本提取与光栅化（永不进入 `Rope`） |
 | | `pica-media` | 魔数探测图片/SVG/音视频类型与尺寸、大小上限校验（冲突报 `VMD203`） |
-| **控制面与无 UI 核心** | `pica-mcp` | 嵌入式语义文档/工作区操作内核（多模态按原序读取、章节/表格/Frontmatter 原子编辑、`block_ref` 锚点、三档写权限与文件操作审批队列、乐观锁） |
+| **控制面与无 UI 核心** | `pica-agent` | 嵌入式语义文档/工作区操作内核（多模态按原序读取、章节/表格/Frontmatter 原子编辑、`block_ref` 锚点、三档写权限与文件操作审批队列、乐观锁） |
 | | `pica-cli` | 统一 `pica` CLI（28 条语义命令、Live-first IPC、离线无头 CST 回退、`pica verify` / `pica skill` / `pica inbox` 等） |
 | | `pica-workbench` | 零 UI 依赖工作台状态（标签、本地历史、**4 个官方内置插件**门控、任务注册表与 `TaskActor`、封闭 `ActionRegistry`、`write_gate`、`locales/ui.yml`） |
 | **桌面宿主** | `pica-ui` | 唯一 Rune GPU 桌面界面（启动器、4 表面主壳层、全舞台覆层设置与语法工坊、统一状态栏、直接块渲染、`El::virtual_rows`、异步 Islands、五层分级动效） |

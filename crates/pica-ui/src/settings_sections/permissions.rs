@@ -4,7 +4,7 @@
 
 use std::rc::Rc;
 
-use pica_settings::McpWriteMode;
+use pica_settings::AgentWriteMode;
 use rune::{El, col, row, text};
 use rune_kit::{Badge, BadgeVariant};
 
@@ -25,11 +25,11 @@ pub(crate) fn permissions_section<S: 'static>(
     lens: PanelLens<S>,
 ) -> El {
     let kit = theme.kit();
-    let mode = panel.draft().mcp.write_mode;
+    let mode = panel.draft().agent.write_mode;
     let badge_variant = match mode {
-        McpWriteMode::ReadOnly => BadgeVariant::Warning,
-        McpWriteMode::Review => BadgeVariant::Accent,
-        McpWriteMode::Auto => BadgeVariant::Success,
+        AgentWriteMode::ReadOnly => BadgeVariant::Warning,
+        AgentWriteMode::Review => BadgeVariant::Accent,
+        AgentWriteMode::Auto => BadgeVariant::Success,
     };
     let nav_lens = Rc::clone(&lens);
     let agent_row = row()

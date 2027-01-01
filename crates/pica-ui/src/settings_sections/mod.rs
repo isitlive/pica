@@ -46,7 +46,7 @@ pub(crate) enum SettingsSection {
     Files,
     /// Content-addressed automatic backup & sync (contributed when `backup_sync` plugin is enabled).
     Backup,
-    /// Dedicated Agent write/review policy and CLI/MCP connection setup (#740).
+    /// Dedicated Agent write/review policy and CLI connection setup (#740).
     Agent,
     /// Customizable action keybindings (`rune_kit::ShortcutRecorder`).
     Keybindings,
@@ -175,7 +175,7 @@ impl SettingsSection {
                 "backup sync auto snapshot s3 webdav local encryption 备份 同步 自动备份 快照 加密"
             }
             Self::Agent => {
-                "agent ai mcp cli skill claude codex cursor review readonly auto diff ipc write 代理 协作 审阅 只读 自动 写入 命令行 技能 助手"
+                "agent ai cli skill claude codex cursor openclaw review readonly auto diff ipc write 代理 协作 审阅 只读 自动 写入 命令行 技能 助手"
             }
             Self::Keybindings => "keybindings shortcut hotkey rebind 快捷键 绑定",
             Self::Plugins => "plugins extensions official 插件 扩展",

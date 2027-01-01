@@ -75,7 +75,7 @@ pub struct AsyncDiagnostics {
 
 impl AnalysisSnapshot {
     /// Builds an immutable analysis job for a trial/in-memory document snapshot
-    /// (for example pre-commit write verification gates in `pica-mcp`).
+    /// (for example pre-commit write verification gates in `pica-agent`).
     #[must_use]
     pub fn for_trial(
         root: PathBuf,
@@ -274,7 +274,7 @@ impl WorkspaceSession {
     }
 
     /// Includes synchronous embedded-language and resource checks. Intended
-    /// for CLI/MCP callers; the UI uses [`WorkspaceSession::analysis_snapshot`]
+    /// for CLI/Agent callers; the UI uses [`WorkspaceSession::analysis_snapshot`]
     /// on a background executor.
     #[must_use]
     pub fn diagnostics_with_resources(&self, id: DocumentId) -> DiagnosticSet {

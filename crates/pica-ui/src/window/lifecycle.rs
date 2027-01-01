@@ -33,7 +33,7 @@ pub(crate) fn app(mut state: WorkbenchState) -> App<WorkbenchState> {
         .app
         .single_instance
         .as_ref()
-        .and_then(crate::ipc_mcp_host::SingleInstanceHost::app_handle_slot);
+        .and_then(crate::ipc_agent_host::SingleInstanceHost::app_handle_slot);
     let enable_keep_running = state.should_keep_running_on_close();
     // Linux uses the in-window menu. Rune only accepts a native application
     // menu on macOS and Windows, plus scripted headless runs.

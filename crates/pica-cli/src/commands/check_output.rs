@@ -3,13 +3,13 @@
 use std::io::Write;
 use std::ops::Range;
 
-use pica_buffer::{BufferOffset, Rope, TextSource};
-use pica_editor::DocumentSession;
-use pica_markdown::{BlockIndex, CodeActionKind, Diagnostic, DiagnosticSet, DiagnosticSeverity};
-use pica_mcp::verify_support::{
+use pica_agent::verify_support::{
     block_ref_for_diagnostic, line_column_of, matches_filters, parse_severity, snippet_for_span,
     suggested_edit_json,
 };
+use pica_buffer::{BufferOffset, Rope, TextSource};
+use pica_editor::DocumentSession;
+use pica_markdown::{BlockIndex, CodeActionKind, Diagnostic, DiagnosticSet, DiagnosticSeverity};
 use serde::Serialize;
 use serde_json::{Value, json};
 

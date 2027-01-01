@@ -7,8 +7,8 @@
 use std::fs;
 
 use crate::common::{run, run_with_stdin, s, workspace};
+use pica_agent::{AgentServer, ServerConfig, WriteMode};
 use pica_cli::Outcome;
-use pica_mcp::{McpServer, ServerConfig, WriteMode};
 use pica_workspace::{WorkspaceConfig, WorkspaceSession};
 use serde_json::{Value, json};
 
@@ -283,21 +283,21 @@ fn unified_dry_run_guarantees_zero_mutation_across_all_write_commands() {
     assert_eq!(v["saved"], false);
     assert!(!cfg_dir.path().join("settings.toml").exists());
 
-    // 9. Verify zero in-memory buffer & proposal mutation in live McpServer under dry_run!
+    // 9. Verify zero in-memory buffer & proposal mutation in live AgentServer under dry_run!
     let session = WorkspaceSession::open(dir.path(), WorkspaceConfig::default()).unwrap();
-    let mut mcp = McpServer::new(
+    let mut agent_srv = AgentServer::new(
         session,
         ServerConfig {
             mode: WriteMode::Review,
             ..ServerConfig::default()
         },
     );
-    mcp.enable_live();
-    let read = mcp
+    agent_srv.enable_live();
+    let read = agent_srv
         .execute_command("agent", "doc_read", json!({ "path": "guide.md" }), None)
         .unwrap();
     let rev = read["revision"].as_u64().unwrap();
-    let preview = mcp
+    let preview = agent_srv
         .execute_command(
             "agent",
             "doc_edit_section",
@@ -314,8 +314,8 @@ fn unified_dry_run_guarantees_zero_mutation_across_all_write_commands() {
         .unwrap();
     assert_eq!(preview["dry_run"], true);
     assert_eq!(preview["applied"], false);
-    assert_eq!(mcp.proposals().count(), 0);
-    let read_after = mcp
+    assert_eq!(agent_srv.proposals().count(), 0);
+    let read_after = agent_srv
         .execute_command("agent", "doc_read", json!({ "path": "guide.md" }), None)
         .unwrap();
     assert_eq!(read_after["revision"], rev);
