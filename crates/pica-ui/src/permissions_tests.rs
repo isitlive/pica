@@ -112,20 +112,46 @@ fn settings_permissions_section_reaches_onboarding_page_and_syncs_agent_lock() {
     assert!(rt.has_key("settings-permissions-open-onboarding"));
     assert!(rt.main_win().sub.permissions.snapshot.probed_once);
 
-    // All three write modes (`ReadOnly`, `Review`, `Auto`) are reachable directly
-    // from Settings -> Permissions with no separate CLI-limit toggle.
-    rt.with_tx(|_, tx| tx.scroll_into_view("settings-permissions-agent-write"));
+    // Settings -> Permissions shows the current Agent write mode summary and links
+    // directly to the dedicated Settings -> Agent section (#740).
+    rt.with_tx(|_, tx| tx.scroll_into_view("settings-permissions-open-agent"));
     rt.settle();
     assert!(!rt.has_key("settings-permissions-agent-limit"));
+    assert!(rt.has_key("settings-permissions-agent-summary"));
+    rt.click_settle("settings-permissions-open-agent");
+    assert_eq!(
+        rt.main_win().settings_panel.effective_section(),
+        Some(SettingsSection::Agent)
+    );
+    assert!(rt.has_key("settings-card-agent"));
+    assert!(rt.has_key("settings-group-agent-mode"));
+    assert!(rt.has_key("settings-group-agent-connect"));
+    assert!(rt.has_key("settings-agent-copy-skill"));
+    assert!(rt.has_key("settings-agent-copy-mcp"));
+    assert!(rt.has_key("settings-agent-copy-status"));
+
+    // All three write modes (`ReadOnly`, `Review`, `Auto`) are directly controllable
+    // from Settings -> Agent and sync immediately to applied settings.
     for (index, expected) in [
         (0, McpWriteMode::ReadOnly),
         (2, McpWriteMode::Auto),
         (1, McpWriteMode::Review),
     ] {
-        rt.click_settle(&format!("settings-permissions-agent-write/segment{index}"));
+        rt.click_settle(&format!("settings-agent-write-mode/segment{index}"));
         let policy = &rt.state.applied_settings(MAIN_WINDOW_KEY).mcp;
         assert_eq!(policy.write_mode, expected);
     }
+
+    // Clicking a setup command copy button records instant copied feedback.
+    rt.click_settle("settings-agent-copy-skill");
+    assert!(rt.has_key("settings-agent-copied-skill"));
+
+    // Return to Settings -> Permissions to verify onboarding flow.
+    rt.click_settle("settings-nav-permissions");
+    assert_eq!(
+        rt.main_win().settings_panel.effective_section(),
+        Some(SettingsSection::Permissions)
+    );
 
     // Third-party plugin permissions row is removed from Settings -> Permissions.
     assert!(!rt.has_key("settings-permissions-plugins-row"));

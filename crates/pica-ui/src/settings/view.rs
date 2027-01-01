@@ -214,6 +214,16 @@ pub(crate) fn view_with_plugin_cards<S: 'static>(
                 body = body.child(card(backup).key("settings-card-backup"));
             }
         }
+        Some(SettingsSection::Agent) => {
+            body = body.child(
+                card(crate::settings_sections::agent_section(
+                    panel,
+                    theme,
+                    Rc::clone(&lens),
+                ))
+                .key("settings-card-agent"),
+            );
+        }
         Some(SettingsSection::Keybindings) => {
             body = body.child(
                 card(crate::settings_sections::keybindings_section(

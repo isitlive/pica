@@ -155,9 +155,13 @@ fn scans_workspace_directory_note_line_distribution() {
     fs::write(root.join("notes/sub/deep/b.md"), "l4\nl5\nl6\nl7\n").unwrap();
     fs::create_dir_all(root.join("papers")).unwrap();
     fs::write(root.join("papers/p.md"), "p1\n").unwrap();
-    // Ignored directory must not appear in distribution.
+    // Ignored build, virtualenv, and internal Pica directories must not appear in distribution.
     fs::create_dir_all(root.join("node_modules/pkg")).unwrap();
     fs::write(root.join("node_modules/pkg/README.md"), "x\ny\nz\n").unwrap();
+    fs::create_dir_all(root.join(".venv/lib/pkg")).unwrap();
+    fs::write(root.join(".venv/lib/pkg/README.md"), "v1\nv2\n").unwrap();
+    fs::create_dir_all(root.join(".pica-comments")).unwrap();
+    fs::write(root.join(".pica-comments/thread.md"), "c1\n").unwrap();
 
     let stats = scan_workspace_stats(root);
     assert_eq!(stats.directory_notes.len(), 3);

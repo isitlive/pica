@@ -1,20 +1,21 @@
-//! Settings -> Permissions section: combines OS / macOS TCC permissions
-//! (shared with the standalone Startup Permissions Page) with in-app 3-tier
-//! Agent write mode (`Read-only | Review | Auto`).
+//! Settings -> Permissions section: OS / macOS TCC system permissions
+//! (shared with the standalone Startup Permissions Page) plus a quick link
+//! to the dedicated `Settings -> Agent` section.
 
 use std::rc::Rc;
 
 use pica_settings::McpWriteMode;
-use rune::{El, col, text};
+use rune::{El, col, row, text};
+use rune_kit::{Badge, BadgeVariant};
 
 use crate::i18n::tr;
 use crate::permissions::PermissionsViewActions;
-use crate::setting_item::{self, SettingItemMeta};
+use crate::setting_item;
 use crate::settings::{PanelLens, SettingsPanel};
 use crate::status_chrome::{agent_mode_detail, agent_mode_label};
 use crate::theme::WorkbenchTheme;
 
-use super::section_block;
+use super::{SettingsSection, section_block, small_button};
 
 /// Builds the full `Settings -> Permissions` page.
 pub(crate) fn permissions_section<S: 'static>(
@@ -23,35 +24,69 @@ pub(crate) fn permissions_section<S: 'static>(
     theme: WorkbenchTheme,
     lens: PanelLens<S>,
 ) -> El {
-    const MODES: [McpWriteMode; 3] = [
-        McpWriteMode::ReadOnly,
-        McpWriteMode::Review,
-        McpWriteMode::Auto,
-    ];
+    let kit = theme.kit();
     let mode = panel.draft().mcp.write_mode;
-    let agent_lens = Rc::clone(&lens);
-    let agent_item = setting_item::segmented_item(
-        SettingItemMeta::new(
-            "settings-permissions-agent-write",
-            tr("permissions.agent_write_title"),
+    let badge_variant = match mode {
+        McpWriteMode::ReadOnly => BadgeVariant::Warning,
+        McpWriteMode::Review => BadgeVariant::Accent,
+        McpWriteMode::Auto => BadgeVariant::Success,
+    };
+    let nav_lens = Rc::clone(&lens);
+    let agent_row = row()
+        .key("settings-permissions-agent-summary")
+        .w_full()
+        .min_w(0.0)
+        .flex_wrap()
+        .items_center()
+        .justify_between()
+        .gap(12.0)
+        .child(
+            col()
+                .grow(1.0)
+                .min_w(180.0)
+                .gap(4.0)
+                .child(
+                    row()
+                        .items_center()
+                        .gap(8.0)
+                        .child(
+                            text(tr("permissions.agent_write_title"))
+                                .font(theme.label_sm)
+                                .color(theme.ink),
+                        )
+                        .child(
+                            Badge::new(agent_mode_label(mode))
+                                .variant(badge_variant)
+                                .build(&kit),
+                        ),
+                )
+                .child(
+                    text(agent_mode_detail(mode))
+                        .font(theme.detail)
+                        .color(theme.muted)
+                        .w_full()
+                        .min_w(0.0)
+                        .wrap_anywhere(),
+                ),
         )
-        .description(agent_mode_detail(mode))
-        .stacked(),
-        &MODES.map(agent_mode_label),
-        MODES.iter().position(|m| *m == mode),
-        Some(360.0),
-        theme,
-        move |host: &mut S, idx, _tx| {
-            if let Some(next) = MODES.get(idx) {
-                agent_lens(host).set_mcp_write_mode(*next);
-            }
-        },
-    );
+        .child(
+            small_button(
+                "settings-permissions-open-agent",
+                tr("permissions.open_agent_settings"),
+                theme,
+                move |host: &mut S, tx| {
+                    let panel = nav_lens(host);
+                    panel.set_active_section(SettingsSection::Agent);
+                    panel.reveal_search_target(tx);
+                },
+            )
+            .shrink_by(0.0),
+        );
 
     let app_perms_card = setting_item::setting_group_card(
         "settings-group-permissions-app",
         Some(tr("permissions.group_app")),
-        vec![agent_item],
+        vec![agent_row],
         theme,
     );
 

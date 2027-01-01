@@ -6,6 +6,7 @@
 //! render cleanly with zero hardcoded UI prose.
 
 mod about;
+mod agent;
 mod core_sections;
 mod export_keybindings;
 mod permissions;
@@ -26,6 +27,7 @@ use crate::settings::{PanelLens, SettingsPanel};
 use crate::theme::WorkbenchTheme;
 
 pub(crate) use self::about::{about_section, runtime_errors_card_view};
+pub(crate) use self::agent::agent_section;
 pub(crate) use self::core_sections::{editor_section, files_section, general_section};
 pub(crate) use self::export_keybindings::keybindings_section;
 pub(crate) use self::permissions::{permissions_section, system_permissions_settings_card};
@@ -44,15 +46,23 @@ pub(crate) enum SettingsSection {
     Files,
     /// Content-addressed automatic backup & sync (contributed when `backup_sync` plugin is enabled).
     Backup,
+    /// Dedicated Agent write/review policy and CLI/MCP connection setup (#740).
+    Agent,
     /// Customizable action keybindings (`rune_kit::ShortcutRecorder`).
     Keybindings,
     /// Official bundled plugins.
     Plugins,
-    /// OS / macOS TCC system permissions and in-app Agent write permissions.
+    /// OS / macOS TCC system permissions.
     Permissions,
     /// App version, control-plane status, and manual release update check.
     About,
 }
+
+static AGENT_ICON: Icon = Icon {
+    name: "settings-agent",
+    view: 16.0,
+    body: r#"<rect x="2.25" y="3.5" width="11.5" height="9" rx="2.25" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M8 1.5v2M5.75 7.5h.01M10.25 7.5h.01M5.75 10h4.5" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.3"/>"#,
+};
 
 static PLUGIN_ICON: Icon = Icon {
     name: "settings-plugin",
@@ -62,13 +72,14 @@ static PLUGIN_ICON: Icon = Icon {
 
 impl SettingsSection {
     /// Keep related destinations together, including when plugins are disabled.
-    pub(crate) const ALL: [Self; 9] = [
+    pub(crate) const ALL: [Self; 10] = [
         Self::General,
         Self::Typography,
         Self::Editor,
         Self::Keybindings,
         Self::Files,
         Self::Backup,
+        Self::Agent,
         Self::Plugins,
         Self::Permissions,
         Self::About,
@@ -83,6 +94,7 @@ impl SettingsSection {
             Self::Keybindings => &glyphs::KEYBOARD,
             Self::Files => &glyphs::FOLDER,
             Self::Backup => &crate::status_chrome::ICON_CLOUD_SYNC,
+            Self::Agent => &AGENT_ICON,
             Self::Plugins => &PLUGIN_ICON,
             Self::Permissions => &crate::permissions::ICON_PERMISSIONS,
             Self::About => &glyphs::INFO,
@@ -94,7 +106,7 @@ impl SettingsSection {
             Self::General | Self::Typography | Self::Editor | Self::Keybindings => {
                 "settings.group_writing"
             }
-            Self::Files | Self::Backup => "settings.group_workspace",
+            Self::Files | Self::Backup | Self::Agent => "settings.group_workspace",
             Self::Plugins | Self::Permissions | Self::About => "settings.group_app",
         }
     }
@@ -118,6 +130,7 @@ impl SettingsSection {
             Self::Editor => "settings.section_editor",
             Self::Files => "settings.section_files",
             Self::Backup => "settings.section_backup",
+            Self::Agent => "settings.section_agent",
             Self::Keybindings => "keybindings.section_title",
             Self::Plugins => "settings.section_plugins",
             Self::Permissions => "settings.section_permissions",
@@ -134,6 +147,7 @@ impl SettingsSection {
             Self::Editor => "settings-nav-editor",
             Self::Files => "settings-nav-files",
             Self::Backup => "settings-nav-backup",
+            Self::Agent => "settings-nav-agent",
             Self::Keybindings => "settings-nav-keybindings",
             Self::Plugins => "settings-nav-plugins",
             Self::Permissions => "settings-nav-permissions",
@@ -160,10 +174,13 @@ impl SettingsSection {
             Self::Backup => {
                 "backup sync auto snapshot s3 webdav local encryption 备份 同步 自动备份 快照 加密"
             }
+            Self::Agent => {
+                "agent ai mcp cli skill claude codex cursor review readonly auto diff ipc write 代理 协作 审阅 只读 自动 写入 命令行 技能 助手"
+            }
             Self::Keybindings => "keybindings shortcut hotkey rebind 快捷键 绑定",
             Self::Plugins => "plugins extensions official 插件 扩展",
             Self::Permissions => {
-                "permissions privacy macos tcc folders full disk access keychain agent readonly unsigned certificate 权限 隐私 授权 文件夹 完全磁盘访问 钥匙串 证书 更新 只读"
+                "permissions privacy macos tcc folders full disk access keychain unsigned certificate 权限 隐私 授权 文件夹 完全磁盘访问 钥匙串 证书"
             }
             Self::About => {
                 "about version update release github download automatic cli skill pandoc typst export runtime 关于 版本 更新 下载 升级 自动检查 命令行 导出 运行时 健康检查"

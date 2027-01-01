@@ -376,8 +376,9 @@ fn build_ime_display_mapping_card<S: 'static>(
             let edit_l = Rc::clone(&lens);
             let chg_l = Rc::clone(&lens);
             col()
-                .w(92.0)
-                .gap(3.0)
+                .grow(1.0)
+                .min_w(84.0)
+                .gap(4.0)
                 .child(text(label.clone()).font(theme.caption).color(theme.muted))
                 .child(
                     text_input(value, theme.detail)
@@ -387,9 +388,9 @@ fn build_ime_display_mapping_card<S: 'static>(
                         .single_line()
                         .color(theme.ink)
                         .w_full()
-                        .h(26.0)
-                        .px(7.0)
-                        .radius(5.0)
+                        .h(28.0)
+                        .px(8.0)
+                        .radius(6.0)
                         .fill(theme.canvas)
                         .border(1.0, theme.rule)
                         .focus_ring(1.5, 1.0, focus_color(theme))
@@ -457,8 +458,9 @@ fn build_ime_display_mapping_card<S: 'static>(
     let engine_add_row = row()
         .w_full()
         .min_w(0.0)
+        .flex_wrap()
         .items_center()
-        .gap(6.0)
+        .gap(8.0)
         .child(
             text_input(&form.ime_engine_key, theme.detail)
                 .key("settings-ime-engine-key")
@@ -466,10 +468,11 @@ fn build_ime_display_mapping_card<S: 'static>(
                 .placeholder(tr("settings.ime_engine_slug_placeholder"), theme.muted)
                 .single_line()
                 .color(theme.ink)
-                .w(160.0)
-                .h(26.0)
-                .px(7.0)
-                .radius(5.0)
+                .grow(2.0)
+                .min_w(220.0)
+                .h(28.0)
+                .px(8.0)
+                .radius(6.0)
                 .fill(theme.canvas)
                 .border(1.0, theme.rule)
                 .focus_ring(1.5, 1.0, focus_color(theme))
@@ -488,10 +491,11 @@ fn build_ime_display_mapping_card<S: 'static>(
                 .placeholder(tr("settings.ime_engine_badge_placeholder"), theme.muted)
                 .single_line()
                 .color(theme.ink)
-                .w(108.0)
-                .h(26.0)
-                .px(7.0)
-                .radius(5.0)
+                .grow(1.0)
+                .min_w(120.0)
+                .h(28.0)
+                .px(8.0)
+                .radius(6.0)
                 .fill(theme.canvas)
                 .border(1.0, theme.rule)
                 .focus_ring(1.5, 1.0, focus_color(theme))
@@ -500,14 +504,17 @@ fn build_ime_display_mapping_card<S: 'static>(
                     eng_sub_l(host).submit_ime_engine_mapping();
                 }),
         )
-        .child(small_button(
-            "settings-ime-engine-add",
-            tr("settings.ime_engine_add"),
-            theme,
-            move |host: &mut S, _tx| {
-                eng_add_l(host).submit_ime_engine_mapping();
-            },
-        ));
+        .child(
+            small_button(
+                "settings-ime-engine-add",
+                tr("settings.ime_engine_add"),
+                theme,
+                move |host: &mut S, _tx| {
+                    eng_add_l(host).submit_ime_engine_mapping();
+                },
+            )
+            .shrink_by(0.0),
+        );
 
     let mut card = col()
         .key("settings-ime-display-card")

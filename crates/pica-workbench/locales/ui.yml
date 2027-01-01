@@ -2474,6 +2474,9 @@ settings:
   section_about:
     en: "About"
     zh-CN: "关于"
+  section_agent:
+    en: "Agent"
+    zh-CN: "Agent 协作"
   section_permissions:
     en: "Permissions"
     zh-CN: "权限"
@@ -3572,6 +3575,21 @@ keybindings:
   section_title:
     en: "Keyboard shortcuts"
     zh-CN: "键盘快捷键"
+  cat_window_tabs:
+    en: "Window & Tabs"
+    zh-CN: "窗口与标签页"
+  cat_files_workspace:
+    en: "Files & Workspace"
+    zh-CN: "文件与工作区"
+  cat_navigation_view:
+    en: "Navigation & View"
+    zh-CN: "导航与视图"
+  cat_search_bookmarks:
+    en: "Search & Bookmarks"
+    zh-CN: "搜索与书签"
+  cat_editing_formatting:
+    en: "Editing & Formatting"
+    zh-CN: "编辑与格式"
   cancel:
     en: "Cancel"
     zh-CN: "取消"
@@ -4621,6 +4639,47 @@ agent_center:
   status_locked_pending:
     en: "Agent RO · %{count} to review"
     zh-CN: "Agent 只读 · 待审 %{count}"
+
+agent_settings:
+  subtitle:
+    en: "Configure how external AI Agents access and edit your workspace via CLI or MCP."
+    zh-CN: "配置外部 AI Agent 通过 CLI 或 MCP 访问与修改工作区的方式。"
+  group_mode:
+    en: "Write & Review Mode"
+    zh-CN: "写入与审阅模式"
+  review_hint:
+    en: "In Review mode, text edits appear inline with a floating pill; create, rename, and export actions await approval in the bottom Agent drawer."
+    zh-CN: "审阅模式下，正文修改会进入实时草稿并通过右上角悬浮胶囊逐块处理；新建、重命名与导出会在底部 Agent 抽屉等待逐项确认。"
+  group_connect:
+    en: "Connect External Agents (CLI & MCP)"
+    zh-CN: "连接外部 Agent（CLI 与 MCP）"
+  connect_desc:
+    en: "Pica exposes your active workspace over local live IPC and stdio MCP. Copy any command below to connect your AI tool:"
+    zh-CN: "Pica 通过本地实时 IPC 与 stdio MCP 暴露当前工作区，复制下方命令即可接入你的 AI 工具："
+  cmd_skill_title:
+    en: "Install Agent Skill"
+    zh-CN: "安装 Agent Skill"
+  cmd_skill_desc:
+    en: "Installs the Pica CLI skill contract for Claude Code, Codex, and other skill-aware Agents."
+    zh-CN: "为 Claude Code、Codex 等支持 Skill 的 Agent 安装 Pica 命令规范。"
+  cmd_mcp_title:
+    en: "Start stdio MCP Server"
+    zh-CN: "启动 MCP 服务（stdio）"
+  cmd_mcp_desc:
+    en: "Configure this command in Cursor, Claude Desktop, or any MCP-compatible client."
+    zh-CN: "在 Cursor、Claude Desktop 或任意支持 MCP 的客户端中配置此启动命令。"
+  cmd_status_title:
+    en: "Check Live Desktop Connection"
+    zh-CN: "检查桌面实时连接"
+  cmd_status_desc:
+    en: "Verifies that the CLI can reach this running Pica window and shows the active write mode."
+    zh-CN: "验证命令行能否连上当前运行中的 Pica 窗口，并查看当前写入模式。"
+  copy_cmd:
+    en: "Copy command"
+    zh-CN: "复制命令"
+  copied:
+    en: "Copied"
+    zh-CN: "已复制"
 
 publish_center:
   panel:
@@ -6166,6 +6225,9 @@ permissions:
   group_app:
     en: "App Permissions"
     zh-CN: "应用内权限"
+  open_agent_settings:
+    en: "Open Agent Settings"
+    zh-CN: "前往 Agent 协作"
   folders_title:
     en: "Files & Folders"
     zh-CN: "文件夹访问"
