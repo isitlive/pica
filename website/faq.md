@@ -19,7 +19,7 @@ curl -fsSL https://isitlive.github.io/pica/install-macos.sh | bash
 如果你已经从浏览器手动下载了 DMG，请先核验 `.sha256` 文件确认安装包来自官方 GitHub Releases，再移除隔离属性：
 
 ```bash
-shasum -a 256 -c Pica-1.9.1-arm64.dmg.sha256
+shasum -a 256 -c Pica-1.9.2-arm64.dmg.sha256
 xattr -dr com.apple.quarantine /Applications/Pica.app
 ```
 
