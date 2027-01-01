@@ -1,6 +1,6 @@
 # Pica 系统架构与核心契约
 
-> 核对基线：`main`（`v1.9.2`，2027-01-01，**19 个严格单向分层 Crate**，**4 个官方内置插件**）。
+> 核对基线：`main`（`v1.9.3`，2027-01-01，**19 个严格单向分层 Crate**，**4 个官方内置插件**）。
 > 本文是 Pica 端到端分层结构、模块所有权、核心不变量、五层分级动效模型与安全边界的唯一规范文档。
 
 ---
@@ -50,7 +50,7 @@ pica-ui + apps/pica-desktop（唯一 Rune GPU 桌面宿主）
 | | `pica-git` | 站点发布内部 Git 引擎（参数数组、环境白名单、`core.hooksPath=/dev/null`、超时与单写者，不暴露用户 Git 面板） |
 | | `pica-github` | GitHub 设备码登录、钥匙串令牌、域名白名单 REST 客户端、`PICA_GIT_ASKPASS` 与稳定版本检查下载 |
 | | `pica-lark` | 飞书原生 `.md` 与在线 Docx 文档三方合并同步 |
-| **基础叶子 Crate** | `pica-settings` | 版本化设置（`SETTINGS_VERSION = 20`）、即时原子持久化、4 个官方内置插件声明、自定义语法样式 `[styles.*]` 与 `ProfileGuard` |
+| **基础叶子 Crate** | `pica-settings` | 版本化设置（`SETTINGS_VERSION = 21`）、即时原子持久化、4 个官方内置插件声明、自定义语法样式 `[styles.*]` 与 `ProfileGuard` |
 | | `pica-ipc` | 本机当前用户 Unix Socket（Windows 认证回环 TCP）单实例与 CLI 控制面协议（v2，长度前缀 JSON） |
 | | `pica-pdf` | 纯 Rust `hayro` 只读 PDF 解析、页面几何、文本提取与光栅化（永不进入 `Rope`） |
 | | `pica-media` | 魔数探测图片/SVG/音视频类型与尺寸、大小上限校验（冲突报 `VMD203`） |

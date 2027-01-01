@@ -4,12 +4,12 @@ Concise working instructions for AI coding assistants in this repository.
 
 ## Overview
 
-Pica (`v1.9.2`) is a local-first native Markdown knowledge workbench written in Rust on **Rune** (`d76f1054`, `default-features = false`, zero GPUI, zero MPL-2.0, zero `[patch.crates-io]`). Workspace has **19 crates** in a strict one-way DAG and **4 official bundled plugins** (`backup_sync` default-on; `github`, `site_publishing`, `feishu` opt-in).
+Pica (`v1.9.3`) is a local-first native Markdown knowledge workbench written in Rust on **Rune** (`d76f1054`, `default-features = false`, zero GPUI, zero MPL-2.0, zero `[patch.crates-io]`). Workspace has **19 crates** in a strict one-way DAG and **4 official bundled plugins** (`backup_sync` default-on; `github`, `site_publishing`, `feishu` opt-in).
 
 - **Buffer-First core**: `pica-buffer` (CoW `Rope`) → `pica-markdown` (single lossless incremental Green/Red CST, CommonMark 652/652) → `pica-editor` (`DocumentSession` / `PaneState`) → `pica-workspace` (`DocumentRegistry`, `.pica-assets`, `.pica-meta`, search, global Inbox) → `pica-workbench` (UI-free app state, actions, tasks, `RuntimeErrorLog`, `write_gate`, `locales/ui.yml`).
 - **Desktop UI**: `pica-ui` + `apps/pica-desktop` (sole Rune hosts; direct block rendering + `El::virtual_rows` + async math/mermaid/media/highlights islands; unified `10pt` floating-card shell across Files/Search/Quick Note/Document/Inspector/Bottom Dock/Settings; 5-tier layered motion system with smooth independent Settings card transition; calm symmetric bottom status bar; unified Top-Center Toast stack with Warning/Error logging into Settings → About; zero-shift floating Tab List, selection & review docks; opt-in `--features tooling` enables headless `--snap` / `--script` / `--tree` / `--strip` / `RUNE_MOTION_GATE` with zero release-binary bloat).
 - **CLI-First control plane**: `pica-cli` (28 semantic commands including `pica inbox`) → `pica-ipc` (live Unix socket with headless CST fallback) → embedded `pica-agent` (desktop-authoritative 3-mode review: `read-only` / `review` (default) / `auto`, `--revision` / `block_ref` optimistic locking, `skills/pica/SKILL.md`).
-- **Safety boundaries**: All 19 workspace crates enforce `unsafe_code = "forbid"` (OS input-source sensing uses Rune's native `#11131` `Cx::input_source` / `on_input_source_change`). `SETTINGS_VERSION = 20`. `pica-pdf` never enters `Rope`; `pica-export` uses only bundled Pandoc/Typst; `pica-git` is internal-only for site publishing.
+- **Safety boundaries**: All 19 workspace crates enforce `unsafe_code = "forbid"` (OS input-source sensing uses Rune's native `#11131` `Cx::input_source` / `on_input_source_change`). `SETTINGS_VERSION = 21`. `pica-pdf` never enters `Rope`; `pica-export` uses only bundled Pandoc/Typst; `pica-git` is internal-only for site publishing.
 
 ## Docs (8 living files in `docs/`)
 

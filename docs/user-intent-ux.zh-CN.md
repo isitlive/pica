@@ -223,7 +223,7 @@ flowchart LR
 
 | ID | 叶子意图 | 唯一主入口（触发） | 四拍闭环（执行 → 反馈 → 退回） | 底层单一真相源 | 体检结论 |
 | --- | --- | --- | --- | --- | --- |
-| `5.1` | 即时落盘全舞台设置 | 活动栏齿轮 / `⌘, / Ctrl+,`（3 组 9 节） | 全舞台零闪动硬切打开（`Appearance` 已并入 `General`），支持顶部搜索，修改**即时落盘**无保存/放弃页脚 → `⌘W / Esc` 仅关闭覆层回原正文 | `SettingsStore`（`SETTINGS_VERSION = 20`） | **健康** |
+| `5.1` | 即时落盘全舞台设置 | 活动栏齿轮 / `⌘, / Ctrl+,`（3 组 10 节） | 全舞台零闪动硬切打开（`Appearance` 已并入 `General`），支持顶部搜索，修改**即时落盘**无保存/放弃页脚 → `⌘W / Esc` 仅关闭覆层回原正文 | `SettingsStore`（`SETTINGS_VERSION = 21`） | **健康** |
 | `5.2` | 排版与实时样稿 | `Settings → Typography` | 宽屏中区实时样稿、右侧参数指标；汇总自定义语法规则数并一键直达 `SyntaxStudio` → 即时生效 | `TypographyForm` / `typography_view` | **健康** |
 | `5.3` | 全舞台语法工坊 | `View → Syntax Studio` / `Settings → Typography` | 全舞台覆层实时调试全局/工作区自定义规则与内置 `:::fold`/`:::proof` → 对比预览与一键恢复默认 → `⌘W / Esc` 关闭 | `SyntaxStudioOverlay` / `CustomSyntaxRuleSet` | **健康** |
 | `5.4` | 统计洞察 × 文件与存储维护 | **统计只读**：点击状态栏字数弹出紧凑统计浮层<br>**存储维护**：浮层「管理存储…」或 `Settings → Files & Storage` | 统计浮层轻盈只读（字数/近 7 天活跃/工作区概览）；`Files & Storage` 集中承载自动保存、目录行数分布环形图、`.pica-assets` GC、散落媒体收纳与空目录清理 → 后台异步唤醒 | `WorkspaceStatsHost` / `ActivePopover::Stats` / `usage_stats::maintenance` | **健康** |
