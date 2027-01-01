@@ -198,7 +198,14 @@ pub(crate) struct TabContextMenuState {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum UnsavedContent {
     Documents,
-    SyntaxStudio { owner: String },
+    SyntaxStudio {
+        owner: String,
+    },
+    PendingAgentReview {
+        hunk_count: usize,
+        file_op_count: usize,
+        include_proposals: bool,
+    },
 }
 
 /// Active Unsaved Changes modal prompt waiting for Save / Don't Save / Cancel.

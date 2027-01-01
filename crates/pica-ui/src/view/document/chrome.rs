@@ -332,12 +332,7 @@ pub(crate) fn projection_control(
                         if let Some(slot) = target.1
                             && w.sub.dock.active_pane != slot
                         {
-                            w.focus_dock_slot(
-                                &mut state.workspace,
-                                &mut state.app.save_flow,
-                                slot,
-                                tx,
-                            );
+                            w.focus_dock_slot(&mut state.workspace, &mut state.app, slot, tx);
                         }
                     }
                     if state.active_doc_id(key) == Some(target.0) {

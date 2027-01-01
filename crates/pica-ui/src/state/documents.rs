@@ -251,13 +251,21 @@ impl WindowViewMut<'_> {
         Ok(self.detach_document(id))
     }
 
-    /// Editor and native window blur save only this window's modified tabs.
+    /// Editor and native window blur save only this window's modified tabs,
+    /// skipping any document with unreviewed Agent inline hunks.
     pub(crate) fn autosave_on_focus_loss(&mut self) {
         for id in self.window.sub.autosave.eligible_on_focus_change(
             &self.window.settings_panel.applied_settings().files,
             self.tabs().tabs(),
             self.window.composition_doc(),
         ) {
+            if self
+                .inline_review
+                .as_ref()
+                .is_some_and(|r| r.has_pending_for(id))
+            {
+                continue;
+            }
             if self.document_is_dirty(id) == Some(true) {
                 let _ = self.save_flow.start_autosave(self.workspace, id);
             }
@@ -268,12 +276,26 @@ impl WindowViewMut<'_> {
     /// [`crate::persistence::SaveFlow`].
     ///
     /// Never executes `SavePlan::write`, `fsync`, or directory `sync_all` on
-    /// the UI thread. When the active document is already clean with no pending
-    /// conflict/error, immediately displays the saved flash without disk I/O.
+    /// the UI thread. When the active document has pending Agent review hunks,
+    /// refuses silent disk persistence and guides the user to accept or discard
+    /// them first so review state and disk never diverge.
     pub(crate) fn start_save_active(&mut self, tx: &mut rune::Tx) -> bool {
         let Some(id) = self.active_document() else {
             return false;
         };
+        if let Some(pending) = self
+            .inline_review
+            .as_ref()
+            .map(|r| r.pending_count_for(id))
+            .filter(|&n| n > 0)
+        {
+            let msg = crate::i18n::tr_fmt!("review.save_blocked_pending", count => pending);
+            self.window
+                .sub
+                .toasts
+                .push_warning(msg, tx.clock(), Some(tx));
+            return true;
+        }
         let is_dirty_or_err = self.workspace.is_saving(id)
             || self
                 .workspace

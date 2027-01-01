@@ -507,12 +507,15 @@ pub(crate) fn status_bar_section(
     let feishu_status = window.sub.cached_feishu_status;
 
     let save_kind = active.map(|id| {
+        let pending_review = state.app.inline_review.pending_count_for(id);
         if window.sub.autosave.is_conflicted(id) {
             crate::status_chrome::SaveIndicatorKind::Conflict
         } else if window.sub.has_save_error(id) {
             crate::status_chrome::SaveIndicatorKind::Failed
         } else if state.app.save_flow.is_saving(id) {
             crate::status_chrome::SaveIndicatorKind::Saving
+        } else if pending_review > 0 {
+            crate::status_chrome::SaveIndicatorKind::PendingReview(pending_review)
         } else if dirty {
             crate::status_chrome::SaveIndicatorKind::Unsaved
         } else {
@@ -754,6 +757,9 @@ pub(crate) fn status_bar_section(
         Some(crate::status_chrome::SaveIndicatorKind::Conflict) => tr("save_state.conflict"),
         Some(crate::status_chrome::SaveIndicatorKind::Failed) => tr("save_state.failed"),
         Some(crate::status_chrome::SaveIndicatorKind::Saving) => tr("save_state.saving"),
+        Some(crate::status_chrome::SaveIndicatorKind::PendingReview(count)) => {
+            crate::i18n::tr_fmt!("save_state.pending_review", count => count)
+        }
         Some(crate::status_chrome::SaveIndicatorKind::Unsaved) => tr("shell.unsaved_changes"),
         Some(crate::status_chrome::SaveIndicatorKind::Saved) => tr("save_state.saved"),
         None => tr("outline.no_document"),

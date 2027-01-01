@@ -6,7 +6,6 @@ use rune::Tx;
 
 use crate::agent_inline_review::{InlineDiffViewMode, ReviewNavTarget};
 use crate::state::{WindowHost as _, WorkbenchState};
-use crate::workbench_host::open_workspace_path_for_reveal;
 
 /// Canonical cleanup hook invoked whenever a document's `DocumentSession::tracked`
 /// table is invalidated (disk reload via `replace_from_disk`, document close, etc.)
@@ -27,10 +26,20 @@ pub(in crate::workbench_host) fn sync_windows_after_inline_review(
     touched: &[DocumentId],
 ) {
     let save_errors = state.app.inline_review.take_save_errors();
+    let now = std::time::Instant::now();
     for window in state.windows.values_mut() {
+        let files = window.settings_panel.applied_settings().files.clone();
         for &doc_id in touched {
             let doc = state.workspace.document_mut(doc_id);
             window.sub.agent_decorations.clear_for_doc(doc_id, doc);
+            if !state.app.inline_review.has_pending_for(doc_id)
+                && state
+                    .workspace
+                    .document(doc_id)
+                    .is_some_and(pica_editor::DocumentSession::is_dirty)
+            {
+                window.sub.autosave.note_edit(doc_id, &files, now);
+            }
         }
         window.sub.files_panel.sync_open_documents(&state.workspace);
         for &doc_id in touched {
@@ -371,7 +380,8 @@ pub(super) fn reveal_review_destination(
 }
 
 /// Jumps to the next (`forward = true`) or previous pending inline Agent hunk
-/// or file operation, opening its document tab when navigating across multiple files.
+/// (or opens the bottom `Agent Review` drawer when only file ops remain),
+/// opening its document tab when navigating across multiple files.
 pub(crate) fn inline_review_navigate(
     state: &mut WorkbenchState,
     window_key: &str,
@@ -386,37 +396,7 @@ pub(crate) fn inline_review_navigate(
     else {
         return false;
     };
-    let is_create_proposal = matches!(dest.target, ReviewNavTarget::ProposalFile(pid) if state.workspace.mcp().proposals().any(|p| p.id.get() == pid && matches!(p.action, pica_mcp::ProposalAction::Create { .. })));
-    if is_create_proposal {
-        state.with_window_ctx(window_key, |ctx| {
-            ctx.window.sub.problems_drawer_open = true;
-            ctx.window.sub.bottom_dock_tab = crate::workbench_host::BottomDockTab::AgentReview;
-            let h = crate::workbench_chrome::effective_bottom_dock_height(ctx.window);
-            ctx.window.bottom_dock_height_live.set(h);
-            ctx.window.sub.sync_visibility(ctx.workspace);
-        });
-        return true;
-    }
-    let already_showing = dest.document.is_some()
-        && state.with_window(window_key, |w| {
-            w.sub.active_surface == crate::workbench_host::ActiveSurface::Document
-                && w.active_document_id() == dest.document
-        }) == Some(true);
-    if already_showing {
-        reveal_review_destination(state, window_key, dest, tx);
-        return true;
-    }
-    let path = dest.path.clone();
-    open_workspace_path_for_reveal(
-        state,
-        window_key,
-        path.as_str(),
-        tx,
-        move |state, window_key, tx| {
-            reveal_review_destination(state, window_key, dest, tx);
-        },
-    )
-    .is_ok()
+    super::inline_review_flow::jump_to_destination(state, window_key, dest, tx)
 }
 
 /// Switches the inline diff presentation mode (`Clean` / `Inline`) and

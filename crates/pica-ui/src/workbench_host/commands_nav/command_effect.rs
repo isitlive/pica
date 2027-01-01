@@ -446,7 +446,7 @@ pub(crate) fn set_agent_write_mode(
     state: &mut WorkbenchState,
     window_key: &str,
     next: McpWriteMode,
-    _tx: &mut Tx,
+    tx: &mut Tx,
 ) {
     let current = state.applied_settings(window_key).mcp.write_mode;
     if current == next {
@@ -465,4 +465,15 @@ pub(crate) fn set_agent_write_mode(
         window.settings_panel.sync_from_session();
     }
     state.workspace.mcp_mut().set_mode(map_write_mode(next));
+    let pending_total =
+        state.app.inline_review.total_count() + state.workspace.mcp().proposals().count();
+    if pending_total > 0 {
+        let mode_label = crate::status_chrome::agent_mode_label(next);
+        let msg = crate::i18n::tr_fmt!(
+            "review.mode_switch_pending_hint",
+            mode => mode_label,
+            count => pending_total
+        );
+        state.toast_info(window_key, msg, tx);
+    }
 }

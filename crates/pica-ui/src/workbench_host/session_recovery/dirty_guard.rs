@@ -120,17 +120,21 @@ fn request_document_action(
             }
         }
     }
-    let remaining = state
+    let (autosave_candidates, pending_review_docs): (Vec<DocumentId>, Vec<DocumentId>) = candidates
+        .iter()
+        .copied()
+        .partition(|id| !state.app.inline_review.has_pending_for(*id));
+    let mut remaining = state
         .with_window_ctx(window_key, |ctx| {
             let files = &ctx.applied_settings().files;
             let composing = ctx.window.composition_doc();
             let rem = ctx.window.sub.autosave.autosave_before_prompt(
                 ctx.workspace,
                 files,
-                &candidates,
+                &autosave_candidates,
                 composing,
             );
-            for &id in &candidates {
+            for &id in &autosave_candidates {
                 if !rem.contains(&id)
                     && let Some(rel) = ctx.workspace.document_path(id).cloned()
                 {
@@ -140,6 +144,11 @@ fn request_document_action(
             rem
         })
         .unwrap_or_default();
+    for id in pending_review_docs {
+        if !remaining.contains(&id) {
+            remaining.push(id);
+        }
+    }
 
     if remaining.is_empty() {
         execute_pending_dirty_action(state, window_key, action, false, tx);
@@ -182,6 +191,30 @@ pub(crate) fn resolve_unsaved_prompt(
                     }
                 } else {
                     discard_active_studio_scope(state, owner);
+                }
+                request_dirty_guarded_action(state, window_key, prompt.action, tx);
+                return;
+            }
+            UnsavedContent::PendingAgentReview {
+                include_proposals, ..
+            } => {
+                if choice == UnsavedPromptChoice::Save {
+                    state.with_window_ctx(window_key, |ctx| {
+                        ctx.window.sub.clear_popover();
+                        ctx.window.sub.problems_drawer_open = true;
+                        ctx.window.sub.bottom_dock_tab = BottomDockTab::AgentReview;
+                        let h = crate::workbench_chrome::effective_bottom_dock_height(ctx.window);
+                        ctx.window.bottom_dock_height_live.set(h);
+                        ctx.window.sub.sync_visibility(ctx.workspace);
+                    });
+                    let _ = inline_review_advance_after_decision(state, window_key, tx);
+                    return;
+                }
+                for &doc_id in &prompt.documents {
+                    let _ = inline_review_revert_file(state, doc_id);
+                }
+                if *include_proposals {
+                    let _ = inline_review_decide_all_proposals(state, window_key, false, tx);
                 }
                 request_dirty_guarded_action(state, window_key, prompt.action, tx);
                 return;
