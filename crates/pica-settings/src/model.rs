@@ -189,42 +189,6 @@ impl Settings {
         }
         let keep_feishu_enabled = version < 8 && document.get("plugins").is_none();
         if let Some(root) = document.as_table_mut() {
-            // Migrate legacy pre-v21 `[mcp]` table into `[agent]` transparently so
-            // existing users keep their saved `write_mode` across upgrades (#743).
-            if version < 21
-                && let Some(mut legacy_tbl) = root.remove("mcp")
-            {
-                if let Some(tbl) = legacy_tbl.as_table_mut() {
-                    if version < 15 {
-                        tbl.remove("enabled");
-                    }
-                    tbl.remove("credentials");
-                    if version < 19 {
-                        tbl.remove("limit_cli_mode");
-                        tbl.remove("allow_agent_review");
-                        if let Some(mode) = tbl.get("write_mode").and_then(toml::Value::as_str) {
-                            let mapped = match mode {
-                                "inline_review" | "review_required" => Some("review"),
-                                "auto_apply" => Some("auto"),
-                                _ => None,
-                            };
-                            if let Some(next) = mapped {
-                                tbl.insert(
-                                    "write_mode".to_owned(),
-                                    toml::Value::String(next.to_owned()),
-                                );
-                            }
-                        }
-                    }
-                }
-                let agent_missing_or_empty = root
-                    .get("agent")
-                    .and_then(toml::Value::as_table)
-                    .is_none_or(toml::Table::is_empty);
-                if agent_missing_or_empty {
-                    root.insert("agent".to_owned(), legacy_tbl);
-                }
-            }
             // Drop retired `[ai_prompts]`, `[glossary]`, and `[editor].spell_check` keys cleanly.
             root.remove("ai_prompts");
             root.remove("glossary");

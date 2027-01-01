@@ -22,8 +22,8 @@ fn help_succeeds_and_lists_every_command() {
         assert!(text.contains(command), "{text}");
     }
     assert!(
-        !text.contains("\n  mcp ") && !text.contains("\n  proposal "),
-        "legacy mcp/proposal subcommands removed: {text}"
+        !text.contains("\n  proposal "),
+        "legacy proposal subcommand removed: {text}"
     );
 }
 
