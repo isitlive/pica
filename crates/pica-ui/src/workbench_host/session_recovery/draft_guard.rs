@@ -125,7 +125,7 @@ pub(crate) fn guard_drafts(
         .map(|&id| state.app.inline_review.pending_count_for(id))
         .sum();
     let file_op_count = if is_workspace_wide {
-        state.workspace.mcp().proposals().count()
+        state.workspace.agent().proposals().count()
     } else {
         0
     };

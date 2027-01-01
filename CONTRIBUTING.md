@@ -8,7 +8,7 @@
 2. [维护与 UI 自查指南](docs/maintenance-and-ui-check.zh-CN.md)（改 UI / 动效必读）
 3. [系统架构与核心契约](docs/architecture.zh-CN.md)
 4. [用户意图与第一性原理决策规范](docs/user-intent-ux.zh-CN.md)
-5. [CLI-First 控制面与 Agent 审阅协议](docs/mcp-server.zh-CN.md) 与 [Agent CLI Skill](skills/pica/SKILL.md)
+5. [CLI-First 控制面与 Agent 审阅协议](docs/agent-control-plane.zh-CN.md) 与 [Agent CLI Skill](skills/pica/SKILL.md)
 
 涉及模块边界、CLI 命令、核心契约或用户可见能力的改动，请在同一 PR 内同步更新对应活文档（不要重新引入重复快照或过期提案）。
 

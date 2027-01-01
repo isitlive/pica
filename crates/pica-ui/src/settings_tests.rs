@@ -1202,7 +1202,7 @@ fn keybindings_are_categorized_localized_and_ime_inputs_do_not_clip() {
         "engine inputs should sit cleanly on the same row on desktop"
     );
 
-    // Settings search for "agent" / "mcp" lands directly on SettingsSection::Agent.
+    // Settings search for "agent" lands directly on SettingsSection::Agent.
     rt.click("settings-search");
     rt.key(KeyEvent::from(Key::Text("agent".to_owned())));
     settle(&mut rt);

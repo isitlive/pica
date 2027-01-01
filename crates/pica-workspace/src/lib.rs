@@ -2,7 +2,7 @@
 //!
 //! Owns the single-instance document registry, the `.gitignore`-aware file tree,
 //! cross-file search, sandboxed paths and atomic file I/O.
-//! See `docs/mcp-server.zh-CN.md` §2. This crate must never depend on `gpui`.
+//! See `docs/agent-control-plane.zh-CN.md` §2. This crate must never depend on `gpui`.
 
 mod asset;
 mod atomic;

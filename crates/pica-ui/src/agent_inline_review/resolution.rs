@@ -205,7 +205,7 @@ impl InlineReviewStore {
     /// ordered with `active_doc` first, then path, then buffer offset.
     fn collect_hunk_nav_entries(
         &self,
-        workspace: &crate::ipc_mcp_host::LiveWorkspace,
+        workspace: &crate::ipc_agent_host::LiveWorkspace,
         active_doc: Option<DocumentId>,
     ) -> Vec<ReviewNavDestination> {
         let mut hunks: Vec<ReviewNavDestination> = self
@@ -283,7 +283,7 @@ impl InlineReviewStore {
     /// hunks are resolved.
     pub(crate) fn advance_to_next_remaining(
         &mut self,
-        workspace: &crate::ipc_mcp_host::LiveWorkspace,
+        workspace: &crate::ipc_agent_host::LiveWorkspace,
         active_doc: Option<DocumentId>,
     ) -> Option<ReviewNavDestination> {
         let hunks = self.collect_hunk_nav_entries(workspace, active_doc);
@@ -316,7 +316,7 @@ impl InlineReviewStore {
     #[must_use]
     pub(crate) fn unified_file_changes(
         &self,
-        workspace: &crate::ipc_mcp_host::LiveWorkspace,
+        workspace: &crate::ipc_agent_host::LiveWorkspace,
     ) -> Vec<UnifiedFileChangeEntry> {
         let mut by_path: BTreeMap<WorkspacePath, UnifiedFileChangeEntry> = BTreeMap::new();
         for entry in self.collect_hunk_nav_entries(workspace, None) {
@@ -409,12 +409,12 @@ impl InlineReviewStore {
     #[must_use]
     pub(crate) fn navigation(
         &self,
-        workspace: &crate::ipc_mcp_host::LiveWorkspace,
+        workspace: &crate::ipc_agent_host::LiveWorkspace,
         active_doc: DocumentId,
     ) -> ReviewNavigation {
         let hunks_list = self.collect_hunk_nav_entries(workspace, Some(active_doc));
         let hunks = hunks_list.len();
-        let file_ops = workspace.mcp().proposals().count();
+        let file_ops = workspace.agent().proposals().count();
         let active = self.active_hunk_id.map(ReviewNavTarget::Hunk);
         let index = hunks_list
             .iter()
@@ -445,7 +445,7 @@ impl InlineReviewStore {
     /// text hunks remain.
     pub(crate) fn navigate(
         &mut self,
-        workspace: &crate::ipc_mcp_host::LiveWorkspace,
+        workspace: &crate::ipc_agent_host::LiveWorkspace,
         active_doc: Option<DocumentId>,
         forward: bool,
     ) -> Option<ReviewNavDestination> {

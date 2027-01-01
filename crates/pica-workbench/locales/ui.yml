@@ -4642,32 +4642,32 @@ agent_center:
 
 agent_settings:
   subtitle:
-    en: "Configure how external AI Agents access and edit your workspace via CLI or MCP."
-    zh-CN: "配置外部 AI Agent 通过 CLI 或 MCP 访问与修改工作区的方式。"
+    en: "Configure how external AI Agents access and edit your workspace via the Pica CLI and version-pinned Skill."
+    zh-CN: "配置外部 AI Agent 通过 Pica CLI 与版本绑定 Skill 访问与修改工作区的方式。"
   group_mode:
     en: "Write & Review Mode"
     zh-CN: "写入与审阅模式"
   review_hint:
-    en: "In Review mode, text edits appear inline with a floating pill; create, rename, and export actions await approval in the bottom Agent drawer."
-    zh-CN: "审阅模式下，正文修改会进入实时草稿并通过右上角悬浮胶囊逐块处理；新建、重命名与导出会在底部 Agent 抽屉等待逐项确认。"
+    en: "In Review mode, text edits appear inline with the bottom floating pill; create, rename, and export actions await approval in the bottom Agent drawer."
+    zh-CN: "审阅模式下，正文修改会进入实时草稿并通过文档底部悬浮胶囊逐块处理；新建、重命名与导出会在底部 Agent 抽屉等待逐项确认。"
   group_connect:
-    en: "Connect External Agents (CLI & MCP)"
-    zh-CN: "连接外部 Agent（CLI 与 MCP）"
+    en: "Connect External Agents (CLI & Skill)"
+    zh-CN: "连接外部 Agent（CLI 与 Skill）"
   connect_desc:
-    en: "Pica exposes your active workspace over local live IPC and stdio MCP. Copy any command below to connect your AI tool:"
-    zh-CN: "Pica 通过本地实时 IPC 与 stdio MCP 暴露当前工作区，复制下方命令即可接入你的 AI 工具："
+    en: "Pica connects to Claude Code, Codex, OpenClaw, and other Agents over local live IPC via the Pica CLI. Copy any command below:"
+    zh-CN: "Pica 通过命令行与本地实时 IPC 连接 Claude Code、Codex、OpenClaw 等外部 Agent，复制下方命令即可接入："
   cmd_skill_title:
     en: "Install Agent Skill"
     zh-CN: "安装 Agent Skill"
   cmd_skill_desc:
-    en: "Installs the Pica CLI skill contract for Claude Code, Codex, and other skill-aware Agents."
-    zh-CN: "为 Claude Code、Codex 等支持 Skill 的 Agent 安装 Pica 命令规范。"
-  cmd_mcp_title:
-    en: "Start stdio MCP Server"
-    zh-CN: "启动 MCP 服务（stdio）"
-  cmd_mcp_desc:
-    en: "Configure this command in Cursor, Claude Desktop, or any MCP-compatible client."
-    zh-CN: "在 Cursor、Claude Desktop 或任意支持 MCP 的客户端中配置此启动命令。"
+    en: "Installs the version-pinned Pica CLI skill contract for Claude Code, Codex, and other skill-aware Agents."
+    zh-CN: "为 Claude Code、Codex 等支持 Skill 的 Agent 安装与当前版本强绑定的 Pica 命令规范。"
+  cmd_capabilities_title:
+    en: "Inspect Live Semantic Commands"
+    zh-CN: "查看实时语义命令清单"
+  cmd_capabilities_desc:
+    en: "Prints the exact 28 semantic commands, JSON schemas, and optimistic-locking parameters."
+    zh-CN: "输出 28 条语义命令、JSON 参数 Schema 以及乐观锁规范。"
   cmd_status_title:
     en: "Check Live Desktop Connection"
     zh-CN: "检查桌面实时连接"

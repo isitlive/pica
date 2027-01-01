@@ -6,7 +6,7 @@
 use std::io::{BufRead, Write};
 use std::path::Path;
 
-use pica_mcp::{ErrorCode, McpServer, ProposalId, ServerConfig, WriteMode};
+use pica_agent::{AgentServer, ErrorCode, ProposalId, ServerConfig, WriteMode};
 use pica_workspace::{WorkspaceConfig, WorkspaceSession};
 use serde_json::json;
 
@@ -111,7 +111,7 @@ pub(super) fn run(
 pub(super) fn open_ephemeral_server(
     files: &[(&str, &str)],
     mode: WriteMode,
-) -> Result<(tempfile::TempDir, McpServer), String> {
+) -> Result<(tempfile::TempDir, AgentServer), String> {
     let dir = tempfile::tempdir().map_err(|e| format!("tempdir failed: {e}"))?;
     for (rel, body) in files {
         let full = dir.path().join(rel);
@@ -126,7 +126,7 @@ pub(super) fn open_ephemeral_server(
         .map_err(|e| format!("canonicalize failed: {e}"))?;
     let ws = WorkspaceSession::open(&root, WorkspaceConfig::default())
         .map_err(|e| format!("open workspace failed: {e}"))?;
-    let mut srv = McpServer::new(
+    let mut srv = AgentServer::new(
         ws,
         ServerConfig {
             mode,
@@ -147,7 +147,7 @@ fn case_skill_contract() -> CaseResult {
             "SKILL.md frontmatter or version header mismatch",
         );
     }
-    let catalog = pica_mcp::command_catalog_json();
+    let catalog = pica_agent::command_catalog_json();
     let live_names: Vec<&str> = catalog["commands"]
         .as_array()
         .into_iter()

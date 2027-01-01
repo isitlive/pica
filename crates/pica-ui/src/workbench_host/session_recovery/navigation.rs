@@ -362,7 +362,7 @@ impl crate::state::WindowState {
     /// Both the old and new pane stay on screen, but they exchange focused keys.
     pub(crate) fn focus_dock_slot(
         &mut self,
-        workspace: &mut crate::ipc_mcp_host::LiveWorkspace,
+        workspace: &mut crate::ipc_agent_host::LiveWorkspace,
         app: &mut crate::workbench_host::AppSubsystems,
         slot: crate::dock::PaneSlotId,
         tx: &mut Tx,

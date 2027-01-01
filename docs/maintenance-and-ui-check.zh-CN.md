@@ -152,7 +152,7 @@ Rune 无头环境覆盖不到 OS 外壳和外部真实链路。只有改动碰�
 | **侧栏/抽屉滑展、过渡动效、弹层、状态栏** | `python3 -I scripts/pica-motion-check.py --build --strips --out-dir /tmp/pica-motion` |
 | **核心缓冲 / Markdown / 编辑器** | `cargo test --locked -p pica-buffer -p pica-markdown -p pica-editor`（含 CommonMark 652/652 基准） |
 | **工作区 / 设置 / 同步** | `cargo test --locked -p pica-workspace -p pica-settings -p pica-sync` |
-| **CLI / IPC / Agent 行内审阅** | `cargo test --locked -p pica-ipc -p pica-mcp -p pica-cli` |
+| **CLI / IPC / Agent 行内审阅** | `cargo test --locked -p pica-ipc -p pica-agent -p pica-cli` |
 | **依赖边界 / 文件预算 / 架构纯度 / UI 红线** | `scripts/check-boundaries.sh` + `python3 -I scripts/check-repo-guards.py` |
 | **文案 / i18n / 文档 / 发版** | `cargo test --locked -p pica-workbench --test i18n_keys` + `python3 -I scripts/check_docs_parity.py` + `python3 -I scripts/check_skill_version.py --cargo-check-cli`；升级版本统一用 `python3 -I scripts/bump-version.py X.Y.Z` |
 | **性能与内存** | `RUST_TEST_THREADS=4 cargo test --locked -p pica-ui --lib perf_tests`、`cargo run --release --locked -p pica-editor --example memory_baseline -- one rich_10_mib` |

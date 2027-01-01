@@ -10,15 +10,15 @@
 
 use std::collections::HashSet;
 
+use pica_agent::WriteMode;
 use pica_buffer::{BufferOffset, TextEdit, Timestamp, Transaction, TransactionOrigin};
 use pica_editor::ProjectionPolicy;
-use pica_mcp::WriteMode;
 use pica_workspace::WorkspaceConfig;
 use proptest::prelude::*;
 
 use crate::agent_inline_review::InlineReviewStore;
 use crate::editor_decorations::AgentDecorationStore;
-use crate::ipc_mcp_host::LiveWorkspace;
+use crate::ipc_agent_host::LiveWorkspace;
 use crate::state::{HeightEnvStamp, VirtualHeightTable};
 use crate::test_support::write_workspace_file;
 
@@ -120,7 +120,7 @@ proptest! {
                 continue;
             }
             let rev = ws
-                .mcp_mut()
+                .agent_mut()
                 .execute_command(
                     "prop-agent",
                     "doc_read",
@@ -131,7 +131,7 @@ proptest! {
                 .as_u64()
                 .unwrap();
             let _ = ws
-                .mcp_mut()
+                .agent_mut()
                 .execute_command(
                     "prop-agent",
                     "doc_apply_edits",
@@ -146,7 +146,7 @@ proptest! {
                     Some(WriteMode::Review),
                 )
                 .unwrap();
-            let changes = ws.mcp_mut().take_agent_changes();
+            let changes = ws.agent_mut().take_agent_changes();
             for change in &changes {
                 review.record_change(&mut ws, change);
                 if let Some(doc) = ws.document_mut(doc_id) {
@@ -301,7 +301,7 @@ fn disk_reload_clears_all_tracked_dependents_without_zombies() {
 
     for i in 0..5usize {
         let rev = ws
-            .mcp_mut()
+            .agent_mut()
             .execute_command(
                 "agent",
                 "doc_read",
@@ -312,7 +312,7 @@ fn disk_reload_clears_all_tracked_dependents_without_zombies() {
             .as_u64()
             .unwrap();
         let _ = ws
-            .mcp_mut()
+            .agent_mut()
             .execute_command(
                 "agent",
                 "doc_apply_edits",
@@ -324,7 +324,7 @@ fn disk_reload_clears_all_tracked_dependents_without_zombies() {
                 Some(WriteMode::Review),
             )
             .unwrap();
-        for ch in ws.mcp_mut().take_agent_changes() {
+        for ch in ws.agent_mut().take_agent_changes() {
             review.record_change(&mut ws, &ch);
             if let Some(doc) = ws.document_mut(doc_id) {
                 decos.record_change_for_doc(doc_id, doc, &ch);

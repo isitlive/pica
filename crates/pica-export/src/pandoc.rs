@@ -173,7 +173,7 @@ macro_rules! export_formats {
         }
 
         impl ExportFormat {
-            /// All converted formats, in the order used by the desktop and MCP.
+            /// All converted formats, in the order used by the desktop and CLI.
             pub const ALL: &'static [Self] = &[$(Self::$variant,)*];
 
             /// The canonical name used in tool and UI contracts.

@@ -5,10 +5,10 @@
 use std::ops::Range;
 use std::time::{Duration, Instant};
 
+use pica_agent::AgentChange;
 use pica_buffer::{BufferOffset, Selection, SelectionSet};
 use pica_editor::{DocumentSession, TrackId};
 use pica_markdown::{Diagnostic, DiagnosticSeverity};
-use pica_mcp::AgentChange;
 use rune::{Color, El, LineCap, Path, Shape, Tx, canvas, col, el, row, text};
 
 use crate::i18n::{diagnostic_message, fix_title, tr};
@@ -43,7 +43,7 @@ struct AgentDecoration {
 /// Snapshot of an active Agent edit highlight for rendering and tests.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct AgentDecorationSnapshot {
-    /// Real MCP client display name.
+    /// Real Agent client display name.
     pub client: String,
     /// Current mapped UTF-8 range after all committed transactions.
     pub range: Range<BufferOffset>,

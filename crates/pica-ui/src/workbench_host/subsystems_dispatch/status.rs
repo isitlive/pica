@@ -45,8 +45,13 @@ pub(crate) fn dispatch_status_action(
                     crate::window::shortcuts::restore_surface_focus(ctx.window, tx);
                     return;
                 }
-                let locked = ctx.window.settings_panel.applied_settings().mcp.write_mode
-                    == pica_settings::McpWriteMode::ReadOnly;
+                let locked = ctx
+                    .window
+                    .settings_panel
+                    .applied_settings()
+                    .agent
+                    .write_mode
+                    == pica_settings::AgentWriteMode::ReadOnly;
                 let prefer_review =
                     !ctx.window.sub.session_mode.is_workspace() || pending_reviews > 0 || locked;
                 ctx.window.sub.bottom_dock_tab = if prefer_review {

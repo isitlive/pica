@@ -15,7 +15,7 @@ use pica_ipc::{Endpoint, IpcClient, redact_sensitive_json};
 use rune::{Env, Tx};
 use serde_json::json;
 
-use crate::ipc_mcp_host::SingleInstanceHost;
+use crate::ipc_agent_host::SingleInstanceHost;
 use crate::state::{MAIN_WINDOW_KEY, WorkbenchRead as _, WorkbenchState};
 use crate::test_support::{FRAME_DT, TestWorkbench};
 use crate::window::{WORKBENCH_DEFAULT_SIZE, app, primary_window_closed, reopen_request};

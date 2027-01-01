@@ -18,7 +18,7 @@ pub(super) struct OpenOptions {
     pub(super) root: std::path::PathBuf,
     pub(super) settings: crate::settings::SharedSettings,
     pub(super) isolated: bool,
-    pub(super) single_instance: Option<crate::ipc_mcp_host::SingleInstanceHost>,
+    pub(super) single_instance: Option<crate::ipc_agent_host::SingleInstanceHost>,
     pub(super) mode: crate::workbench_host::WindowSessionMode,
     pub(super) has_workspace: bool,
     pub(super) welcome_placeholder: Option<std::path::PathBuf>,
@@ -32,7 +32,7 @@ impl OpenOptions {
         root: impl AsRef<Path>,
         settings: crate::settings::SharedSettings,
         isolated: bool,
-        single_instance: Option<crate::ipc_mcp_host::SingleInstanceHost>,
+        single_instance: Option<crate::ipc_agent_host::SingleInstanceHost>,
     ) -> Self {
         Self {
             root: root.as_ref().to_path_buf(),
@@ -51,7 +51,7 @@ impl OpenOptions {
     pub(super) fn welcome(
         settings: crate::settings::SharedSettings,
         isolated: bool,
-        single_instance: Option<crate::ipc_mcp_host::SingleInstanceHost>,
+        single_instance: Option<crate::ipc_agent_host::SingleInstanceHost>,
     ) -> Self {
         let placeholder = create_welcome_placeholder_dir();
         Self {
@@ -85,12 +85,12 @@ pub(super) fn open_live_workspace(
     root: &Path,
     applied: &pica_settings::Settings,
     watch: bool,
-) -> Result<crate::ipc_mcp_host::LiveWorkspace, WorkbenchError> {
-    let write_mode = crate::ipc_mcp_host::map_write_mode(applied.mcp.write_mode);
+) -> Result<crate::ipc_agent_host::LiveWorkspace, WorkbenchError> {
+    let write_mode = crate::ipc_agent_host::map_write_mode(applied.agent.write_mode);
     let ws = if watch {
-        crate::ipc_mcp_host::LiveWorkspace::open(root, WorkspaceConfig::default(), write_mode)?
+        crate::ipc_agent_host::LiveWorkspace::open(root, WorkspaceConfig::default(), write_mode)?
     } else {
-        crate::ipc_mcp_host::LiveWorkspace::open_unwatched(
+        crate::ipc_agent_host::LiveWorkspace::open_unwatched(
             root,
             WorkspaceConfig::default(),
             write_mode,
@@ -127,7 +127,7 @@ impl WorkbenchState {
     /// single-instance IPC listener (so startup never double-binds the socket).
     pub(crate) fn open_with_ipc(
         root: impl AsRef<Path>,
-        single_instance: Option<crate::ipc_mcp_host::SingleInstanceHost>,
+        single_instance: Option<crate::ipc_agent_host::SingleInstanceHost>,
     ) -> Result<Self, WorkbenchError> {
         Self::open_inner(OpenOptions::workspace(
             root,
@@ -194,7 +194,7 @@ impl WorkbenchState {
 
     /// Opens the no-workspace Welcome screen using a pre-acquired IPC listener.
     pub(crate) fn open_welcome_with_ipc(
-        single_instance: Option<crate::ipc_mcp_host::SingleInstanceHost>,
+        single_instance: Option<crate::ipc_agent_host::SingleInstanceHost>,
     ) -> Result<Self, WorkbenchError> {
         Self::open_inner(OpenOptions::welcome(
             crate::settings::user_settings(),
@@ -216,7 +216,7 @@ impl WorkbenchState {
     /// Opens a single standalone file in lightweight Single-File mode (no host-folder pollution).
     pub(crate) fn open_single_file_with_ipc(
         file: &Path,
-        single_instance: Option<crate::ipc_mcp_host::SingleInstanceHost>,
+        single_instance: Option<crate::ipc_agent_host::SingleInstanceHost>,
     ) -> Result<Self, WorkbenchError> {
         Self::open_single_file_inner(
             file,
@@ -236,7 +236,7 @@ impl WorkbenchState {
         file: &Path,
         settings: crate::settings::SharedSettings,
         isolated: bool,
-        single_instance: Option<crate::ipc_mcp_host::SingleInstanceHost>,
+        single_instance: Option<crate::ipc_agent_host::SingleInstanceHost>,
     ) -> Result<Self, WorkbenchError> {
         let canonical = std::fs::canonicalize(file).unwrap_or_else(|_| file.to_path_buf());
         let parent = canonical
@@ -273,7 +273,7 @@ impl WorkbenchState {
 
     /// Opens a fresh blank Quick Note in the configured Inbox directory.
     pub(crate) fn open_quick_note_with_ipc(
-        single_instance: Option<crate::ipc_mcp_host::SingleInstanceHost>,
+        single_instance: Option<crate::ipc_agent_host::SingleInstanceHost>,
     ) -> Result<Self, WorkbenchError> {
         let settings = crate::settings::user_settings();
         let custom_inbox = settings.borrow().applied().general.inbox_directory.clone();
@@ -291,7 +291,7 @@ impl WorkbenchState {
         inbox_dir: &Path,
         settings: crate::settings::SharedSettings,
         isolated: bool,
-        single_instance: Option<crate::ipc_mcp_host::SingleInstanceHost>,
+        single_instance: Option<crate::ipc_agent_host::SingleInstanceHost>,
     ) -> Result<Self, WorkbenchError> {
         let (created, pending) = pica_workspace::reserve_quick_note(inbox_dir)?;
         let note_rel = created.rel_path;

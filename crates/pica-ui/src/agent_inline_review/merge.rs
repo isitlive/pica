@@ -8,9 +8,9 @@
 
 use std::ops::Range;
 
+use pica_agent::{AgentChange, AgentEditRange};
 use pica_buffer::{BufferOffset, Rope, Selection, SelectionSet, TextSource as _};
 use pica_editor::DocumentSession;
-use pica_mcp::{AgentChange, AgentEditRange};
 use pica_workspace::WorkspacePath;
 
 use super::InlineChangeHunk;

@@ -1,7 +1,7 @@
 //! The single Markdown front end of Pica.
 //!
 //! Every consumer in the product — live rendering, source mode, structural
-//! commands, diagnostics, workspace indexes, export and the MCP server — reads
+//! commands, diagnostics, workspace indexes, export and the Agent engine — reads
 //! the same incremental lossless Green/Red concrete syntax tree built here.
 //! See `docs/markdown-frontend.zh-CN.md`.
 //!

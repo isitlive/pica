@@ -21,7 +21,7 @@ use crate::mermaid::render_mermaid_bodies;
 use crate::pandoc::ExportFormat;
 
 /// The built-in export palettes. Kept independent of GPUI so headless export
-/// and MCP use exactly the same resource code.
+/// and Agent CLI use exactly the same resource code.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum ExportTheme {
     /// Light paper and dark ink.

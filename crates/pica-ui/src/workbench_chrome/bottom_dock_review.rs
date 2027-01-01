@@ -49,7 +49,7 @@ pub(super) fn agent_review_panel_view(
             .child(editorial_empty_state(
                 "bottom-dock-review-empty-card",
                 tr("bottom_dock.review_empty_title"),
-                crate::status_chrome::agent_access_hint(&state.applied_settings(wk.as_str()).mcp),
+                crate::status_chrome::agent_access_hint(&state.applied_settings(wk.as_str()).agent),
                 theme,
             ))
             .scroll_bar(&kit);

@@ -1,7 +1,7 @@
 //! Unified 3-tier Agent write-permission switcher (`Read-only | Review | Auto`)
 //! shared by the bottom `Agent Review` drawer and `Settings -> Permissions` (#730).
 
-use pica_settings::{McpSettings, McpWriteMode};
+use pica_settings::{AgentSettings, AgentWriteMode};
 use rune::{Color, Cursor, El, icon, row, text};
 use rune_kit::glyphs;
 
@@ -10,23 +10,23 @@ use crate::i18n::tr;
 use crate::state::{WinKey, WorkbenchState};
 use crate::theme::WorkbenchTheme;
 
-pub(crate) fn agent_mode_label(mode: McpWriteMode) -> String {
+pub(crate) fn agent_mode_label(mode: AgentWriteMode) -> String {
     match mode {
-        McpWriteMode::ReadOnly => tr("agent_center.read_only"),
-        McpWriteMode::Review => tr("agent_center.review"),
-        McpWriteMode::Auto => tr("agent_center.auto"),
+        AgentWriteMode::ReadOnly => tr("agent_center.read_only"),
+        AgentWriteMode::Review => tr("agent_center.review"),
+        AgentWriteMode::Auto => tr("agent_center.auto"),
     }
 }
 
-pub(crate) fn agent_mode_detail(mode: McpWriteMode) -> String {
+pub(crate) fn agent_mode_detail(mode: AgentWriteMode) -> String {
     match mode {
-        McpWriteMode::ReadOnly => tr("agent_center.read_only_detail"),
-        McpWriteMode::Review => tr("agent_center.review_detail"),
-        McpWriteMode::Auto => tr("agent_center.auto_detail"),
+        AgentWriteMode::ReadOnly => tr("agent_center.read_only_detail"),
+        AgentWriteMode::Review => tr("agent_center.review_detail"),
+        AgentWriteMode::Auto => tr("agent_center.auto_detail"),
     }
 }
 
-pub(crate) fn agent_access_hint(policy: &McpSettings) -> String {
+pub(crate) fn agent_access_hint(policy: &AgentSettings) -> String {
     agent_mode_detail(policy.write_mode)
 }
 
@@ -38,10 +38,10 @@ pub(crate) fn agent_mode_switcher(
     theme: WorkbenchTheme,
     prefix: &str,
 ) -> El {
-    let active = state.applied_settings(wk.as_str()).mcp.write_mode;
-    let choice = |mode: McpWriteMode, key: &str| {
+    let active = state.applied_settings(wk.as_str()).agent.write_mode;
+    let choice = |mode: AgentWriteMode, key: &str| {
         let selected = active == mode;
-        let is_ro = mode == McpWriteMode::ReadOnly;
+        let is_ro = mode == AgentWriteMode::ReadOnly;
         let label = agent_mode_label(mode);
         let fill = if !selected {
             Color::TRANSPARENT
@@ -111,7 +111,7 @@ pub(crate) fn agent_mode_switcher(
         .radius(6.0)
         .fill(theme.canvas)
         .shrink_by(0.0)
-        .child(choice(McpWriteMode::ReadOnly, "readonly"))
-        .child(choice(McpWriteMode::Review, "review"))
-        .child(choice(McpWriteMode::Auto, "auto"))
+        .child(choice(AgentWriteMode::ReadOnly, "readonly"))
+        .child(choice(AgentWriteMode::Review, "review"))
+        .child(choice(AgentWriteMode::Auto, "auto"))
 }

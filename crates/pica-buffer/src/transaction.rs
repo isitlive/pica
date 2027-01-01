@@ -33,7 +33,7 @@ pub enum TransactionOrigin {
     /// The local user, through an editor pane.
     #[default]
     User,
-    /// An AI agent, typically through the MCP server.
+    /// An AI agent, typically through the CLI control plane.
     Agent {
         /// A label identifying the agent client, for review and attribution.
         client: String,

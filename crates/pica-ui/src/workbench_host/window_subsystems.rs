@@ -16,7 +16,7 @@ use crate::feishu_panel::FeishuHostState;
 use crate::files_panel::FilesPanel;
 use crate::folders::FolderBrowserState;
 use crate::inbox_panel::{INBOX_SIDEBAR_DEFAULT_W, InboxPanel};
-use crate::ipc_mcp_host::LiveWorkspace;
+use crate::ipc_agent_host::LiveWorkspace;
 use crate::local_history::{LocalHistoryStore, LocalHistoryUiState};
 use crate::media_import::MediaImportHost;
 use crate::pdf_viewer::PdfTabState;

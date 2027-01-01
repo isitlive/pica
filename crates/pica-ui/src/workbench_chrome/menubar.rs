@@ -78,7 +78,7 @@ pub(crate) fn menubar_section(
             outline_visible: window.outline_inspector_open
                 && window.right_inspector_tab == crate::state::RightInspectorTab::Outline,
             focus_writing: window.focus_writing,
-            agent_read_only: applied.mcp.write_mode == pica_settings::McpWriteMode::ReadOnly,
+            agent_read_only: applied.agent.write_mode == pica_settings::AgentWriteMode::ReadOnly,
         };
         let keybindings = window.settings_panel.keybindings();
         let kit = theme.kit();

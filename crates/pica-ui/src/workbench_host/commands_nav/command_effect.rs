@@ -1,6 +1,6 @@
 //! Command Palette / shortcut [`CommandEffect`] dispatcher and Agent read-only safety lock.
 
-use pica_settings::McpWriteMode;
+use pica_settings::AgentWriteMode;
 use rune::Tx;
 
 use super::bookmarks_fold::{
@@ -10,7 +10,7 @@ use super::menu_dispatch::dispatch_menu_command;
 use super::navigation::{open_code_lang_popover_at_caret, open_folder_browser_mode};
 use crate::commands::CommandEffect;
 use crate::dock::PaneTab;
-use crate::ipc_mcp_host::map_write_mode;
+use crate::ipc_agent_host::map_write_mode;
 use crate::menus::MenuCommand;
 use crate::state::{WindowHost as _, WorkbenchRead as _, WorkbenchState};
 use crate::workbench_host::{
@@ -424,49 +424,49 @@ fn dispatch_split_right(state: &mut WorkbenchState, key: &str, tx: &mut Tx) {
     }
 }
 
-/// Toggles the persistent Agent/MCP Read-Only Safety Lock (`settings.mcp.write_mode`),
+/// Toggles the persistent Agent Read-Only Safety Lock (`settings.agent.write_mode`),
 /// remembering the prior writable mode (`Review` or `Auto`) for instant unlock.
 pub(crate) fn toggle_agent_read_only(state: &mut WorkbenchState, window_key: &str, tx: &mut Tx) {
-    let current = state.applied_settings(window_key).mcp.write_mode;
-    let next = if current == McpWriteMode::ReadOnly {
-        match state.app.last_writable_mcp_mode {
-            McpWriteMode::ReadOnly => McpWriteMode::Review,
+    let current = state.applied_settings(window_key).agent.write_mode;
+    let next = if current == AgentWriteMode::ReadOnly {
+        match state.app.last_writable_agent_mode {
+            AgentWriteMode::ReadOnly => AgentWriteMode::Review,
             other => other,
         }
     } else {
-        state.app.last_writable_mcp_mode = current;
-        McpWriteMode::ReadOnly
+        state.app.last_writable_agent_mode = current;
+        AgentWriteMode::ReadOnly
     };
     set_agent_write_mode(state, window_key, next, tx);
 }
 
-/// Explicitly sets the Agent/MCP write mode (`ReadOnly`, `Review`, or `Auto`),
-/// persists it to settings, and syncs `McpServer` live across all windows.
+/// Explicitly sets the Agent write mode (`ReadOnly`, `Review`, or `Auto`),
+/// persists it to settings, and syncs `AgentServer` live across all windows.
 pub(crate) fn set_agent_write_mode(
     state: &mut WorkbenchState,
     window_key: &str,
-    next: McpWriteMode,
+    next: AgentWriteMode,
     tx: &mut Tx,
 ) {
-    let current = state.applied_settings(window_key).mcp.write_mode;
+    let current = state.applied_settings(window_key).agent.write_mode;
     if current == next {
         return;
     }
-    if next != McpWriteMode::ReadOnly {
-        state.app.last_writable_mcp_mode = next;
-    } else if current != McpWriteMode::ReadOnly {
-        state.app.last_writable_mcp_mode = current;
+    if next != AgentWriteMode::ReadOnly {
+        state.app.last_writable_agent_mode = next;
+    } else if current != AgentWriteMode::ReadOnly {
+        state.app.last_writable_agent_mode = current;
     }
     state.with_window_mut(window_key, |window| {
-        window.settings_panel.set_mcp_write_mode(next);
+        window.settings_panel.set_agent_write_mode(next);
         let _ = window.settings_panel.save();
     });
     for window in state.windows.values_mut() {
         window.settings_panel.sync_from_session();
     }
-    state.workspace.mcp_mut().set_mode(map_write_mode(next));
+    state.workspace.agent_mut().set_mode(map_write_mode(next));
     let pending_total =
-        state.app.inline_review.total_count() + state.workspace.mcp().proposals().count();
+        state.app.inline_review.total_count() + state.workspace.agent().proposals().count();
     if pending_total > 0 {
         let mode_label = crate::status_chrome::agent_mode_label(next);
         let msg = crate::i18n::tr_fmt!(

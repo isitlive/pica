@@ -8,7 +8,7 @@
 
 use std::fs;
 
-use pica_settings::{Language, McpWriteMode};
+use pica_settings::{AgentWriteMode, Language};
 use serde_json::json;
 
 use crate::commands::CommandEffect;
@@ -184,7 +184,7 @@ fn single_change_stays_in_memory_until_accepted_and_auto_mode_saves_without_queu
     // 2. In `auto` mode, edits apply and save directly with ZERO review queue.
     {
         let mut rt = TestWorkbench::new()
-            .with_settings(|s| s.mcp.write_mode = McpWriteMode::Auto)
+            .with_settings(|s| s.agent.write_mode = AgentWriteMode::Auto)
             .with_file("note.md", "one\n\ntwo")
             .open_markdown("note.md")
             .live()
@@ -298,7 +298,7 @@ fn named_agent_attribution_inline_review_without_collision_noise() {
 #[test]
 fn desktop_owns_write_mode_rejects_client_escalation_and_blocks_cli_save_during_review() {
     let mut rt = TestWorkbench::new()
-        .with_settings(|s| s.mcp.write_mode = McpWriteMode::Review)
+        .with_settings(|s| s.agent.write_mode = AgentWriteMode::Review)
         .with_file("doc.md", "Alpha beta.\n")
         .open_markdown("doc.md")
         .live()
@@ -312,13 +312,13 @@ fn desktop_owns_write_mode_rejects_client_escalation_and_blocks_cli_save_during_
     // Toggle Read-Only on then off -> restores `Review`.
     run_effect(&mut rt, CommandEffect::ToggleAgentReadOnly);
     assert_eq!(
-        rt.state.applied_settings(MAIN_WINDOW_KEY).mcp.write_mode,
-        McpWriteMode::ReadOnly
+        rt.state.applied_settings(MAIN_WINDOW_KEY).agent.write_mode,
+        AgentWriteMode::ReadOnly
     );
     run_effect(&mut rt, CommandEffect::ToggleAgentReadOnly);
     assert_eq!(
-        rt.state.applied_settings(MAIN_WINDOW_KEY).mcp.write_mode,
-        McpWriteMode::Review
+        rt.state.applied_settings(MAIN_WINDOW_KEY).agent.write_mode,
+        AgentWriteMode::Review
     );
 
     let rev = doc_rev(&mut rt, "doc.md", "Agent");
@@ -394,8 +394,8 @@ fn agent_read_only_safety_lock_blocks_writes_and_allows_reads() {
     rt.click_settle("bottom-dock-tab-review");
     rt.click_settle("agent-perm-readonly");
     assert_eq!(
-        rt.state.applied_settings(MAIN_WINDOW_KEY).mcp.write_mode,
-        McpWriteMode::ReadOnly
+        rt.state.applied_settings(MAIN_WINDOW_KEY).agent.write_mode,
+        AgentWriteMode::ReadOnly
     );
     rt.click_settle("problems-drawer-close");
     assert!(!rt.has_key("problems-drawer"));
@@ -424,7 +424,7 @@ fn agent_read_only_safety_lock_blocks_writes_and_allows_reads() {
         assert!(cli_cmd(&mut rt, cmd, args, Some("claude-code"), None).is_ok());
     }
 
-    // Mutating Agent/MCP commands and exports are rejected even if client passes `mode: Some("auto")`!
+    // Mutating Agent commands and exports are rejected even if client passes `mode: Some("auto")`!
     for (cmd, args, client) in [
         (
             "doc_apply_edits",
@@ -460,8 +460,8 @@ fn agent_read_only_safety_lock_blocks_writes_and_allows_reads() {
     // Unlock via command -> restores Review and writes succeed again.
     run_effect(&mut rt, CommandEffect::ToggleAgentReadOnly);
     assert_eq!(
-        rt.state.applied_settings(MAIN_WINDOW_KEY).mcp.write_mode,
-        McpWriteMode::Review
+        rt.state.applied_settings(MAIN_WINDOW_KEY).agent.write_mode,
+        AgentWriteMode::Review
     );
     assert!(
         edit_doc(

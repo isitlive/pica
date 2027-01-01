@@ -1,7 +1,7 @@
 //! The `pica` command-line tool as a library, so every command can be run in
 //! tests without spawning a process.
 //!
-//! See `docs/mcp-server.zh-CN.md` §3 and `docs/architecture.zh-CN.md` §12.
+//! See `docs/agent-control-plane.zh-CN.md` §3 and `docs/architecture.zh-CN.md` §12.
 
 pub mod askpass;
 mod cli;

@@ -13,7 +13,7 @@ Keyboard / Mouse / IME / Trackpad           AI Agents & Scripts (34 pica CLI Com
               │                                               │
               ▼                                               ▼
    pica-editor pure commands                       pica-cli → pica-ipc (Unix IPC / headless)
-    → atomic Transaction(User)                      → pica-mcp semantic core → Transaction(Agent)
+    → atomic Transaction(User)                      → pica-agent semantic core → Transaction(Agent)
               │                                               │
               └───────────────────────┬───────────────────────┘
                                       ▼
@@ -43,7 +43,7 @@ Keyboard / Mouse / IME / Trackpad           AI Agents & Scripts (34 pica CLI Com
 | **Workspace & Sync** | `pica-workspace`, `pica-sync` | Single-instance document registry, `.pica-assets` collection & GC, empty-folder cleanup, encrypted deduplicated sync |
 | **Publishing & Integrations** | `pica-export`, `pica-publish`, `pica-git`, `pica-github`, `pica-lark` | Offline multi-format & portable Markdown batch export, static sites, restricted internal Git, GitHub & Feishu sync |
 | **Foundation Leaves** | `pica-settings`, `pica-ipc`, `pica-pdf`, `pica-media` | Versioned settings (`SETTINGS_VERSION = 20`) & `ProfileGuard`, local IPC v2, pure-Rust `hayro` PDF, magic-byte media probe |
-| **Control Plane & Workbench** | `pica-mcp`, `pica-cli`, `pica-workbench` | Embedded semantic editing & 3-mode review kernel, 28 semantic CLI commands, tabs/local history/4 official built-in plugins gate & i18n |
+| **Control Plane & Workbench** | `pica-agent`, `pica-cli`, `pica-workbench` | Embedded semantic editing & 3-mode review kernel, 28 semantic CLI commands, tabs/local history/4 official built-in plugins gate & i18n |
 | **Desktop Host** | `pica-ui`, `apps/pica-desktop` | Rune GPU workbench, 5-tier layered motion, opt-in `--features tooling` headless snapshots & 120Hz motion gate |
 
 ---

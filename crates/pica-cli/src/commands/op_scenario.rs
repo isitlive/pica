@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use std::io::{BufRead, Write};
 use std::path::Path;
 
-use pica_mcp::WriteMode;
+use pica_agent::WriteMode;
 use serde::Deserialize;
 use serde_json::{Value, json};
 

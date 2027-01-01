@@ -244,8 +244,8 @@ fn build_left_nav_rail(
     let problem_counts = window.sub.problems.counts();
     let review_pending = state.unified_review_pending_count(window);
     let is_workspace = window.sub.session_mode.is_workspace();
-    let write_mode = window.settings_panel.applied_settings().mcp.write_mode;
-    let locked = write_mode == pica_settings::McpWriteMode::ReadOnly;
+    let write_mode = window.settings_panel.applied_settings().agent.write_mode;
+    let locked = write_mode == pica_settings::AgentWriteMode::ReadOnly;
 
     let nav_item = |key: &'static str,
                     glyph: &'static Icon,

@@ -4,14 +4,14 @@
 //! (`pica-ipc`) first so edits land directly in the live editor's canonical
 //! `Rope` / lossless CST. When no desktop holds the requested workspace (and
 //! `--live` is not set), document commands fall back cleanly to headless disk
-//! execution over the same `WorkspaceSession` + `pica-mcp` semantic engine.
+//! execution over the same `WorkspaceSession` + `pica-agent` semantic engine.
 
 use std::fs;
 use std::io::{BufRead, Write};
 use std::path::{Path, PathBuf};
 
+use pica_agent::{AgentServer, BatchOperation, ErrorCode, ServerConfig, WriteMode};
 use pica_ipc::{Endpoint, IpcClient, IpcError};
-use pica_mcp::{BatchOperation, ErrorCode, McpServer, ServerConfig, WriteMode};
 use pica_workspace::{WorkspaceConfig, WorkspaceSession};
 use serde_json::{Map, Value, json};
 
@@ -193,7 +193,7 @@ pub(crate) fn send_live_command(
     }
 }
 
-fn map_tool_failure(failure: pica_mcp::ToolFailure) -> ControlDispatchError {
+fn map_tool_failure(failure: pica_agent::ToolFailure) -> ControlDispatchError {
     if failure.code == ErrorCode::StaleRef {
         ControlDispatchError::StaleRef(failure.to_value())
     } else if failure.code == ErrorCode::VerifyFailed {
@@ -219,7 +219,7 @@ fn run_headless_command(
         ..ServerConfig::default()
     };
     let client = conn.effective_client();
-    let mut server = McpServer::new(session, config);
+    let mut server = AgentServer::new(session, config);
 
     if command == "pica_guide" {
         let target = args

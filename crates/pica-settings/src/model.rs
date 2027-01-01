@@ -8,7 +8,7 @@ pub use crate::typography::{
 use crate::{AccentPalette, CustomSyntaxSettings, SettingsError, SyntaxStylesSettings};
 
 /// The current on-disk schema version.
-pub const SETTINGS_VERSION: u32 = 20;
+pub const SETTINGS_VERSION: u32 = 21;
 /// Minimum persisted sidebar width in logical pixels.
 pub const SIDEBAR_WIDTH_MIN: f32 = 180.0;
 /// Maximum persisted sidebar width in logical pixels.
@@ -96,8 +96,8 @@ pub struct Settings {
     pub files: FilesSettings,
     /// How Pica works with Git repositories.
     pub git: GitSettings,
-    /// Built-in MCP server behaviour.
-    pub mcp: McpSettings,
+    /// Built-in live Agent control-plane policy (`[agent]`).
+    pub agent: AgentSettings,
     /// Local CLI configuration for the Feishu connection.
     pub feishu: FeishuSettings,
     /// Which official desktop plugins are enabled.
@@ -117,7 +117,7 @@ impl Default for Settings {
             editor: EditorSettings::default(),
             files: FilesSettings::default(),
             git: GitSettings::default(),
-            mcp: McpSettings::default(),
+            agent: AgentSettings::default(),
             feishu: FeishuSettings::default(),
             plugins: PluginSettings::default(),
         }
@@ -139,7 +139,7 @@ impl Settings {
         self.editor.validate()?;
         self.files.validate()?;
         self.git.validate()?;
-        self.mcp.validate()?;
+        self.agent.validate()?;
         self.feishu.validate()
     }
 
@@ -187,46 +187,42 @@ impl Settings {
         {
             drop_export_section(root)?;
         }
-        let legacy_mcp_enabled = if version < 15 {
-            document
-                .get_mut("mcp")
-                .and_then(toml::Value::as_table_mut)
-                .and_then(|mcp| mcp.remove("enabled"))
-                .map(|enabled| enabled.try_into::<bool>())
-                .transpose()?
-        } else {
-            None
-        };
         let keep_feishu_enabled = version < 8 && document.get("plugins").is_none();
         if let Some(root) = document.as_table_mut() {
-            // Tolerate empty legacy `[agent]` table and `[mcp]` `credentials`
-            // from older `settings.toml` files without loosening `deny_unknown_fields`
-            // for genuinely unknown keys.
-            if root
-                .get("agent")
-                .and_then(toml::Value::as_table)
-                .is_some_and(toml::Table::is_empty)
+            // Migrate legacy pre-v21 `[mcp]` table into `[agent]` transparently so
+            // existing users keep their saved `write_mode` across upgrades (#743).
+            if version < 21
+                && let Some(mut legacy_tbl) = root.remove("mcp")
             {
-                root.remove("agent");
-            }
-            if let Some(mcp) = root.get_mut("mcp").and_then(toml::Value::as_table_mut) {
-                mcp.remove("credentials");
-                if version < 19 {
-                    mcp.remove("limit_cli_mode");
-                    mcp.remove("allow_agent_review");
-                    if let Some(mode) = mcp.get("write_mode").and_then(toml::Value::as_str) {
-                        let mapped = match mode {
-                            "inline_review" | "review_required" => Some("review"),
-                            "auto_apply" => Some("auto"),
-                            _ => None,
-                        };
-                        if let Some(next) = mapped {
-                            mcp.insert(
-                                "write_mode".to_owned(),
-                                toml::Value::String(next.to_owned()),
-                            );
+                if let Some(tbl) = legacy_tbl.as_table_mut() {
+                    if version < 15 {
+                        tbl.remove("enabled");
+                    }
+                    tbl.remove("credentials");
+                    if version < 19 {
+                        tbl.remove("limit_cli_mode");
+                        tbl.remove("allow_agent_review");
+                        if let Some(mode) = tbl.get("write_mode").and_then(toml::Value::as_str) {
+                            let mapped = match mode {
+                                "inline_review" | "review_required" => Some("review"),
+                                "auto_apply" => Some("auto"),
+                                _ => None,
+                            };
+                            if let Some(next) = mapped {
+                                tbl.insert(
+                                    "write_mode".to_owned(),
+                                    toml::Value::String(next.to_owned()),
+                                );
+                            }
                         }
                     }
+                }
+                let agent_missing_or_empty = root
+                    .get("agent")
+                    .and_then(toml::Value::as_table)
+                    .is_none_or(toml::Table::is_empty);
+                if agent_missing_or_empty {
+                    root.insert("agent".to_owned(), legacy_tbl);
                 }
             }
             // Drop retired `[ai_prompts]`, `[glossary]`, and `[editor].spell_check` keys cleanly.
@@ -248,13 +244,6 @@ impl Settings {
                     settings.plugins.0.entry(id.to_owned()).or_insert(true);
                 }
             }
-        }
-        if version < 15 {
-            settings
-                .plugins
-                .0
-                .entry("live_mcp".to_owned())
-                .or_insert(legacy_mcp_enabled.unwrap_or(true));
         }
         if version < SETTINGS_VERSION {
             settings.version = SETTINGS_VERSION;
@@ -335,7 +324,7 @@ pub struct GeneralSettings {
     /// Whether to show Pica's quick-access icon in the OS menu bar / system tray.
     #[serde(default = "default_true")]
     pub show_tray_icon: bool,
-    /// Keep the CLI/MCP host alive after closing the last desktop window.
+    /// Keep the CLI/Agent host alive after closing the last desktop window.
     pub keep_running_in_background: bool,
     /// Opt into a daily anonymous GitHub release check on desktop startup.
     pub check_updates_on_startup: bool,
@@ -602,7 +591,7 @@ impl SettingsSectionModel for GitSettings {
 /// How a Live-Attached CLI/Agent server handles document writes (#730).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-pub enum McpWriteMode {
+pub enum AgentWriteMode {
     /// Refuse all Agent writes (read, search, and `--dry-run` only).
     ReadOnly,
     /// Text edits enter live memory drafts for inline Accept/Discard review;
@@ -686,13 +675,13 @@ impl SettingsSectionModel for FeishuSettings {
 /// Built-in Live Agent behaviour, separate from independent Headless processes.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
-pub struct McpSettings {
+pub struct AgentSettings {
     /// The write policy shared by every Live client of the desktop.
-    pub write_mode: McpWriteMode,
+    pub write_mode: AgentWriteMode,
 }
 
-impl SettingsSectionModel for McpSettings {
-    const KEY: &'static str = "mcp";
+impl SettingsSectionModel for AgentSettings {
+    const KEY: &'static str = "agent";
 }
 
 /// The interface language. The UI resolves [`Language::System`] against the

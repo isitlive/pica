@@ -578,7 +578,7 @@ fn issue_599_coalesced_ipc_queue_batches_concurrent_agent_mutations() {
         .open_markdown("batch_0.md")
         .live()
         .boot_strict((1000.0, 700.0), true);
-    let queue = crate::ipc_mcp_host::CoalescedIpcQueue::default();
+    let queue = crate::ipc_agent_host::CoalescedIpcQueue::default();
     let ws = rt.state.workspace.root().to_path_buf();
 
     // Read each file's current revision, then enqueue all 8 concurrent mutating IPC
@@ -588,7 +588,7 @@ fn issue_599_coalesced_ipc_queue_batches_concurrent_agent_mutations() {
         for i in 0..n {
             let res = s
                 .workspace
-                .mcp_mut()
+                .agent_mut()
                 .execute_command(
                     "claude-code",
                     "doc_read",
@@ -603,7 +603,7 @@ fn issue_599_coalesced_ipc_queue_batches_concurrent_agent_mutations() {
     let mut receivers = Vec::with_capacity(n);
     for (i, rev) in revs.into_iter().enumerate() {
         let (tx, rx) = mpsc::sync_channel(1);
-        queue.enqueue_for_test(crate::ipc_mcp_host::PendingMutatingCmd {
+        queue.enqueue_for_test(crate::ipc_agent_host::PendingMutatingCmd {
             workspace: Some(ws.clone()),
             command: "doc_edit_section".to_owned(),
             args: serde_json::json!({

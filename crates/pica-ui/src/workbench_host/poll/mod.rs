@@ -92,7 +92,7 @@ pub(crate) fn poll_all(
     // 0b. Drive pointer-captured drag-selection auto-scroll when cursor is near/outside viewport (#546).
     changed |= crate::pointer_autoscroll::poll_drag_autoscroll(state, window_key, now, tx);
 
-    // 1. Poll shared app-level hosts (islands, GitHub, filesystem watcher, IPC/MCP, appearance).
+    // 1. Poll shared app-level hosts (islands, GitHub, filesystem watcher, IPC/Agent, appearance).
     let (islands_changed, scale) = poll_islands_and_scroll(state, window_key, now, tx);
     changed |= islands_changed;
 

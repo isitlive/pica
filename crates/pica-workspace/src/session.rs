@@ -368,7 +368,7 @@ impl WorkspaceSession {
     /// Lists the immediate children for the interactive Files tree. When
     /// `show_gitignored` is true, ignored non-hidden entries may be displayed
     /// without changing [`WorkspaceSession::is_listed`], the discovery gate
-    /// used by search, export and MCP. `.git` and the configured hidden
+    /// used by search, export and Agent CLI. `.git` and the configured hidden
     /// rules still apply, and only this directory is read.
     ///
     /// # Errors

@@ -13,7 +13,7 @@ Pica 用工程纪律兑现产品克制：整个代码库由 **19 个严格单向
            │                                                │
            ▼                                                ▼
    pica-editor 纯命令层                           pica-cli → pica-ipc (Unix IPC / 无头回退)
-    → 原子 Transaction(User)                        → pica-mcp 语义内核 → Transaction(Agent)
+    → 原子 Transaction(User)                        → pica-agent 语义内核 → Transaction(Agent)
            │                                                │
            └────────────────────────┬───────────────────────┘
                                     ▼
@@ -43,7 +43,7 @@ Pica 用工程纪律兑现产品克制：整个代码库由 **19 个严格单向
 | **工作区与同步** | `pica-workspace`, `pica-sync` | 单实例文档注册表、媒体库收纳与 GC、空目录清理、去重加密备份与多端同步 |
 | **出版与外部集成** | `pica-export`, `pica-publish`, `pica-git`, `pica-github`, `pica-lark` | 离线多格式与便携 Markdown 批量导出、静态站、受限内部 Git、GitHub 发布与飞书同步 |
 | **基础叶子层** | `pica-settings`, `pica-ipc`, `pica-pdf`, `pica-media` | 版本化设置（`SETTINGS_VERSION = 20`）与 `ProfileGuard`、本机 IPC v2、纯 Rust `hayro` PDF、魔数媒体探测 |
-| **控制面与工作台** | `pica-mcp`, `pica-cli`, `pica-workbench` | 嵌入式语义编辑/三档审阅内核、28 条语义 CLI、标签/本地历史/4 个官方内置插件门控与中英双语表 |
+| **控制面与工作台** | `pica-agent`, `pica-cli`, `pica-workbench` | 嵌入式语义编辑/三档审阅内核、28 条语义 CLI、标签/本地历史/4 个官方内置插件门控与中英双语表 |
 | **桌面宿主** | `pica-ui`, `apps/pica-desktop` | Rune 原生 GPU 界面、五层分级动效、按需 `--features tooling` 无头截图与 120Hz 动效门禁 |
 
 ---

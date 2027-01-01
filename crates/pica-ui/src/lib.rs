@@ -45,7 +45,7 @@ mod input_modality;
 mod input_modality_tests;
 #[cfg(test)]
 mod input_runtime;
-mod ipc_mcp_host;
+mod ipc_agent_host;
 mod keybindings;
 #[cfg(test)]
 mod layout_audit;
@@ -218,10 +218,10 @@ pub fn run_from(args: impl IntoIterator<Item = OsString>) -> Result<(), String> 
     // socket, forward the launch target to it and exit cleanly.
     let single_instance = if launch.rune_args.is_empty() {
         let acquire_res = match &launch.ipc_dir {
-            Some(dir) => ipc_mcp_host::SingleInstanceHost::acquire_endpoint(
+            Some(dir) => ipc_agent_host::SingleInstanceHost::acquire_endpoint(
                 pica_ipc::Endpoint::new(dir.clone()),
             ),
-            None => ipc_mcp_host::SingleInstanceHost::acquire_user(),
+            None => ipc_agent_host::SingleInstanceHost::acquire_user(),
         };
         match acquire_res {
             Ok(host) => Some(host),
@@ -238,7 +238,7 @@ pub fn run_from(args: impl IntoIterator<Item = OsString>) -> Result<(), String> 
                             .map_or_else(|| folder.clone(), |rel| folder.join(rel)),
                     ),
                 };
-                if ipc_mcp_host::SingleInstanceHost::forward_launch(&endpoint, forward_path) {
+                if ipc_agent_host::SingleInstanceHost::forward_launch(&endpoint, forward_path) {
                     return Ok(());
                 }
                 None

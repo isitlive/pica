@@ -24,7 +24,7 @@ pub(crate) const REVIEW_CHANGES_TRIGGER_KEY: &str = "agent-review-changes-trigge
 /// (inline text hunks or staged file operations).
 #[must_use]
 pub(crate) fn should_show_unified_review_bar(host: &WorkbenchState) -> bool {
-    host.app.inline_review.has_any_pending() || host.workspace.mcp().proposals().next().is_some()
+    host.app.inline_review.has_any_pending() || host.workspace.agent().proposals().next().is_some()
 }
 
 /// Renders the bottom-centered floating Agent Review pill anchored inside

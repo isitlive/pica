@@ -16,7 +16,7 @@ use crate::protocol::{ClientKind, Handshake, PROTOCOL_VERSION, Request, Response
 
 /// Largest handshake frame (4 KiB).
 pub const MAX_HANDSHAKE_BYTES: usize = 4 << 10;
-/// Largest request or response frame (32 MiB), matching the MCP line limit.
+/// Largest request or response frame (32 MiB), matching the Agent payload limit.
 pub const MAX_MESSAGE_BYTES: usize = 32 << 20;
 const IO_TIMEOUT: Duration = Duration::from_secs(5);
 /// Bound on the handshake and on every frame once its first byte arrived.
@@ -449,7 +449,7 @@ impl IpcClient {
         }
     }
 
-    /// Extends the per-request I/O bound for long-running MCP operations.
+    /// Extends the per-request I/O bound for long-running Agent operations.
     pub fn use_long_request_timeout(&mut self) -> Result<(), IpcError> {
         self.framed.use_long_request_timeout()
     }

@@ -6,7 +6,7 @@ use super::super::{
 };
 #[allow(unused_imports)]
 use super::{panels_tasks::*, saves_recovery::*, workspace::*, *};
-use crate::ipc_mcp_host::SingleInstanceHost;
+use crate::ipc_agent_host::SingleInstanceHost;
 
 pub(super) fn poll_ipc_and_appearance(
     state: &mut WorkbenchState,
@@ -15,13 +15,13 @@ pub(super) fn poll_ipc_and_appearance(
 ) -> bool {
     let mut changed = false;
     let applied_settings = state.applied_settings(window_key);
-    if applied_settings.mcp.write_mode != pica_settings::McpWriteMode::ReadOnly {
-        state.app.last_writable_mcp_mode = applied_settings.mcp.write_mode;
+    if applied_settings.agent.write_mode != pica_settings::AgentWriteMode::ReadOnly {
+        state.app.last_writable_agent_mode = applied_settings.agent.write_mode;
     }
     state
         .workspace
-        .mcp_mut()
-        .set_mode(map_write_mode(applied_settings.mcp.write_mode));
+        .agent_mut()
+        .set_mode(map_write_mode(applied_settings.agent.write_mode));
     let ipc_events = state
         .app
         .single_instance
@@ -125,7 +125,7 @@ pub(super) fn poll_desktop_chrome_and_probes(ctx: &mut WindowCtx<'_>, applied: &
     }
     let mut changed = false;
     let pending_attention =
-        ctx.app.inline_review.total_count() > 0 || ctx.workspace.mcp().proposals().count() > 0;
+        ctx.app.inline_review.total_count() > 0 || ctx.workspace.agent().proposals().count() > 0;
     if ctx.app.last_app_icon_state != Some(pending_attention) {
         ctx.app.last_app_icon_state = Some(pending_attention);
         crate::app_icon::apply_runtime_app_icon_async(pending_attention);

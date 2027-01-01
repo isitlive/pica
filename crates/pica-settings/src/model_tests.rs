@@ -56,8 +56,8 @@ fn plugin_migrations_preserve_opt_in_defaults_and_explicit_choices() {
         assert_eq!(Settings::from_toml(&saved).expect("reload"), upgraded);
     }
 
-    // Unknown / retired plugin IDs round-trip cleanly; v14 migrates legacy `mcp.enabled`
-    // into `live_mcp` without auto-enabling the removed `"git"` plugin.
+    // Unknown / retired plugin IDs round-trip cleanly; v14 migrates legacy `write_mode`
+    // into `[agent]` without auto-enabling the removed `"git"` plugin.
     let v14 = Settings::from_toml(
         "version = 14\n[mcp]\nenabled = false\nwrite_mode = 'auto_apply'\n\
              [plugins]\n'example.preview' = true\nformatter = false\n",
@@ -65,9 +65,8 @@ fn plugin_migrations_preserve_opt_in_defaults_and_explicit_choices() {
     .expect("v14 settings");
     assert!(v14.plugins.enabled("example.preview"));
     assert!(!v14.plugins.enabled("formatter"));
-    assert!(!v14.plugins.enabled("live_mcp"));
     assert!(!v14.plugins.enabled("git"));
-    assert_eq!(v14.mcp.write_mode, McpWriteMode::Auto);
+    assert_eq!(v14.agent.write_mode, AgentWriteMode::Auto);
     let saved = v14.to_toml().expect("save v14");
     assert_eq!(Settings::from_toml(&saved).expect("reload v14"), v14);
 }
@@ -199,7 +198,6 @@ fn early_schema_migrations_handle_root_theme_export_and_section_defaults() {
             migrated_defaults.plugins.set_enabled(id, true);
         }
     }
-    migrated_defaults.plugins.set_enabled("live_mcp", true);
     for input in [
         "version = 6\n[export]\npandoc_path = ''\n",
         "version = 6\n[export]\n",
@@ -236,14 +234,14 @@ fn early_schema_migrations_handle_root_theme_export_and_section_defaults() {
         "editor",
         "files",
         "git",
-        "mcp",
+        "agent",
     ] {
         assert!(encoded.contains(&format!("[{section}]")), "{encoded}");
     }
 }
 
 #[test]
-fn legacy_agent_and_mcp_credentials_sections_still_parse_cleanly() {
+fn legacy_pre_v21_agent_and_retired_table_migrations_parse_cleanly() {
     let legacy = "\
 version = 18
 [agent]
@@ -255,13 +253,18 @@ credentials = []
 ";
     let decoded = Settings::from_toml(legacy).expect("legacy credentials array");
     assert_eq!(decoded.version, SETTINGS_VERSION);
-    assert_eq!(decoded.mcp.write_mode, McpWriteMode::Auto);
+    assert_eq!(decoded.agent.write_mode, AgentWriteMode::Auto);
 
     for old_review in ["inline_review", "review_required"] {
         let legacy_review = format!("version = 18\n[mcp]\nwrite_mode = \"{old_review}\"\n");
         let parsed = Settings::from_toml(&legacy_review).expect("legacy review mode");
-        assert_eq!(parsed.mcp.write_mode, McpWriteMode::Review);
+        assert_eq!(parsed.agent.write_mode, AgentWriteMode::Review);
     }
+
+    let v20 = "version = 20\n[mcp]\nwrite_mode = \"read_only\"\n";
+    let migrated_v20 = Settings::from_toml(v20).expect("v20 migrates into [agent]");
+    assert_eq!(migrated_v20.version, SETTINGS_VERSION);
+    assert_eq!(migrated_v20.agent.write_mode, AgentWriteMode::ReadOnly);
 
     let legacy_table = "\
 version = 18
@@ -275,16 +278,16 @@ digest = \"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\"
 ";
     assert_eq!(
         Settings::from_toml(legacy_table)
-            .expect("legacy [[mcp.credentials]]")
-            .mcp
+            .expect("legacy credentials array")
+            .agent
             .write_mode,
-        McpWriteMode::ReadOnly
+        AgentWriteMode::ReadOnly
     );
     assert_eq!(
         Settings::from_toml("version = 18\n[mcp.credentials]\nlegacy = true\n")
-            .expect("legacy [mcp.credentials]")
-            .mcp,
-        McpSettings::default()
+            .expect("legacy credentials table")
+            .agent,
+        AgentSettings::default()
     );
     assert_eq!(
         Settings::from_toml("version = 18\n[glossary]\nglobal_dir = \"/tmp/old-glossary\"\n")
@@ -299,25 +302,27 @@ digest = \"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\"
         Settings::from_toml("version = 19\n[mcp]\nlimit_cli_mode = true\n").is_err(),
         "v19 schema must reject retired limit_cli_mode field"
     );
+    assert!(
+        Settings::from_toml("version = 21\n[mcp]\nwrite_mode = \"review\"\n").is_err(),
+        "v21 schema must reject retired [mcp] table"
+    );
 }
 
 #[test]
-fn mcp_layout_language_theme_and_backup_round_trip_and_reject_bad_inputs() {
-    let defaults = Settings::from_toml("version = 7\n[mcp]\n").expect("default MCP");
-    assert!(defaults.plugins.enabled("live_mcp"));
-    assert_eq!(defaults.mcp.write_mode, McpWriteMode::Review);
+fn agent_layout_language_theme_and_backup_round_trip_and_reject_bad_inputs() {
+    let defaults = Settings::from_toml("version = 7\n[mcp]\n").expect("default agent");
+    assert_eq!(defaults.agent.write_mode, AgentWriteMode::Review);
     for (mode, written) in [
-        (McpWriteMode::ReadOnly, "read_only"),
-        (McpWriteMode::Review, "review"),
-        (McpWriteMode::Auto, "auto"),
+        (AgentWriteMode::ReadOnly, "read_only"),
+        (AgentWriteMode::Review, "review"),
+        (AgentWriteMode::Auto, "auto"),
     ] {
         let mut s = Settings::default();
-        s.plugins.set_enabled("live_mcp", false);
-        s.mcp.write_mode = mode;
-        let encoded = s.to_toml().expect("ser mcp");
-        assert!(encoded.contains("live_mcp = false"));
+        s.agent.write_mode = mode;
+        let encoded = s.to_toml().expect("ser agent");
+        assert!(encoded.contains("[agent]"));
         assert!(encoded.contains(&format!("write_mode = \"{written}\"")));
-        assert_eq!(Settings::from_toml(&encoded).expect("parse mcp"), s);
+        assert_eq!(Settings::from_toml(&encoded).expect("parse agent"), s);
     }
 
     for (language, written) in [
