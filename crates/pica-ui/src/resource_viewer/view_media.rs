@@ -53,7 +53,7 @@ pub(super) fn media_body<S: 'static>(
                 el().key(format!("{kp}resource-video-surface"))
                     .w_full()
                     .h_full()
-                    .video(player, SurfaceFit::Fit)
+                    .video(player, SurfaceFit::ScaleDown)
                     .cursor(Cursor::Pointer)
                     .role("button")
                     .label(tr(if snap.state == MediaPlaybackState::Playing {

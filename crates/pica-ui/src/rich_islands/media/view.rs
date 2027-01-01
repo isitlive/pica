@@ -553,7 +553,7 @@ pub(super) fn media_player_card<S: 'static>(
                     el().key(format!("{key}-surface"))
                         .w(vw)
                         .h(vh)
-                        .video(video_player, SurfaceFit::Fit),
+                        .video(video_player, SurfaceFit::ScaleDown),
                 ),
         );
     }

@@ -82,6 +82,7 @@ impl PublishWizardState {
             .fit()
             .body_padded(true)
             .body_scrollable(true)
+            .body_scroll_edge_fade(crate::ui_kit::DIALOG_SCROLL_EDGE_FADE)
             .close_button(false)
             .close_disabled(self.is_busy())
             .on_close(move |s: &mut S| {

@@ -77,6 +77,7 @@ impl GitHubHostState {
             .fit()
             .body_padded(true)
             .body_scrollable(true)
+            .body_scroll_edge_fade(crate::ui_kit::DIALOG_SCROLL_EDGE_FADE)
             .close_button(false)
             .close_disabled(mgr.busy)
             .on_close(move |s: &mut S| access(s).manager.dismiss())

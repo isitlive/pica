@@ -20,7 +20,7 @@
 //!   under a 16 MiB file ceiling, bounded fetch/decode concurrency, and a 64 MiB
 //!   decoded-byte LRU budget.
 //! - Embedded video uses [`rune::Player`] rendered via [`rune::El::video`] with
-//!   [`rune::SurfaceFit::Fit`].
+//!   [`rune::SurfaceFit::ScaleDown`].
 //! - Embedded audio decodes into [`rune::AudioClipPlayer`] (cross-platform Linux/macOS/Windows
 //!   plus silent headless sink), falling back to [`rune::Player::audio`] for oversized files.
 

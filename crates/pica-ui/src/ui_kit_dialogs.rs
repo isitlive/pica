@@ -5,6 +5,9 @@ use rune_kit::{Button, ButtonVariant, Dialog, Kit};
 
 use crate::theme::{WorkbenchTheme, frosted_surface};
 
+/// Standard vertical scroll-edge fade (in logical points) for scrollable `rune_kit::Dialog` bodies.
+pub(crate) const DIALOG_SCROLL_EDGE_FADE: f32 = 16.0;
+
 /// Standard `Cancel` + `Confirm` dialog footer row whose Cancel callback receives [`Tx`].
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn dialog_footer_tx<S: 'static>(
@@ -172,7 +175,9 @@ pub(crate) fn confirm_dialog_view<S: 'static>(
     .footer(footer)
     .on_close_tx(move |s: &mut S, tx: &mut Tx| on_close(s, tx));
     if config.scrollable {
-        dlg = dlg.body_scrollable(true);
+        dlg = dlg
+            .body_scrollable(true)
+            .body_scroll_edge_fade(DIALOG_SCROLL_EDGE_FADE);
     }
     dlg.build(kit, overlays);
 }

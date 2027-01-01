@@ -2105,3 +2105,35 @@ fn issue_500_word_motion_skips_ten_thousand_ascii_spaces_in_milliseconds() {
         cjk_left.get()
     );
 }
+
+#[test]
+fn issue_749_trailing_spaces_wrap_onto_next_line_within_leaf_bounds() {
+    let trailing = " ".repeat(220);
+    let src = format!("alpha{trailing}");
+    let (_tmp, mut state, id) = workspace(&src);
+    state.set_projection(ProjectionPolicy::LiveWysiwyg);
+    let mut rt = runtime(state);
+
+    place(&mut rt, id, 0);
+    let start_caret = element_rect(&rt, crate::view::EDITOR_CARET);
+    let sid = rt.state.windows[MAIN_WINDOW_KEY]
+        .virtual_height_table
+        .borrow()
+        .stable_id(id, 0);
+    let leaf_rect = element_rect(&rt, &crate::document::stable_leaf_key(sid, 0));
+
+    place(&mut rt, id, src.len());
+    let end_caret = element_rect(&rt, crate::view::EDITOR_CARET);
+    assert!(
+        end_caret[1] > start_caret[1] + 10.0,
+        "overflowing trailing spaces in prose must wrap onto a new visual line (start_y={}, end_y={})",
+        start_caret[1],
+        end_caret[1]
+    );
+    assert!(
+        end_caret[0] <= leaf_rect[0] + leaf_rect[2] + 4.0,
+        "wrapped trailing-space caret must remain inside the leaf right edge (caret_x={}, leaf_right={})",
+        end_caret[0],
+        leaf_rect[0] + leaf_rect[2]
+    );
+}
