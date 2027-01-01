@@ -19,7 +19,7 @@ pica skill --install .claude/skills/pica
 Step 0 of every agent session verifies exact version parity:
 
 ```bash
-pica skill --expect-version 1.9.1 --json
+pica skill --expect-version 1.9.2 --json
 ```
 
 If the Skill and binary diverge, `pica` returns a structured mismatch error with exact upgrade instructions—eliminating stale-prompt failures before a single edit runs.
