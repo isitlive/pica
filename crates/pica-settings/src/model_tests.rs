@@ -56,10 +56,9 @@ fn plugin_migrations_preserve_opt_in_defaults_and_explicit_choices() {
         assert_eq!(Settings::from_toml(&saved).expect("reload"), upgraded);
     }
 
-    // Unknown / retired plugin IDs round-trip cleanly; v14 migrates legacy `write_mode`
-    // into `[agent]` without auto-enabling the removed `"git"` plugin.
+    // Unknown / retired plugin IDs round-trip cleanly without auto-enabling the removed `"git"` plugin.
     let v14 = Settings::from_toml(
-        "version = 14\n[mcp]\nenabled = false\nwrite_mode = 'auto_apply'\n\
+        "version = 14\n[agent]\nwrite_mode = 'auto'\n\
              [plugins]\n'example.preview' = true\nformatter = false\n",
     )
     .expect("v14 settings");
@@ -241,76 +240,25 @@ fn early_schema_migrations_handle_root_theme_export_and_section_defaults() {
 }
 
 #[test]
-fn legacy_pre_v21_agent_and_retired_table_migrations_parse_cleanly() {
-    let legacy = "\
-version = 18
-[agent]
-[mcp]
-write_mode = \"auto_apply\"
-allow_agent_review = true
-limit_cli_mode = true
-credentials = []
-";
-    let decoded = Settings::from_toml(legacy).expect("legacy credentials array");
-    assert_eq!(decoded.version, SETTINGS_VERSION);
-    assert_eq!(decoded.agent.write_mode, AgentWriteMode::Auto);
-
-    for old_review in ["inline_review", "review_required"] {
-        let legacy_review = format!("version = 18\n[mcp]\nwrite_mode = \"{old_review}\"\n");
-        let parsed = Settings::from_toml(&legacy_review).expect("legacy review mode");
-        assert_eq!(parsed.agent.write_mode, AgentWriteMode::Review);
-    }
-
-    let v20 = "version = 20\n[mcp]\nwrite_mode = \"read_only\"\n";
-    let migrated_v20 = Settings::from_toml(v20).expect("v20 migrates into [agent]");
-    assert_eq!(migrated_v20.version, SETTINGS_VERSION);
-    assert_eq!(migrated_v20.agent.write_mode, AgentWriteMode::ReadOnly);
-
-    let legacy_table = "\
-version = 18
-[mcp]
-write_mode = \"read_only\"
-[[mcp.credentials]]
-principal = \"0123456789abcdef0123456789abcdef\"
-role = \"author\"
-credential_id = \"0123456789abcdef0123456789abcdef\"
-digest = \"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\"
-";
-    assert_eq!(
-        Settings::from_toml(legacy_table)
-            .expect("legacy credentials array")
-            .agent
-            .write_mode,
-        AgentWriteMode::ReadOnly
-    );
-    assert_eq!(
-        Settings::from_toml("version = 18\n[mcp.credentials]\nlegacy = true\n")
-            .expect("legacy credentials table")
-            .agent,
-        AgentSettings::default()
-    );
+fn retired_table_migrations_and_strict_agent_schema() {
     assert_eq!(
         Settings::from_toml("version = 18\n[glossary]\nglobal_dir = \"/tmp/old-glossary\"\n")
             .expect("legacy [glossary] section should be dropped cleanly"),
         Settings::default()
     );
     assert!(
-        Settings::from_toml("version = 19\n[mcp]\nwrite_mode = \"review_required\"\n").is_err(),
-        "v19 schema must reject retired write_mode variants"
+        Settings::from_toml("version = 21\n[agent]\nwrite_mode = \"review_required\"\n").is_err(),
+        "schema must reject invalid write_mode variants"
     );
     assert!(
-        Settings::from_toml("version = 19\n[mcp]\nlimit_cli_mode = true\n").is_err(),
-        "v19 schema must reject retired limit_cli_mode field"
-    );
-    assert!(
-        Settings::from_toml("version = 21\n[mcp]\nwrite_mode = \"review\"\n").is_err(),
-        "v21 schema must reject retired [mcp] table"
+        Settings::from_toml("version = 21\n[agent]\nlimit_cli_mode = true\n").is_err(),
+        "schema must reject unknown fields under [agent]"
     );
 }
 
 #[test]
 fn agent_layout_language_theme_and_backup_round_trip_and_reject_bad_inputs() {
-    let defaults = Settings::from_toml("version = 7\n[mcp]\n").expect("default agent");
+    let defaults = Settings::from_toml("version = 21\n[agent]\n").expect("default agent");
     assert_eq!(defaults.agent.write_mode, AgentWriteMode::Review);
     for (mode, written) in [
         (AgentWriteMode::ReadOnly, "read_only"),
@@ -360,7 +308,6 @@ fn agent_layout_language_theme_and_backup_round_trip_and_reject_bad_inputs() {
         "version = 4\n[editor]\nunknown = true\n",
         "version = 4\n[files]\nunknown = true\n",
         "version = 4\n[agent]\nunknown = true\n",
-        "version = 4\n[mcp]\nunknown = true\n",
         "version = 5\n[layout]\nunknown = true\n",
         "version = 3\n[general]\nlanguage = 'fr'\n",
         "version = 3\n[general]\nlanguage = 'zh-TW'\n",

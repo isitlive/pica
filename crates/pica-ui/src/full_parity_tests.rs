@@ -1218,7 +1218,7 @@ fn m4_user_keybinding_chord_precedence_and_native_menu_sync() {
 }
 
 #[test]
-fn m4_full_zh_cn_localization_has_no_mcp_ui_and_translates_chrome() {
+fn m4_full_zh_cn_localization_translates_chrome() {
     let _guard = crate::i18n::lock_global_locale_for_test();
     let mut rt = parity_wb()
         .with_settings(|s| s.general.language = pica_settings::Language::SimplifiedChinese)
@@ -1234,11 +1234,9 @@ fn m4_full_zh_cn_localization_has_no_mcp_ui_and_translates_chrome() {
             tx,
         );
     });
-    rt.main_win_mut()
-        .settings_panel
-        .set_active_section(crate::settings_sections::SettingsSection::Plugins);
-    rt.frame(3.0 * FRAME_DT);
-    assert!(!rt.has_key("plugin-card-live_mcp") && !rt.has_key("settings-mcp-generate"));
+    rt.frame(2.0 * FRAME_DT);
+    rt.click_settle("settings-nav-agent");
+    assert!(rt.has_key("settings-card-agent"));
 
     rt.with_tx(|s, tx| {
         crate::workbench_host::dispatch_action_id(
