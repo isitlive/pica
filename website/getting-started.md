@@ -36,7 +36,7 @@ curl -fsSL https://isitlive.github.io/pica/install-macos.sh | bash
 curl -fsSL https://isitlive.github.io/pica/install-macos.sh | bash -s -- --dry-run
 
 # 安装指定版本
-curl -fsSL https://isitlive.github.io/pica/install-macos.sh | bash -s -- --version v1.9.0
+curl -fsSL https://isitlive.github.io/pica/install-macos.sh | bash -s -- --version v1.9.1
 
 # 卸载 Pica.app 与 CLI 符号链接（绝不删除你的笔记与设置）
 curl -fsSL https://isitlive.github.io/pica/install-macos.sh | bash -s -- --uninstall
@@ -44,10 +44,10 @@ curl -fsSL https://isitlive.github.io/pica/install-macos.sh | bash -s -- --unins
 
 **方式三：手动下载 DMG**
 
-从 [GitHub Releases](https://github.com/isitlive/pica/releases/latest) 下载 `Pica-1.9.0-arm64.dmg` 与同名 `.sha256` 文件，核验摘要后将 `Pica.app` 拖入「应用程序」：
+从 [GitHub Releases](https://github.com/isitlive/pica/releases/latest) 下载 `Pica-1.9.1-arm64.dmg` 与同名 `.sha256` 文件，核验摘要后将 `Pica.app` 拖入「应用程序」：
 
 ```bash
-shasum -a 256 -c Pica-1.9.0-arm64.dmg.sha256
+shasum -a 256 -c Pica-1.9.1-arm64.dmg.sha256
 # 当前安装包使用 ad-hoc 签名；核验 SHA-256 无误后如遇系统拦截可执行：
 xattr -dr com.apple.quarantine /Applications/Pica.app
 ```
@@ -58,14 +58,14 @@ xattr -dr com.apple.quarantine /Applications/Pica.app
 
 从 [GitHub Releases](https://github.com/isitlive/pica/releases/latest) 下载：
 
-- **安装版（推荐）**：`Pica-1.9.0-windows-x86_64.msi` — 双击按当前用户安装，自动创建开始菜单入口与 `.md`「打开方式」，后续版本直接覆盖升级。
-- **便携版**：`Pica-1.9.0-windows-x86_64.zip` — 解压即可运行 `pica-desktop.exe`，同目录附带 `pica.exe`。如需创建快捷方式与文件关联，可在目录中运行 `./Install-Pica.ps1`（加 `-SetDefault` 才设为默认程序），`./Uninstall-Pica.ps1` 仅移除入口不删笔记。
+- **安装版（推荐）**：`Pica-1.9.1-windows-x86_64.msi` — 双击按当前用户安装，自动创建开始菜单入口与 `.md`「打开方式」，后续版本直接覆盖升级。
+- **便携版**：`Pica-1.9.1-windows-x86_64.zip` — 解压即可运行 `pica-desktop.exe`，同目录附带 `pica.exe`。如需创建快捷方式与文件关联，可在目录中运行 `./Install-Pica.ps1`（加 `-SetDefault` 才设为默认程序），`./Uninstall-Pica.ps1` 仅移除入口不删笔记。
 
 校验文件完整性（PowerShell）：
 
 ```powershell
-Get-FileHash Pica-1.9.0-windows-x86_64.msi -Algorithm SHA256
-Get-Content Pica-1.9.0-windows-x86_64.msi.sha256
+Get-FileHash Pica-1.9.1-windows-x86_64.msi -Algorithm SHA256
+Get-Content Pica-1.9.1-windows-x86_64.msi.sha256
 ```
 
 ---
@@ -77,16 +77,16 @@ Get-Content Pica-1.9.0-windows-x86_64.msi.sha256
 - **Debian / Ubuntu（DEB）**：
 
 ```bash
-sha256sum -c Pica-1.9.0-linux-amd64.deb.sha256
-sudo apt install ./Pica-1.9.0-linux-amd64.deb
+sha256sum -c Pica-1.9.1-linux-amd64.deb.sha256
+sudo apt install ./Pica-1.9.1-linux-amd64.deb
 ```
 
 - **通用发行版（便携 tar.gz，无需 root）**：
 
 ```bash
-sha256sum -c Pica-1.9.0-linux-x86_64.tar.gz.sha256
-tar -xzf Pica-1.9.0-linux-x86_64.tar.gz
-cd Pica-1.9.0-linux-x86_64
+sha256sum -c Pica-1.9.1-linux-x86_64.tar.gz.sha256
+tar -xzf Pica-1.9.1-linux-x86_64.tar.gz
+cd Pica-1.9.1-linux-x86_64
 ./install.sh            # 默认安装到 ~/.local，失败自动回滚
 # ./uninstall.sh        # 仅卸载程序，不删除笔记与设置
 ```
