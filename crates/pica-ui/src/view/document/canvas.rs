@@ -389,7 +389,7 @@ fn document_view_inner(
                 && let Some(w) = state.windows.get_mut(wk_drop.as_str())
                 && w.sub.dock.active_pane != slot
             {
-                w.focus_dock_slot(&mut state.workspace, &mut state.app.save_flow, slot, tx);
+                w.focus_dock_slot(&mut state.workspace, &mut state.app, slot, tx);
             }
             handle_editor_file_drop(state, &wk_drop, paths, tx);
         })
@@ -487,10 +487,15 @@ fn document_view_inner(
     } else {
         None
     };
-    let review_dock = (is_focused_pane && tools.is_none() && should_show_unified_review_bar(host))
-        .then(|| {
-            build_inline_review_dock(host, window_key, id, editor_pane_w, corner.is_some(), theme)
-        });
+    let review_drawer_open = crate::workbench_chrome::bottom_dock_visible(state.window)
+        && state.window.sub.bottom_dock_tab == crate::workbench_host::BottomDockTab::AgentReview;
+    let review_dock = (is_focused_pane
+        && tools.is_none()
+        && !review_drawer_open
+        && should_show_unified_review_bar(host))
+    .then(|| {
+        build_inline_review_dock(host, window_key, id, editor_pane_w, corner.is_some(), theme)
+    });
     let clearance = tools
         .as_ref()
         .map_or(0., |(_, padding)| *padding)
@@ -580,7 +585,7 @@ fn document_view_inner(
                 && let Some(w) = s.windows.get_mut(wk_press.as_str())
                 && w.sub.dock.active_pane != slot
             {
-                w.focus_dock_slot(&mut s.workspace, &mut s.app.save_flow, slot, tx);
+                w.focus_dock_slot(&mut s.workspace, &mut s.app, slot, tx);
             }
             if inside || is_focused_pane {
                 crate::pointer::press(s, btn, ev, tx);

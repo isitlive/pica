@@ -202,10 +202,7 @@ pub(super) fn focus_next_pane(state: &mut WorkbenchState, window_key: &str, tx: 
     let focus_key = state
         .with_window_ctx(window_key, |ctx| {
             let next = ctx.window.sub.dock.next_pane()?;
-            if !ctx
-                .window
-                .focus_dock_slot(ctx.workspace, &mut ctx.app.save_flow, next, tx)
-            {
+            if !ctx.window.focus_dock_slot(ctx.workspace, ctx.app, next, tx) {
                 return None;
             }
             match &ctx.window.sub.active_surface {

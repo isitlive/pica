@@ -225,6 +225,12 @@ impl InlineReviewStore {
         self.docs_pending_save.contains(&id) || self.hunks.iter().any(|h| h.document == id)
     }
 
+    /// Number of pending inline Agent hunks currently tracked for `id`.
+    #[must_use]
+    pub(crate) fn pending_count_for(&self, id: DocumentId) -> usize {
+        self.hunks.iter().filter(|h| h.document == id).count()
+    }
+
     /// Total number of pending hunks across all files.
     #[must_use]
     pub(crate) fn total_count(&self) -> usize {
@@ -241,6 +247,15 @@ impl InlineReviewStore {
     #[must_use]
     pub(crate) const fn active_hunk_id(&self) -> Option<u64> {
         self.active_hunk_id
+    }
+
+    /// Currently focused/navigated staged file operation ID, if any.
+    #[must_use]
+    pub(crate) const fn active_proposal_id(&self) -> Option<u64> {
+        match self.active_proposal_target {
+            Some(ReviewNavTarget::ProposalFile(id)) => Some(id),
+            _ => None,
+        }
     }
 
     /// Clears navigation focus if a resolved file op was selected.
@@ -318,12 +333,12 @@ impl InlineReviewStore {
             if change.in_memory_only {
                 self.docs_pending_save.insert(change.document);
             }
-            self.nav_cursor_visited = false;
             self.generation = self.generation.saturating_add(1);
             self.inserted_ranges_cache.borrow_mut().clear();
             if self.active_hunk_id.is_none() {
                 self.active_hunk_id = self.hunks.first().map(|h| h.id);
             }
+            self.nav_cursor_visited = self.active_hunk_id.is_some();
         }
     }
 
@@ -482,7 +497,7 @@ mod proposals;
 mod resolution;
 
 pub(crate) use adaptive::{AdaptiveDiffStrategy, UnifiedFileChangeEntry, classify_adaptive_diff};
-pub(crate) use proposals::{clamp_offset_range, staged_file_proposals};
+pub(crate) use proposals::{StagedFileProposalDetail, clamp_offset_range, staged_file_proposals};
 
 #[cfg(test)]
 #[path = "agent_inline_review/merge_prop_tests.rs"]

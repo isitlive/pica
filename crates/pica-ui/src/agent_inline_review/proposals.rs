@@ -13,6 +13,24 @@ use crate::ipc_mcp_host::LiveWorkspace;
 
 use super::{ReviewNavDestination, ReviewNavTarget};
 
+/// Structured audit metadata for one staged file-level operation.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum StagedFileProposalDetail {
+    Create {
+        content: String,
+        line_count: usize,
+        byte_len: usize,
+    },
+    Rename {
+        updated_ref_files: usize,
+    },
+    Export {
+        format: String,
+        dark_theme: bool,
+        overwrite: bool,
+    },
+}
+
 /// Immutable per-frame snapshot of one pending file-level operation
 /// (`Create` / `Rename` / `Export`).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -23,6 +41,8 @@ pub(crate) struct StagedFileProposalSnapshot {
     pub summary: String,
     /// Existing workspace file to jump to (`None` for brand-new `Create`).
     pub jump_path: Option<WorkspacePath>,
+    /// Rich kind-specific details shown for pre-approval auditing.
+    pub detail: StagedFileProposalDetail,
 }
 
 /// Keep anchors on UTF-8 boundaries, including when a document is reopened.
@@ -48,22 +68,39 @@ pub(crate) fn staged_file_proposals(workspace: &LiveWorkspace) -> Vec<StagedFile
         let client = AgentAttribution::from_client(&proposal.client).display_name;
         match &proposal.action {
             ProposalAction::Edits { .. } => {}
-            ProposalAction::Create { path, .. } => {
+            ProposalAction::Create { path, content } => {
+                let line_count = if content.is_empty() {
+                    0
+                } else {
+                    content.lines().count()
+                };
                 out.push(StagedFileProposalSnapshot {
                     proposal_id: proposal.id.get(),
                     client,
                     kind: "create",
                     summary: format!("+ {}", path.as_str()),
                     jump_path: None,
+                    detail: StagedFileProposalDetail::Create {
+                        content: content.clone(),
+                        line_count,
+                        byte_len: content.len(),
+                    },
                 });
             }
-            ProposalAction::Rename { from, to, .. } => {
+            ProposalAction::Rename {
+                from,
+                to,
+                references,
+            } => {
                 out.push(StagedFileProposalSnapshot {
                     proposal_id: proposal.id.get(),
                     client,
                     kind: "rename",
                     summary: format!("{} → {}", from.as_str(), to.as_str()),
                     jump_path: Some(from.clone()),
+                    detail: StagedFileProposalDetail::Rename {
+                        updated_ref_files: references.as_ref().map_or(0, |r| r.updates().len()),
+                    },
                 });
             }
             ProposalAction::Export(action) => {
@@ -73,6 +110,11 @@ pub(crate) fn staged_file_proposals(workspace: &LiveWorkspace) -> Vec<StagedFile
                     kind: "export",
                     summary: format!("{} → {}", action.path.as_str(), action.output_path.as_str()),
                     jump_path: Some(action.path.clone()),
+                    detail: StagedFileProposalDetail::Export {
+                        format: action.format.as_pandoc_writer().to_ascii_uppercase(),
+                        dark_theme: matches!(action.theme, pica_export::ExportTheme::Dark),
+                        overwrite: action.expected_output_fingerprint.is_some(),
+                    },
                 });
             }
         }

@@ -156,7 +156,7 @@ pub(super) fn poll_saves_recovery_and_media_import(
         .autosave
         .take_due(&applied.files, now_inst, composing_doc);
     for doc_id in due_autosave {
-        if sibling_composing.contains(&doc_id) {
+        if sibling_composing.contains(&doc_id) || ctx.app.inline_review.has_pending_for(doc_id) {
             continue;
         }
         let _ = ctx.app.save_flow.start_autosave(ctx.workspace, doc_id);

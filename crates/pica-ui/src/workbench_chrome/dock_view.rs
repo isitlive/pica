@@ -1121,8 +1121,7 @@ fn render_dock_pane(
                 && ev.x <= ev.w
                 && ev.y <= ev.h
                 && s.with_window_ctx(&k_focus, |ctx| {
-                    ctx.window
-                        .focus_dock_slot(ctx.workspace, &mut ctx.app.save_flow, slot, tx)
+                    ctx.window.focus_dock_slot(ctx.workspace, ctx.app, slot, tx)
                 })
                 .unwrap_or(false);
             if !switched {
@@ -1177,8 +1176,7 @@ fn pane_switcher(view: &WindowView<'_>, wk: &WinKey, theme: WorkbenchTheme) -> E
                 })
                 .on_press(wk.on_tx(move |s, k, tx| {
                     s.with_window_ctx(k, |ctx| {
-                        ctx.window
-                            .focus_dock_slot(ctx.workspace, &mut ctx.app.save_flow, slot, tx);
+                        ctx.window.focus_dock_slot(ctx.workspace, ctx.app, slot, tx);
                         crate::window::shortcuts::restore_surface_focus(ctx.window, tx);
                     });
                 }))

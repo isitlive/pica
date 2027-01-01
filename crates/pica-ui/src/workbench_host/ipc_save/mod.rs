@@ -20,11 +20,14 @@ pub(crate) use self::cli_router::{
 };
 #[cfg(test)]
 pub(crate) use self::inline_review::inline_review_keep_all;
-pub(in crate::workbench_host) use self::inline_review::sync_windows_after_inline_review;
+pub(in crate::workbench_host) use self::inline_review::{
+    inline_review_decide_all_proposals, inline_review_revert_file, sync_windows_after_inline_review,
+};
 pub(crate) use self::inline_review::{
     inline_review_navigate, inline_review_set_mode_and_center, inline_review_toggle_overflow,
     inline_review_toggle_source_mode, invalidate_tracked_dependents,
 };
+pub(in crate::workbench_host) use self::inline_review_flow::inline_review_advance_after_decision;
 pub(crate) use self::inline_review_flow::{
     inline_review_decide_active_and_advance, inline_review_decide_all_unified,
     inline_review_decide_file_unified, inline_review_decide_proposal_and_advance,

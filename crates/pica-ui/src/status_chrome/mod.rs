@@ -162,6 +162,7 @@ impl SavedElapsedBucket {
 pub(crate) enum SaveIndicatorKind {
     Saved,
     Unsaved,
+    PendingReview(usize),
     Saving,
     Failed,
     Conflict,
@@ -192,6 +193,13 @@ pub(crate) fn save_status_circle(kind: SaveIndicatorKind, theme: WorkbenchTheme)
         ),
         SaveIndicatorKind::Unsaved => (
             theme.warning,
+            el().size(4.5, 4.5)
+                .radius(2.25)
+                .fill(rune::Color::WHITE)
+                .a11y_hidden(),
+        ),
+        SaveIndicatorKind::PendingReview(_) => (
+            theme.accent,
             el().size(4.5, 4.5)
                 .radius(2.25)
                 .fill(rune::Color::WHITE)
@@ -236,6 +244,9 @@ pub(crate) fn save_status_view<S: 'static>(
         }
         SaveIndicatorKind::Saving => tr("save_state.saving"),
         SaveIndicatorKind::Unsaved => tr("shell.unsaved_changes"),
+        SaveIndicatorKind::PendingReview(count) => {
+            tr_fmt!("save_state.pending_review", count => count)
+        }
         SaveIndicatorKind::Failed => tr("save_state.failed"),
         SaveIndicatorKind::Conflict => tr("save_state.conflict"),
     };
@@ -244,13 +255,14 @@ pub(crate) fn save_status_view<S: 'static>(
             elapsed.map_or_else(|| tr("save_state.saved"), |b| b.label(false))
         }
         SaveIndicatorKind::Unsaved => tr("save_state.save_now_tip"),
+        SaveIndicatorKind::PendingReview(_) => tr("save_state.pending_review_tip"),
         SaveIndicatorKind::Saving => tr("save_state.saving"),
         SaveIndicatorKind::Failed => tr("save_state.retry_save"),
         SaveIndicatorKind::Conflict => tr("save_state.compare_versions"),
     };
     let text_color = match kind {
         SaveIndicatorKind::Saved => theme.muted,
-        SaveIndicatorKind::Saving => theme.accent,
+        SaveIndicatorKind::Saving | SaveIndicatorKind::PendingReview(_) => theme.accent,
         SaveIndicatorKind::Unsaved | SaveIndicatorKind::Conflict => theme.warning,
         SaveIndicatorKind::Failed => theme.error,
     };
@@ -268,7 +280,10 @@ pub(crate) fn save_status_view<S: 'static>(
     if let Some(cb) = on_save
         && matches!(
             kind,
-            SaveIndicatorKind::Unsaved | SaveIndicatorKind::Failed | SaveIndicatorKind::Conflict
+            SaveIndicatorKind::Unsaved
+                | SaveIndicatorKind::PendingReview(_)
+                | SaveIndicatorKind::Failed
+                | SaveIndicatorKind::Conflict
         )
     {
         button_base(key, label, theme)

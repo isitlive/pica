@@ -78,6 +78,27 @@ pub(super) fn mount_unsaved_prompt_dialog(
                 tr("documents.discard"),
             )
         }
+        UnsavedContent::PendingAgentReview {
+            hunk_count,
+            file_op_count,
+            ..
+        } => {
+            let detail = match (*hunk_count, *file_op_count) {
+                (h, 0) => crate::i18n::tr_fmt!("review.close_guard_detail_hunks", hunks => h),
+                (0, f) => crate::i18n::tr_fmt!("review.close_guard_detail_files", files => f),
+                (h, f) => crate::i18n::tr_fmt!(
+                    "review.close_guard_detail_both",
+                    hunks => h,
+                    files => f
+                ),
+            };
+            (
+                tr("review.close_guard_title"),
+                detail,
+                Some(tr("review.close_guard_review")),
+                tr("review.close_guard_discard"),
+            )
+        }
         UnsavedContent::Documents if prompt.documents.len() == 1 => {
             let name = state
                 .workspace

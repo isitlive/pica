@@ -286,8 +286,9 @@ pub(in crate::view) fn wrap_block_with_inline_review(
     let first_id = hunks[0].id;
     let nav_target = ReviewNavTarget::Hunk(first_id);
 
-    // Hold-to-peek original (`按住看原文`): render clean pre-Agent Markdown with
-    // zero diff chrome or highlights until pointer release.
+    // Hold-to-peek original (`按住看原文`): render clean pre-Agent Markdown inside
+    // a quiet warm frame with an explicit preview caption so the author keeps
+    // visual orientation without losing track of which block is being inspected.
     if ctx.host.app.inline_review.is_peeking_original() {
         let spans_multiple_blocks = hunks.iter().any(|h| {
             let start_b = range_anchor_block(ctx.document, &h.range);
@@ -295,6 +296,7 @@ pub(in crate::view) fn wrap_block_with_inline_review(
             end_b > start_b
         });
         let (before_md, _, _) = review_texts(ctx.document, hunks, spans_multiple_blocks);
+        let style = crate::diff_ui::EditorialDiffStyle::inline_review(theme);
         let original_body = if before_md.trim().is_empty() {
             text(crate::i18n::tr("history.no_original"))
                 .font(theme.caption)
@@ -326,6 +328,32 @@ pub(in crate::view) fn wrap_block_with_inline_review(
             .instant_changes()
             .w_full()
             .min_w(0.0)
+            .px(12.0)
+            .py(8.0)
+            .gap(5.0)
+            .radius(8.0)
+            .fill(style.del_bg.alpha(if theme.dark { 0.16 } else { 0.22 }))
+            .border(
+                1.0,
+                style.del_color.alpha(if theme.dark { 0.55 } else { 0.45 }),
+            )
+            .child(
+                row()
+                    .items_center()
+                    .gap(5.0)
+                    .child(
+                        text("−")
+                            .font(theme.detail.mono())
+                            .color(style.del_color)
+                            .shrink_by(0.0),
+                    )
+                    .child(
+                        text(crate::i18n::tr("review.peeking_original_label"))
+                            .font(theme.micro)
+                            .color(style.del_color)
+                            .single_line(),
+                    ),
+            )
             .child(original_body);
     }
 
@@ -391,13 +419,16 @@ pub(in crate::view) fn wrap_block_with_inline_review(
             .items_center()
             .gap(4.0);
 
-        // On heavy rewrite or in-place prose, offer a 1-click "Compare original" toggle.
-        if mode == InlineDiffViewMode::Inline
-            && matches!(
+        // Offer a 1-click "Compare original" toggle in Clean mode (whenever there is
+        // replaced/deleted original text) and in Inline mode on prose / heavy rewrites.
+        let show_compare_toggle = match mode {
+            InlineDiffViewMode::Clean => has_deletions,
+            InlineDiffViewMode::Inline => matches!(
                 strategy,
                 AdaptiveDiffStrategy::HeavyRewriteClean | AdaptiveDiffStrategy::InPlaceEditorial
-            )
-        {
+            ),
+        };
+        if show_compare_toggle {
             let cmp_label = crate::i18n::tr(if compare_expanded {
                 "review.hide_comparison"
             } else {
@@ -421,15 +452,17 @@ pub(in crate::view) fn wrap_block_with_inline_review(
             );
         }
 
-        // Source / Rendered toggle when comparing or inspecting rich blocks.
-        if compare_expanded
-            || matches!(
-                strategy,
-                AdaptiveDiffStrategy::VisualMedia
-                    | AdaptiveDiffStrategy::StructuredTable
-                    | AdaptiveDiffStrategy::CodeLineDiff
-            )
-        {
+        // Source / Rendered toggle ONLY when a comparison strip is actively visible
+        // (eliminating dead buttons in Clean mode when comparison is collapsed).
+        let show_source_toggle = compare_expanded
+            || (mode == InlineDiffViewMode::Inline
+                && matches!(
+                    strategy,
+                    AdaptiveDiffStrategy::VisualMedia
+                        | AdaptiveDiffStrategy::StructuredTable
+                        | AdaptiveDiffStrategy::CodeLineDiff
+                ));
+        if show_source_toggle {
             let toggle_label = crate::i18n::tr(if source_mode {
                 "review.view_rendered"
             } else {
@@ -453,51 +486,46 @@ pub(in crate::view) fn wrap_block_with_inline_review(
             );
         }
 
-        // A lone change has its one decision pair in the fixed dock.
-        // Keep local decisions available in inactive panes and grouped blocks.
-        if ctx.state.window.active_document_id() != Some(ctx.id)
-            || ctx.state.window.active_pane_id(ctx.id) != Some(ctx.pane_id)
-            || !super::super::single_inline_change(ctx.host)
-        {
-            btns = btns
-                .child(
-                    crate::ui_kit::action_chip_tx(
-                        format!("{key_prefix}agent-hunk-revert-{first_id}"),
-                        crate::i18n::tr("review.inline_undo"),
-                        crate::ui_kit::Tone::Danger,
-                        false,
-                        false,
-                        theme,
-                        wk_rev.on_tx(move |s, k, tx| {
-                            let _ = crate::workbench_host::inline_review_revert_hunks_and_advance(
-                                s,
-                                k,
-                                &ids_revert,
-                                tx,
-                            );
-                        }),
-                    )
-                    .h(20.0)
-                    .preserve_focus_on_press(true),
+        // Per-hunk Discard / Accept ALWAYS live on the active card regardless of
+        // whether 1 or many changes are pending, preserving steady muscle memory.
+        btns = btns
+            .child(
+                crate::ui_kit::action_chip_tx(
+                    format!("{key_prefix}agent-hunk-revert-{first_id}"),
+                    crate::i18n::tr("review.inline_undo"),
+                    crate::ui_kit::Tone::Danger,
+                    false,
+                    false,
+                    theme,
+                    wk_rev.on_tx(move |s, k, tx| {
+                        let _ = crate::workbench_host::inline_review_revert_hunks_and_advance(
+                            s,
+                            k,
+                            &ids_revert,
+                            tx,
+                        );
+                    }),
                 )
-                .child(
-                    crate::ui_kit::action_chip_tx(
-                        format!("{key_prefix}agent-hunk-keep-{first_id}"),
-                        crate::i18n::tr("review.inline_keep"),
-                        crate::ui_kit::Tone::Primary,
-                        true,
-                        false,
-                        theme,
-                        wk_keep.on_tx(move |s, k, tx| {
-                            let _ = crate::workbench_host::inline_review_keep_hunks_and_advance(
-                                s, k, &ids_keep, tx,
-                            );
-                        }),
-                    )
-                    .h(20.0)
-                    .preserve_focus_on_press(true),
-                );
-        }
+                .h(20.0)
+                .preserve_focus_on_press(true),
+            )
+            .child(
+                crate::ui_kit::action_chip_tx(
+                    format!("{key_prefix}agent-hunk-keep-{first_id}"),
+                    crate::i18n::tr("review.inline_keep"),
+                    crate::ui_kit::Tone::Primary,
+                    true,
+                    false,
+                    theme,
+                    wk_keep.on_tx(move |s, k, tx| {
+                        let _ = crate::workbench_host::inline_review_keep_hunks_and_advance(
+                            s, k, &ids_keep, tx,
+                        );
+                    }),
+                )
+                .h(20.0)
+                .preserve_focus_on_press(true),
+            );
 
         row()
             .key(format!("{key_prefix}agent-hunk-actions-{first_id}"))
@@ -640,6 +668,21 @@ pub(in crate::view) fn wrap_block_with_inline_review(
                 }
             }
         }
-        InlineDiffViewMode::Clean => wrap.child(block_el),
+        InlineDiffViewMode::Clean => {
+            if compare_expanded
+                && let Some(deleted_strip) = build_open_deleted_strip(
+                    ctx,
+                    first_id,
+                    &before_md,
+                    &after_md,
+                    &ops,
+                    source_mode,
+                    theme,
+                )
+            {
+                wrap = wrap.child(deleted_strip);
+            }
+            wrap.child(block_el)
+        }
     }
 }

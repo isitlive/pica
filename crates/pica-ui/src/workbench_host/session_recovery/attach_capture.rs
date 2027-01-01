@@ -94,7 +94,7 @@ pub(in crate::workbench_host) fn finish_attaching_markdown_doc(
             let slot = if reuse_existing_pane
                 && let Some(existing_slot) = window.sub.dock.pane_containing(&tab)
             {
-                window.focus_dock_slot(ctx.workspace, &mut ctx.app.save_flow, existing_slot, tx);
+                window.focus_dock_slot(ctx.workspace, ctx.app, existing_slot, tx);
                 existing_slot
             } else {
                 window.sub.dock.active_pane

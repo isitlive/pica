@@ -4,7 +4,6 @@ use super::*;
 
 /// Position in the workspace list and the decision available in this pane.
 pub(crate) struct ReviewNavigation {
-    pub(crate) total: usize,
     pub(crate) hunks: usize,
     pub(crate) files: usize,
     pub(crate) file_ops: usize,
@@ -26,13 +25,13 @@ impl InlineReviewStore {
             doc.untrack(hunk.track);
         }
         if self.active_hunk_id == Some(id) {
-            self.nav_cursor_visited = false;
             self.active_hunk_id = self
                 .hunks
                 .iter()
                 .find(|h| h.document == hunk.document)
                 .or_else(|| self.hunks.first())
                 .map(|h| h.id);
+            self.nav_cursor_visited = self.active_hunk_id.is_some();
         }
         self.flush_saved_if_resolved(workspace, hunk.document);
         self.generation = self.generation.saturating_add(1);
@@ -67,6 +66,7 @@ impl InlineReviewStore {
             if self.active_hunk_id.is_none() {
                 self.active_hunk_id = self.hunks.first().map(|h| h.id);
             }
+            self.nav_cursor_visited = self.active_hunk_id.is_some();
             self.generation = self.generation.saturating_add(1);
         }
         removed
@@ -118,13 +118,13 @@ impl InlineReviewStore {
         }
         doc.untrack(hunk.track);
         if self.active_hunk_id == Some(id) {
-            self.nav_cursor_visited = false;
             self.active_hunk_id = self
                 .hunks
                 .iter()
                 .find(|h| h.document == hunk.document)
                 .or_else(|| self.hunks.first())
                 .map(|h| h.id);
+            self.nav_cursor_visited = self.active_hunk_id.is_some();
         }
         let had_user_draft = self.docs_had_user_draft.contains(&hunk.document);
         let still_has_hunks = self.hunks.iter().any(|h| h.document == hunk.document);
@@ -174,6 +174,7 @@ impl InlineReviewStore {
         if self.active_hunk_id.is_none() {
             self.active_hunk_id = self.hunks.first().map(|h| h.id);
         }
+        self.nav_cursor_visited = self.active_hunk_id.is_some();
         self.generation = self.generation.saturating_add(1);
         reverted.map(|()| count)
     }
@@ -200,14 +201,14 @@ impl InlineReviewStore {
         Ok(total)
     }
 
-    /// Lightweight navigation list collecting `(target, doc, path, range)`
-    /// without cloning full `before_text` / `after_text` strings on every frame (#599 L3).
-    fn collect_nav_entries(
+    /// Collects live pending inline text hunks (excluding file-level proposals),
+    /// ordered with `active_doc` first, then path, then buffer offset.
+    fn collect_hunk_nav_entries(
         &self,
         workspace: &crate::ipc_mcp_host::LiveWorkspace,
         active_doc: Option<DocumentId>,
     ) -> Vec<ReviewNavDestination> {
-        let mut all: Vec<ReviewNavDestination> = self
+        let mut hunks: Vec<ReviewNavDestination> = self
             .hunks
             .iter()
             .filter_map(|h| {
@@ -225,21 +226,19 @@ impl InlineReviewStore {
                 })
             })
             .collect();
-        all.extend(proposals::collect_proposal_nav_entries(workspace));
-        all.sort_by(|a, b| {
+        hunks.sort_by(|a, b| {
             let a_cur = active_doc.is_some_and(|cur| a.document != Some(cur));
             let b_cur = active_doc.is_some_and(|cur| b.document != Some(cur));
-            let kind_id = |t: ReviewNavTarget| match t {
-                ReviewNavTarget::Hunk(id) => (0u8, id),
-                ReviewNavTarget::ProposalFile(id) => (1u8, id),
+            let id_of = |t: ReviewNavTarget| match t {
+                ReviewNavTarget::Hunk(id) | ReviewNavTarget::ProposalFile(id) => id,
             };
             a_cur
                 .cmp(&b_cur)
                 .then_with(|| a.path.as_str().cmp(b.path.as_str()))
                 .then_with(|| a.range.start.cmp(&b.range.start))
-                .then_with(|| kind_id(a.target).cmp(&kind_id(b.target)))
+                .then_with(|| id_of(a.target).cmp(&id_of(b.target)))
         });
-        all
+        hunks
     }
 
     /// Returns `true` when the user is actively focusing a review target.
@@ -278,22 +277,30 @@ impl InlineReviewStore {
         had
     }
 
-    /// Picks the next remaining pending review target after one item was decided,
-    /// staying inside `active_doc` first and rolling into the next pending file
-    /// when `active_doc` has no remaining changes (#585 §5.1).
+    /// Picks the next remaining pending review target after one item was decided:
+    /// stays inside `active_doc` text hunks first, rolls into other modified files,
+    /// and seamlessly hands off to the first staged file operation once all text
+    /// hunks are resolved.
     pub(crate) fn advance_to_next_remaining(
         &mut self,
         workspace: &crate::ipc_mcp_host::LiveWorkspace,
         active_doc: Option<DocumentId>,
     ) -> Option<ReviewNavDestination> {
-        let all = self.collect_nav_entries(workspace, active_doc);
-        let chosen = if let Some(cur) = self.active_nav_target() {
-            all.iter()
-                .find(|entry| entry.document == active_doc && entry.target == cur)
-                .or_else(|| all.first())
-                .cloned()
+        let hunks = self.collect_hunk_nav_entries(workspace, active_doc);
+        let chosen = if !hunks.is_empty() {
+            if let Some(cur) = self.active_hunk_id.map(ReviewNavTarget::Hunk) {
+                hunks
+                    .iter()
+                    .find(|entry| entry.document == active_doc && entry.target == cur)
+                    .or_else(|| hunks.first())
+                    .cloned()
+            } else {
+                hunks.first().cloned()
+            }
         } else {
-            all.first().cloned()
+            proposals::collect_proposal_nav_entries(workspace)
+                .into_iter()
+                .next()
         };
         let Some(dest) = chosen else {
             self.active_hunk_id = None;
@@ -312,10 +319,7 @@ impl InlineReviewStore {
         workspace: &crate::ipc_mcp_host::LiveWorkspace,
     ) -> Vec<UnifiedFileChangeEntry> {
         let mut by_path: BTreeMap<WorkspacePath, UnifiedFileChangeEntry> = BTreeMap::new();
-        for entry in self.collect_nav_entries(workspace, None) {
-            if matches!(entry.target, ReviewNavTarget::ProposalFile(_)) {
-                continue;
-            }
+        for entry in self.collect_hunk_nav_entries(workspace, None) {
             let item =
                 by_path
                     .entry(entry.path.clone())
@@ -384,8 +388,12 @@ impl InlineReviewStore {
             }
         }
         self.hunks = remaining;
-        if had_hunk {
+        let still_has_hunks = self.hunks.iter().any(|h| h.document == doc_id);
+        if still_has_hunks {
             self.docs_had_user_draft.insert(doc_id);
+        } else if had_hunk {
+            self.docs_pending_save.remove(&doc_id);
+            self.docs_had_user_draft.remove(&doc_id);
         }
         if converged_any {
             if self.active_hunk_id.is_none() {
@@ -396,77 +404,78 @@ impl InlineReviewStore {
         }
     }
 
-    fn active_nav_target(&self) -> Option<ReviewNavTarget> {
-        self.active_proposal_target
-            .or_else(|| self.active_hunk_id.map(ReviewNavTarget::Hunk))
-    }
-
-    /// Resolve toolbar actions and keyboard decisions against the live pending list.
+    /// Resolve toolbar actions and keyboard decisions against live inline hunks
+    /// (keeping text hunk navigation strictly separate from staged file operations).
     #[must_use]
     pub(crate) fn navigation(
         &self,
         workspace: &crate::ipc_mcp_host::LiveWorkspace,
         active_doc: DocumentId,
     ) -> ReviewNavigation {
-        let all = self.collect_nav_entries(workspace, Some(active_doc));
-        let hunks = all
+        let hunks_list = self.collect_hunk_nav_entries(workspace, Some(active_doc));
+        let hunks = hunks_list.len();
+        let file_ops = workspace.mcp().proposals().count();
+        let active = self.active_hunk_id.map(ReviewNavTarget::Hunk);
+        let index = hunks_list
             .iter()
-            .filter(|e| matches!(e.target, ReviewNavTarget::Hunk(_)))
-            .count();
-        let file_ops = all.len().saturating_sub(hunks);
-        let active = self.active_nav_target();
-        let index = all
-            .iter()
-            .position(|entry| entry.document == Some(active_doc) && Some(entry.target) == active);
-        let chosen = index.map(|i| &all[i]).or_else(|| {
-            all.first()
-                .filter(|entry| entry.document == Some(active_doc))
-        });
+            .position(|entry| Some(entry.target) == active);
+        let chosen = index
+            .map(|i| &hunks_list[i])
+            .filter(|e| e.document == Some(active_doc))
+            .or_else(|| {
+                hunks_list
+                    .first()
+                    .filter(|entry| entry.document == Some(active_doc))
+            });
         ReviewNavigation {
-            total: all.len(),
             hunks,
-            files: all
+            files: hunks_list
                 .iter()
                 .map(|e| &e.path)
                 .collect::<std::collections::BTreeSet<_>>()
                 .len(),
             file_ops,
             position: index.filter(|_| self.nav_cursor_visited).map(|i| i + 1),
-            current: chosen
-                .map(|e| e.target)
-                .filter(|t| matches!(t, ReviewNavTarget::Hunk(_))),
+            current: chosen.map(|e| e.target),
         }
     }
 
     /// Advances (`forward = true`) or rewinds (`forward = false`) across all pending
-    /// inline hunks and pending file operations.
+    /// inline text hunks, falling back to staged file operations only when zero
+    /// text hunks remain.
     pub(crate) fn navigate(
         &mut self,
         workspace: &crate::ipc_mcp_host::LiveWorkspace,
         active_doc: Option<DocumentId>,
         forward: bool,
     ) -> Option<ReviewNavDestination> {
-        let all = self.collect_nav_entries(workspace, active_doc);
-        if all.is_empty() {
-            self.active_hunk_id = None;
-            self.active_proposal_target = None;
-            self.nav_cursor_visited = false;
-            return None;
+        let hunks = self.collect_hunk_nav_entries(workspace, active_doc);
+        if hunks.is_empty() {
+            let proposals = proposals::collect_proposal_nav_entries(workspace);
+            let Some(dest) = proposals.into_iter().next() else {
+                self.active_hunk_id = None;
+                self.active_proposal_target = None;
+                self.nav_cursor_visited = false;
+                return None;
+            };
+            self.focus_target(dest.target);
+            return Some(dest);
         }
         let next_idx = if !self.nav_cursor_visited {
-            if forward { 0 } else { all.len() - 1 }
+            if forward { 0 } else { hunks.len() - 1 }
         } else {
             match self
-                .active_nav_target()
-                .and_then(|cur| all.iter().position(|entry| entry.target == cur))
+                .active_hunk_id
+                .map(ReviewNavTarget::Hunk)
+                .and_then(|cur| hunks.iter().position(|entry| entry.target == cur))
             {
-                Some(idx) if forward => (idx + 1) % all.len(),
-                Some(idx) => (idx + all.len() - 1) % all.len(),
+                Some(idx) if forward => (idx + 1) % hunks.len(),
+                Some(idx) => (idx + hunks.len() - 1) % hunks.len(),
                 None if forward => 0,
-                None => all.len() - 1,
+                None => hunks.len() - 1,
             }
         };
-        let target = all[next_idx].clone();
+        let target = hunks[next_idx].clone();
         self.focus_target(target.target);
         Some(target)
     }

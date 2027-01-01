@@ -240,10 +240,10 @@ pub(crate) fn status_bar_view_with_doc_tools<S: 'static>(
 
     if let Some(save_kind) = props.document_save {
         let cb_save = on_action.clone();
-        let click_action = if save_kind == SaveIndicatorKind::Conflict {
-            StatusAction::CompareConflict
-        } else {
-            StatusAction::SaveActiveDocument
+        let click_action = match save_kind {
+            SaveIndicatorKind::Conflict => StatusAction::CompareConflict,
+            SaveIndicatorKind::PendingReview(_) => StatusAction::ToggleReviewDock,
+            _ => StatusAction::SaveActiveDocument,
         };
         bar = bar.child(
             save_status_view(

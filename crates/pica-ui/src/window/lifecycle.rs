@@ -363,15 +363,19 @@ fn autosave_window_before_prompt(state: &mut WorkbenchState, key: &str, all_work
     } else {
         state.windows.get(key).and_then(|w| w.composition_doc())
     };
+    let autosave_candidates: Vec<pica_workspace::DocumentId> = candidates
+        .into_iter()
+        .filter(|id| !state.app.inline_review.has_pending_for(*id))
+        .collect();
     if let Some(window) = state.windows.get_mut(key) {
         let files = &window.settings_panel.applied_settings().files;
         let remaining = window.sub.autosave.autosave_before_prompt(
             &mut state.workspace,
             files,
-            &candidates,
+            &autosave_candidates,
             composing,
         );
-        for id in candidates {
+        for id in autosave_candidates {
             if !remaining.contains(&id)
                 && let Some(rel) = state.workspace.document_path(id).cloned()
             {

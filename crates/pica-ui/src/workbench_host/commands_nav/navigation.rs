@@ -121,8 +121,7 @@ pub(in crate::workbench_host) fn open_workspace_path_inner(
     let target_slot = state
         .with_window_ctx(window_key, |ctx| {
             if reuse_existing_pane && let Some(slot) = ctx.window.sub.dock.pane_containing(&tab) {
-                ctx.window
-                    .focus_dock_slot(ctx.workspace, &mut ctx.app.save_flow, slot, tx);
+                ctx.window.focus_dock_slot(ctx.workspace, ctx.app, slot, tx);
             }
             ctx.window.sub.dock.active_pane
         })
