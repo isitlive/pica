@@ -91,6 +91,125 @@ impl SettingsPanel {
         self.session.borrow().notice().cloned()
     }
 
+    /// Backing `settings.toml` path on disk, if file-backed.
+    #[must_use]
+    pub(crate) fn config_file_path(&self) -> Option<std::path::PathBuf> {
+        self.session.borrow().path()
+    }
+
+    /// Whether the Files & Storage configuration card is waiting for inline reset confirmation.
+    #[must_use]
+    pub(crate) const fn confirming_reset_config(&self) -> bool {
+        self.confirm_reset_config
+    }
+
+    /// Toggles inline confirmation for resetting `settings.toml` back to defaults.
+    pub(crate) fn set_confirm_reset_config(&mut self, confirm: bool) {
+        self.confirm_reset_config = confirm;
+    }
+
+    /// Atomically replaces `settings.toml` with default settings, clears any
+    /// load warning, and syncs all panel drafts and plugin states.
+    pub(crate) fn reset_settings_to_defaults(&mut self) -> bool {
+        self.confirm_reset_config = false;
+        let previous_plugins = self.session.borrow().settings().plugins.clone();
+        let result = self.session.borrow_mut().reset_to_defaults();
+        match result {
+            Ok(change) => {
+                let transition =
+                    PluginTransition::compute(&previous_plugins, &change.current.plugins);
+                if transition.any_changed() {
+                    self.last_plugin_transition = Some(transition);
+                }
+                self.preview_plugins.clear();
+                self.accept_baseline(change.current);
+                self.ensure_visible_section();
+                self.refresh_fields();
+                self.error = None;
+                self.status = Some(crate::i18n::tr("settings.config_reset_done"));
+                true
+            }
+            Err(error) => {
+                self.reject(error.to_string());
+                false
+            }
+        }
+    }
+
+    /// Re-reads `settings.toml` from disk (e.g. after the user edited or deleted
+    /// an incompatible file externally).
+    pub(crate) fn reload_config_from_disk(&mut self) -> bool {
+        self.confirm_reset_config = false;
+        let previous_plugins = self.session.borrow().settings().plugins.clone();
+        let result = self.session.borrow_mut().reload_from_disk();
+        match result {
+            Ok(_) => {
+                let current = self.committed();
+                let transition = PluginTransition::compute(&previous_plugins, &current.plugins);
+                if transition.any_changed() {
+                    self.last_plugin_transition = Some(transition);
+                }
+                self.preview_plugins.clear();
+                self.accept_baseline(current);
+                self.ensure_visible_section();
+                self.refresh_fields();
+                self.error = None;
+                self.status = Some(crate::i18n::tr("settings.config_reloaded"));
+                true
+            }
+            Err(error) => {
+                self.reject(error.to_string());
+                false
+            }
+        }
+    }
+
+    /// Ensures `settings.toml` exists on disk (never overwriting an existing file)
+    /// and opens it with the OS default editor (falling back to revealing it).
+    pub(crate) fn open_config_file(&mut self, tx: &mut rune::Tx) {
+        let ensured = self.session.borrow().ensure_file_exists();
+        let path = match ensured {
+            Ok(Some(path)) => path,
+            Ok(None) => {
+                self.reject(crate::i18n::tr("settings.config_file_in_memory"));
+                return;
+            }
+            Err(err) => {
+                self.reject(err.to_string());
+                return;
+            }
+        };
+        if let Err(err) = tx.open_path(&path)
+            && tx.reveal_path(&path).is_err()
+        {
+            self.reject(err.to_string());
+        } else {
+            self.error = None;
+        }
+    }
+
+    /// Ensures `settings.toml` exists on disk (never overwriting an existing file)
+    /// and reveals it in the OS file manager (Finder / Explorer / File Manager).
+    pub(crate) fn reveal_config_file(&mut self, tx: &mut rune::Tx) {
+        let ensured = self.session.borrow().ensure_file_exists();
+        let path = match ensured {
+            Ok(Some(path)) => path,
+            Ok(None) => {
+                self.reject(crate::i18n::tr("settings.config_file_in_memory"));
+                return;
+            }
+            Err(err) => {
+                self.reject(err.to_string());
+                return;
+            }
+        };
+        if let Err(err) = tx.reveal_path(&path) {
+            self.reject(err.to_string());
+        } else {
+            self.error = None;
+        }
+    }
+
     /// Selects an interface language and previews the draft.
     pub(crate) fn set_language(&mut self, language: Language) -> bool {
         Rc::make_mut(&mut self.draft).general.language = language;

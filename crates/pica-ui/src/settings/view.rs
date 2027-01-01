@@ -3,10 +3,12 @@ use std::rc::Rc;
 use crate::i18n::tr;
 use crate::setting_item::{self, SettingItemMeta};
 use crate::settings_sections::SettingsSection;
-use crate::theme::WorkbenchTheme;
+use crate::theme::{CalloutFamily, WorkbenchTheme};
 use crate::ui_kit::button_base;
-use rune::{Cx, El, InputMode, LiveRegion, ScrollSpec, col, el, icon, row, text, text_input};
-use rune_kit::glyphs;
+use rune::{
+    Cursor, Cx, El, InputMode, LiveRegion, ScrollSpec, col, el, icon, row, text, text_input,
+};
+use rune_kit::{Button, ButtonVariant, ControlSize, glyphs};
 
 use super::forms::TypographyField;
 use super::panel::SettingsPanel;
@@ -69,6 +71,126 @@ impl SettingsPanel {
     }
 }
 
+/// Actionable top-of-page recovery card shown whenever `settings.toml` failed
+/// to load (e.g. corrupt TOML, schema breaking change, or unreadable file).
+pub(super) fn settings_load_notice_card<S: 'static>(
+    panel: &SettingsPanel,
+    notice: &pica_settings::SettingsNotice,
+    theme: WorkbenchTheme,
+    lens: PanelLens<S>,
+) -> El {
+    let kit = theme.kit();
+    let (warn_ink, warn_bg) = theme.callout_colors(CalloutFamily::Warning);
+    let has_disk_path = panel.config_file_path().is_some();
+
+    let reset_l = Rc::clone(&lens);
+    let mut actions = row().w_full().min_w(0.0).flex_wrap().gap(8.0).child(
+        Button::new(tr("settings.config_reset_now"))
+            .variant(ButtonVariant::Warning)
+            .control_size(ControlSize::Small)
+            .on_press(move |host: &mut S, tx: &mut rune::Tx| {
+                if reset_l(host).reset_settings_to_defaults() {
+                    tx.announce(tr("settings.config_reset_done"), LiveRegion::Polite);
+                }
+            })
+            .build(&kit)
+            .key("settings-notice-reset-config")
+            .cursor(Cursor::Pointer),
+    );
+
+    if has_disk_path {
+        let open_l = Rc::clone(&lens);
+        let reveal_l = Rc::clone(&lens);
+        let reload_l = Rc::clone(&lens);
+        actions = actions
+            .child(
+                Button::new(tr("settings.config_open_file"))
+                    .variant(ButtonVariant::Outline)
+                    .control_size(ControlSize::Small)
+                    .on_press(move |host: &mut S, tx: &mut rune::Tx| {
+                        open_l(host).open_config_file(tx);
+                    })
+                    .build(&kit)
+                    .key("settings-notice-open-config")
+                    .cursor(Cursor::Pointer),
+            )
+            .child(
+                Button::new(tr("files.show_in_file_manager"))
+                    .variant(ButtonVariant::Outline)
+                    .control_size(ControlSize::Small)
+                    .on_press(move |host: &mut S, tx: &mut rune::Tx| {
+                        reveal_l(host).reveal_config_file(tx);
+                    })
+                    .build(&kit)
+                    .key("settings-notice-reveal-config")
+                    .cursor(Cursor::Pointer),
+            )
+            .child(
+                Button::new(tr("settings.config_reload"))
+                    .variant(ButtonVariant::Ghost)
+                    .control_size(ControlSize::Small)
+                    .on_press(move |host: &mut S, tx: &mut rune::Tx| {
+                        if reload_l(host).reload_config_from_disk() {
+                            tx.announce(tr("settings.config_reloaded"), LiveRegion::Polite);
+                        }
+                    })
+                    .build(&kit)
+                    .key("settings-notice-reload-config")
+                    .cursor(Cursor::Pointer),
+            );
+    }
+
+    col()
+        .key(SETTINGS_LOAD_NOTICE_KEY)
+        .role("alert")
+        .w_full()
+        .min_w(0.0)
+        .px(16.0)
+        .py(14.0)
+        .gap(10.0)
+        .radius(10.0)
+        .fill(warn_bg)
+        .border(1.0, warn_ink.alpha(0.32))
+        .child(
+            row()
+                .w_full()
+                .min_w(0.0)
+                .items_center()
+                .gap(8.0)
+                .child(icon(&glyphs::WARNING, 15.0).color(warn_ink).a11y_hidden())
+                .child(
+                    text(tr("settings.config_load_failed_title"))
+                        .font(theme.ui_strong)
+                        .color(warn_ink)
+                        .wrap_anywhere()
+                        .grow(1.0)
+                        .min_w(0.0),
+                ),
+        )
+        .child(
+            text(tr("settings.config_load_failed_desc"))
+                .font(theme.detail)
+                .color(theme.ink)
+                .wrap_anywhere(),
+        )
+        .child(
+            col()
+                .w_full()
+                .min_w(0.0)
+                .px(10.0)
+                .py(7.0)
+                .radius(6.0)
+                .fill(theme.sunken)
+                .child(
+                    text(notice.message.clone())
+                        .font(theme.mono_xs)
+                        .color(theme.muted)
+                        .wrap_anywhere(),
+                ),
+        )
+        .child(actions)
+}
+
 /// Builds the Rune settings page with dynamically plugged official plugin cards
 /// (such as Backup & Sync when the `backup_sync` official plugin is enabled).
 #[allow(clippy::too_many_arguments)]
@@ -115,6 +237,15 @@ pub(crate) fn view_with_plugin_cards<S: 'static>(
         .py(if short { 16.0 } else { 26.0 })
         .gap(14.0)
         .scroll(ScrollSpec::default());
+
+    if let Some(notice) = panel.notice() {
+        body = body.child(settings_load_notice_card(
+            panel,
+            &notice,
+            theme,
+            Rc::clone(&lens),
+        ));
+    }
 
     match visible_section {
         Some(SettingsSection::Typography) => {
@@ -277,15 +408,6 @@ pub(crate) fn view_with_plugin_cards<S: 'static>(
                 .key("settings-card-empty"),
             );
         }
-    }
-    if let Some(notice) = panel.notice() {
-        body = body.child(
-            text(notice.message)
-                .key(SETTINGS_LOAD_NOTICE_KEY)
-                .font(theme.detail)
-                .color(theme.muted)
-                .wrap_anywhere(),
-        );
     }
 
     let search_lens = Rc::clone(&lens);
