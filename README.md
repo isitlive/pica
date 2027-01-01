@@ -7,7 +7,7 @@
   <p><em>Local-first native GPU Markdown workbench with lossless CST and reviewable AI edits.</em></p>
 
   <p>
-    <a href="https://github.com/isitlive/pica/releases"><img src="https://img.shields.io/badge/version-1.9.0-6f42c1" alt="Version 1.9.0"></a>
+    <a href="https://github.com/isitlive/pica/releases"><img src="https://img.shields.io/badge/version-1.9.1-6f42c1" alt="Version 1.9.1"></a>
     <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-blue" alt="Apache-2.0 license"></a>
   </p>
 

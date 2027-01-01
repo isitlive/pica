@@ -19,7 +19,7 @@ pica skill --install .claude/skills/pica
 Agent 每次接入工作区的第 0 步都会先执行版本对齐校验：
 
 ```bash
-pica skill --expect-version 1.9.0 --json
+pica skill --expect-version 1.9.1 --json
 ```
 
 若本机二进制与 Skill 版本不一致，CLI 会立即返回结构化错误与精确升级指令，彻底杜绝“旧 Prompt 调用新接口”引发的错乱。
