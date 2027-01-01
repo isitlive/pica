@@ -154,7 +154,7 @@ fn current_decision_uses_the_active_document_and_leaves_other_files_untouched() 
 #[test]
 fn single_change_stays_in_memory_until_accepted_and_auto_mode_saves_without_queue() {
     // 1. In default `review` mode, a single change stays unsaved in memory until accepted,
-    //    and offers direct `Discard / Accept` right on the floating pill.
+    //    and keeps `Discard / Accept` consistently on the active hunk card (not the floating pill).
     {
         let mut rt = TestWorkbench::new()
             .with_file("note.md", "one\n\ntwo")
@@ -167,14 +167,16 @@ fn single_change_stays_in_memory_until_accepted_and_auto_mode_saves_without_queu
         assert_eq!(reply["saved"], false);
         assert_eq!(reply["inline_review"], true);
         rt.settle();
-        assert!(rt.has_key("agent-inline-keep-current"));
-        assert!(rt.has_key("agent-inline-revert-current"));
+        assert!(!rt.has_key("agent-inline-keep-current"));
+        assert!(!rt.has_key("agent-inline-revert-current"));
         assert!(!rt.has_key("agent-inline-keep-all"));
-        assert!(!rt.has_key_prefix("agent-hunk-keep-"));
+        assert!(rt.has_key_prefix("agent-hunk-keep-"));
+        assert!(rt.has_key_prefix("agent-hunk-revert-"));
         assert!(!rt.has_key("agent-inline-nav-counter"));
         assert_eq!(fs::read_to_string(&path).unwrap(), "one\n\ntwo");
 
-        rt.click_settle("agent-inline-keep-current");
+        let keep = rt.keys_with_prefix("agent-hunk-keep-")[0].clone();
+        rt.click_settle(&keep);
         assert!(!rt.has_key("agent-inline-review-bar"));
         assert_eq!(fs::read_to_string(&path).unwrap(), "first\n\ntwo");
     }
@@ -216,11 +218,13 @@ fn deciding_one_agent_edit_never_saves_a_separate_handwritten_draft() {
         rt.place_caret(rt.active_text().len());
         rt.press_key(rune::Key::Text("…".into()));
         rt.settle();
-        rt.click_settle(if keep {
-            "agent-inline-keep-current"
+        let btn = rt.keys_with_prefix(if keep {
+            "agent-hunk-keep-"
         } else {
-            "agent-inline-revert-current"
-        });
+            "agent-hunk-revert-"
+        })[0]
+            .clone();
+        rt.click_settle(&btn);
         assert_eq!(
             rt.active_text(),
             if keep {
@@ -552,12 +556,13 @@ fn bilingual_theme_and_narrow_layout_audit_zero_violations() {
         assert_eq!(rt.main_win().sub.active_surface, ActiveSurface::Document);
         assert!(rt.has_key("problems-drawer"));
 
-        // Accept inline hunks, leaving only the staged file op -> drawer rejects cleanly.
+        // Accept inline hunks while drawer stays open -> floating pill stays hidden while drawer is open,
+        // reappears if drawer closes with pending file op, and clears once file op is rejected.
         rt.update(|s, _| {
             let _ = crate::workbench_host::inline_review_keep_all(s);
         });
         settle_math_and_layout(&mut rt);
-        assert!(rt.has_key("agent-inline-review-bar"));
+        assert!(!rt.has_key("agent-inline-review-bar"));
         rt.click_settle(&format!("bottom-dock-proposal-reject-{prop_id}"));
         rt.click_settle("problems-drawer-close");
         assert!(!rt.has_key("agent-inline-review-bar"));

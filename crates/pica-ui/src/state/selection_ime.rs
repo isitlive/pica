@@ -483,8 +483,20 @@ impl WindowViewMut<'_> {
     /// and table menu tracking after any mutation to `id`.
     pub(crate) fn note_document_mutated(&mut self, id: DocumentId) {
         let now = std::time::Instant::now();
+        if let Some(ref mut review) = self.inline_review {
+            let pid = self.window.active_pane_id(id);
+            review.note_user_edit_in_pane(id, self.workspace.document_mut(id), pid);
+        }
+        let has_pending_review = self
+            .inline_review
+            .as_ref()
+            .is_some_and(|r| r.has_pending_for(id));
         let files = &self.window.settings_panel.applied_settings().files;
-        self.window.sub.autosave.note_edit(id, files, now);
+        if has_pending_review {
+            self.window.sub.autosave.cancel_pending(id);
+        } else {
+            self.window.sub.autosave.note_edit(id, files, now);
+        }
         self.window.sub.recovery.schedule(id, now);
         if let Some(rel) = self.workspace.document_path(id) {
             self.window.sub.promote_quick_note(self.workspace, rel);
@@ -497,10 +509,6 @@ impl WindowViewMut<'_> {
         let doc_tab = crate::dock::PaneTab::Document(id);
         for dock_pane in self.window.sub.dock.panes.values_mut() {
             dock_pane.keep_preview(&doc_tab);
-        }
-        if let Some(ref mut review) = self.inline_review {
-            let pid = self.window.active_pane_id(id);
-            review.note_user_edit_in_pane(id, self.workspace.document_mut(id), pid);
         }
         if let Some(doc) = self.workspace.document(id) {
             if doc.is_dirty() {

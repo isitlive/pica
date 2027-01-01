@@ -18,7 +18,7 @@ use super::width::{
 use crate::i18n::{tr, tr_fmt};
 use crate::problems::{ProblemFilter, ProblemsCommand};
 use crate::state::{WinKey, WindowView, WorkbenchState};
-use crate::status_chrome::{ICON_BOT, agent_mode_label, agent_mode_switcher};
+use crate::status_chrome::{ICON_BOT, agent_mode_switcher};
 use crate::theme::{TNUM, WorkbenchTheme};
 use crate::ui_kit::{Tone, action_chip_tx, button_base, vertical_resize_handle};
 use crate::workbench_host::BottomDockTab;
@@ -358,7 +358,7 @@ fn build_left_nav_rail(
             BottomDockTab::Problems => window.sub.problems.workspace_report().map(
                 |report| tr_fmt!("bottom_dock.files_scanned_compact", files => report.files.len()),
             ),
-            BottomDockTab::AgentReview => Some(agent_mode_label(write_mode)),
+            BottomDockTab::AgentReview => None,
         }
     };
 
@@ -678,13 +678,82 @@ fn build_review_bar(
     theme: WorkbenchTheme,
     _kit: &rune_kit::Kit,
 ) -> (El, Option<El>) {
-    let left = row()
+    let mut left = row()
         .key("bottom-dock-review-controls")
         .items_center()
-        .gap(6.0)
+        .gap(8.0)
         .min_w(0.0)
         .shrink()
         .child(agent_mode_switcher(state, wk, theme, "agent-perm"));
+
+    if state.app.inline_review.has_any_pending() {
+        let active_mode = state.app.inline_review.view_mode();
+        let mut mode_switcher = row()
+            .key("bottom-dock-review-mode-group")
+            .role("radiogroup")
+            .label(tr("a11y.diff_mode"))
+            .shrink_by(0.0)
+            .items_center()
+            .padding(2.0)
+            .gap(2.0)
+            .radius(6.0)
+            .fill(theme.canvas);
+        for (mode, slug, short_key, full_key) in [
+            (
+                crate::agent_inline_review::InlineDiffViewMode::Clean,
+                "clean",
+                "review.mode_clean_short",
+                "review.inline_mode_clean",
+            ),
+            (
+                crate::agent_inline_review::InlineDiffViewMode::Inline,
+                "inline",
+                "review.mode_inline_short",
+                "review.inline_mode_inline",
+            ),
+        ] {
+            let selected = active_mode == mode;
+            let label = tr(short_key);
+            let tip = tr(full_key);
+            mode_switcher = mode_switcher.child(
+                row()
+                    .key(format!("bottom-dock-review-mode-{slug}"))
+                    .role("radio")
+                    .label(tip.clone())
+                    .help(tip)
+                    .checked(selected)
+                    .focusable(true)
+                    .preserve_focus_on_press(true)
+                    .h(22.0)
+                    .px(6.0)
+                    .center()
+                    .radius(4.0)
+                    .cursor(Cursor::Pointer)
+                    .fill(if selected {
+                        theme.paper
+                    } else {
+                        Color::TRANSPARENT
+                    })
+                    .hover(if selected { theme.paper } else { theme.hover })
+                    .on_press(wk.on_tx(move |s, k, tx| {
+                        tx.instant();
+                        crate::workbench_host::inline_review_set_mode_and_center(s, k, mode, tx);
+                    }))
+                    .child(
+                        text(label)
+                            .font(if selected {
+                                theme.caption_strong
+                            } else {
+                                theme.caption
+                            })
+                            .color(if selected { theme.ink } else { theme.muted })
+                            .single_line()
+                            .a11y_hidden(),
+                    ),
+            );
+        }
+        left = left.child(mode_switcher);
+    }
 
     if review_pending == 0 {
         return (left, None);

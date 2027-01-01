@@ -99,6 +99,9 @@ pub(in crate::workbench_host::ipc_save) fn drain_live_workspace_effects_with_rev
                     .app
                     .inline_review
                     .record_change(&mut state.workspace, change);
+                for window in state.windows.values_mut() {
+                    window.sub.autosave.cancel_pending(change.document);
+                }
             }
             let agent_words: u64 = change
                 .edits

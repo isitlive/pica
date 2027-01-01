@@ -538,8 +538,7 @@ pub(crate) fn handle_pane_file_drop(
 ) {
     if let Some(slot) = target_slot {
         state.with_window_ctx(window_key, |ctx| {
-            ctx.window
-                .focus_dock_slot(ctx.workspace, &mut ctx.app.save_flow, slot, tx);
+            ctx.window.focus_dock_slot(ctx.workspace, ctx.app, slot, tx);
         });
     }
     for path in paths {

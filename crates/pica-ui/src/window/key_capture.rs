@@ -288,12 +288,20 @@ pub(super) fn command_key_capture(
             .windows
             .get(&key)
             .is_some_and(|w| crate::ui_layers::resolve_active_modal(state, w, &key).is_none());
+        // Streamed Agent review hotkeys work across Live, Source, ReadOnly
+        // projections, and right after interacting with the bottom review drawer
+        // whenever no blocking modal or text input is focused.
+        let doc_review_shortcuts_ready = state.windows.get(&key).is_some_and(|w| {
+            !w.has_blocking_overlay()
+                && !crate::workbench_chrome::is_primary_overlay_open(w)
+                && crate::workbench_chrome::effective_surface(w)
+                    == crate::workbench_host::ActiveSurface::Document
+                && w.active_document_id().is_some()
+        });
         if no_blocking_modal
             && !tx.text_focused()
             && crate::view::should_show_unified_review_bar(state)
-            && state
-                .route(&key, |w| w.editor_accepts_input(tx))
-                .unwrap_or(false)
+            && doc_review_shortcuts_ready
         {
             if event.mods.alt && !event.mods.shift {
                 match event.key {
@@ -335,14 +343,26 @@ pub(super) fn command_key_capture(
             if !event.mods.alt
                 && !event.mods.shift
                 && event.key == Key::Escape
-                && state.app.inline_review.has_active_nav_focus()
                 && state.windows.get(&key).is_some_and(|w| {
                     !w.find.is_open()
                         && crate::ui_layers::resolve_active_popover(state, w, &key).is_none()
                 })
-                && crate::workbench_host::inline_review_exit_nav_focus(state, &key, tx)
             {
-                return true;
+                if state.app.inline_review.is_peeking_original() {
+                    tx.instant();
+                    state.app.inline_review.set_peek_original(false);
+                    return true;
+                }
+                let drawer_closed = state
+                    .windows
+                    .get(&key)
+                    .is_none_or(|w| !crate::workbench_chrome::bottom_dock_visible(w));
+                if drawer_closed
+                    && state.app.inline_review.has_active_nav_focus()
+                    && crate::workbench_host::inline_review_exit_nav_focus(state, &key, tx)
+                {
+                    return true;
+                }
             }
         }
 

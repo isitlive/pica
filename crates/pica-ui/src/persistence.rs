@@ -54,6 +54,12 @@ impl AutosaveController {
         }
     }
 
+    /// Cancels any scheduled `AfterDelay` autosave deadline for `document`
+    /// (for example while unreviewed Agent inline hunks are still pending).
+    pub(crate) fn cancel_pending(&mut self, document: DocumentId) {
+        self.pending_deadlines.remove(&document);
+    }
+
     /// Marks `document` as externally conflicted so autosave never overwrites disk.
     pub(crate) fn mark_conflict(&mut self, document: DocumentId) {
         self.conflicted.insert(document);

@@ -392,46 +392,16 @@ fn review_prev_next_scrolls_and_centers_offscreen_hunks_even_when_unfocused() {
     rt.invalidate();
     rt.settle();
     assert_eq!(rt.state.app.inline_review.total_count(), 2);
-    assert_eq!(
-        rt.element("agent-inline-nav-counter").text.as_deref(),
-        Some("–/2")
-    );
-
-    let scroll_rect = rt.element_rect("document-scroll");
-
-    // Click `↓` #1: jumps & scrolls down to middle hunk (1/2) even when unfocused.
-    rt.click("agent-inline-next");
-    for _ in 0..120 {
-        if !rt.frame(1.0 / 60.0) {
-            break;
-        }
-    }
-    let y_mid = rt.main_win().editor_scroll_y.get();
-    assert!(
-        y_mid > 400.0,
-        "clicking ↓ while unfocused must scroll viewport down to offscreen middle hunk, got scroll_y={y_mid}"
-    );
+    // Hunk #1 is active immediately so the counter matches the highlighted card (`1/2`),
+    // and the first `↓` click advances directly to `2/2` (bottom hunk) even while unfocused.
     assert_eq!(
         rt.element("agent-inline-nav-counter").text.as_deref(),
         Some("1/2")
     );
-    let mid_card = rt
-        .elements()
-        .into_iter()
-        .find(|e| {
-            e.key
-                .as_deref()
-                .is_some_and(|k| k.starts_with("agent-hunk-card-"))
-        })
-        .expect("middle hunk card must be mounted in viewport after ↓");
-    assert!(
-        mid_card.rect[1] + mid_card.rect[3] >= scroll_rect[1]
-            && mid_card.rect[1] <= scroll_rect[1] + scroll_rect[3],
-        "middle hunk card must be visible inside document-scroll: card={:?}, vp={scroll_rect:?}",
-        mid_card.rect
-    );
 
-    // Click `↓` #2: jumps further down to bottom hunk (2/2).
+    let scroll_rect = rt.element_rect("document-scroll");
+
+    // Click `↓` #1: jumps & scrolls down to bottom hunk (2/2) even when unfocused.
     rt.click("agent-inline-next");
     for _ in 0..120 {
         if !rt.frame(1.0 / 60.0) {
@@ -440,29 +410,61 @@ fn review_prev_next_scrolls_and_centers_offscreen_hunks_even_when_unfocused() {
     }
     let y_bot = rt.main_win().editor_scroll_y.get();
     assert!(
-        y_bot > y_mid + 300.0,
-        "clicking ↓ a second time must scroll further down to offscreen bottom hunk: y_mid={y_mid}, y_bot={y_bot}"
+        y_bot > 700.0,
+        "clicking ↓ while unfocused must scroll viewport down to offscreen bottom hunk, got scroll_y={y_bot}"
     );
     assert_eq!(
         rt.element("agent-inline-nav-counter").text.as_deref(),
         Some("2/2")
     );
+    let bot_card = rt
+        .elements()
+        .into_iter()
+        .find(|e| {
+            e.key
+                .as_deref()
+                .is_some_and(|k| k.starts_with("agent-hunk-card-"))
+        })
+        .expect("bottom hunk card must be mounted in viewport after ↓");
+    assert!(
+        bot_card.rect[1] + bot_card.rect[3] >= scroll_rect[1]
+            && bot_card.rect[1] <= scroll_rect[1] + scroll_rect[3],
+        "bottom hunk card must be visible inside document-scroll: card={:?}, vp={scroll_rect:?}",
+        bot_card.rect
+    );
 
-    // Click `↑`: jumps back up to middle hunk (1/2).
+    // Click `↑`: jumps back up to middle hunk (1/2) and mounts it inside the viewport.
     rt.click("agent-inline-prev");
     for _ in 0..120 {
         if !rt.frame(1.0 / 60.0) {
             break;
         }
     }
-    let y_back = rt.main_win().editor_scroll_y.get();
+    let y_mid = rt.main_win().editor_scroll_y.get();
     assert!(
-        (y_back - y_mid).abs() < 150.0,
-        "clicking ↑ must jump back up to middle hunk: y_mid={y_mid}, y_back={y_back}"
+        y_mid > 400.0 && y_bot > y_mid + 300.0,
+        "clicking ↑ must scroll back up to middle hunk: y_mid={y_mid}, y_bot={y_bot}"
     );
     assert_eq!(
         rt.element("agent-inline-nav-counter").text.as_deref(),
         Some("1/2")
+    );
+
+    // Click `↓` again: wraps back to bottom hunk (2/2).
+    rt.click("agent-inline-next");
+    for _ in 0..120 {
+        if !rt.frame(1.0 / 60.0) {
+            break;
+        }
+    }
+    let y_again = rt.main_win().editor_scroll_y.get();
+    assert!(
+        (y_again - y_bot).abs() < 150.0,
+        "clicking ↓ must return to bottom hunk: y_bot={y_bot}, y_again={y_again}"
+    );
+    assert_eq!(
+        rt.element("agent-inline-nav-counter").text.as_deref(),
+        Some("2/2")
     );
 }
 
@@ -899,7 +901,8 @@ fn a_five_byte_time_edit_keeps_the_table_in_review_mode() {
     assert!(!rt.has_text("06:15 → 06:20"));
     rt.click_settle(&toggle);
     assert!(rt.has_text("06:15 → 06:20"));
-    rt.click_settle("agent-inline-keep-current");
+    let keep = rt.keys_with_prefix("agent-hunk-keep-")[0].clone();
+    rt.click_settle(&keep);
     assert_eq!(rt.active_text(), after);
     assert!(rt.state.undo());
     assert_eq!(rt.active_text(), before);
@@ -972,8 +975,10 @@ fn floating_review_dock_causes_zero_top_shift_and_hold_original_peeks_pre_agent_
         bar_bounds[1]
     );
     assert!(rt.has_key("agent-inline-hold-original"));
-    assert!(rt.has_key("agent-inline-keep-current"));
-    assert!(rt.has_key("agent-inline-revert-current"));
+    assert!(!rt.has_key("agent-inline-keep-current"));
+    assert!(!rt.has_key("agent-inline-revert-current"));
+    assert!(!rt.keys_with_prefix("agent-hunk-keep-").is_empty());
+    assert!(!rt.keys_with_prefix("agent-hunk-revert-").is_empty());
     assert!(rt.has_text("Revised clear paragraph"));
     audit_runtime(&rt).assert_clean("floating-review-dock-inline");
 
@@ -1067,9 +1072,12 @@ fn multi_block_insertion_splits_into_granular_hunks_and_bottom_dock_resizes_and_
     let revert_h2 = rt.keys_with_prefix("agent-hunk-revert-")[0].clone();
     rt.click_settle(&revert_h2);
     assert_eq!(rt.state.app.inline_review.total_count(), 1);
-    // Single change remaining -> floating pill now offers direct `放弃 / 采纳`!
-    assert!(rt.has_key("agent-inline-revert-current"));
-    assert!(rt.has_key("agent-inline-keep-current"));
+    // Single change remaining -> per-hunk `放弃 / 采纳` stay consistently on the active card
+    // (never jumping to the floating pill!).
+    assert!(!rt.has_key("agent-inline-revert-current"));
+    assert!(!rt.has_key("agent-inline-keep-current"));
+    assert!(!rt.keys_with_prefix("agent-hunk-keep-").is_empty());
+    assert!(!rt.keys_with_prefix("agent-hunk-revert-").is_empty());
     let body_now = rt.active_text();
     assert!(body_now.contains("Added paragraph one."));
     assert!(!body_now.contains("| Col A | Col B |"));
@@ -1186,8 +1194,11 @@ fn multi_block_section_replace_splits_into_per_block_hunks_and_reverts_losslessl
         4,
         "section replace modifying 1 block and inserting 3 blocks must split into 4 granular hunks"
     );
-    // Navigate to the table hunk (#3) and discard ONLY the table hunk via its hunk card button!
-    rt.click_settle("agent-inline-next"); // 1/4 (modified para)
+    // Starts active at 1/4 (modified para); two `↓` clicks step to 2/4 (intro para) -> 3/4 (table).
+    assert_eq!(
+        rt.element("agent-inline-nav-counter").text.as_deref(),
+        Some("1/4")
+    );
     rt.click_settle("agent-inline-next"); // 2/4 (intro para)
     rt.click_settle("agent-inline-next"); // 3/4 (table)
     let revert_table = rt.keys_with_prefix("agent-hunk-revert-")[0].clone();
@@ -1369,4 +1380,335 @@ fn bottom_review_drawer_works_in_single_file_session_without_problems_tab() {
         rt.state.applied_settings(MAIN_WINDOW_KEY).mcp.write_mode,
         McpWriteMode::Review
     );
+}
+
+#[test]
+fn p0_save_autosave_and_close_guards_never_silently_persist_pending_agent_edits() {
+    use crate::state::MAIN_WINDOW_KEY;
+    use crate::test_support::TestWorkbench;
+    use crate::workbench_host::{
+        PendingDirtyAction, UnsavedContent, handle_cli_command, request_dirty_guarded_action,
+    };
+
+    let original = "# Guarded\n\nFirst paragraph.\n\nSecond paragraph.\n";
+    let mut rt = TestWorkbench::new()
+        .with_file("guarded.md", original)
+        .open_markdown("guarded.md")
+        .live()
+        .boot_strict((1200.0, 760.0), false);
+    let root = rt.state.workspace.root().to_path_buf();
+    let doc_id = rt.active_doc();
+    let start = original.find("First paragraph.").unwrap();
+
+    rt.update(|s, tx| {
+        let rev = handle_cli_command(
+            s,
+            MAIN_WINDOW_KEY,
+            Some(&root),
+            "doc_read",
+            json!({"path": "guarded.md"}),
+            Some("claude-code"),
+            None,
+            tx,
+        )
+        .unwrap()["revision"]
+            .as_u64()
+            .unwrap();
+        handle_cli_command(
+            s,
+            MAIN_WINDOW_KEY,
+            Some(&root),
+            "doc_apply_edits",
+            json!({
+                "path": "guarded.md",
+                "expected_revision": rev,
+                "edits": [{"range": {"start": start, "end": start + "First paragraph.".len()}, "replacement": "Revised first paragraph."}]
+            }),
+            Some("claude-code"),
+            None,
+            tx,
+        )
+        .unwrap();
+    });
+    rt.settle();
+
+    // 1. Status bar shows PendingReview (NOT misleading Unsaved), and Cmd+S is blocked with toast.
+    assert!(rt.has_text(&crate::i18n::tr_fmt!("save_state.pending_review", count => 1)));
+    rt.update(|s, tx| {
+        crate::workbench_host::save_active_document_with_feedback(s, MAIN_WINDOW_KEY, tx);
+    });
+    rt.settle();
+    assert_eq!(
+        fs::read_to_string(root.join("guarded.md")).unwrap(),
+        original
+    );
+    assert!(rt.main_win().sub.toasts.latest().is_some());
+
+    // 2. Typing in another paragraph does NOT arm AfterDelay autosave while the Agent hunk is pending.
+    rt.place_caret(rt.active_text().len());
+    rt.press_key(rune::Key::Text("!".into()));
+    rt.settle();
+    assert!(
+        !rt.main_win().sub.autosave.has_pending(doc_id),
+        "autosave must remain paused while unreviewed Agent hunks exist on the document"
+    );
+    assert_eq!(
+        fs::read_to_string(root.join("guarded.md")).unwrap(),
+        original
+    );
+
+    // 3. Switching write mode while pending items exist emits an info toast clarifying scope.
+    rt.update(|s, tx| {
+        crate::workbench_host::set_agent_write_mode(s, MAIN_WINDOW_KEY, McpWriteMode::Auto, tx);
+    });
+    rt.settle();
+    assert!(
+        rt.main_win()
+            .sub
+            .toasts
+            .latest()
+            .is_some_and(|t| t.title.contains("1"))
+    );
+
+    // 4. Closing tab under default AfterDelay autosave NEVER silently saves; opens PendingAgentReview prompt.
+    let mut closed = true;
+    rt.update(|s, tx| {
+        closed = request_dirty_guarded_action(
+            s,
+            MAIN_WINDOW_KEY,
+            PendingDirtyAction::CloseDocument(doc_id),
+            tx,
+        );
+    });
+    assert!(!closed);
+    rt.settle();
+    crate::layout_audit::audit_runtime(&rt).assert_clean("p0-pending-review-close-guard");
+    assert_eq!(
+        fs::read_to_string(root.join("guarded.md")).unwrap(),
+        original
+    );
+    assert!(matches!(
+        rt.main_win()
+            .sub
+            .unsaved_prompt
+            .as_ref()
+            .map(|p| &p.content),
+        Some(UnsavedContent::PendingAgentReview {
+            hunk_count: 1,
+            file_op_count: 0,
+            ..
+        })
+    ));
+
+    // Choosing "Review" dismisses the modal and opens the bottom Agent Review drawer.
+    rt.click_settle("unsaved-prompt-save");
+    assert!(rt.main_win().sub.unsaved_prompt.is_none());
+    assert!(rt.has_key("problems-drawer"));
+    assert_eq!(
+        fs::read_to_string(root.join("guarded.md")).unwrap(),
+        original
+    );
+
+    // Re-trigger close and choose "Discard all & close" -> reverts the Agent edit while
+    // preserving the user's own manual edit (`!`) — unreviewed Agent text NEVER reaches disk!
+    rt.update(|s, tx| {
+        request_dirty_guarded_action(
+            s,
+            MAIN_WINDOW_KEY,
+            PendingDirtyAction::CloseDocument(doc_id),
+            tx,
+        );
+    });
+    rt.settle();
+    rt.click_settle("unsaved-prompt-dont-save");
+    assert_eq!(rt.state.app.inline_review.total_count(), 0);
+    let on_disk = fs::read_to_string(root.join("guarded.md")).unwrap();
+    assert!(!on_disk.contains("Revised first paragraph."));
+    assert_eq!(on_disk, format!("{original}!"));
+}
+
+#[test]
+fn p1_clean_mode_compare_and_source_toggle_and_readonly_keyboard_review() {
+    use crate::state::MAIN_WINDOW_KEY;
+    use crate::test_support::TestWorkbench;
+    use crate::workbench_host::handle_cli_command;
+
+    let original = "# Table\n\n| Key | Val |\n| --- | --- |\n| A | old |\n";
+    let start = original.find("old").unwrap();
+    let mut rt = TestWorkbench::new()
+        .with_file("table.md", original)
+        .open_markdown("table.md")
+        .live()
+        .boot_strict((1200.0, 760.0), false);
+    let root = rt.state.workspace.root().to_path_buf();
+
+    rt.update(|s, tx| {
+        let rev = handle_cli_command(
+            s,
+            MAIN_WINDOW_KEY,
+            Some(&root),
+            "doc_read",
+            json!({"path": "table.md"}),
+            Some("claude-code"),
+            None,
+            tx,
+        )
+        .unwrap()["revision"]
+            .as_u64()
+            .unwrap();
+        handle_cli_command(
+            s,
+            MAIN_WINDOW_KEY,
+            Some(&root),
+            "doc_apply_edits",
+            json!({
+                "path": "table.md",
+                "expected_revision": rev,
+                "edits": [{"range": {"start": start, "end": start + 3}, "replacement": "new"}]
+            }),
+            Some("claude-code"),
+            None,
+            tx,
+        )
+        .unwrap();
+    });
+    rt.settle();
+
+    // Default Clean mode: no dead `Source` toggle until `Compare original` is expanded.
+    assert!(rt.keys_with_prefix("agent-hunk-view-toggle-").is_empty());
+    let cmp = rt.keys_with_prefix("agent-hunk-compare-toggle-")[0].clone();
+    rt.click_settle(&cmp);
+    // Expanding comparison in Clean mode shows the Before strip AND unlocks the working Source toggle.
+    assert!(rt.has_text(&crate::i18n::tr("review.inline_before_label")));
+    crate::layout_audit::audit_runtime(&rt).assert_clean("p1-clean-mode-compare-expanded");
+    let src = rt.keys_with_prefix("agent-hunk-view-toggle-")[0].clone();
+    rt.click_settle(&src);
+    assert!(rt.has_text(&crate::i18n::tr("review.view_rendered")));
+    crate::layout_audit::audit_runtime(&rt).assert_clean("p1-clean-mode-compare-source");
+
+    // Switch active document to ReadOnly projection: Alt+Enter still accepts the active hunk!
+    rt.update(|s, tx| {
+        let _ = handle_cli_command(
+            s,
+            MAIN_WINDOW_KEY,
+            Some(&root),
+            "ui_projection",
+            json!({"mode": "read_only"}),
+            Some("pica-cli"),
+            None,
+            tx,
+        );
+    });
+    rt.settle();
+    let mut alt_enter = rune::KeyEvent::from(rune::Key::Enter);
+    alt_enter.mods.alt = true;
+    rt.press(alt_enter);
+    rt.settle();
+    assert_eq!(rt.state.app.inline_review.total_count(), 0);
+    assert!(
+        fs::read_to_string(root.join("table.md"))
+            .unwrap()
+            .contains("| A | new |")
+    );
+}
+
+#[test]
+fn p1_file_op_handoff_opens_drawer_hides_floating_pill_and_previews_create_and_rename() {
+    use crate::state::MAIN_WINDOW_KEY;
+    use crate::test_support::TestWorkbench;
+    use crate::workbench_host::handle_cli_command;
+
+    let mut rt = TestWorkbench::new()
+        .with_files(&[
+            ("guide.md", "# Guide\n\nOriginal line.\n"),
+            ("index.md", "See [Guide](guide.md).\n"),
+        ])
+        .open_markdown("guide.md")
+        .live()
+        .boot_strict((1200.0, 780.0), false);
+    let root = rt.state.workspace.root().to_path_buf();
+
+    let mut create_id = 0u64;
+    let mut rename_id = 0u64;
+    rt.update(|s, tx| {
+        let rev = handle_cli_command(
+            s,
+            MAIN_WINDOW_KEY,
+            Some(&root),
+            "doc_read",
+            json!({"path": "guide.md"}),
+            Some("claude-code"),
+            None,
+            tx,
+        )
+        .unwrap()["revision"]
+            .as_u64()
+            .unwrap();
+        handle_cli_command(
+            s,
+            MAIN_WINDOW_KEY,
+            Some(&root),
+            "doc_apply_edits",
+            json!({
+                "path": "guide.md",
+                "expected_revision": rev,
+                "edits": [{"range": {"start": 9, "end": 23}, "replacement": "Updated line."}]
+            }),
+            Some("claude-code"),
+            None,
+            tx,
+        )
+        .unwrap();
+        create_id = handle_cli_command(
+            s,
+            MAIN_WINDOW_KEY,
+            Some(&root),
+            "doc_create",
+            json!({"path": "notes/created.md", "content": "# Created Note\n\nPreview body text.\n"}),
+            Some("claude-code"),
+            None,
+            tx,
+        )
+        .unwrap()["proposal_id"]
+            .as_u64()
+            .unwrap();
+        rename_id = handle_cli_command(
+            s,
+            MAIN_WINDOW_KEY,
+            Some(&root),
+            "doc_rename",
+            json!({"from_path": "guide.md", "to_path": "guide-v2.md", "update_links": true}),
+            Some("codex"),
+            None,
+            tx,
+        )
+        .unwrap()["proposal_id"]
+            .as_u64()
+            .unwrap();
+    });
+    rt.settle();
+
+    // Floating bar is visible while drawer is closed, and accepts the lone text hunk via its card.
+    assert!(rt.has_key("agent-inline-review-bar"));
+    assert!(!rt.has_key("agent-inline-nav-counter")); // 1 text hunk -> `Locate` chip, NOT `1/3`!
+    let keep_h1 = rt.keys_with_prefix("agent-hunk-keep-")[0].clone();
+    rt.click_settle(&keep_h1);
+
+    // Accepting the last text hunk automatically opens the bottom Agent Review drawer and hides the floating pill!
+    assert_eq!(rt.state.app.inline_review.total_count(), 0);
+    assert!(rt.has_key("problems-drawer"));
+    assert!(!rt.has_key("agent-inline-review-bar"));
+
+    // Create proposal offers expandable content preview + rendered/source toggle!
+    rt.click_settle(&format!("bottom-dock-proposal-preview-{create_id}"));
+    assert!(rt.has_key(&format!("bottom-dock-proposal-preview-card-{create_id}")));
+    assert!(rt.has_text("Preview body text."));
+    crate::layout_audit::audit_runtime(&rt).assert_clean("p1-proposal-create-preview-rendered");
+    rt.click_settle(&format!("bottom-dock-proposal-source-{create_id}"));
+    assert!(rt.has_text("# Created Note"));
+    crate::layout_audit::audit_runtime(&rt).assert_clean("p1-proposal-create-preview-source");
+
+    // Rename proposal shows backlink update count and has clickable jump button.
+    assert!(rt.has_key(&format!("bottom-dock-proposal-jump-{rename_id}")));
+    assert!(rt.has_text(&crate::i18n::tr_fmt!("review.file_op_rename_refs", count => 1)));
 }

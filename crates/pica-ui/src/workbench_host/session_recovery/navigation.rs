@@ -363,7 +363,7 @@ impl crate::state::WindowState {
     pub(crate) fn focus_dock_slot(
         &mut self,
         workspace: &mut crate::ipc_mcp_host::LiveWorkspace,
-        save_flow: &mut crate::persistence::SaveFlow,
+        app: &mut crate::workbench_host::AppSubsystems,
         slot: crate::dock::PaneSlotId,
         tx: &mut Tx,
     ) -> bool {
@@ -384,6 +384,7 @@ impl crate::state::WindowState {
                     _ => None,
                 });
             if incoming_doc != Some(out_id)
+                && !app.inline_review.has_pending_for(out_id)
                 && workspace
                     .document(out_id)
                     .is_some_and(pica_editor::DocumentSession::is_dirty)
@@ -395,7 +396,7 @@ impl crate::state::WindowState {
                     .autosave
                     .eligible_on_focus_change(files, &[out_id], composing)
                 {
-                    let _ = save_flow.start_autosave(workspace, id);
+                    let _ = app.save_flow.start_autosave(workspace, id);
                 }
             }
         }
@@ -520,11 +521,13 @@ pub(crate) fn activate_pane_tab(
         && incoming_doc != Some(out_id)
     {
         capture_outgoing_doc_scroll(state, window_key, slot, out_id, tx);
+        let has_pending_review = state.app.inline_review.has_pending_for(out_id);
         state.route(window_key, |w| {
             let files = &w.window.settings_panel.applied_settings().files;
-            if w.workspace
-                .document(out_id)
-                .is_some_and(pica_editor::DocumentSession::is_dirty)
+            if !has_pending_review
+                && w.workspace
+                    .document(out_id)
+                    .is_some_and(pica_editor::DocumentSession::is_dirty)
             {
                 let composing = w.window.composition_doc();
                 for id in

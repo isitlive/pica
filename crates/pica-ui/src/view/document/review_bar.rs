@@ -1,12 +1,15 @@
-//! Bottom-centered floating Agent Review pill (#730).
+//! Bottom-centered floating Agent Review pill (#730, #734).
 //!
-//! Strictly orthogonal to the bottom `Agent Review` drawer:
-//! - Left trigger (`N 处待审`) toggles the bottom `Agent Review` drawer directly
-//!   (no competing 360px popover).
-//! - Middle navigation (`↑ 1/N ↓` or `定位` for a single change) + view controls
-//!   (`按住看原文`, `终稿 | 修订`) stay right on the document canvas.
-//! - Global batch actions (`全部放弃 / 全部采纳`) live exclusively in the bottom
-//!   `Agent Review` drawer; the pill offers `放弃 / 采纳` only for single-change triage.
+//! Strictly orthogonal to both the in-document review cards and the bottom
+//! `Agent Review` drawer:
+//! - Automatically hides whenever the bottom `Agent Review` drawer is open
+//!   (no vertical double-bar stacking).
+//! - Left trigger (`N 处待审 ⌃`) opens the bottom `Agent Review` drawer upward.
+//! - Middle navigation (`↑ i/H ↓` or `定位` when `H == 1`) traverses text hunks
+//!   exclusively so file operations never distort the document counter.
+//! - View controls (`按住看原文`, `终稿 | 修订`) stay right on the canvas.
+//! - Single-item `放弃 / 采纳` always stays on the active card in the document;
+//!   global `全部放弃 / 全部采纳` lives exclusively in the bottom drawer.
 
 #[allow(unused_imports)]
 use super::super::{blocks::*, chrome_tabs::*, launcher::*, leaves::*, *};
@@ -17,17 +20,11 @@ use crate::ui_kit::{Tone, action_chip_tx, button_base};
 
 pub(crate) const REVIEW_CHANGES_TRIGGER_KEY: &str = "agent-review-changes-trigger";
 
-/// Returns `true` when the active document pane should display the floating
-/// bottom-centered Agent Review pill (pending inline hunks or pending file ops).
+/// Returns `true` when the active document pane has pending Agent review items
+/// (inline text hunks or staged file operations).
 #[must_use]
 pub(crate) fn should_show_unified_review_bar(host: &WorkbenchState) -> bool {
     host.app.inline_review.has_any_pending() || host.workspace.mcp().proposals().next().is_some()
-}
-
-/// True when there is exactly one inline text change across the whole workspace
-/// and zero pending file operations — enabling direct `放弃 / 采纳` right on the pill.
-pub(crate) fn single_inline_change(host: &WorkbenchState) -> bool {
-    host.app.inline_review.total_count() == 1 && host.workspace.mcp().proposals().next().is_none()
 }
 
 /// Renders the bottom-centered floating Agent Review pill anchored inside
@@ -43,25 +40,27 @@ pub(in crate::view) fn build_inline_review_dock(
     let wk = WinKey::new(window_key);
     let review = &host.app.inline_review;
     let nav = review.navigation(&host.workspace, active_doc);
-    let count = nav.total;
-    let single = single_inline_change(host) && nav.current.is_some();
     let has_inline_preview = nav.hunks > 0 && nav.current.is_some();
 
-    let trigger_label = if single {
-        crate::i18n::tr("review.single_draft")
-    } else if nav.hunks == 0 && nav.file_ops > 0 {
+    let trigger_label = if nav.hunks == 0 && nav.file_ops > 0 {
         crate::i18n::tr_fmt!("review.file_ops_pending", count => nav.file_ops)
+    } else if nav.hunks > 0 && nav.file_ops > 0 {
+        crate::i18n::tr_fmt!(
+            "review.changes_and_ops_trigger",
+            hunks => nav.hunks,
+            ops => nav.file_ops
+        )
     } else if nav.files <= 1 {
-        if count == 1 {
+        if nav.hunks == 1 {
             crate::i18n::tr("review.changes_trigger_singular")
         } else {
-            crate::i18n::tr_fmt!("review.changes_trigger_one", count => count)
+            crate::i18n::tr_fmt!("review.changes_trigger_one", count => nav.hunks)
         }
     } else {
         crate::i18n::tr_fmt!(
             "review.changes_trigger_multi",
             files => nav.files,
-            count => count
+            count => nav.hunks
         )
     };
     let drawer_open = host.with_window(window_key, |w| {
@@ -79,7 +78,7 @@ pub(in crate::view) fn build_inline_review_dock(
             .shrink_by(0.0)
     };
 
-    // Group 1: Pending count trigger — opens/closes the bottom `Agent Review` drawer directly.
+    // Group 1: Pending count trigger — opens the bottom `Agent Review` drawer upward.
     let trigger = button_base(REVIEW_CHANGES_TRIGGER_KEY, trigger_label.clone(), theme)
         .preserve_focus_on_press(true)
         .expanded(drawer_open)
@@ -108,12 +107,12 @@ pub(in crate::view) fn build_inline_review_dock(
                 .a11y_hidden(),
         )
         .child(
-            rune::icon(&rune_kit::glyphs::CHEVRON_DOWN, 11.5)
+            rune::icon(&rune_kit::glyphs::CHEVRON_UP, 11.5)
                 .color(theme.muted)
                 .a11y_hidden(),
         );
 
-    // Group 2: Prominent Prev ↑ / Next ↓ navigation (or `定位` for a single hunk).
+    // Group 2: Prominent Prev ↑ / Next ↓ navigation across text hunks (or `定位` for 1 hunk).
     static ARROW_UP_ICON: rune::Icon = rune::Icon {
         name: "review-arrow-up",
         view: 16.0,
@@ -129,7 +128,7 @@ pub(in crate::view) fn build_inline_review_dock(
         .shrink_by(0.0)
         .items_center()
         .gap(4.0);
-    if nav.hunks == 1 && nav.file_ops == 0 {
+    if nav.hunks == 1 {
         nav_group = nav_group.child(
             action_chip_tx(
                 "agent-inline-next",
@@ -145,7 +144,7 @@ pub(in crate::view) fn build_inline_review_dock(
             )
             .preserve_focus_on_press(true),
         );
-    } else if nav.hunks > 0 && nav.total > 1 {
+    } else if nav.hunks > 1 {
         nav_group = nav_group
             .child(
                 button_base(
@@ -173,13 +172,13 @@ pub(in crate::view) fn build_inline_review_dock(
             )
             .child(
                 text(nav.position.map_or_else(
-                    || format!("–/{}", nav.total),
-                    |current| format!("{current}/{}", nav.total),
+                    || format!("–/{}", nav.hunks),
+                    |current| format!("{current}/{}", nav.hunks),
                 ))
                 .key("agent-inline-nav-counter")
                 .font(theme.caption_strong.features(crate::theme::TNUM))
                 .color(theme.ink)
-                .w(28.0 + 14.0 * nav.total.ilog10() as f32)
+                .w(28.0 + 14.0 * nav.hunks.ilog10() as f32)
                 .center()
                 .single_line(),
             )
@@ -208,51 +207,6 @@ pub(in crate::view) fn build_inline_review_dock(
                 ),
             );
     }
-
-    // Group 3: Single-change triage only (`放弃 / 采纳`). Global batch decisions live in the bottom drawer.
-    let single_actions = single.then(|| {
-        row()
-            .key("agent-inline-current-actions")
-            .shrink_by(0.0)
-            .items_center()
-            .gap(4.0)
-            .child(
-                action_chip_tx(
-                    "agent-inline-revert-current",
-                    crate::i18n::tr("review.inline_undo"),
-                    Tone::Danger,
-                    false,
-                    false,
-                    theme,
-                    wk.on_tx(|s, k, tx| {
-                        let _ = crate::workbench_host::inline_review_decide_active_and_advance(
-                            s, k, false, tx,
-                        );
-                    }),
-                )
-                .h(24.0)
-                .radius(5.0)
-                .preserve_focus_on_press(true),
-            )
-            .child(
-                action_chip_tx(
-                    "agent-inline-keep-current",
-                    crate::i18n::tr("review.inline_keep"),
-                    Tone::Primary,
-                    true,
-                    false,
-                    theme,
-                    wk.on_tx(|s, k, tx| {
-                        let _ = crate::workbench_host::inline_review_decide_active_and_advance(
-                            s, k, true, tx,
-                        );
-                    }),
-                )
-                .h(24.0)
-                .radius(5.0)
-                .preserve_focus_on_press(true),
-            )
-    });
 
     // Group 4: Hold-to-peek original (`按住看原文`).
     static HOLD_EYE_ICON: rune::Icon = rune::Icon {
@@ -311,6 +265,22 @@ pub(in crate::view) fn build_inline_review_dock(
                 } else {
                     tx.live_only();
                 }
+            }
+        })
+        .on_key(|s: &mut WorkbenchState, ev: &rune::KeyEvent, tx| {
+            let is_toggle = matches!(ev.key, rune::Key::Enter)
+                || matches!(&ev.key, rune::Key::Text(t) if t == " ");
+            if is_toggle {
+                tx.instant();
+                let next = !s.app.inline_review.is_peeking_original();
+                s.app.inline_review.set_peek_original(next);
+                true
+            } else if ev.key == rune::Key::Escape && s.app.inline_review.is_peeking_original() {
+                tx.instant();
+                s.app.inline_review.set_peek_original(false);
+                true
+            } else {
+                false
             }
         })
         .child(
@@ -422,9 +392,7 @@ pub(in crate::view) fn build_inline_review_dock(
         .children(show_nav.then_some(nav_group))
         .children((!ultra_compact && has_inline_preview).then(divider))
         .children(has_inline_preview.then_some(hold_btn))
-        .children(has_inline_preview.then_some(mode_switcher))
-        .children((!ultra_compact && single).then(divider))
-        .children(single_actions);
+        .children(has_inline_preview.then_some(mode_switcher));
 
     let mut card = frosted_surface(bar_content, theme, 10.0);
     if theme.dark {

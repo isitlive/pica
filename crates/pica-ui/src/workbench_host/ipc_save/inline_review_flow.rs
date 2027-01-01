@@ -73,15 +73,24 @@ pub(crate) fn inline_review_advance_after_decision(
     jump_to_destination(state, window_key, dest, tx)
 }
 
-fn jump_to_destination(
+pub(super) fn jump_to_destination(
     state: &mut WorkbenchState,
     window_key: &str,
     dest: crate::agent_inline_review::ReviewNavDestination,
     tx: &mut Tx,
 ) -> bool {
-    let is_create_proposal = matches!(dest.target, ReviewNavTarget::ProposalFile(pid) if state.workspace.mcp().proposals().any(|p| p.id.get() == pid && matches!(p.action, pica_mcp::ProposalAction::Create { .. })));
-    if is_create_proposal {
-        return true;
+    if matches!(dest.target, ReviewNavTarget::ProposalFile(_)) {
+        state.with_window_ctx(window_key, |ctx| {
+            ctx.window.sub.problems_drawer_open = true;
+            ctx.window.sub.bottom_dock_tab = crate::workbench_host::BottomDockTab::AgentReview;
+            let h = crate::workbench_chrome::effective_bottom_dock_height(ctx.window);
+            ctx.window.bottom_dock_height_live.set(h);
+            ctx.window.sub.sync_visibility(ctx.workspace);
+        });
+        let is_create = matches!(dest.target, ReviewNavTarget::ProposalFile(pid) if state.workspace.mcp().proposals().any(|p| p.id.get() == pid && matches!(p.action, pica_mcp::ProposalAction::Create { .. })));
+        if is_create {
+            return true;
+        }
     }
     let already_showing = dest.document.is_some()
         && state.with_window(window_key, |w| {

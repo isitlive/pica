@@ -1213,9 +1213,6 @@ review:
   mode_clean_short:
     en: "Clean"
     zh-CN: "终稿"
-  single_draft:
-    en: "1 change"
-    zh-CN: "1 处待审"
   locate:
     en: "Show change"
     zh-CN: "定位"
@@ -1228,6 +1225,9 @@ review:
   changes_trigger_multi:
     en: "%{files} files · %{count} changes"
     zh-CN: "%{files} 文件 · %{count} 处待审"
+  changes_and_ops_trigger:
+    en: "%{hunks} changes · %{ops} file op(s)"
+    zh-CN: "%{hunks} 处改动 · %{ops} 项文件操作"
   changes_file_count:
     en: "%{count} changes"
     zh-CN: "%{count} 处改动"
@@ -1246,6 +1246,60 @@ review:
   file_op_export:
     en: "Export"
     zh-CN: "导出"
+  file_op_create_meta:
+    en: "%{lines} lines · %{size}"
+    zh-CN: "%{lines} 行 · %{size}"
+  file_op_rename_refs:
+    en: "Updates %{count} file(s)"
+    zh-CN: "同步更新 %{count} 处文件链接"
+  file_op_export_overwrite:
+    en: "Overwrites existing"
+    zh-CN: "将覆盖已有文件"
+  theme_light:
+    en: "Light"
+    zh-CN: "浅色"
+  theme_dark:
+    en: "Dark"
+    zh-CN: "深色"
+  preview_content:
+    en: "Preview"
+    zh-CN: "预览内容"
+  hide_preview:
+    en: "Hide preview"
+    zh-CN: "收起预览"
+  file_op_empty_content:
+    en: "(Empty file)"
+    zh-CN: "（空文件）"
+  preview_truncated_lines:
+    en: "… %{count} more line(s)"
+    zh-CN: "… 其余 %{count} 行未展开"
+  peeking_original_label:
+    en: "Previewing original text"
+    zh-CN: "正在预览修改前原文"
+  save_blocked_pending:
+    en: "%{count} pending Agent change(s) in this document — accept or discard before saving (Accept All saves automatically)."
+    zh-CN: "当前文档还有 %{count} 处 Agent 变更待审阅，请先采纳或放弃（全部采纳将自动保存）。"
+  mode_switch_pending_hint:
+    en: "Switched to %{mode} for subsequent Agent requests; %{count} pending item(s) remain in review."
+    zh-CN: "已切换为「%{mode}」，仅对后续 Agent 请求生效；当前仍有 %{count} 项待审。"
+  close_guard_title:
+    en: "Pending Agent changes"
+    zh-CN: "尚有待审阅的 Agent 变更"
+  close_guard_detail_hunks:
+    en: "%{hunks} Agent text edit(s) have not been reviewed yet. Review them first or discard all unreviewed edits before closing."
+    zh-CN: "还有 %{hunks} 处 Agent 文本修改尚未处理。关闭前请先审阅，或放弃全部未审变更。"
+  close_guard_detail_files:
+    en: "%{files} pending Agent file operation(s) have not been approved yet. Review them first or reject all before closing."
+    zh-CN: "还有 %{files} 项待允许的 Agent 文件操作尚未处理。关闭前请先审阅，或放弃全部未审变更。"
+  close_guard_detail_both:
+    en: "%{hunks} Agent text edit(s) and %{files} file operation(s) are still pending review. Review them first or discard all before closing."
+    zh-CN: "还有 %{hunks} 处 Agent 文本修改和 %{files} 项文件操作尚未处理。关闭前请先审阅，或放弃全部未审变更。"
+  close_guard_review:
+    en: "Review"
+    zh-CN: "去审阅"
+  close_guard_discard:
+    en: "Discard all & close"
+    zh-CN: "全部放弃并关闭"
   allow_file_op:
     en: "Allow"
     zh-CN: "允许"
@@ -3492,6 +3546,12 @@ save_state:
   save_now_tip:
     en: "Unsaved changes — click or press ⌘S to save"
     zh-CN: "有未保存修改 — 点击或按 ⌘S 保存"
+  pending_review:
+    en: "Review · %{count}"
+    zh-CN: "待审阅 · %{count}"
+  pending_review_tip:
+    en: "Click to review pending Agent changes"
+    zh-CN: "点击查看待审 Agent 变更"
   retry_save:
     en: "Retry save"
     zh-CN: "重试保存"
