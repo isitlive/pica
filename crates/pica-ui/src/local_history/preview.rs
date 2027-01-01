@@ -289,7 +289,6 @@ pub(super) fn matches_rope(mut text: &str, live: &Rope) -> bool {
 #[derive(Default)]
 pub(crate) struct LocalHistoryUiState {
     pub open: bool,
-    pub source_tab: HistorySourceTab,
     pub selected_id: Option<u64>,
     pub diff_mode: HistoryDiffMode,
     pub focused: usize,
@@ -314,19 +313,11 @@ impl LocalHistoryUiState {
         }
     }
 
-    pub(crate) fn open_for_tab(
-        &mut self,
-        target: Option<(DocumentId, String)>,
-        selected_id: Option<u64>,
-        source_tab: HistorySourceTab,
-    ) {
+    pub(crate) fn open_for(&mut self, doc: DocumentId, path: String, selected_id: Option<u64>) {
         self.dismiss();
         self.open = true;
-        self.source_tab = source_tab;
-        if let Some((id, path)) = target {
-            self.document = Some(id);
-            self.path = path;
-        }
+        self.document = Some(doc);
+        self.path = path;
         self.selected_id = selected_id;
     }
 
@@ -358,9 +349,6 @@ impl LocalHistoryUiState {
     }
 
     pub(crate) fn reveal_focus(&self, tx: &mut Tx) {
-        if self.source_tab == HistorySourceTab::Published {
-            return;
-        }
         let Some(p) = &self.prepared else { return };
         let Some(&row) = p.starts.get(self.focused) else {
             return;

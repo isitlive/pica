@@ -161,17 +161,6 @@ pub(super) fn render_semantic_leaf(
         None
     };
 
-    let leaf_spell_diags: Vec<&pica_workbench::SpellDiagnostic> = if ctx.spell_diags.is_empty() {
-        Vec::new()
-    } else {
-        ctx.spell_diags
-            .iter()
-            .filter(|d| {
-                d.range.start < leaf.range.end.get() && d.range.end > leaf.range.start.get()
-            })
-            .collect()
-    };
-
     let display = leaf_display(
         leaf,
         caret_here.then_some(ctx.caret_buffer),
@@ -186,7 +175,6 @@ pub(super) fn render_semantic_leaf(
             )
             .is_some_and(|h| h.range.start < leaf.range.end),
         &extras.leaf_diags,
-        &leaf_spell_diags,
         extras.code_highlights.as_deref(),
         extras.inline_replacements,
         extras.inline_images,

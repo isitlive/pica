@@ -3,15 +3,12 @@
 //! single-instance + CLI control-plane IPC host (`pica-ipc`).
 
 use pica_ipc::{
-    ClientKind, Endpoint, HttpHandler, HttpRpcRequest, HttpServerConfig, IpcClient,
-    LocalHttpServer, Request, Response, SingleInstance, SseEvent, TokenScope,
-    redact_sensitive_json, required_scope_for_command,
+    ClientKind, Endpoint, IpcClient, Request, Response, SingleInstance, redact_sensitive_json,
 };
 use pica_mcp::{McpServer, ServerConfig, WriteMode};
 use pica_settings::McpWriteMode;
 use pica_workspace::{WorkspaceConfig, WorkspaceError, WorkspaceSession};
 use std::collections::VecDeque;
-use std::net::SocketAddr;
 use std::ops::{Deref, DerefMut};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -141,14 +138,13 @@ struct RunningIpcWorker {
     waker: Arc<Mutex<Option<rune::Waker>>>,
     app_handle: Arc<Mutex<Option<rune::AppHandle<crate::state::WorkbenchState>>>>,
     rx: Mutex<Receiver<IpcEvent>>,
-    http_server: Option<LocalHttpServer>,
     acceptor: Option<JoinHandle<()>>,
 }
 
-/// Single-instance & CLI control-plane IPC + local loopback HTTP/SSE listener (`pica-ipc`).
+/// Single-instance & CLI control-plane IPC listener (`pica-ipc`).
 ///
-/// Runs all socket `accept`, `handshake`, `receive`, `respond`, and HTTP/SSE I/O
-/// off the Rune UI main thread. Read-only probes dispatch directly through Rune's
+/// Runs all socket `accept`, `handshake`, `receive`, and `respond` I/O off the
+/// Rune UI main thread. Read-only probes dispatch directly through Rune's
 /// `AppHandle::update_if(|s, _| { ...; false })` with zero extra UI redraws.
 pub(crate) struct SingleInstanceHost {
     worker: Option<RunningIpcWorker>,
@@ -166,9 +162,6 @@ impl Drop for SingleInstanceHost {
             return;
         };
         worker.shutdown.store(true, Ordering::Release);
-        if let Some(http) = worker.http_server.take() {
-            http.shutdown();
-        }
         worker.endpoint.wake();
         if let Some(handle) = worker.acceptor.take() {
             let _ = handle.join();
@@ -201,18 +194,6 @@ impl SingleInstanceHost {
             app_handle: Arc::clone(&app_handle),
             coalesced: CoalescedIpcQueue::default(),
         };
-
-        let http_server = LocalHttpServer::bind(
-            HttpServerConfig {
-                port: 0,
-                discovery_path: Some(endpoint.http_info_path()),
-                ..HttpServerConfig::default()
-            },
-            DesktopHttpHandler {
-                bridge: bridge.clone(),
-            },
-        )
-        .ok();
 
         let shutdown_bg = Arc::clone(&shutdown);
         let active_peers = Arc::new(AtomicUsize::new(0));
@@ -262,14 +243,13 @@ impl SingleInstanceHost {
                 waker,
                 app_handle,
                 rx: Mutex::new(rx),
-                http_server,
                 acceptor,
             }),
         }
     }
 
-    /// Acquires the user single-instance IPC socket (and local HTTP/SSE host),
-    /// or returns `Err(endpoint)` if another primary host already holds it.
+    /// Acquires the user single-instance IPC socket, or returns `Err(endpoint)`
+    /// if another primary host already holds it.
     pub(crate) fn acquire_user() -> Result<Self, Endpoint> {
         let Ok(endpoint) = Endpoint::user() else {
             return Ok(Self::disabled());
@@ -281,13 +261,7 @@ impl SingleInstanceHost {
     /// or returns `Err(endpoint)` if another live host already holds it.
     pub(crate) fn acquire_endpoint(endpoint: Endpoint) -> Result<Self, Endpoint> {
         match SingleInstance::acquire(endpoint.clone()) {
-            Ok(Some(listener)) => {
-                // Single-host convergence: if an idle standalone `pica daemon`
-                // holds `daemon.*` in the same IPC dir, gracefully retire it so
-                // there is never a duplicate watcher or warm cache.
-                stop_standalone_daemon_best_effort(&endpoint);
-                Ok(Self::spawn_from_listener(listener))
-            }
+            Ok(Some(listener)) => Ok(Self::spawn_from_listener(listener)),
             Ok(None) => Err(endpoint),
             Err(_) => Ok(Self::disabled()),
         }
@@ -323,54 +297,10 @@ impl SingleInstanceHost {
         self.worker.as_ref().map(|w| Arc::clone(&w.app_handle))
     }
 
-    /// Clones the bound HTTP server's scoped tokens (for deterministic regression tests).
-    #[cfg(test)]
-    #[must_use]
-    pub(crate) fn http_tokens(&self) -> Option<pica_ipc::ScopedTokens> {
-        self.worker
-            .as_ref()
-            .and_then(|w| w.http_server.as_ref().map(|s| s.tokens().clone()))
-    }
-
-    /// Bound loopback HTTP/SSE address (`127.0.0.1:<port>`), if running.
-    #[cfg_attr(not(test), allow(dead_code))]
-    #[must_use]
-    pub(crate) fn http_addr(&self) -> Option<SocketAddr> {
-        self.worker
-            .as_ref()
-            .and_then(|w| w.http_server.as_ref().map(LocalHttpServer::addr))
-    }
-
-    /// Bound loopback HTTP/SSE port, if running.
-    #[must_use]
-    pub(crate) fn http_port(&self) -> Option<u16> {
-        self.worker
-            .as_ref()
-            .and_then(|w| w.http_server.as_ref().map(LocalHttpServer::port))
-    }
-
-    /// Path to the `0600` HTTP/SSE discovery JSON file, if running.
-    #[must_use]
-    pub(crate) fn http_discovery_path(&self) -> Option<&Path> {
-        self.worker.as_ref().and_then(|w| {
-            w.http_server
-                .as_ref()
-                .and_then(LocalHttpServer::discovery_path)
-        })
-    }
-
-    /// Directory owning this host's IPC socket and HTTP discovery record.
+    /// Directory owning this host's IPC socket.
     #[must_use]
     pub(crate) fn ipc_dir(&self) -> Option<&Path> {
         self.worker.as_ref().map(|w| w.endpoint.directory())
-    }
-
-    /// Publishes one SSE event to all live `/v1/events` subscribers.
-    pub(crate) fn publish_sse_event(&self, event: SseEvent) -> usize {
-        self.worker
-            .as_ref()
-            .and_then(|w| w.http_server.as_ref())
-            .map_or(0, |http| http.publish_event(event))
     }
 
     /// Forwards a secondary CLI launch to the running primary desktop instance.
@@ -400,23 +330,6 @@ impl SingleInstanceHost {
         }
         events
     }
-}
-
-/// Best-effort handoff that stops a redundant standalone `pica daemon` in the
-/// same IPC directory when the primary `desktop` single host takes ownership.
-pub(crate) fn stop_standalone_daemon_best_effort(desktop_endpoint: &Endpoint) {
-    let daemon_ep = desktop_endpoint.daemon();
-    if !daemon_ep.is_primary_running() {
-        return;
-    }
-    let _ = IpcClient::command(
-        &daemon_ep,
-        None,
-        "daemon_stop",
-        serde_json::json!({}),
-        Some("pica-desktop".to_owned()),
-        None,
-    );
 }
 
 fn notify_ipc_event(
@@ -499,17 +412,13 @@ fn handle_ipc_peer(pending: pica_ipc::PendingConnection, bridge: &DesktopRpcBrid
                     mode,
                 },
             ) => {
-                let is_quit = matches!(
-                    command.as_str(),
-                    "daemon_stop" | "ui_quit" | "shutdown" | "stop"
-                );
+                let is_quit = matches!(command.as_str(), "ui_quit" | "shutdown" | "stop");
                 let response = bridge.dispatch_command(
                     workspace.or_else(|| handshake_ws.clone()),
                     command,
                     args,
                     client,
                     mode,
-                    None,
                 );
                 if conn.respond(&response).is_err() || is_quit {
                     break;
@@ -628,8 +537,8 @@ impl CoalescedIpcQueue {
 }
 
 // ── rpc_bridge.rs ─────────────────────────────────────────────────────────────────
-// RPC bridge translating Unix IPC and local HTTP/SSE requests into zero-redraw
-// read-only `AppHandle::update_if` probes or coalesced mutating commands.
+// RPC bridge translating local IPC requests into zero-redraw read-only
+// `AppHandle::update_if` probes or coalesced mutating commands.
 
 #[derive(Clone)]
 struct DesktopRpcBridge {
@@ -646,56 +555,6 @@ impl DesktopRpcBridge {
         self.app_handle.lock().ok().and_then(|slot| slot.clone())
     }
 
-    fn probe_status(&self, scope: Option<TokenScope>) -> serde_json::Value {
-        if let Some(handle) = self.cloned_app_handle() {
-            let (reply_tx, reply_rx) = mpsc::sync_channel::<serde_json::Value>(1);
-            handle.update_if(move |state, _tx| {
-                let target_key = state.focused_or_main_window_key();
-                let mut snap = crate::workbench_host::read_only_status_snapshot(state, &target_key);
-                if let Some(scope) = scope
-                    && let Some(obj) = snap.as_object_mut()
-                {
-                    obj.insert("scope".to_owned(), serde_json::json!(scope.as_str()));
-                }
-                let _ = reply_tx.send(redact_sensitive_json(&snap));
-                // Strictly return `false`: probing live UI status triggers ZERO extra redraws.
-                false
-            });
-            if let Some(val) = recv_with_shutdown(&reply_rx, &self.shutdown, Duration::from_secs(5))
-            {
-                return val;
-            }
-        }
-
-        // Fallback when `AppHandle` is not yet registered (e.g. direct non-App unit tests).
-        match self.dispatch_via_poll_channel(
-            None,
-            "ui_status".to_owned(),
-            serde_json::json!({}),
-            Some("pica-http".to_owned()),
-            Some("read-only".to_owned()),
-            Duration::from_secs(5),
-        ) {
-            Response::CommandResult { mut data } => {
-                if let Some(scope) = scope
-                    && let Some(obj) = data.as_object_mut()
-                {
-                    obj.insert("scope".to_owned(), serde_json::json!(scope.as_str()));
-                }
-                redact_sensitive_json(&data)
-            }
-            Response::Error {
-                code,
-                message,
-                hint,
-            } => serde_json::json!({
-                "live": false,
-                "error": { "code": code, "message": message, "hint": hint },
-            }),
-            Response::Opened | Response::Ready { .. } => serde_json::json!({ "live": true }),
-        }
-    }
-
     fn dispatch_command(
         &self,
         workspace: Option<PathBuf>,
@@ -703,28 +562,7 @@ impl DesktopRpcBridge {
         args: serde_json::Value,
         client: Option<String>,
         mode: Option<String>,
-        scope: Option<TokenScope>,
     ) -> Response {
-        if let Some(actual_scope) = scope {
-            let required = required_scope_for_command(&command);
-            if !actual_scope.satisfies(required) {
-                return Response::error(
-                    "forbidden",
-                    format!(
-                        "scope '{}' cannot invoke '{}' (requires '{}')",
-                        actual_scope.as_str(),
-                        command,
-                        required.as_str(),
-                    ),
-                );
-            }
-        }
-        let effective_mode = if scope == Some(TokenScope::ReadOnly) {
-            Some("read-only".to_owned())
-        } else {
-            mode
-        };
-
         if let Some(handle) = self.cloned_app_handle() {
             let (reply_tx, reply_rx) = mpsc::sync_channel::<Response>(1);
             if crate::workbench_host::is_zero_redraw_probe_command(&command) {
@@ -755,7 +593,7 @@ impl DesktopRpcBridge {
                         command,
                         args,
                         client,
-                        mode: effective_mode,
+                        mode,
                         reply_tx,
                     },
                 );
@@ -774,7 +612,7 @@ impl DesktopRpcBridge {
             command,
             args,
             client,
-            effective_mode,
+            mode,
             Duration::from_secs(180),
         )
     }
@@ -808,35 +646,6 @@ impl DesktopRpcBridge {
         recv_with_shutdown(&reply_rx, &self.shutdown, timeout).unwrap_or_else(|| {
             Response::error("timeout", "desktop UI timed out processing IPC request")
         })
-    }
-}
-
-struct DesktopHttpHandler {
-    bridge: DesktopRpcBridge,
-}
-
-impl HttpHandler for DesktopHttpHandler {
-    fn status(&self, scope: TokenScope) -> serde_json::Value {
-        self.bridge.probe_status(Some(scope))
-    }
-
-    fn rpc(
-        &self,
-        scope: TokenScope,
-        request: HttpRpcRequest,
-    ) -> Result<serde_json::Value, (String, String)> {
-        match self.bridge.dispatch_command(
-            request.workspace,
-            request.command,
-            request.args,
-            request.client.or_else(|| Some("pica-http".to_owned())),
-            request.mode,
-            Some(scope),
-        ) {
-            Response::CommandResult { data } => Ok(redact_sensitive_json(&data)),
-            Response::Error { code, message, .. } => Err((code, message)),
-            Response::Opened | Response::Ready { .. } => Ok(serde_json::json!({ "opened": true })),
-        }
     }
 }
 

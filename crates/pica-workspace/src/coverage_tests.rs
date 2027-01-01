@@ -4,13 +4,7 @@ use std::fs;
 
 use pica_buffer::Rope;
 
-use crate::artifact::{
-    ArtifactRecordInput, ArtifactStore, ArtifactValidationIssueKind, compute_artifact_diff,
-    validate_artifact_markdown,
-};
 use crate::inbox::{NoteHandoffOptions, TargetCollisionPolicy, plan_note_handoff};
-use crate::sandbox;
-use crate::session::WorkspaceConfig;
 use crate::sidecar::{
     BlockPresentation, BookmarkRecord, DocumentPresentationRecord, HlcStamp, LwwEntry,
     MetaShardFile, PruneStalePresentationReport, ResolvedDocumentPresentation,
@@ -110,105 +104,6 @@ fn presentation_bookmarks_and_resolution_cover_all_branches() {
     assert_eq!(shard.device_id, "dev-a");
     assert!(shard.documents.is_empty());
     assert!(PruneStalePresentationReport::default().is_empty());
-}
-
-#[test]
-fn artifact_store_errors_metadata_and_diff_branches() {
-    let dir = tempfile::tempdir().unwrap();
-    let root = fs::canonicalize(dir.path()).unwrap();
-    let store = ArtifactStore::new(&root);
-    assert_eq!(store.workspace_root(), root.as_path());
-    assert!(store.read_latest_content("missing").unwrap().is_none());
-    assert!(store.diff_latest("missing").is_err());
-    assert!(store.load_ledger().unwrap().artifacts.is_empty());
-
-    let id1 = store.next_unique_id("Daily Brief!").unwrap();
-    assert_eq!(id1, "daily-brief");
-    let target = sandbox::resolve(&root, "brief.md").unwrap();
-    store
-        .record_publish(&ArtifactRecordInput {
-            id: &id1,
-            path: &target,
-            template: "daily",
-            title: "Daily Brief",
-            content: "# Daily Brief\n\nline 1\n",
-        })
-        .unwrap();
-    assert_eq!(
-        store.next_unique_id("Daily Brief!").unwrap(),
-        "daily-brief-2"
-    );
-    assert!(store.get("DAILY-BRIEF").unwrap().is_some());
-    assert_eq!(
-        store.read_latest_content("daily-brief").unwrap().as_deref(),
-        Some("# Daily Brief\n\nline 1\n")
-    );
-
-    // Invalid IDs.
-    assert!(
-        store
-            .record_publish(&ArtifactRecordInput {
-                id: "../escape",
-                path: &target,
-                template: "daily",
-                title: "Bad",
-                content: "x",
-            })
-            .is_err()
-    );
-    assert!(
-        store
-            .record_publish(&ArtifactRecordInput {
-                id: "   ",
-                path: &target,
-                template: "daily",
-                title: "Bad",
-                content: "x",
-            })
-            .is_err()
-    );
-
-    // Unchanged diff.
-    let same = compute_artifact_diff("a", "a.md", 1, 2, "same\n", "same\n");
-    assert!(!same.changed);
-    assert_eq!(same.added_lines, 0);
-    assert_eq!(same.removed_lines, 0);
-
-    // Validation with frontmatter missing field + heading fallback title + escaping image.
-    let report = validate_artifact_markdown(
-        &root,
-        WorkspaceConfig::default(),
-        &target,
-        "---\ntitle: \"\"\ndate: 2026-12-25\n---\n\n# Fallback Title\n\n![esc](../outside.png)\n",
-        &["title".to_owned()],
-        &["Overview".to_owned()],
-    );
-    assert!(!report.ok);
-    assert_eq!(report.extracted_date.as_deref(), Some("2026-12-25"));
-    assert_eq!(report.extracted_title.as_deref(), Some("Fallback Title"));
-    assert!(
-        report
-            .issues
-            .iter()
-            .any(|i| i.kind == ArtifactValidationIssueKind::MissingFrontmatterField)
-    );
-    assert!(
-        report
-            .issues
-            .iter()
-            .any(|i| i.kind == ArtifactValidationIssueKind::MissingHeading)
-    );
-    assert!(
-        report
-            .issues
-            .iter()
-            .any(|i| i.kind == ArtifactValidationIssueKind::BrokenLocalImage)
-    );
-
-    // Corrupt ledger fails explicitly.
-    let ledger_path = root.join(".pica-cache/artifacts/ledger.json");
-    fs::write(&ledger_path, b"{not json").unwrap();
-    assert!(store.load_ledger().is_err());
 }
 
 #[test]

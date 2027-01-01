@@ -4,12 +4,12 @@ Concise working instructions for AI coding assistants in this repository.
 
 ## Overview
 
-Pica (`v1.9.0`) is a local-first native Markdown knowledge workbench written in Rust on **Rune** (`f2825b95`, `default-features = false`, zero GPUI, zero MPL-2.0, zero `[patch.crates-io]`). Workspace has **19 crates** in a strict one-way DAG and **4 official bundled plugins** (`backup_sync` default-on; `github`, `site_publishing`, `feishu` opt-in; local third-party `plugin.toml` installation built in).
+Pica (`v1.9.0`) is a local-first native Markdown knowledge workbench written in Rust on **Rune** (`f2825b95`, `default-features = false`, zero GPUI, zero MPL-2.0, zero `[patch.crates-io]`). Workspace has **19 crates** in a strict one-way DAG and **4 official bundled plugins** (`backup_sync` default-on; `github`, `site_publishing`, `feishu` opt-in).
 
 - **Buffer-First core**: `pica-buffer` (CoW `Rope`) → `pica-markdown` (single lossless incremental Green/Red CST, CommonMark 652/652) → `pica-editor` (`DocumentSession` / `PaneState`) → `pica-workspace` (`DocumentRegistry`, `.pica-assets`, `.pica-meta`, search, global Inbox) → `pica-workbench` (UI-free app state, actions, tasks, `RuntimeErrorLog`, `write_gate`, `locales/ui.yml`).
 - **Desktop UI**: `pica-ui` + `apps/pica-desktop` (sole Rune hosts; direct block rendering + `El::virtual_rows` + async math/mermaid/media/highlights islands; unified `10pt` floating-card shell across Files/Search/Quick Note/Document/Inspector/Bottom Dock/Settings; 5-tier layered motion system with smooth independent Settings card transition; calm symmetric bottom status bar; unified Top-Center Toast stack with Warning/Error logging into Settings → About; zero-shift floating Tab List, selection & review docks; opt-in `--features tooling` enables headless `--snap` / `--script` / `--tree` / `--strip` / `RUNE_MOTION_GATE` with zero release-binary bloat).
 - **CLI-First control plane**: `pica-cli` (28 semantic commands including `pica inbox`) → `pica-ipc` (live Unix socket with headless CST fallback) → embedded `pica-mcp` (desktop-authoritative 3-mode review: `read-only` / `review` (default) / `auto`, `--revision` / `block_ref` optimistic locking, `skills/pica/SKILL.md`).
-- **Safety boundaries**: All 19 workspace crates enforce `unsafe_code = "forbid"` (OS input-source sensing uses Rune's native `#11131` `Cx::input_source` / `on_input_source_change`). `SETTINGS_VERSION = 19`. `pica-pdf` never enters `Rope`; `pica-export` uses only bundled Pandoc/Typst; `pica-git` is internal-only for site publishing.
+- **Safety boundaries**: All 19 workspace crates enforce `unsafe_code = "forbid"` (OS input-source sensing uses Rune's native `#11131` `Cx::input_source` / `on_input_source_change`). `SETTINGS_VERSION = 20`. `pica-pdf` never enters `Rope`; `pica-export` uses only bundled Pandoc/Typst; `pica-git` is internal-only for site publishing.
 
 ## Docs (8 living files in `docs/`)
 
@@ -35,10 +35,6 @@ RUST_TEST_THREADS=4 cargo test --locked -p pica-ui --lib <filter>
 RUST_TEST_THREADS=4 cargo test --locked -p pica-ui --lib perf_tests
 RUST_TEST_THREADS=4 cargo test --locked -p pica-ui --lib full_parity_tests
 
-# Opt-in script-plugins feature check (when touching plugin_runtime or plugin_approval_ui)
-cargo clippy --locked -p pica-ui --features script-plugins --all-targets -- -D warnings
-RUST_TEST_THREADS=4 cargo test --locked -p pica-ui --features script-plugins --lib plugin_runtime_tests
-
 # Headless visual & 120Hz Rune motion_gate audits (opt-in --features tooling; zero release bloat)
 python3 -I scripts/pica-visual-check.py --build --out-dir /tmp/pica-snaps
 python3 -I scripts/pica-motion-check.py --build --strips --out-dir /tmp/pica-motion
@@ -57,6 +53,6 @@ CI note: `.github/workflows/ci.yml` runs Linux, Windows, and macOS ARM64 (with `
 3. **Explicit multi-window routing**: Pass `window_key` explicitly in pick/input/motion paths; never silently fall back to `MAIN_WINDOW_KEY`.
 4. **5-tier layered motion discipline**: Never set global `cx.default_transition(Transition::none())` or put inherited `.motion(Spring::NONE)` on layout shells (it silences descendant hover springs & `rune_kit::Dialog`). Use non-inheriting `.frame_motion(Anim::INSTANT)` for single-container geometry freezes, `theme.kit().motion.disclosure` + `.clip_soft(0.0)` for collapsible rails/drawers, `Transition::none() + mount_whole() + MotionIntent::CUT + tx.instant()` for full-stage route cuts, and `tx.instant()` on OS viewport resize.
 5. **Occam's-razor UI verification**: Follow `docs/maintenance-and-ui-check.zh-CN.md`. Visually inspect headless `--snap` / `--strip` PNGs (with isolated `ProfileGuard` env vars), gate animations with `scripts/pica-motion-check.py`, and add minimal 20–50 line real-input regression tests for real bugs.
-6. **Boundaries & i18n**: Enforced by `scripts/check-boundaries.sh`, `check-repo-guards.py`, `check-plugin-contract.py`, and `crates/pica-workbench/tests/i18n_keys.rs` (single pack: `crates/pica-workbench/locales/ui.yml`).
+6. **Boundaries & i18n**: Enforced by `scripts/check-boundaries.sh`, `check-repo-guards.py`, and `crates/pica-workbench/tests/i18n_keys.rs` (single pack: `crates/pica-workbench/locales/ui.yml`).
 7. **Docs & version sync**: Code/comments/commits in English; primary docs/copy in `zh-CN`. Keep `skills/pica/SKILL.md`, `docs/feature-status.zh-CN.md`, `README.md`, and bilingual `website/` synced (`scripts/check_docs_parity.py`); bump versions only via `python3 -I scripts/bump-version.py X.Y.Z`.
 8. **Human-approval redline (`.github/CODEOWNERS`)**: Explicit human confirmation is required before changing `write_gate.rs`, `ui_layers*.rs`, lowering file/UI ratchets, or removing safety invariants.

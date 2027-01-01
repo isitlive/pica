@@ -93,7 +93,7 @@ pub(crate) use self::host_methods::WindowCtx;
 pub(crate) use self::poll::push_media_gc_toast;
 use self::types::SiblingTitlesPayload;
 pub(crate) use self::types::{
-    ActiveSurface, CodeLanguagePopover, DesktopHostMode, EmptyStageNote, LocationSiblingEntry,
+    ActiveSurface, CodeLanguagePopover, EmptyStageNote, LocationSiblingEntry,
     LocationSiblingPopover, PendingDirtyAction, PendingTabRestore, PreparedSessionRestore,
     SavedDocScroll, SidebarTab, TabContextMenuState, UnsavedContent, UnsavedPrompt,
     UnsavedPromptChoice, WindowSessionMode,

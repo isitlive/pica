@@ -27,15 +27,12 @@ pub(crate) fn open_user_settings_if_allowed() -> SettingsStore {
     }
 }
 
-pub mod artifact;
 pub mod backup;
 pub mod check;
 mod check_output;
 pub mod clean;
 pub mod control;
 mod control_verify;
-pub mod daemon;
-mod daemon_peer;
 pub mod export;
 pub mod export_site;
 pub mod format;
@@ -51,7 +48,6 @@ pub mod search;
 pub mod style;
 pub mod update;
 pub mod verify;
-pub mod watch;
 
 /// Reads up to `max_bytes` from `input`, failing explicitly instead of silently truncating.
 pub(crate) fn read_bounded_stdin(

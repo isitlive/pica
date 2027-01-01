@@ -21,15 +21,6 @@ pub mod links;
 pub mod notices;
 /// Deferred derived-work gate for hidden sidebar panels.
 pub mod panel_gate;
-/// Single-source plugin contract metadata, budget constants, and `__guide()` helpers.
-pub mod plugin_contract;
-/// Single-source plugin health diagnostics and capability summaries shared by UI and CLI.
-pub mod plugin_doctor;
-/// Layer 1 isolated background sandbox plugin host, backend trait, native UI protocol, and examples.
-pub mod plugin_host;
-mod plugin_json;
-/// Manifest vs user approval store, SHA-256 content-hash trust gate, and `{{secret:name}}` proxy.
-pub mod plugin_security;
 /// Official bundled plugin catalog and activation gating.
 pub mod plugins;
 /// 1-based scalar line and column position calculation.
@@ -38,8 +29,7 @@ pub mod position;
 pub mod quit;
 /// Byte-budgeted single-flight LRU cache for async sub-renderers.
 pub mod render_queue;
-/// Headless review intelligence: agent attribution, collision summaries, and
-/// `#425` artifact history/diff.
+/// Headless review intelligence: agent attribution.
 pub mod review_engine;
 /// Bounded session log of non-recoverable runtime errors and warnings.
 pub mod runtime_errors;
@@ -47,12 +37,6 @@ pub mod runtime_errors;
 pub mod session_cap;
 /// Static-site document visibility tree model.
 pub mod site_visibility;
-/// Compact offline English lexicon and persistent user custom dictionary.
-pub mod spell_dict;
-/// Pure-Rust offline English spelling and deterministic grammar linter over CST prose spans.
-pub mod spell_grammar;
-/// Debounced off-thread spell & grammar worker with `(doc_id, revision)` fencing.
-pub mod spell_worker;
 mod tabs;
 /// Task lifecycle state shared by UI hosts.
 pub mod tasks;
@@ -65,20 +49,10 @@ pub use notices::{NoticeCollection, NoticeDraft, NoticeEntry, NoticeKind, Notice
 pub use panel_gate::{PanelGate, Pending};
 pub use position::{LineColumn, line_column};
 pub use quit::{QuitAttempt, QuitConfirmation, QuitDecision, QuitInput};
-pub use review_engine::{
-    AgentAttribution, AgentSourceKind, ArtifactDiffLine, ArtifactDiffLineKind, ArtifactDiffReport,
-    ArtifactHistoryService, ArtifactHistoryView, ArtifactRestorePlan, ArtifactRestoreResult,
-    ArtifactRevisionDetail, ArtifactServiceError, ArtifactSummary, normalize_workspace_path,
-};
+pub use review_engine::{AgentAttribution, AgentSourceKind, normalize_workspace_path};
 pub use runtime_errors::{
     MAX_RUNTIME_ERRORS, RuntimeErrorEntry, RuntimeErrorLog, RuntimeErrorSeverity, format_utc_hms,
 };
 pub use session_cap::{MAX_RESTORED_TABS, tabs_to_restore};
-pub use spell_dict::{EnglishLexicon, MAX_USER_DICT_WORD_BYTES, UserDictionary};
-pub use spell_grammar::{SpellDiagKind, SpellDiagSource, SpellDiagnostic, check_prose_span};
-pub use spell_worker::{
-    DEFAULT_SPELL_DEBOUNCE, PlannedBlockPayload, SpellCheckRequest, SpellCheckResult, SpellWorker,
-    build_request_from_plan, check_request_sync,
-};
 pub use tabs::TabStrip;
 pub use workspace::{WorkspacePane, WorkspacePaneError};

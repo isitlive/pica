@@ -114,8 +114,6 @@ pub enum CommandEffect {
     OpenProblems,
     /// Open the Agent Review Center page.
     OpenReview,
-    /// Open the `#425` Artifact history, diff & restore viewer.
-    OpenArtifacts,
     /// Toggle the persistent Agent/MCP Read-Only Safety Lock.
     ToggleAgentReadOnly,
     /// Focus the Backup & Sync sidebar (`pica-sync`).
@@ -320,7 +318,6 @@ registry![
     OpenFolders: "workbench.folders", "Browse folders", "目录画廊 browse gallery", ("", ""), Some("activity.folders"), WS_ONLY | NO_DOC, None, Some(CommandEffect::OpenFolders);
     OpenProblems: "workbench.problems", "Problems", "问题 诊断 lints problems", ("", ""), Some("problems.title"), WS_ONLY | NO_DOC, None, Some(CommandEffect::OpenProblems);
     OpenReview: "workbench.review", "Agent review", "代理审查 review proposals", ("", ""), Some("status.agent_review"), WS_ONLY | NO_DOC, None, Some(CommandEffect::OpenReview);
-    OpenArtifacts: "workbench.artifacts", "Artifacts & history", "产物 制品 历史 版本 对比 恢复 artifacts history diff restore", ("", ""), Some("menu.artifacts"), WS_ONLY | NO_DOC, None, Some(CommandEffect::OpenArtifacts);
     ToggleAgentReadOnly: "workbench.toggle_agent_read_only", "Toggle Agent read-only lock", "只读 安全锁 锁定 agent read only lock safety mcp", ("", ""), Some("menu.agent_read_only"), NO_WS | NO_DOC, None, Some(CommandEffect::ToggleAgentReadOnly);
     OpenSync: "workbench.sync", "Backup & Sync", "备份 同步 快照 backup sync snapshot", ("", ""), Some("activity.sync"), WS_ONLY | NO_DOC, None, Some(CommandEffect::OpenSync);
     BackupNow: "workbench.backup_now", "Back up now", "立即备份 备份 快照 backup now snapshot", ("", ""), Some("activity.backup_now"), WS_ONLY | NO_DOC, Some(plugin_ids::BACKUP_SYNC), Some(CommandEffect::BackupNow);

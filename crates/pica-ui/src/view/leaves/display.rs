@@ -37,7 +37,6 @@ pub(in crate::view) fn leaf_display(
         &'static str,
         String,
     )],
-    spell_diags: &[&pica_workbench::SpellDiagnostic],
     code_highlights: Option<&[(Range<BufferOffset>, Color)]>,
     inline_replacements: Vec<(Range<BufferOffset>, f32, f32, f32, El)>,
     inline_images: Vec<(Range<BufferOffset>, rune::InlineImage)>,
@@ -52,7 +51,7 @@ pub(in crate::view) fn leaf_display(
     let mut content = String::new();
     let mut spans = Vec::new();
     let mut strikes: Vec<(usize, usize, Option<Color>)> = Vec::new();
-    let mut text_decorations: Vec<rune::TextDecoration> = Vec::new();
+    let text_decorations: Vec<rune::TextDecoration> = Vec::new();
     let mut baseline_offsets: Vec<(Range<usize>, f32)> = Vec::new();
     let mut span_boxes: Vec<(Range<usize>, rune::SpanBox)> = Vec::new();
     let mut caret_at = None;
@@ -103,7 +102,6 @@ pub(in crate::view) fn leaf_display(
         code_highlights,
         agent_ranges,
         leaf_diags,
-        spell_diags,
     );
     for run in &leaf.runs {
         let (rs, re) = (run.range.start.get(), run.range.end.get());
@@ -418,19 +416,6 @@ pub(in crate::view) fn leaf_display(
                 highlights.push((d, sev_color.alpha(0.10)));
             }
         });
-        if preedit.is_none() {
-            cur.spell(rs, re, |sd| {
-                let br = BufferOffset::new(sd.range.start)..BufferOffset::new(sd.range.end);
-                if let Some(mapped) = map_buf_range(&br, &content) {
-                    let color = match sd.kind {
-                        pica_workbench::SpellDiagKind::Spelling => theme.error.alpha(0.86),
-                        pica_workbench::SpellDiagKind::Grammar => theme.accent.alpha(0.75),
-                    };
-                    text_decorations
-                        .push(rune::TextDecoration::underline(mapped).wavy().color(color));
-                }
-            });
-        }
     }
     if let Some(sel_range) = merged_sel {
         if has_selection_start {

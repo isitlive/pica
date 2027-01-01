@@ -34,13 +34,7 @@ pub(crate) fn app(mut state: WorkbenchState) -> App<WorkbenchState> {
         .single_instance
         .as_ref()
         .and_then(crate::ipc_mcp_host::SingleInstanceHost::app_handle_slot);
-    let start_background =
-        state.app.host_mode == crate::workbench_host::DesktopHostMode::Background;
     let enable_keep_running = state.should_keep_running_on_close();
-    if start_background {
-        state.app.main_window_visible = false;
-        state.app.dock_icon_visible = false;
-    }
     // Linux uses the in-window menu. Rune only accepts a native application
     // menu on macOS and Windows, plus scripted headless runs.
     let menu_items = if cfg!(any(target_os = "macos", target_os = "windows")) || rune::is_headless()
@@ -130,13 +124,7 @@ pub(crate) fn app(mut state: WorkbenchState) -> App<WorkbenchState> {
     if let Some(press) = ibus_preedit {
         app = app.on_window_pointer(press.observer());
     }
-    if start_background {
-        app = app
-            .windowless()
-            .keep_running()
-            .release_gpu_when_closed()
-            .accessory();
-    } else if enable_keep_running {
+    if enable_keep_running {
         app = app.keep_running().release_gpu_when_closed();
     }
     if register_global_hotkey {
@@ -198,7 +186,7 @@ fn handle_open_url(state: &mut WorkbenchState, url: &str, tx: &mut Tx) {
 ///
 /// When background keep-alive or tray icon mode is active and the application is
 /// not quitting, hides the macOS Dock icon once no windows remain visible and
-/// keeps the single host (shared workspace, IPC, HTTP/SSE) warm for instant reopen.
+/// keeps the desktop host warm for instant reopen.
 pub(crate) fn primary_window_closed(state: &mut WorkbenchState, tx: &mut Tx) {
     crate::workbench_host::flush_session_now(state, MAIN_WINDOW_KEY);
     if rune::quitting() {
@@ -214,14 +202,6 @@ pub(crate) fn primary_window_closed(state: &mut WorkbenchState, tx: &mut Tx) {
         if !has_secondary_window {
             state.set_dock_icon_visible(false);
         }
-        state.publish_host_event(
-            "window_state",
-            serde_json::json!({
-                "visible": false,
-                "kept_alive": true,
-                "dock_icon_visible": state.app.dock_icon_visible,
-            }),
-        );
     } else {
         quit_app(state, tx);
     }
@@ -241,15 +221,6 @@ pub(crate) fn reopen_request(
     state.app.reopen_count = state.app.reopen_count.saturating_add(1);
     if !has_visible_windows || !state.app.main_window_visible {
         state.ensure_primary_window_visible(tx);
-        state.publish_host_event(
-            "window_state",
-            serde_json::json!({
-                "visible": true,
-                "reopened": true,
-                "dock_icon_visible": state.app.dock_icon_visible,
-                "reopen_count": state.app.reopen_count,
-            }),
-        );
         true
     } else {
         tx.focus_window(MAIN_WINDOW_KEY);

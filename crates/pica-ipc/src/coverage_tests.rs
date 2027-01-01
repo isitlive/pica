@@ -1,6 +1,5 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
-use std::fs;
 use std::io::{self, Cursor, Read, Write};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -9,9 +8,7 @@ use serde_json::json;
 
 use crate::deadline::StreamTimeout;
 use crate::framing::{FramedConnection, FramedStream, read_json, write_json};
-use crate::http::{HttpDiscoveryRecord, HttpServerConfig, ScopedTokens, TokenScope};
 use crate::protocol::{ClientKind, Handshake, LEGACY_VERSION, PROTOCOL_VERSION, Request, Response};
-use crate::sse::{EventBroadcaster, SseEvent};
 use crate::transport::{IpcError, MAX_HANDSHAKE_BYTES, MAX_MESSAGE_BYTES};
 
 #[derive(Default)]
@@ -245,107 +242,4 @@ fn framing_write_read_handshakes_and_rpc_branches_without_sockets() {
     ));
     let mut eof_req = FramedStream::new(MockStream::with_input(Vec::new()));
     assert!(eof_req.request(&Request::Activate).is_err());
-}
-
-#[test]
-fn sse_broadcaster_covers_lifecycle() {
-    let b = EventBroadcaster::default();
-    let sub1 = b.subscribe().unwrap();
-    let sub2 = b.subscribe().unwrap();
-    assert_eq!(b.subscriber_count(), 2);
-    drop(sub2);
-    let sent = b.publish(SseEvent::new("tick", "1"));
-    assert_eq!(sent, 1);
-    assert_eq!(b.subscriber_count(), 1);
-    assert_eq!(
-        sub1.recv_timeout(Duration::from_millis(200)).unwrap().data,
-        "1"
-    );
-    b.close();
-    assert!(b.subscribe().is_none());
-    assert_eq!(b.publish(SseEvent::new("tick", "2")), 0);
-}
-
-#[test]
-fn http_tokens_discovery_and_config_cover_validation_branches() {
-    let tokens = ScopedTokens::generate().unwrap();
-    assert_eq!(tokens.verify(""), None);
-    assert_eq!(tokens.verify("wrong"), None);
-    assert_eq!(
-        tokens.verify(tokens.token_for(TokenScope::Owner)),
-        Some(TokenScope::Owner)
-    );
-    assert_eq!(
-        tokens.verify(tokens.token_for(TokenScope::Agent)),
-        Some(TokenScope::Agent)
-    );
-    assert_eq!(
-        tokens.verify(tokens.token_for(TokenScope::ReadOnly)),
-        Some(TokenScope::ReadOnly)
-    );
-
-    let cfg = HttpServerConfig {
-        tokens: Some(tokens.clone()),
-        ..HttpServerConfig::default()
-    };
-    assert!(format!("{cfg:?}").contains("[redacted]"));
-
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("daemon.http.json");
-    assert!(HttpDiscoveryRecord::read_from(&path).is_err());
-
-    fs::write(&path, vec![b' '; MAX_HANDSHAKE_BYTES + 1]).unwrap();
-    assert!(matches!(
-        HttpDiscoveryRecord::read_from(&path),
-        Err(IpcError::FrameTooLarge { .. })
-    ));
-
-    fs::write(&path, b"{bad").unwrap();
-    assert!(HttpDiscoveryRecord::read_from(&path).is_err());
-
-    let bad_ver = HttpDiscoveryRecord {
-        version: 99,
-        host: "127.0.0.1".to_owned(),
-        port: 12345,
-        pid: 1,
-        tokens: tokens.clone(),
-    };
-    assert!(format!("{bad_ver:?}").contains("[redacted]"));
-    fs::write(&path, serde_json::to_vec(&bad_ver).unwrap()).unwrap();
-    assert!(matches!(
-        HttpDiscoveryRecord::read_from(&path),
-        Err(IpcError::VersionMismatch { .. })
-    ));
-
-    let bad_host = HttpDiscoveryRecord {
-        version: 1,
-        host: "0.0.0.0".to_owned(),
-        port: 12345,
-        pid: 1,
-        tokens: tokens.clone(),
-    };
-    fs::write(&path, serde_json::to_vec(&bad_host).unwrap()).unwrap();
-    assert!(HttpDiscoveryRecord::read_from(&path).is_err());
-
-    let bad_port = HttpDiscoveryRecord {
-        version: 1,
-        host: "127.0.0.1".to_owned(),
-        port: 0,
-        pid: 1,
-        tokens: tokens.clone(),
-    };
-    fs::write(&path, serde_json::to_vec(&bad_port).unwrap()).unwrap();
-    assert!(HttpDiscoveryRecord::read_from(&path).is_err());
-
-    let good = HttpDiscoveryRecord {
-        version: 1,
-        host: "127.0.0.1".to_owned(),
-        port: 43210,
-        pid: 42,
-        tokens,
-    };
-    fs::write(&path, serde_json::to_vec(&good).unwrap()).unwrap();
-    let loaded = HttpDiscoveryRecord::read_from(&path).unwrap();
-    assert_eq!(loaded.port, 43210);
-    assert_eq!(loaded.pid, 42);
 }

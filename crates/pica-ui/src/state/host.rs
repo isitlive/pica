@@ -490,28 +490,6 @@ impl WorkbenchState {
         self.route(window_key, |w| {
             w.note_document_mutated(id);
         });
-        #[cfg(feature = "script-plugins")]
-        if let Some(path) = self
-            .workspace
-            .document_path(id)
-            .map(|p| p.as_str().to_owned())
-        {
-            let rev = self
-                .workspace
-                .document(id)
-                .map_or(0, |doc| doc.revision().get());
-            let event_payload = serde_json::json!({
-                "path": path,
-                "revision": rev,
-            })
-            .to_string();
-            for window in self.windows.values() {
-                let _ = window
-                    .sub
-                    .external_plugins
-                    .push_event("document.changed", &event_payload);
-            }
-        }
         let live_mermaid_offsets = self
             .windows
             .iter()

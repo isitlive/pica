@@ -105,9 +105,6 @@ fn spawn_desktop_detached(
     if !focus || bg {
         cmd.env("RUNE_OPEN_INACTIVE", "1");
     }
-    if bg {
-        cmd.arg("--background");
-    }
     cmd.spawn()
         .map_err(|err| CliError::io(format!("launching {}", desktop_bin.display()), err))?;
     Ok(())

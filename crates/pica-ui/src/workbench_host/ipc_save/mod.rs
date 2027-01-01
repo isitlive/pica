@@ -14,10 +14,9 @@ use crate::state::{WindowState, WorkbenchState};
 use crate::workbench_host::ActiveSurface;
 
 #[cfg(test)]
-pub(crate) use self::cli_router::handle_cli_command;
+pub(crate) use self::cli_router::{handle_cli_command, read_only_status_snapshot};
 pub(crate) use self::cli_router::{
     handle_cli_command_tracked, handle_zero_redraw_probe, is_zero_redraw_probe_command,
-    read_only_status_snapshot,
 };
 #[cfg(test)]
 pub(crate) use self::inline_review::inline_review_keep_all;

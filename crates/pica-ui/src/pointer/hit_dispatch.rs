@@ -401,58 +401,20 @@ pub(super) fn apply_resolved_hit(
             if armed {
                 window.window.pointer_anchor = Some(hit);
             }
-            let prefix = window.window.active_pane_key_prefix();
             window.window.sub.selection_format_open = false;
             if *clicks >= 3 {
                 window.select_block_at(hit);
                 if armed && let Some(range) = window.block_range_at(hit) {
                     window.window.pointer_select_mode = PointerSelectMode::Block(range);
                 }
-                window.window.sub.spell.close_popover();
             } else if *clicks == 2 {
                 window.select_word_at(hit);
                 if armed && let Some(range) = window.word_range_at(hit) {
                     window.window.pointer_select_mode = PointerSelectMode::Word(range);
                 }
-                window.window.sub.spell.close_popover();
             } else {
                 window.window.pointer_select_mode = PointerSelectMode::Char;
                 window.select_buffer_range(hit..hit, *shift);
-                if !*shift
-                    && !window.is_read_only()
-                    && window.composition_text().is_none()
-                    && let Some(doc_id) = window.active_document()
-                    && let Some(pane_id) = window.window.active_pane_id(doc_id)
-                    && let Some(doc) = window.workspace.document(doc_id)
-                {
-                    let rev = doc.revision();
-                    let anchor_key = match leaf_hit {
-                        LeafHit::Stable { stable_id, leaf } => {
-                            format!(
-                                "{prefix}{}",
-                                crate::document::stable_leaf_key(*stable_id, *leaf)
-                            )
-                        }
-                        LeafHit::Indexed { block, leaf } => {
-                            let sid = window
-                                .window
-                                .virtual_height_table
-                                .borrow()
-                                .stable_id(doc_id, *block);
-                            format!("{prefix}{}", crate::document::stable_leaf_key(sid, *leaf))
-                        }
-                        LeafHit::Range { .. } | LeafHit::Trailing => {
-                            window.window.active_editor_key()
-                        }
-                    };
-                    window
-                        .window
-                        .sub
-                        .spell
-                        .open_popover_at(doc_id, pane_id, rev, hit, anchor_key);
-                } else {
-                    window.window.sub.spell.close_popover();
-                }
             }
             tx.focus(window.window.active_editor_key(), false);
             tx.instant();

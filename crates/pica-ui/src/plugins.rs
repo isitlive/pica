@@ -1,6 +1,6 @@
 //! Official plugin activation tracking and teardown coordination for `pica-ui`.
 //!
-//! All 18 bundled official plugins live in [`pica_workbench::plugins`]. Toggling a
+//! All 4 bundled official plugins live in [`pica_workbench::plugins`]. Toggling a
 //! plugin at runtime takes effect immediately without restarting the app:
 //! disabled plugins close owned pages, fall back hidden sidebar panels to Files,
 //! retire plugin tasks, and stop plugin renderers/services.
@@ -66,20 +66,6 @@ impl PluginTransition {
 #[must_use]
 pub(crate) const fn syntax_highlighting_active() -> bool {
     cfg!(feature = "syntax-highlighting")
-}
-
-/// Formats a byte count cleanly for plugin observability badges (`0 B`, `4.2 KB`, `1.5 MB`).
-#[must_use]
-pub(crate) fn format_plugin_bytes(bytes: usize) -> String {
-    if bytes == 0 {
-        "0 B".to_owned()
-    } else if bytes < 1024 {
-        format!("{bytes} B")
-    } else if bytes < 1024 * 1024 {
-        format!("{:.1} KB", (bytes as f64) / 1024.0)
-    } else {
-        format!("{:.2} MB", (bytes as f64) / (1024.0 * 1024.0))
-    }
 }
 
 #[cfg(test)]

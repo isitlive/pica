@@ -50,13 +50,13 @@ pica-ui + apps/pica-desktop（唯一 Rune GPU 桌面宿主）
 | | `pica-git` | 站点发布内部 Git 引擎（参数数组、环境白名单、`core.hooksPath=/dev/null`、超时与单写者，不暴露用户 Git 面板） |
 | | `pica-github` | GitHub 设备码登录、钥匙串令牌、域名白名单 REST 客户端、`PICA_GIT_ASKPASS` 与稳定版本检查下载 |
 | | `pica-lark` | 飞书原生 `.md` 与在线 Docx 文档三方合并同步 |
-| **基础叶子 Crate** | `pica-settings` | 版本化设置（`SETTINGS_VERSION = 19`）、即时原子持久化、4 个官方插件声明、本地外部插件安装、自定义语法样式 `[styles.*]` 与 `ProfileGuard` |
-| | `pica-ipc` | 本机当前用户 Unix Socket 单实例与 CLI 控制面协议（v2，长度前缀 JSON） |
+| **基础叶子 Crate** | `pica-settings` | 版本化设置（`SETTINGS_VERSION = 20`）、即时原子持久化、4 个官方内置插件声明、自定义语法样式 `[styles.*]` 与 `ProfileGuard` |
+| | `pica-ipc` | 本机当前用户 Unix Socket（Windows 认证回环 TCP）单实例与 CLI 控制面协议（v2，长度前缀 JSON） |
 | | `pica-pdf` | 纯 Rust `hayro` 只读 PDF 解析、页面几何、文本提取与光栅化（永不进入 `Rope`） |
 | | `pica-media` | 魔数探测图片/SVG/音视频类型与尺寸、大小上限校验（冲突报 `VMD203`） |
 | **控制面与无 UI 核心** | `pica-mcp` | 嵌入式语义文档/工作区操作内核（多模态按原序读取、章节/表格/Frontmatter 原子编辑、`block_ref` 锚点、三档写权限与文件操作审批队列、乐观锁） |
-| | `pica-cli` | 统一 `pica` CLI（28 条语义命令、Live-first IPC、离线无头 CST 回退、`pica daemon` / `pica verify` / `pica skill` 等） |
-| | `pica-workbench` | 零 UI 依赖工作台状态（标签、本地历史与已发布版本、**4 个官方插件**门控、任务注册表与 `TaskActor`、封闭 `ActionRegistry`、`write_gate`、`locales/ui.yml`） |
+| | `pica-cli` | 统一 `pica` CLI（28 条语义命令、Live-first IPC、离线无头 CST 回退、`pica verify` / `pica skill` / `pica inbox` 等） |
+| | `pica-workbench` | 零 UI 依赖工作台状态（标签、本地历史、**4 个官方内置插件**门控、任务注册表与 `TaskActor`、封闭 `ActionRegistry`、`write_gate`、`locales/ui.yml`） |
 | **桌面宿主** | `pica-ui` | 唯一 Rune GPU 桌面界面（启动器、4 表面主壳层、全舞台覆层设置与语法工坊、统一状态栏、直接块渲染、`El::virtual_rows`、异步 Islands、五层分级动效） |
 | | `apps/pica-desktop` | 轻量桌面可执行入口（支持按需 `--features tooling` 开启 Rune 无头调试工具与 120Hz 动效门禁） |
 
@@ -71,9 +71,9 @@ pica-ui + apps/pica-desktop（唯一 Rune GPU 桌面宿主）
 | C-3 | 单一语法前端 | 全产品共用 `pica-markdown` 无损增量 CST，严禁第二套 Markdown 解析器或正则预处理。 |
 | C-4 | 增量与全量等价 | 增量重解析得到的 Green 树、`ReferenceIndex`、`DiagnosticSet` 与全量重解析逐值一致。 |
 | C-5 | 强类型坐标不越层 | 核心与渲染统一使用 `BufferOffset` 配合按视口懒加载的 `ViewportProjection`；UTF-16 仅出现在系统 IME 边界。 |
-| C-6 | 全操作可撤销 | 所有用户编辑、格式化、本地历史与已发布版本恢复、已打开笔记的媒体链接改写均走 `Transaction` 支持 `Mod+Z`。 |
+| C-6 | 全操作可撤销 | 所有用户编辑、格式化、本地历史恢复、已打开笔记的媒体链接改写均走 `Transaction` 支持 `Mod+Z`。 |
 | C-7 | IME 安全 | 围栏/公式自动配对与成对符号输入在 IME 组合态下完全冻结。 |
-| C-8 | 内建核心 vs 插件解耦 | 12 项核心能力（格式化、高亮、`rune-highlights`、Mermaid、数学公式、表格、诊断、PDF、媒体预览、笔记媒体、工作区工具、单篇导出、行内审阅）已内建常开；**4 个官方插件**（`backup_sync` 默认开启；`github`、`site_publishing`、`feishu` 默认关闭）停用后不得影响正文编辑、撤销与保存。外部脚本扩展统一采用纯 Rust `rune-psychoscript` 休眠态沙箱（`plugin.toml`，支持桌面与 CLI 本地目录安装/卸载）。 |
+| C-8 | 内建核心 vs 插件解耦 | 12 项核心能力（格式化、高亮、`rune-highlights`、Mermaid、数学公式、表格、诊断、PDF、媒体预览、笔记媒体、工作区工具、单篇导出、行内审阅）已内建常开；**4 个官方内置插件**（`backup_sync` 默认开启；`github`、`site_publishing`、`feishu` 默认关闭）停用后不得影响正文编辑、撤销与保存。 |
 | C-9 | 零主线程自旋 | 后台任务与异步富媒体解码仅在完成时唤醒 UI；严禁在 `poll()` 内同步调用 Rune `Waker`，静止态保持零空闲重绘（`the window draws none`）。 |
 | C-10 | 严格依赖与安全边界 | 仅 `{pica-desktop, pica-ui}` 链接 Rune（零 GPUI、零 MPL-2.0）；全部 19 个 Workspace Crate 强制 `unsafe_code = "forbid"`；保持 `pica-ui --no-default-features` 绿灯。 |
 
@@ -84,9 +84,9 @@ pica-ui + apps/pica-desktop（唯一 Rune GPU 桌面宿主）
 - **启动模式与窗口策略**：紧凑键盘启动器（`560×500`）→ 随手记（`Quick Note`，独立 `900×640` 窗口 + 轻量收件箱，三阶段 `Plan → Commit → Source Cleanup` 移入工作区） / 单文件模式（原路径读写，不创建 `.pica-*`） / 完整工作区模式（独立持久化几何，互不覆盖）。
 - **四表面主舞台与全舞台覆层**：
   - 主舞台 `ActiveSurface` 严格收敛为 4 种内容表面：`Document`、`FolderBrowser`（画廊/列表）、`Pdf`、`Resource`。
-  - 左侧栏 `SidebarTab` 仅保留 `Files` 与 `Search`（与随手记收件箱栏统一为 `10pt` 圆角浮动 `paper` 卡片）；右侧栏 `RightInspectorTab` 仅保留 `Outline`（纯柔和高亮，无左侧蓝色竖条）、`Bookmarks` 与动态 `PluginPanel`。
+  - 左侧栏 `SidebarTab` 仅保留 `Files` 与 `Search`（与随手记收件箱栏统一为 `10pt` 圆角浮动 `paper` 卡片）；右侧栏 `RightInspectorTab` 仅保留 `Outline`（纯柔和高亮，无左侧蓝色竖条）与 `Bookmarks`。
   - `Settings`（即时落盘、3 组 9 节、无底部保存/放弃栏，「关于」页内置运行错误记录）与 `Syntax Studio` 作为全舞台覆层挂载，`⌘W / Esc` 仅关闭覆层而不误关后台标签。
-  - `Problems` 与 `Agent 审阅` 收敛为舞台列底部可平滑滑展的 2 标签底部工作台；`Local History` 融合已发布版本（`全部 | 本地快照 | 已发布版本`），共享 `快照 | 修订 | 当前稿` 渲染态 Markdown Diff（含 Callout 合并与内嵌表格渲染）与「按住看原文」。
+  - `Problems` 与 `Agent 审阅` 收敛为舞台列底部可平滑滑展的 2 标签底部工作台；`Local History` 提供 `快照 | 修订 | 当前稿` 渲染态 Markdown Diff（含 Callout 合并与内嵌表格渲染）与「按住看原文」。
 - **统一圆角浮动卡片壳层、悬浮标签列表与二标签底部工作台**：
   - 壳层采用对称 `8pt` 凹陷底色与统一 `10pt` 圆角纸面卡片（左栏文件/搜索/随手记、正文舞台、右栏大纲/书签、可拖拽底部工作台、设置内容卡），三卡内部顶栏齐平为 `38pt`；活动栏顶部收束为极简 4 图标（`文件`、`搜索`、`随手记`、`专注模式`，零硬竖线分隔，已移除低频命令面板），多标签溢出在标题栏按钮正下方悬浮弹出紧凑竖排标签列表（零布局推挤）。
   - **轻快对称底部状态栏**：左侧为保存圆点 + 视图模式切换（`实时预览 ▾`）+ 可选飞书状态；右侧为输入法短标（`EN`/`中`/`EN ⇧`，按住 `Shift` 仅向左伸展零邻位位移）、字数/阅读时间统计浮层与轻巧底部面板切换图标（彻底移除 `99+` 压迫红字、行列号与活动通知铃铛）；所有瞬时提示收敛至标题栏正下方的**上方居中 Toast 栈**（最新置顶、同类去重、上限 3 条保护警告/错误、悬停全栈暂停、强制有限消退）。

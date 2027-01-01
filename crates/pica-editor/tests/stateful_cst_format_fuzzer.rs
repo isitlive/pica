@@ -46,9 +46,7 @@ use pica_editor::{
     PreparedBulk, ProjectionPolicy, ReplaceScope, TableOp, TableView, ViewportProjection,
     caret_step, frontmatter_rewrite, present_block, table_rewrite,
 };
-use pica_markdown::{
-    DialectFlags, RedElement, RedNode, SpellRangeOptions, SyntaxKind, SyntaxTree, TokenKind,
-};
+use pica_markdown::{DialectFlags, RedElement, RedNode, SyntaxKind, SyntaxTree, TokenKind};
 use serde_json::{Map, Value, json};
 
 struct Rng(u64);
@@ -177,23 +175,6 @@ fn assert_projection_and_presentation_oracles(
         for leaf in &pres.leaves {
             assert!(leaf.range.end.get() <= text.len(), "{ctx}: OOB leaf");
         }
-    }
-
-    // Spell-range extraction must stay on UTF-8 char boundaries within `0..text.len()`.
-    let spell = session.document_spell_ranges(&SpellRangeOptions::default());
-    for span in &spell.checkable_spans {
-        assert!(
-            span.start <= span.end && span.end <= text.len(),
-            "{ctx}: OOB spell range"
-        );
-        assert!(
-            text.is_char_boundary(BufferOffset::new(span.start)),
-            "{ctx}: bad spell start"
-        );
-        assert!(
-            text.is_char_boundary(BufferOffset::new(span.end)),
-            "{ctx}: bad spell end"
-        );
     }
 
     // `caret_step` in both directions from every pane caret must land on a valid

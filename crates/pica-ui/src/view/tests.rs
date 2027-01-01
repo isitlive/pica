@@ -250,7 +250,6 @@ fn call_leaf_display<'a>(
         agent,
         false,
         diagnostics,
-        &[],
         None,
         Vec::new(),
         Vec::new(),

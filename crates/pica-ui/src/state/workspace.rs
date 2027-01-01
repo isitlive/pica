@@ -86,10 +86,6 @@ impl WorkbenchState {
                 }
             }
         })?;
-        self.publish_host_event(
-            "workspace_changed",
-            serde_json::json!({ "has_workspace": true }),
-        );
         Ok(())
     }
 
@@ -118,10 +114,6 @@ impl WorkbenchState {
                 }
             },
         )?;
-        self.publish_host_event(
-            "workspace_changed",
-            serde_json::json!({ "has_workspace": false }),
-        );
         Ok(())
     }
 

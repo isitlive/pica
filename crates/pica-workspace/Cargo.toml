@@ -17,7 +17,6 @@ chrono.workspace = true
 ignore.workspace = true
 sha1.workspace = true
 sha2.workspace = true
-similar.workspace = true
 tempfile.workspace = true
 thiserror.workspace = true
 toml.workspace = true

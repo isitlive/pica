@@ -1,7 +1,6 @@
-//! `pica-desktop [--serve | --background] [--keep-running] [--ipc-dir DIR] [FOLDER_OR_FILE] [RELATIVE_PATH] [-- TOOLING_ARGS]`:
+//! `pica-desktop [--keep-running] [--ipc-dir DIR] [FOLDER_OR_FILE] [RELATIVE_PATH] [-- TOOLING_ARGS]`:
 //! opens a folder (or a file's folder, or the Welcome screen) in the
-//! Pica desktop workbench, or runs the single-host service in `--serve`
-//! (pure headless) or `--background` (windowless keep-alive) mode.
+//! Pica desktop workbench.
 //! `PICA_THEME=light|dark` overrides the theme at startup, and
 //! `PICA_PERF_MONITOR=1|log` enables Rune's live frame performance monitor.
 
@@ -86,7 +85,7 @@ fn main() -> ExitCode {
     if pica_ui::should_prewarm_gpu(&args) {
         // Configure Rune's GPU suballocation policy and kick off asynchronous
         // GPU/shader prewarming before workspace discovery or AppKit startup.
-        // Skipped for `--help`, pure headless `--serve`, and windowless `--background`.
+        // Skipped for `--help`, `--self-test`, and headless tooling runs.
         pica_ui::prepare_desktop_startup();
     }
     match pica_ui::run_from(args) {

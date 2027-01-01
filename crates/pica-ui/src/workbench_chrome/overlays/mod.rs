@@ -383,78 +383,6 @@ pub(crate) fn mount_overlays(
         );
     }
 
-    // 10b. Spell & Grammar QuickFix Popover (`El::anchored_fit` frosted card)
-    if active_popover == Some(ActivePopoverLayer::Spell)
-        && let Some(popover) = window.sub.spell.popover().cloned()
-    {
-        let target_doc_id = popover.doc_id;
-        let target_pane_id = popover.pane_id;
-        let target_rev = popover.revision;
-        let target_range = popover.diagnostic.range.clone();
-        let target_matched = popover.diagnostic.matched_text.clone();
-        let target_read_only = state
-            .workspace
-            .document(target_doc_id)
-            .and_then(|doc| doc.pane(target_pane_id))
-            .is_none_or(|pane| pane.projection().is_read_only());
-        let k_dismiss = wk.clone();
-        overlays.push(
-            crate::spell_host::spell_quickfix_popover_view::<WorkbenchState>(
-                &popover,
-                target_read_only,
-                theme,
-                wk.on_action_tx(move |s, k, replacement: String, tx| {
-                    let applied_ok = s.workspace.document_mut(target_doc_id).is_some_and(|doc| {
-                        crate::spell_host::apply_spell_quickfix_replacement(
-                            doc,
-                            target_pane_id,
-                            target_rev,
-                            target_range.clone(),
-                            &target_matched,
-                            &replacement,
-                            &pica_markdown::SpellRangeOptions::default(),
-                            pica_buffer::Timestamp::from_millis(
-                                (tx.clock().max(0.0) * 1000.0) as u64,
-                            ),
-                        )
-                    });
-                    s.with_window_mut(k, |w| {
-                        w.sub.spell.close_popover();
-                    });
-                    if applied_ok {
-                        s.notify_document_mutated(k, target_doc_id);
-                        tx.focus(s.active_editor_key(k), false);
-                    }
-                }),
-                wk.on_action_tx(|s, k, word: String, _| {
-                    s.with_window_mut(k, |w| {
-                        w.sub.spell.ignore_once(&word);
-                    });
-                }),
-                wk.on_action_tx(|s, k, word: String, tx| {
-                    let err = s
-                        .with_window_mut(k, |w| w.sub.spell.add_user_word(&word).err())
-                        .flatten();
-                    if let Some(e) = err {
-                        s.toast_error(k, e.to_string(), tx);
-                    }
-                }),
-                wk.on_win_tx(|w, tx| {
-                    w.sub.spell.close_popover();
-                    crate::window::shortcuts::restore_surface_focus(w, tx);
-                }),
-            )
-            .on_any_press(move |s: &mut WorkbenchState, _btn, ev, _tx| {
-                let inside = (0.0..=ev.w).contains(&ev.x) && (0.0..=ev.h).contains(&ev.y);
-                if !inside {
-                    s.with_window_mut(&k_dismiss, |w| {
-                        w.sub.spell.close_popover();
-                    });
-                }
-            }),
-        );
-    }
-
     // 10a. Footnote Definition Popover (`El::anchored_fit` frosted card)
     if active_popover == Some(ActivePopoverLayer::Definition)
         && let Some(popover) = window.sub.definition_popover()
@@ -502,55 +430,36 @@ pub(crate) fn mount_overlays(
         );
     }
 
-    // 10a2. Unified Local History Timeline & Published Artifacts (`#425`)
-    if active_modal == Some(ActiveModalLayer::LocalHistory) {
-        let active_live = window.active_document_id().and_then(|doc_id| {
+    // 10a2. Local History Timeline & Three-View Editorial Diff
+    if active_modal == Some(ActiveModalLayer::LocalHistory)
+        && let Some((doc_id, rel_path, doc)) = window.active_document_id().and_then(|doc_id| {
             let rel_path = state.workspace.document_path(doc_id)?;
             let doc = state.workspace.document(doc_id)?;
             Some((doc_id, rel_path, doc))
-        });
-        let can_mount = active_live.is_some()
-            || window.sub.history_ui.source_tab
-                == crate::local_history::HistorySourceTab::Published;
-        if can_mount {
-            let doc_title = active_live
-                .map(|(_, p, _)| p.file_name().to_owned())
-                .unwrap_or_else(|| tr("artifacts.title"));
-            let rel_str = active_live.map_or("", |(_, p, _)| p.as_str());
-            let read_only = active_live.is_some_and(|(doc_id, _, doc)| {
-                window
-                    .active_pane_id(doc_id)
-                    .and_then(|pid| doc.pane(pid))
-                    .is_some_and(|p| p.projection() == pica_editor::ProjectionPolicy::Reading)
-            });
-            overlays.push(crate::local_history::local_history_overlay_view(
-                &doc_title,
-                active_live.map(|(id, _, doc)| (id, doc)),
-                (
-                    &window.sub.local_history,
-                    rel_str,
-                    active_live.is_some_and(|(_, p, _)| p.is_markdown()),
-                ),
-                &window.sub.artifacts,
-                window.sub.viewport_width,
-                &window.sub.history_ui,
-                read_only,
-                theme,
-                crate::settings_host::applied_stylesheet(
-                    window_view,
-                    window.last_system_dark.get(),
-                ),
-                window.display_scale.max(1.0),
-                wk.read(|w| &w.sub.artifacts),
-                wk.on_win_tx(|w, tx| {
-                    w.sub.history_ui.dismiss();
-                    w.sub.artifacts.set_visible(false, None);
-                    crate::window::shortcuts::restore_surface_focus(w, tx);
-                }),
-                wk.on_action_tx(crate::workbench_host::handle_history_action),
-                wk.on_action_tx(crate::workbench_host::dispatch_artifact_command),
-            ));
-        }
+        })
+    {
+        let doc_title = rel_path.file_name().to_owned();
+        let rel_str = rel_path.as_str();
+        let read_only = window
+            .active_pane_id(doc_id)
+            .and_then(|pid| doc.pane(pid))
+            .is_some_and(|p| p.projection() == pica_editor::ProjectionPolicy::Reading);
+        overlays.push(crate::local_history::local_history_overlay_view(
+            &doc_title,
+            (doc_id, doc),
+            (&window.sub.local_history, rel_str, rel_path.is_markdown()),
+            window.sub.viewport_width,
+            &window.sub.history_ui,
+            read_only,
+            theme,
+            crate::settings_host::applied_stylesheet(window_view, window.last_system_dark.get()),
+            window.display_scale.max(1.0),
+            wk.on_win_tx(|w, tx| {
+                w.sub.history_ui.dismiss();
+                crate::window::shortcuts::restore_surface_focus(w, tx);
+            }),
+            wk.on_action_tx(crate::workbench_host::handle_history_action),
+        ));
     }
 
     // 10b. Move Quick Note / Single File to Workspace Modal
@@ -572,7 +481,7 @@ pub(crate) fn mount_overlays(
         overlays,
     );
 
-    // 10c. Discard Recovery Draft, Unsaved Changes & Plugin Permission Approval (`DecisionCard`)
+    // 10c. Discard Recovery Draft & Unsaved Changes
     if active_modal == Some(ActiveModalLayer::DiscardRecovery)
         && let Some(draft) = window.sub.discard_recovery_confirm.as_ref()
     {
@@ -582,11 +491,6 @@ pub(crate) fn mount_overlays(
         && let Some(prompt) = window.sub.unsaved_prompt.clone()
     {
         mount_unsaved_prompt_dialog(state, &prompt, &wk, theme, overlays);
-    }
-    if active_modal == Some(ActiveModalLayer::PluginApproval)
-        && let Some(modal) = window.sub.plugin_approval_modal.as_ref()
-    {
-        mount_plugin_approval_modal(modal, &wk, theme, overlays);
     }
 
     // 10d. Tab Right-Click Context Menu (`tabs.*`) & Floating Tab List Popover
@@ -608,7 +512,6 @@ pub(crate) fn mount_overlays(
                 | ActiveModalLayer::UnsavedPrompt
                 | ActiveModalLayer::DiscardRecovery
                 | ActiveModalLayer::SyntaxStudioGuard
-                | ActiveModalLayer::PluginApproval
         )
     );
     if !suppress_toast_over_blocking && let Some(toast_stack) = top_toast_stack {

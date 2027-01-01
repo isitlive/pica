@@ -1,6 +1,5 @@
 use std::rc::Rc;
 
-use pica_workbench::plugin_doctor::map_official_contributions;
 use pica_workbench::plugins::{OFFICIAL_PLUGINS, PluginCategory, ids as plugin_ids};
 use rune::{El, Icon, col, el, icon, row, text};
 
@@ -9,9 +8,6 @@ use crate::setting_item::{self, SettingItemMeta, TextItemOptions, setting_group_
 use crate::settings::{FeishuProbeState, PanelLens, SettingsPanel};
 use crate::theme::WorkbenchTheme;
 
-use super::plugins_doctor_ui::{
-    contribution_badges_row, doctor_summary_banner, external_plugins_doctor_subsection,
-};
 use super::{SettingsSection, section_block, small_button};
 
 static ICON_OFFICIAL_CHECK: Icon = Icon {
@@ -40,9 +36,8 @@ fn official_verified_dot(id: &str, theme: WorkbenchTheme) -> El {
         )
 }
 
-/// Builds the Plugins section with bundled official plugins (marked with a calm
-/// green verified checkmark inside grouped cards) plus local third-party plugin
-/// installation and management.
+/// Builds the Plugins section with the 4 bundled official plugins (marked with a
+/// calm green verified checkmark inside grouped cards).
 pub(crate) fn plugins_section<S: 'static>(
     panel: &SettingsPanel,
     theme: WorkbenchTheme,
@@ -53,12 +48,7 @@ pub(crate) fn plugins_section<S: 'static>(
         tr("settings.section_plugins"),
         tr("settings.section_plugins_description"),
         theme,
-    )
-    .child(doctor_summary_banner(
-        panel.plugin_doctor_report(),
-        theme,
-        Rc::clone(&lens),
-    ));
+    );
 
     for category in PluginCategory::ALL {
         let plugins: Vec<_> = OFFICIAL_PLUGINS
@@ -121,21 +111,12 @@ pub(crate) fn plugins_section<S: 'static>(
                         .justify_between()
                         .gap(12.0)
                         .child(
-                            col()
-                                .grow(1.0)
-                                .min_w(0.0)
-                                .gap(4.0)
-                                .child(title_row)
-                                .child(
-                                    text(plugin_desc)
-                                        .font(theme.detail)
-                                        .color(theme.muted)
-                                        .wrap_anywhere(),
-                                )
-                                .child(contribution_badges_row(
-                                    &map_official_contributions(id, plugin.contributions),
-                                    theme,
-                                )),
+                            col().grow(1.0).min_w(0.0).gap(4.0).child(title_row).child(
+                                text(plugin_desc)
+                                    .font(theme.detail)
+                                    .color(theme.muted)
+                                    .wrap_anywhere(),
+                            ),
                         )
                         .child(right),
                 );
@@ -153,7 +134,7 @@ pub(crate) fn plugins_section<S: 'static>(
         ));
     }
 
-    block.child(external_plugins_doctor_subsection(panel, theme, lens))
+    block
 }
 
 fn feishu_config_card<S: 'static>(

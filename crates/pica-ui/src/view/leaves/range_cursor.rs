@@ -75,13 +75,12 @@ impl<'a, T> SortedRangeCursor<'a, T> {
     }
 }
 
-/// Bundles the five monotonic overlay cursors swept inside `leaf_display`.
+/// Bundles the four monotonic overlay cursors swept inside `leaf_display`.
 pub(super) struct RunCursors<'a> {
     styles: SortedRangeCursor<'a, SafeHtmlStyleSpan>,
     code: SortedRangeCursor<'a, (Range<BufferOffset>, Color)>,
     agents: SortedRangeCursor<'a, Range<BufferOffset>>,
     diags: SortedRangeCursor<'a, LeafDiag<'a>>,
-    spell: SortedRangeCursor<'a, &'a pica_workbench::SpellDiagnostic>,
 }
 
 impl<'a> RunCursors<'a> {
@@ -91,7 +90,6 @@ impl<'a> RunCursors<'a> {
         code_highlights: Option<&'a [(Range<BufferOffset>, Color)]>,
         agent_ranges: &'a [Range<BufferOffset>],
         leaf_diags: &'a [LeafDiag<'a>],
-        spell_diags: &'a [&'a pica_workbench::SpellDiagnostic],
     ) -> Self {
         Self {
             styles: SortedRangeCursor::new(
@@ -101,7 +99,6 @@ impl<'a> RunCursors<'a> {
             code: SortedRangeCursor::new(code_highlights.unwrap_or(&[]), |c| c.0.start.get()),
             agents: SortedRangeCursor::new(agent_ranges, |r| r.start.get()),
             diags: SortedRangeCursor::new(leaf_diags, |d| d.1.start.get()),
-            spell: SortedRangeCursor::new(spell_diags, |d| d.range.start),
         }
     }
 
@@ -128,16 +125,6 @@ impl<'a> RunCursors<'a> {
     pub(super) fn diags(&mut self, rs: usize, re: usize, f: impl FnMut(&'a LeafDiag<'a>)) {
         let range = |d: &LeafDiag<'a>| (d.1.start.get(), d.1.end.get());
         self.diags.for_each_overlapping(rs, re, range, f);
-    }
-
-    pub(super) fn spell(
-        &mut self,
-        rs: usize,
-        re: usize,
-        f: impl FnMut(&'a &'a pica_workbench::SpellDiagnostic),
-    ) {
-        let range = |d: &&pica_workbench::SpellDiagnostic| (d.range.start, d.range.end);
-        self.spell.for_each_overlapping(rs, re, range, f);
     }
 }
 

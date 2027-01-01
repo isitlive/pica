@@ -54,7 +54,6 @@ pub(super) struct BlockRenderCtx<'a> {
     pub(super) collapsed_sections: &'a ActiveSectionFolds,
     pub(super) resolved_bookmarks: &'a [pica_workspace::ResolvedBookmark],
     pub(super) active_diags: &'a [crate::problems::ProblemRow],
-    pub(super) spell_diags: &'a [pica_workbench::SpellDiagnostic],
     pub(super) doc_path: Option<&'a pica_workspace::WorkspacePath>,
     pub(super) doc_rel: &'a str,
     pub(super) note_media_enabled: bool,
@@ -487,15 +486,6 @@ impl<'a> BlockRenderCtx<'a> {
         } else {
             None
         };
-        let spell_diags = if preedit.is_some() {
-            &[]
-        } else {
-            state
-                .window
-                .sub
-                .spell
-                .diagnostics_for_doc(id, document.revision())
-        };
         Self {
             host,
             state,
@@ -527,7 +517,6 @@ impl<'a> BlockRenderCtx<'a> {
             collapsed_sections: &shared.collapsed_sections,
             resolved_bookmarks: &shared.resolved_bookmarks,
             active_diags,
-            spell_diags,
             doc_path: shared.doc_path.as_ref(),
             doc_rel: &shared.doc_rel,
             note_media_enabled: shared.note_media_enabled,

@@ -1,4 +1,4 @@
-//! Control-plane, daemon, watcher, desktop UI, and escape-hatch CLI grammar.
+//! Control-plane, desktop UI, and escape-hatch CLI grammar.
 
 use std::path::PathBuf;
 
@@ -24,66 +24,6 @@ pub struct StatusArgs {
     #[arg(long, value_name = "DIR", default_value = ".")]
     pub workspace: PathBuf,
     /// Shared JSON output and IPC directory flags.
-    #[command(flatten)]
-    pub ipc: IpcOutputArgs,
-}
-
-/// Arguments of `pica daemon`.
-#[derive(Debug, Args)]
-pub struct DaemonArgs {
-    /// Emit machine-readable JSON output.
-    #[arg(long, global = true)]
-    pub json: bool,
-    /// Override the IPC directory (defaults to the current user's runtime directory).
-    #[arg(long, global = true, value_name = "DIR", hide = true)]
-    pub ipc_dir: Option<PathBuf>,
-    /// Daemon lifecycle action.
-    #[command(subcommand)]
-    pub action: DaemonAction,
-}
-
-/// Background daemon lifecycle subcommands (`pica daemon ...`).
-#[derive(Debug, Subcommand)]
-pub enum DaemonAction {
-    /// Start the background daemon (detached) and optionally pre-warm a workspace.
-    Start {
-        /// Optional workspace directory to pre-warm immediately.
-        #[arg(long, value_name = "DIR")]
-        workspace: Option<PathBuf>,
-    },
-    /// Report whether the background daemon is running and list warmed workspaces.
-    Status {
-        /// Optional workspace directory context.
-        #[arg(long, value_name = "DIR")]
-        workspace: Option<PathBuf>,
-    },
-    /// Stop the running background daemon cleanly.
-    Stop,
-    /// Run the daemon in the foreground (internal entry point spawned by `start`).
-    #[command(hide = true)]
-    Serve {
-        /// Optional workspace directory to pre-warm on startup.
-        #[arg(long, value_name = "DIR")]
-        workspace: Option<PathBuf>,
-    },
-}
-
-/// Arguments of `pica watch`.
-#[derive(Debug, Args)]
-pub struct WatchArgs {
-    /// Workspace directory to watch (default: current directory).
-    #[arg(long, value_name = "DIR", default_value = ".")]
-    pub workspace: PathBuf,
-    /// Exit cleanly after emitting the first event.
-    #[arg(long)]
-    pub once: bool,
-    /// Optional maximum duration to watch in seconds before exiting cleanly.
-    #[arg(long, value_name = "SECONDS")]
-    pub timeout: Option<u64>,
-    /// Poll interval in milliseconds (default: 100).
-    #[arg(long, value_name = "MS", default_value_t = 100)]
-    pub interval_ms: u64,
-    /// Shared NDJSON output and IPC directory flags.
     #[command(flatten)]
     pub ipc: IpcOutputArgs,
 }

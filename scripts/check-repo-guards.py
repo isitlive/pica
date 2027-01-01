@@ -46,7 +46,7 @@ TEST_ONLY_FILES = frozenset(
         "perf_tests.rs",
     }
 )
-GENERATED_FILES = frozenset({"plugin_contract_gen.rs", "entities_table.rs"})
+GENERATED_FILES = frozenset({"entities_table.rs"})
 
 PURE_SANS_IO_TARGETS: tuple[str, ...] = (
     "crates/pica-buffer/src/",
@@ -69,7 +69,6 @@ SINGLE_WRITER_OWNERS: dict[str, frozenset[str]] = {
     "session.toml": frozenset({"crates/pica-settings/src/session.rs"}),
     "usage_stats.json": frozenset({"crates/pica-ui/src/usage_stats/host.rs"}),
     "notebook_window.json": frozenset({"crates/pica-ui/src/persistence.rs"}),
-    "plugin-approvals.json": frozenset({"crates/pica-workbench/src/plugin_security/store.rs"}),
     ".pica-sync.toml": frozenset({"crates/pica-sync/src/model.rs"}),
     "sync-state.json": frozenset({"crates/pica-sync/src/engine.rs"}),
     "sync-index.json": frozenset({"crates/pica-sync/src/engine.rs"}),

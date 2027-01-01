@@ -17,48 +17,45 @@ use crate::workbench_host::ActiveSurface;
 pub(crate) enum OverlayKind {
     TabOverflow = 0,
     TabContextMenu = 1,
-    PluginApprovalModal = 2,
-    UnsavedPrompt = 3,
-    DiscardRecoveryConfirm = 4,
-    CodeLangPopover = 5,
-    LocationSiblings = 6,
-    MoveToWorkspaceModal = 7,
-    HistoryModal = 8,
-    DefinitionPopover = 9,
-    SpellPopover = 10,
-    QuickFixPopover = 11,
-    PublishWizard = 12,
-    PublishRemoveConfirm = 13,
-    GitHubDialog = 14,
-    FeishuModal = 15,
-    ComparisonDialog = 16,
-    SiteExport = 17,
-    SiteVisibility = 18,
-    FilesDialog = 19,
-    SyntaxStudioGuard = 20,
-    ExportDrawer = 21,
-    QuickOpen = 22,
-    FileMenu = 23,
-    FindBar = 24,
-    SettingsOverlay = 25,
-    SyntaxStudioOverlay = 26,
-    RichBlockEditor = 27,
-    SlashMenu = 28,
-    BookmarksPopover = 29,
-    ProjectionMenu = 30,
-    TableMenu = 31,
-    MenubarMenu = 32,
-    PublishCenter = 33,
-    ImagePropsPopover = 34,
-    StatsPopover = 35,
+    UnsavedPrompt = 2,
+    DiscardRecoveryConfirm = 3,
+    CodeLangPopover = 4,
+    LocationSiblings = 5,
+    MoveToWorkspaceModal = 6,
+    HistoryModal = 7,
+    DefinitionPopover = 8,
+    QuickFixPopover = 9,
+    PublishWizard = 10,
+    PublishRemoveConfirm = 11,
+    GitHubDialog = 12,
+    FeishuModal = 13,
+    ComparisonDialog = 14,
+    SiteExport = 15,
+    SiteVisibility = 16,
+    FilesDialog = 17,
+    SyntaxStudioGuard = 18,
+    ExportDrawer = 19,
+    QuickOpen = 20,
+    FileMenu = 21,
+    FindBar = 22,
+    SettingsOverlay = 23,
+    SyntaxStudioOverlay = 24,
+    RichBlockEditor = 25,
+    SlashMenu = 26,
+    BookmarksPopover = 27,
+    ProjectionMenu = 28,
+    TableMenu = 29,
+    MenubarMenu = 30,
+    PublishCenter = 31,
+    ImagePropsPopover = 32,
+    StatsPopover = 33,
 }
 
 impl OverlayKind {
     /// All overlay variants in strict highest-to-lowest z-order.
-    pub(crate) const ALL_BY_Z_DESC: [Self; 36] = [
+    pub(crate) const ALL_BY_Z_DESC: [Self; 34] = [
         Self::TabOverflow,
         Self::TabContextMenu,
-        Self::PluginApprovalModal,
         Self::UnsavedPrompt,
         Self::DiscardRecoveryConfirm,
         Self::SiteVisibility,
@@ -69,7 +66,6 @@ impl OverlayKind {
         Self::MoveToWorkspaceModal,
         Self::HistoryModal,
         Self::DefinitionPopover,
-        Self::SpellPopover,
         Self::QuickFixPopover,
         Self::SlashMenu,
         Self::StatsPopover,
@@ -98,7 +94,6 @@ impl OverlayKind {
     #[must_use]
     pub(crate) const fn as_modal(self) -> Option<ActiveModalLayer> {
         Some(match self {
-            Self::PluginApprovalModal => ActiveModalLayer::PluginApproval,
             Self::UnsavedPrompt => ActiveModalLayer::UnsavedPrompt,
             Self::DiscardRecoveryConfirm => ActiveModalLayer::DiscardRecovery,
             Self::SiteVisibility => ActiveModalLayer::SiteVisibility,
@@ -131,7 +126,6 @@ impl OverlayKind {
             Self::BookmarksPopover => ActivePopoverLayer::Bookmarks,
             Self::ImagePropsPopover => ActivePopoverLayer::ImageProps,
             Self::DefinitionPopover => ActivePopoverLayer::Definition,
-            Self::SpellPopover => ActivePopoverLayer::Spell,
             Self::QuickFixPopover => ActivePopoverLayer::QuickFix,
             Self::SlashMenu => ActivePopoverLayer::SlashMenu,
             Self::StatsPopover => ActivePopoverLayer::StatsPopover,
@@ -149,8 +143,7 @@ impl OverlayKind {
     pub(crate) const fn blocks_editor_input(self) -> bool {
         matches!(
             self,
-            Self::PluginApprovalModal
-                | Self::UnsavedPrompt
+            Self::UnsavedPrompt
                 | Self::DiscardRecoveryConfirm
                 | Self::MoveToWorkspaceModal
                 | Self::HistoryModal
@@ -276,7 +269,6 @@ pub(crate) fn resolve_overlay_key(
             | OverlayKind::TabContextMenu
             | OverlayKind::LocationSiblings
             | OverlayKind::DefinitionPopover
-            | OverlayKind::SpellPopover
             | OverlayKind::QuickFixPopover
             | OverlayKind::SlashMenu
             | OverlayKind::ProjectionMenu
@@ -286,8 +278,7 @@ pub(crate) fn resolve_overlay_key(
             | OverlayKind::BookmarksPopover
             | OverlayKind::ImagePropsPopover
             | OverlayKind::StatsPopover => anchored_popover_rule(kind, input, true),
-            OverlayKind::PluginApprovalModal
-            | OverlayKind::UnsavedPrompt
+            OverlayKind::UnsavedPrompt
             | OverlayKind::DiscardRecoveryConfirm
             | OverlayKind::SiteVisibility
             | OverlayKind::PublishWizard
@@ -421,10 +412,6 @@ impl WindowState {
             OverlayKind::TabContextMenu,
             sub.tab_context_menu().is_some(),
         );
-        set.set(
-            OverlayKind::PluginApprovalModal,
-            sub.plugin_approval_modal.is_some(),
-        );
         set.set(OverlayKind::UnsavedPrompt, sub.unsaved_prompt.is_some());
         set.set(
             OverlayKind::DiscardRecoveryConfirm,
@@ -452,11 +439,7 @@ impl WindowState {
         );
         set.set(
             OverlayKind::HistoryModal,
-            sub.history_ui.open
-                && (!guard_visibility
-                    || sub.history_ui.source_tab
-                        == crate::local_history::HistorySourceTab::Published
-                    || active_doc.is_some_and(doc_available)),
+            sub.history_ui.open && (!guard_visibility || active_doc.is_some_and(doc_available)),
         );
         set.set(
             OverlayKind::DefinitionPopover,
@@ -464,14 +447,6 @@ impl WindowState {
                 && sub.definition_popover().is_some_and(|popover| {
                     !guard_visibility || popover.doc_id.is_none_or(|d| active_doc == Some(d))
                 }),
-        );
-        set.set(
-            OverlayKind::SpellPopover,
-            doc_surface
-                && sub
-                    .spell
-                    .popover()
-                    .is_some_and(|popover| !guard_visibility || active_doc == Some(popover.doc_id)),
         );
         set.set(
             OverlayKind::QuickFixPopover,

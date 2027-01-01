@@ -17,16 +17,12 @@ use crate::files_panel::FilesPanel;
 use crate::folders::FolderBrowserState;
 use crate::inbox_panel::{INBOX_SIDEBAR_DEFAULT_W, InboxPanel};
 use crate::ipc_mcp_host::LiveWorkspace;
-use crate::local_history::{ArtifactHistoryHost, LocalHistoryStore, LocalHistoryUiState};
+use crate::local_history::{LocalHistoryStore, LocalHistoryUiState};
 use crate::media_import::MediaImportHost;
 use crate::pdf_viewer::PdfTabState;
 use crate::persistence::{
     AutosaveController, RecoveryController, SessionPersistence, StagedOpenHost,
 };
-use crate::plugin_approval_ui::PluginApprovalModalState;
-use crate::plugin_runtime::ExternalPluginRuntime;
-#[cfg(feature = "script-plugins")]
-use crate::plugin_runtime::bridge::PanelSnapshotContext;
 use crate::plugins::PluginTransition;
 use crate::problems::ProblemsState;
 use crate::publish_panel::{PublishSidebarState, PublishWizardState};
@@ -38,7 +34,6 @@ use crate::rich_islands::table::TableMenuState;
 use crate::sidecar_host::SidecarHost;
 use crate::site_export::SiteExportFlow;
 use crate::site_visibility::SiteVisibilityDialog;
-use crate::spell_host::SpellHost;
 use crate::status_chrome::{FeishuSyncBadge, ToastHost};
 use crate::sync_panel::SyncPanelState;
 use crate::usage_stats::{DocWordStatsCache, WorkspaceStatsHost};
@@ -98,8 +93,6 @@ pub(crate) struct WindowSubsystems {
     pub(crate) resource_tabs: BTreeMap<(PaneSlotId, WorkspacePath), ResourceTabState>,
     /// Workspace Problems & QuickFix page.
     pub(crate) problems: ProblemsState,
-    /// `#425` Artifact revision history, diff & restore panel.
-    pub(crate) artifacts: ArtifactHistoryHost,
     pub(crate) problems_drawer_open: bool,
     /// Active tab inside the unified bottom workbench dock.
     pub(crate) bottom_dock_tab: BottomDockTab,
@@ -133,8 +126,6 @@ pub(crate) struct WindowSubsystems {
     pub(crate) media_import: MediaImportHost,
     /// Transient 5-second Agent edit highlight store.
     pub(crate) agent_decorations: AgentDecorationStore,
-    /// Offline & OS-native spellcheck / grammar host and anchored QuickFix popover.
-    pub(crate) spell: SpellHost,
     /// Expanded controls for the current document selection.
     pub(crate) selection_format_open: bool,
     /// Active floating popover owned directly by this window (mutually exclusive).
@@ -261,15 +252,8 @@ pub(crate) struct WindowSubsystems {
     pub(crate) custom_syntax_slot: TaskSlot<CustomSyntaxRuleSet>,
     /// Per-window workspace sidecar coordinator (disabled outside `Workspace` mode).
     pub(crate) sidecar: SidecarHost,
-    /// Dormant-first external `rune-psychoscript` plugin runtime (`0` VMs at startup).
-    pub(crate) external_plugins: ExternalPluginRuntime,
-    /// Active `DecisionCard` + `SettleGuard` high-risk plugin approval modal, if open.
-    pub(crate) plugin_approval_modal: Option<PluginApprovalModalState>,
     /// Most recent Rune frame clock observed during `poll_all` (seconds).
     pub(crate) last_clock_secs: f64,
-    /// Last `(doc_id, revision)` synced into external panel plugins (zero disk I/O in `view()`).
-    #[cfg(feature = "script-plugins")]
-    pub(crate) last_plugin_panel_doc_sig: Option<(DocumentId, u64)>,
     /// One-shot flag requesting verbatim plain-text paste (`Mod+Shift+V`) on the next clipboard callback.
     pub(crate) pending_plain_paste: bool,
     /// OS & macOS TCC system permissions checker and standalone startup onboarding page state.
@@ -346,29 +330,6 @@ impl WindowSubsystems {
         }
 
         let sidecar = SidecarHost::new(&root, &session_mode, isolated);
-        let artifacts =
-            ArtifactHistoryHost::new(root.clone(), isolated || cfg!(test) || rune::is_headless());
-        let external_plugins = if isolated || cfg!(test) {
-            ExternalPluginRuntime::new_in_memory()
-        } else {
-            let mut rt = ExternalPluginRuntime::new_persistent();
-            rt.discover(
-                None,
-                is_workspace.then_some(root.as_path()),
-                &settings.plugins,
-            );
-            rt
-        };
-        #[cfg(feature = "script-plugins")]
-        let mut external_plugins = external_plugins;
-        #[cfg(feature = "script-plugins")]
-        if is_workspace {
-            let snap = PanelSnapshotContext {
-                workspace_root: Some(root.clone()),
-                ..PanelSnapshotContext::default()
-            };
-            external_plugins.sync_panel_snapshot(snap);
-        }
         let waker_slot = WakerSlot::new();
         Box::new(Self {
             sidebar_tab: SidebarTab::Files,
@@ -389,7 +350,6 @@ impl WindowSubsystems {
             pdf_tabs: BTreeMap::new(),
             resource_tabs: BTreeMap::new(),
             problems,
-            artifacts,
             problems_drawer_open: false,
             bottom_dock_tab: BottomDockTab::Problems,
             bottom_dock_expanded: false,
@@ -407,7 +367,6 @@ impl WindowSubsystems {
             comparison: ComparisonDialog::new(),
             media_import: MediaImportHost::new(),
             agent_decorations: AgentDecorationStore::default(),
-            spell: SpellHost::new(isolated),
             selection_format_open: false,
             active_popover: None,
             doc_ephemeral: BTreeMap::new(),
@@ -487,10 +446,6 @@ impl WindowSubsystems {
             permissions: crate::permissions::PermissionsHost::new(waker_slot.clone()),
             waker_slot,
             sidecar,
-            external_plugins,
-            plugin_approval_modal: None,
-            #[cfg(feature = "script-plugins")]
-            last_plugin_panel_doc_sig: None,
             pending_plain_paste: false,
         })
     }
@@ -546,7 +501,6 @@ impl WindowSubsystems {
             self.quick_open => install_waker,
             self.folder_browser => install_waker,
             self.problems => install_waker,
-            self.artifacts => install_waker,
             self.sync_panel => install_waker,
             self.publish_sidebar => install_waker,
             self.publish_wizard => install_waker,
@@ -577,16 +531,6 @@ impl WindowSubsystems {
         self.folder_browser.set_visible(folder_visible);
         let problems_visible = self.problems_drawer_open;
         self.problems.set_visible(problems_visible, workspace);
-        let artifacts_visible = self.history_ui.open;
-        let artifact_live = artifacts_visible
-            .then(|| {
-                let target = self.artifacts.selected_target_path()?;
-                let rel = workspace.resolve(target).ok()?;
-                let doc_id = workspace.find_open(&rel)?;
-                Some(workspace.document(doc_id)?.text().to_string())
-            })
-            .flatten();
-        self.artifacts.set_visible(artifacts_visible, artifact_live);
         let settings_open = false;
         for ((slot, path), pdf) in &mut self.pdf_tabs {
             let mounted = !settings_open
@@ -649,7 +593,7 @@ impl WindowSubsystems {
 /// Single active floating popover owned directly by [`WindowSubsystems`].
 ///
 /// Mutually exclusive by construction: opening one replaces any prior popover
-/// and closes subsystem-owned transient popovers (`slash_menu`, `spell`,
+/// and closes subsystem-owned transient popovers (`slash_menu`,
 /// `notifications`, `table_menu`, and in-window menubar dropdowns).
 pub(crate) enum ActivePopover {
     TabOverflow(PaneSlotId),

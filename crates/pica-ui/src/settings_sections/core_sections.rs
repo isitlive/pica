@@ -2,11 +2,11 @@ use std::rc::Rc;
 
 use pica_settings::{
     AutoSaveMode, FileOpenGesture, FileOpenLocation, ImeIndicatorMode, ImeIndicatorPosition,
-    Language, LaunchBehavior, MarkdownViewMode, SpellCheckLevel,
+    Language, LaunchBehavior, MarkdownViewMode,
 };
 use rune::{El, Tx, col, icon, row, text, text_input};
 
-use crate::i18n::{tr, tr_fmt};
+use crate::i18n::tr;
 use crate::setting_item::{self, SettingItemMeta, TextItemOptions};
 use crate::settings::{AUTO_SAVE_DELAY_SPEC, PanelLens, SettingsPanel};
 use crate::theme::{WorkbenchTheme, focus_color};
@@ -194,167 +194,6 @@ pub(crate) fn editor_section<S: 'static>(
         SettingsPanel::set_default_markdown_view,
     );
 
-    let spell_item = segmented_enum_item(
-        SettingItemMeta::new("settings-spell-check-group", tr("settings.spell_check"))
-            .description(tr("settings.spell_check_description"))
-            .stacked(),
-        vec![
-            (SpellCheckLevel::Off, tr("settings.spell_check_off")),
-            (
-                SpellCheckLevel::SystemOnly,
-                tr("settings.spell_check_system"),
-            ),
-            (
-                SpellCheckLevel::SystemAndGrammar,
-                tr("settings.spell_check_system_grammar"),
-            ),
-        ],
-        panel.draft().editor.spell_check,
-        Some(520.0),
-        theme,
-        &lens,
-        SettingsPanel::set_spell_check_level,
-    );
-
-    let dict_words = panel.spell_dict_words();
-    let dict_count_label = tr_fmt!(
-        "settings.spell_dictionary_count",
-        count => dict_words.len();
-        "Custom words"
-    );
-    let add_lens = Rc::clone(&lens);
-    let add_btn = small_button(
-        "settings-spell-dict-add",
-        tr("settings.spell_dictionary_add"),
-        theme,
-        move |host: &mut S, _tx| {
-            add_lens(host).submit_spell_dict_add();
-        },
-    );
-    let dict_edit_lens = Rc::clone(&lens);
-    let dict_submit_lens = Rc::clone(&lens);
-    let dict_input_row = row()
-        .w_full()
-        .min_w(0.0)
-        .items_center()
-        .gap(8.0)
-        .child(
-            text_input(&panel.core_form().spell_dict_input, theme.detail)
-                .key("settings-spell-dict-input")
-                .label(tr("settings.spell_dictionary"))
-                .placeholder(tr("settings.spell_dictionary_placeholder"), theme.muted)
-                .color(theme.ink)
-                .grow(1.0)
-                .min_w(0.0)
-                .max_w(320.0)
-                .h(28.0)
-                .px(8.0)
-                .radius(5.0)
-                .fill(theme.canvas)
-                .border(1.0, theme.rule)
-                .focus_ring(1.5, 1.0, focus_color(theme))
-                .on_edit(move |host: &mut S| {
-                    &mut dict_edit_lens(host).core_form_mut().spell_dict_input
-                })
-                .on_submit(move |host: &mut S, _tx| {
-                    dict_submit_lens(host).submit_spell_dict_add();
-                }),
-        )
-        .child(add_btn);
-
-    let mut dict_card = col()
-        .key("settings-spell-dictionary")
-        .w_full()
-        .min_w(0.0)
-        .gap(6.0)
-        .pt(4.0)
-        .child(
-            row()
-                .w_full()
-                .min_w(0.0)
-                .items_center()
-                .justify_between()
-                .gap(8.0)
-                .child(
-                    text(tr("settings.spell_dictionary"))
-                        .font(theme.label_sm)
-                        .color(theme.ink)
-                        .min_w(0.0)
-                        .shrink(),
-                )
-                .child(
-                    text(dict_count_label)
-                        .key("settings-spell-dict-count")
-                        .font(theme.caption)
-                        .color(theme.muted)
-                        .shrink_by(0.0),
-                ),
-        )
-        .child(
-            text(tr("settings.spell_dictionary_description"))
-                .font(theme.detail)
-                .color(theme.muted)
-                .wrap_anywhere(),
-        )
-        .child(dict_input_row);
-
-    if dict_words.is_empty() {
-        dict_card = dict_card.child(
-            text(tr("settings.spell_dictionary_empty"))
-                .key("settings-spell-dict-empty")
-                .font(theme.caption)
-                .color(theme.muted)
-                .wrap_anywhere(),
-        );
-    } else {
-        let mut chips = row()
-            .key("settings-spell-dict-chips")
-            .w_full()
-            .min_w(0.0)
-            .flex_wrap()
-            .gap(6.0);
-        for (idx, word) in dict_words.iter().take(40).enumerate() {
-            let rm_lens = Rc::clone(&lens);
-            let rm_word = word.clone();
-            let rm_label = tr_fmt!(
-                "settings.spell_dictionary_remove",
-                word => word.clone();
-                "Remove word"
-            );
-            chips = chips.child(
-                row()
-                    .key(format!("settings-spell-dict-chip-{idx}"))
-                    .items_center()
-                    .gap(4.0)
-                    .pl(8.0)
-                    .pr(4.0)
-                    .py(2.0)
-                    .radius(4.0)
-                    .fill(theme.sunken)
-                    .child(text(word.clone()).font(theme.caption).color(theme.ink))
-                    .child(
-                        crate::ui_kit::button_base(
-                            format!("settings-spell-dict-remove-{idx}"),
-                            rm_label,
-                            theme,
-                        )
-                        .size(16.0, 16.0)
-                        .center()
-                        .radius(3.0)
-                        .on_press(move |host: &mut S, _tx: &mut Tx| {
-                            rm_lens(host).requests_mut().spell_dict_remove = Some(rm_word.clone());
-                        })
-                        .child(
-                            icon(&rune_kit::glyphs::CLOSE, 10.0)
-                                .color(theme.muted)
-                                .a11y_hidden(),
-                        ),
-                    ),
-            );
-        }
-        dict_card = dict_card.child(chips);
-    }
-
     let ime_mode_item = segmented_enum_item(
         SettingItemMeta::new(
             "settings-ime-indicator-mode-group",
@@ -417,12 +256,6 @@ pub(crate) fn editor_section<S: 'static>(
             "settings-group-editor-ime",
             Some(tr("settings.group_editor_ime")),
             vec![ime_mode_item, ime_pos_item, ime_display_card],
-            theme,
-        ))
-        .child(setting_item::setting_group_card(
-            "settings-group-editor-spell",
-            Some(tr("settings.group_editor_spell")),
-            vec![spell_item, dict_card],
             theme,
         ))
 }
@@ -669,7 +502,7 @@ fn build_ime_display_mapping_card<S: 'static>(
         )
         .child(small_button(
             "settings-ime-engine-add",
-            tr("settings.spell_dictionary_add"),
+            tr("settings.ime_engine_add"),
             theme,
             move |host: &mut S, _tx| {
                 eng_add_l(host).submit_ime_engine_mapping();

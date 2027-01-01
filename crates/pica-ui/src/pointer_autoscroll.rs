@@ -399,7 +399,7 @@ pub(crate) fn is_opaque_above_leaf(key: &str) -> bool {
         definition-popover code-copy-btn- code-lang-btn- code-lang-popover \
         html-details- math-live-preview- agent-hunk- agent-inline- agent-proposal- \
         agent-conflict- agent-cow- agent-staged- rich-obj- task-checkbox- rich-table- \
-        table- diag-squiggle- spell-quickfix- media- rich-media- frontmatter- find- toast- \
+        table- diag-squiggle- media- rich-media- frontmatter- find- toast- \
         top-center-toast settings-section settings-panel tab-overflow- image-resize- callout- \
         style-studio- mermaid- custom-syntax- oversized-notice- \
         outline-inspector inspector-content actions-panel quick-open \

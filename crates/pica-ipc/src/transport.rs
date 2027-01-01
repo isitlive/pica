@@ -66,7 +66,7 @@ pub enum IpcError {
     Unsupported,
 }
 
-/// Files belonging to one current-user desktop or daemon endpoint.
+/// Files belonging to one current-user desktop endpoint.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Endpoint {
     directory: PathBuf,
@@ -80,7 +80,7 @@ impl Endpoint {
         Self::with_name(directory, "desktop")
     }
 
-    /// Uses `directory` with a custom logical role prefix (`"desktop"`, `"daemon"`).
+    /// Uses `directory` with a custom logical role prefix (defaults to `"desktop"`).
     #[must_use]
     pub fn with_name(directory: PathBuf, name: impl Into<String>) -> Self {
         let raw = name.into();
@@ -97,12 +97,6 @@ impl Endpoint {
             directory,
             name: sanitized,
         }
-    }
-
-    /// Derives the background daemon endpoint (`daemon.*`) in the same private dir.
-    #[must_use]
-    pub fn daemon(&self) -> Self {
-        Self::with_name(self.directory.clone(), "daemon")
     }
 
     /// The per-user runtime endpoint (`PICA_IPC_DIR` overrides the platform path).
@@ -148,7 +142,7 @@ impl Endpoint {
         &self.directory
     }
 
-    /// Logical endpoint prefix (`"desktop"` or `"daemon"`).
+    /// Logical endpoint prefix (defaults to `"desktop"`).
     #[must_use]
     pub fn name(&self) -> &str {
         &self.name
@@ -170,12 +164,6 @@ impl Endpoint {
     #[must_use]
     pub fn loopback_info_path(&self) -> PathBuf {
         self.directory.join(format!("{}.ipc.json", self.name))
-    }
-
-    /// The local loopback HTTP/SSE discovery file (`<name>.http.json`).
-    #[must_use]
-    pub fn http_info_path(&self) -> PathBuf {
-        self.directory.join(format!("{}.http.json", self.name))
     }
 
     /// Best-effort wakeup of a blocking listener (`accept_blocking`) during shutdown.

@@ -8,31 +8,6 @@ use pica_workspace::{DocumentId, LoadedDocument, WorkspacePath};
 
 use crate::dock::{PaneSlotId, PaneTab};
 
-/// Startup and lifecycle hosting mode of the Pica single-host process.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(crate) enum DesktopHostMode {
-    /// Normal interactive desktop GUI launch.
-    #[default]
-    Desktop,
-    /// Windowless keep-alive Rune host (`--background`): starts hidden without a
-    /// macOS Dock icon and attaches a GUI window instantly on reopen or IPC.
-    Background,
-    /// Pure headless daemon (`--serve`): never initializes Rune or AppKit.
-    Serve,
-}
-
-impl DesktopHostMode {
-    /// Canonical lowercase mode identifier reported in status payloads.
-    #[must_use]
-    pub(crate) const fn as_str(self) -> &'static str {
-        match self {
-            Self::Desktop => "desktop",
-            Self::Background => "background",
-            Self::Serve => "serve",
-        }
-    }
-}
-
 /// Active left-sidebar tab controlled by the Activity Bar.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub(crate) enum SidebarTab {

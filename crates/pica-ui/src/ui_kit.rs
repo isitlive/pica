@@ -32,7 +32,6 @@ pub(crate) enum Tone {
     Subtle,
     Accent,
     Primary,
-    Success,
     Warning,
     Danger,
 }
@@ -89,7 +88,6 @@ pub(crate) fn tone_colors(
             mix_surface(theme.accent, theme.paper, 0.10),
             theme.kit().c.text_contrast,
         ),
-        Tone::Success => (theme.sunken, theme.hover, theme.saved),
         Tone::Warning => {
             let (ink, fill) = theme.callout_colors(CalloutFamily::Warning);
             (fill, mix_surface(theme.paper, theme.warning, hover), ink)
@@ -165,7 +163,7 @@ pub(crate) fn action_chip_tx<S: 'static>(
     let radius = if tone == Tone::Primary { 6.0 } else { 5.0 };
     let font = if tone == Tone::Primary {
         theme.label_sm
-    } else if active || matches!(tone, Tone::Accent | Tone::Danger | Tone::Success) {
+    } else if active || matches!(tone, Tone::Accent | Tone::Danger) {
         theme.caption_strong
     } else {
         theme.caption
@@ -248,7 +246,7 @@ pub(crate) fn icon_button_tx<S: 'static>(
 fn subtle_fill(tone: Tone, ink: Color, theme: WorkbenchTheme) -> Color {
     match tone {
         Tone::Neutral => Color::TRANSPARENT,
-        Tone::Subtle | Tone::Success => theme.sunken,
+        Tone::Subtle => theme.sunken,
         Tone::Primary => theme.accent,
         Tone::Warning => theme.callout_colors(CalloutFamily::Warning).1,
         Tone::Danger => theme.callout_colors(CalloutFamily::Danger).1,

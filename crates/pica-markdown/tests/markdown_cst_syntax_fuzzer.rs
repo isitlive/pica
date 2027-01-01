@@ -1,8 +1,8 @@
 //! Multi-seed randomized simulation fuzzer for `pica-markdown`:
 //! exercises incremental `SyntaxTree::reparse`, `BlockIndex` / `BlockRef`,
 //! `FootnoteIndex::extract`, `CompiledSyntaxRules` / `degrade_markdown_for_export`,
-//! `diagnostics_with_lints` with `preferred_lint_edits` / `preferred_diagnostic_edits`,
-//! and `extract_spell_ranges` over adversarial CJK, ZWJ emoji, mixed CRLF/LF/lone-CR,
+//! `diagnostics_with_lints` with `preferred_lint_edits` / `preferred_diagnostic_edits`
+//! over adversarial CJK, ZWJ emoji, mixed CRLF/LF/lone-CR,
 //! BOM, frontmatter, tables, links, code spans, math, and custom-syntax documents.
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
@@ -15,9 +15,9 @@ use pica_buffer::{BufferOffset, InputEdit, Rope, TextEdit, TextSource};
 use pica_markdown::{
     BlockExportStrategy, BlockIndex, BlockRef, BlockRefResolution, CompiledSyntaxRules,
     CustomBlockKind, CustomBlockRule, CustomInlineRule, CustomSyntaxRuleSet, DialectFlags,
-    ExportDegradeTarget, FootnoteIndex, InlineExportStrategy, LintConfig, SpellRangeOptions,
-    SyntaxKind, SyntaxTree, collect_protected_ranges, debug_tree, degrade_markdown_for_export,
-    diagnostics_with_lints, extract_spell_ranges, preferred_diagnostic_edits, preferred_lint_edits,
+    ExportDegradeTarget, FootnoteIndex, InlineExportStrategy, LintConfig, SyntaxKind, SyntaxTree,
+    collect_protected_ranges, debug_tree, degrade_markdown_for_export, diagnostics_with_lints,
+    preferred_diagnostic_edits, preferred_lint_edits,
 };
 
 struct Rng(u64);
@@ -348,25 +348,6 @@ fn multi_seed_incremental_cst_custom_syntax_and_lint_fuzzer() {
                         panic!("seed={seed:#x} step={step}: preferred edits failed Rope::apply_edits: {err:?}")
                     });
                 }
-            }
-
-            // ORACLE 5: Spell ranges are strictly sorted, char-boundary valid, and
-            // skip_ranges never overlap checkable_spans.
-            let spell_opts = SpellRangeOptions::default().with_custom_syntax(&compiled);
-            let spell = extract_spell_ranges(&tree, &strict, &spell_opts);
-            let mut last_skip = 0;
-            for r in &spell.skip_ranges {
-                assert!(r.start >= last_skip && r.start < r.end && r.end <= text.len());
-                assert!(text.is_char_boundary(r.start) && text.is_char_boundary(r.end));
-                last_skip = r.end;
-            }
-            for r in &spell.checkable_spans {
-                assert!(r.start < r.end && r.end <= text.len());
-                assert!(text.is_char_boundary(r.start) && text.is_char_boundary(r.end));
-                assert!(
-                    !spell.overlaps_skip(r),
-                    "seed={seed:#x} step={step}: checkable span {r:?} overlaps skip_ranges!"
-                );
             }
 
             // Mutate document with a random valid char-boundary edit and incrementally reparse.

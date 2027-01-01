@@ -666,14 +666,6 @@ impl VirtualDiffState {
         s
     }
 
-    /// Enables or disables per-file header rows inside the virtualized list.
-    pub(crate) fn set_show_file_headers(&mut self, show: bool) {
-        if self.show_file_headers != show {
-            self.show_file_headers = show;
-            self.rebuild_flat();
-        }
-    }
-
     /// Installs the UI waker for off-thread background diff jobs.
     pub(crate) fn install_waker(&mut self, waker: Waker) {
         self.worker.install_waker(waker);
@@ -708,8 +700,7 @@ impl VirtualDiffState {
         self.rebuild_flat();
     }
 
-    /// Read-only access to the active diff files.
-    #[must_use]
+    #[cfg(test)]
     pub(crate) fn files(&self) -> &[VirtualDiffFile] {
         &self.files
     }
@@ -726,18 +717,6 @@ impl VirtualDiffState {
             self.mode = mode;
             self.rebuild_flat();
         }
-    }
-
-    /// Whether long diff lines soft-wrap inside the viewport.
-    #[must_use]
-    pub(crate) fn wrap(&self) -> bool {
-        self.wrap
-    }
-
-    /// Toggles line wrapping.
-    pub(crate) fn toggle_wrap(&mut self) {
-        self.wrap = !self.wrap;
-        self.version = self.version.saturating_add(1);
     }
 
     /// Total flattened virtual row count.

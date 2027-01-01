@@ -230,7 +230,6 @@ pub(crate) fn poll_all(
             now,
             tx,
         );
-        changed |= poll_spell_checker(&mut ctx, &applied, active_id, active_path.as_ref());
         changed |= poll_backup_and_workspace_stats(
             &mut ctx,
             &applied,
@@ -252,34 +251,6 @@ pub(crate) fn poll_all(
             active_path.as_ref(),
         );
         changed |= poll_panels_exports_and_tasks(&mut ctx, &applied, now, tx, &mut deferred);
-        if let Some(modal) = ctx.window.sub.plugin_approval_modal.as_mut() {
-            changed |= modal.poll(now, tx);
-        }
-        #[cfg(feature = "script-plugins")]
-        if ctx.window.right_inspector_tab == crate::state::RightInspectorTab::PluginPanel
-            && let (Some(doc_id), Some(rel_path), Some(rev)) =
-                (active_id, active_path.as_ref(), active_rev)
-            && ctx.window.sub.last_plugin_panel_doc_sig != Some((doc_id, rev.get()))
-            && let Some(doc) = ctx.workspace.document(doc_id)
-        {
-            let read_only = ctx
-                .window
-                .active_pane_id(doc_id)
-                .and_then(|pid| doc.pane(pid))
-                .is_some_and(|p| p.projection().is_read_only());
-            let snap = crate::plugin_runtime::bridge::PanelSnapshotContext::from_document(
-                rel_path.as_str(),
-                doc,
-                false,
-                read_only,
-                ctx.has_workspace
-                    .then(|| ctx.workspace.root().to_path_buf()),
-            );
-            ctx.window.sub.external_plugins.sync_panel_snapshot(snap);
-            ctx.window.sub.last_plugin_panel_doc_sig = Some((doc_id, rev.get()));
-            changed = true;
-        }
-        changed |= ctx.window.sub.external_plugins.poll(now, tx);
         changed |= poll_saves_recovery_and_media_import(
             &mut ctx,
             &applied,
@@ -562,19 +533,6 @@ pub(super) fn poll_github_and_fs(
             .collect();
         for key in ws_keys {
             schedule_empty_stage_recent_notes(state, &key);
-        }
-        match &fs_update.changes {
-            pica_workspace::FileChanges::None => {}
-            pica_workspace::FileChanges::Rescan => {
-                state.publish_host_event("workspace_rescan", serde_json::json!({}));
-            }
-            pica_workspace::FileChanges::Paths(paths) => {
-                let changed_paths: Vec<&str> = paths.iter().map(|p| p.as_str()).collect();
-                state.publish_host_event(
-                    "file_changed",
-                    serde_json::json!({ "paths": changed_paths }),
-                );
-            }
         }
     }
     (changed, gh_actions)

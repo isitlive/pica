@@ -20,7 +20,6 @@ use crate::state::{WindowState, WorkbenchState};
 /// Only the highest-priority active variant mounts visually on any frame.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) enum ActiveModalLayer {
-    PluginApproval,
     UnsavedPrompt,
     DiscardRecovery,
     /// Child manager that may launch over `PublishWizard` or `SiteExport`.
@@ -53,7 +52,6 @@ pub(crate) enum ActivePopoverLayer {
     Bookmarks,
     ImageProps,
     Definition,
-    Spell,
     QuickFix,
     SlashMenu,
     StatsPopover,
@@ -130,8 +128,8 @@ impl WindowState {
     /// Dismisses competing transient modals and all popovers before mounting
     /// `keep` (or switching primary surfaces when `keep` is `None`).
     ///
-    /// Preserves critical user-consent gates (`UnsavedPrompt`, `DiscardRecovery`,
-    /// `PluginApproval`) and parent workflows when launching `SiteVisibility`.
+    /// Preserves critical user-consent gates (`UnsavedPrompt`, `DiscardRecovery`)
+    /// and parent workflows when launching `SiteVisibility`.
     pub(crate) fn dismiss_competing_transient_modals(&mut self, keep: Option<ActiveModalLayer>) {
         self.dismiss_all_popovers();
 
@@ -143,7 +141,6 @@ impl WindowState {
         }
         if keep != Some(ActiveModalLayer::LocalHistory) {
             self.sub.history_ui.dismiss();
-            self.sub.artifacts.set_visible(false, None);
         }
         if keep != Some(ActiveModalLayer::MoveToWorkspace) {
             self.sub.move_to_workspace_modal = None;

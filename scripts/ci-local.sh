@@ -311,7 +311,6 @@ run_linux_full_check() {
     run_step "static architecture guards" bash -euo pipefail -c '
       scripts/check-boundaries.sh
       python3 -I scripts/check-repo-guards.py
-      python3 -I scripts/check-plugin-contract.py --check
       python3 -I scripts/check_skill_version.py --cargo-check-cli
       python3 -I scripts/check_docs_parity.py
     '

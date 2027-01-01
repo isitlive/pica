@@ -518,13 +518,6 @@ pub(crate) fn stable_leaf_key(stable_id: u64, leaf_index: usize) -> String {
     format!("leaf-s{stable_id}-{leaf_index}")
 }
 
-/// Legacy offset-invariant indexed element key of a document leaf: `leaf-b{block}-{leaf}`.
-#[cfg(test)]
-#[must_use]
-pub(crate) fn indexed_leaf_key(block_index: usize, leaf_index: usize) -> String {
-    format!("leaf-b{block_index}-{leaf_index}")
-}
-
 #[cfg(test)]
 fn visible_text<'a>(runs: impl IntoIterator<Item = &'a TextRun>) -> String {
     let mut text = String::new();

@@ -83,7 +83,6 @@ Pica equips agents with semantic tools far cleaner than brittle line numbers and
   ```
   - `.pica-lint.toml` supports `[[custom_rules]]` (`VML005` scoped workspace regex rules with optional capture-aware QuickFix) and silently ignores legacy `[aesthetics]` sections.
 - **Global Quick Note Inbox (`pica inbox`) & Runtime Diagnostics**: List, read, create, move, or merge global Quick Notes with referenced media via `pica inbox {list, read, new, move, merge}` (`--dry-run --json`), and inspect session-scoped errors/warnings via `runtime_errors` in `pica status --json`.
-- **Visual Co-Pilot**: Discover UI landmarks with `pica ui targets`, highlight elements for the user with `pica ui spotlight`, and trigger scoped UI actions via `pica ui act`.
 
 ---
 
@@ -91,10 +90,10 @@ Pica equips agents with semantic tools far cleaner than brittle line numbers and
 
 | Group | Commands | Role |
 | --- | --- | --- |
-| **Session, Status & Skill** | `skill`, `status`, `open`, `ui`, `daemon`, `watch`, `update` | Version-locked Skill, live status & runtime error log, non-focus deep open, live context & Visual Co-Pilot, daemon (HTTP v1 / SSE), watch, updates |
-| **Semantic Docs & Inbox** | `doc`, `inbox`, `call`, `artifact` | Multimodal & `block_ref` read/apply, global Quick Note inbox triage/move/merge, direct RPC escape hatch, and Artifact publishing (unified in Local History) |
+| **Session, Status & Skill** | `skill`, `status`, `open`, `ui`, `update` | Version-locked Skill, live status & runtime error log, non-focus deep open, live context & read-only review inspection, updates |
+| **Semantic Docs & Inbox** | `doc`, `inbox`, `call` | Multimodal & `block_ref` read/apply, global Quick Note inbox triage/move/merge, direct RPC escape hatch |
 | **Quality Gates & Search** | `check`, `format`, `verify`, `search` | Structural & `VML005` custom-rule diagnostics & safe fixes, Level 1/2 lossless formatting, render-guarantee verification (RaTeX/Mermaid), and workspace search |
 | **Live Style Reload** | `style` | Inspect/export `.pica-syntax.toml`, switch presets, and hot-reload desktop typography |
 | **Media, Backup & Cleanup** | `media`, `backup`, `clean` | `.pica-assets` collect/GC, `pica-sync` deduplicated backup/restore, safe empty-folder cleanup |
 | **Export & Publishing** | `export`, `export-site`, `publish-site` | Pandoc-free portable Markdown, offline multi-format single/batch export, static sites & publishing |
-| **Plugins & Op Router** | `plugins`, `op` | `plugins install/uninstall/doctor`, live capabilities manifest, and `op test` / `op mock` zero-disk validation |
+| **Plugins & Op Router** | `plugins`, `op` | Toggle the 4 official built-in plugins (`plugins list/enable/disable`), live capabilities manifest, and `op test` / `op mock` zero-disk validation |

@@ -1,10 +1,8 @@
-//! Plugins, style, and artifacts CLI grammar.
+//! Plugins and style CLI grammar.
 
 use std::path::PathBuf;
 
 use clap::{Args, Subcommand};
-
-use super::ControlConnArgs;
 
 /// Shared global settings/output/dry-run/IPC flags (`pica plugins`, `pica style`).
 #[derive(Clone, Debug, Args)]
@@ -37,39 +35,17 @@ pub struct PluginsArgs {
 /// Plugin management subcommands (`pica plugins ...`).
 #[derive(Debug, Subcommand)]
 pub enum PluginsAction {
-    /// List official built-in plugins, Layer 0 TOML packs, and Layer 1 sandbox plugins.
-    List {
-        /// Optional workspace directory to also scan `.pica-plugins/`.
-        #[arg(long, value_name = "DIR")]
-        workspace: Option<PathBuf>,
-    },
-    /// Enable a plugin or Layer 0 pack in `settings.toml`.
+    /// List official built-in plugins and their activation state.
+    List,
+    /// Enable an official built-in plugin in `settings.toml`.
     Enable {
-        /// Stable plugin or pack identifier.
+        /// Stable plugin identifier.
         #[arg(value_name = "ID")]
         id: String,
     },
-    /// Disable a plugin or Layer 0 pack in `settings.toml`.
+    /// Disable an official built-in plugin in `settings.toml`.
     Disable {
-        /// Stable plugin or pack identifier.
-        #[arg(value_name = "ID")]
-        id: String,
-    },
-    /// Inspect manifest integrity, runtime availability, permissions, contributions, and circuit-breaker health.
-    Doctor {
-        /// Optional workspace directory to also scan `.pica-plugins/`.
-        #[arg(long, value_name = "DIR")]
-        workspace: Option<PathBuf>,
-    },
-    /// Validate and install a local plugin directory (containing `plugin.toml`) into the user plugins folder.
-    Install {
-        /// Local folder containing `plugin.toml` and entry script.
-        #[arg(value_name = "DIR")]
-        path: PathBuf,
-    },
-    /// Remove a user-installed external plugin directory by its plugin ID.
-    Uninstall {
-        /// Stable external plugin identifier.
+        /// Stable plugin identifier.
         #[arg(value_name = "ID")]
         id: String,
     },
@@ -117,62 +93,5 @@ pub enum StyleAction {
         /// Optional syntax target to reset (omit to reset all styles and accent).
         #[arg(value_name = "TARGET")]
         target: Option<String>,
-    },
-}
-
-/// Arguments of `pica artifact`.
-#[derive(Debug, Args)]
-pub struct ArtifactArgs {
-    /// Shared workspace, write-policy, live/headless, and JSON output flags.
-    #[command(flatten)]
-    pub conn: ControlConnArgs,
-    /// Override the user config directory containing `settings.toml` (defaults to `PICA_CONFIG_DIR` or platform config dir).
-    #[arg(long, global = true, value_name = "DIR", hide = true)]
-    pub config_dir: Option<PathBuf>,
-    /// Artifact action to run.
-    #[command(subcommand)]
-    pub action: ArtifactAction,
-}
-
-/// Subcommands under `pica artifact`.
-#[derive(Debug, Subcommand)]
-pub enum ArtifactAction {
-    /// Validate a Markdown report against a layout preset and publish (or version-update) it into the workspace.
-    Publish {
-        /// Optional Markdown file to publish (reads from stdin when omitted or `-`).
-        #[arg(value_name = "FILE")]
-        file: Option<PathBuf>,
-        /// Explicitly read Markdown content from standard input.
-        #[arg(long)]
-        stdin: bool,
-        /// Built-in artifact layout preset (`note`, `daily-brief`, `tech-research`, `paper-reading`, `meeting-notes`).
-        #[arg(long, value_name = "TEMPLATE", default_value = "note")]
-        template: String,
-        /// Optional title override (defaults to frontmatter `title`, first H1, or artifact ID).
-        #[arg(long, value_name = "TITLE")]
-        title: Option<String>,
-        /// Stable artifact ID; publishing again with the same `--id` creates a new tracked revision.
-        #[arg(long, value_name = "ARTIFACT_ID")]
-        id: Option<String>,
-        /// Open the published Markdown note in the running Pica desktop window with a subtle top toast.
-        #[arg(long)]
-        open: bool,
-        /// Validate and preview target path / diff without writing any files or ledger entries.
-        #[arg(long)]
-        dry_run: bool,
-    },
-    /// List published artifacts tracked in the workspace ledger with version numbers and paths.
-    List,
-    /// Open a published artifact by ID in the running Pica desktop window.
-    Open {
-        /// Artifact ID from `pica artifact list`.
-        #[arg(value_name = "ARTIFACT_ID")]
-        id: String,
-    },
-    /// Show the unified text diff between the latest version and the previous version of an artifact.
-    Diff {
-        /// Artifact ID from `pica artifact list`.
-        #[arg(value_name = "ARTIFACT_ID")]
-        id: String,
     },
 }

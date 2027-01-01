@@ -4,8 +4,6 @@
 //! and change events; this crate owns values, parsing and durable storage.
 
 mod custom_syntax;
-/// Static discovery and schema validation for external Layer 1/2 plugins (`plugin.toml`).
-pub mod external_plugins;
 mod files;
 mod frame;
 mod geometry;
@@ -34,15 +32,6 @@ pub use custom_syntax::{
     CustomBlockRuleSetting, CustomInlineRuleSetting, CustomSyntaxSettings,
     InlineExportStrategySetting,
 };
-pub use external_plugins::{
-    DiscoveredExternalPlugin, EXTERNAL_PLUGIN_DEFAULT_ENTRY, EXTERNAL_PLUGIN_MANIFEST_FILE,
-    EXTERNAL_PLUGIN_MAX_FILES, EXTERNAL_PLUGIN_MAX_MANIFEST_BYTES,
-    EXTERNAL_PLUGIN_MAX_PACKAGE_BYTES, EXTERNAL_PLUGINS_MAX_PER_DIR, ExternalPluginCommand,
-    ExternalPluginDiscoveryResult, ExternalPluginError, ExternalPluginLoadIssue,
-    ExternalPluginManifest, ExternalPluginSource, discover_external_plugins,
-    discover_external_plugins_in_dir, install_external_plugin_dir, load_external_plugin_dir,
-    uninstall_external_plugin, user_plugins_dir, workspace_plugins_dir,
-};
 pub use frame::{Rect, WindowFrame, WindowMode};
 pub use geometry::GeometryUpdate;
 pub use guard::{
@@ -61,7 +50,7 @@ pub use model::{
     MarkdownViewMode, McpSettings, McpWriteMode, PAGE_MARGIN_DEFAULT, PAGE_MARGIN_MAX,
     PAGE_MARGIN_MIN, PARAGRAPH_SPACING_MAX, PARAGRAPH_SPACING_MIN, PluginSettings, PushCommand,
     SETTINGS_VERSION, SIDEBAR_WIDTH_DEFAULT, SIDEBAR_WIDTH_MAX, SIDEBAR_WIDTH_MIN, Settings,
-    SettingsSectionModel, SpellCheckLevel, ThemeSetting, TypographySettings,
+    SettingsSectionModel, ThemeSetting, TypographySettings,
 };
 pub use official_plugins::{
     ContributionPoint, OFFICIAL_PLUGINS, PluginCategory, PluginDescriptor, WorkbenchPanel,
@@ -77,8 +66,7 @@ pub use site_publish::SitePublishRecord;
 pub use state::{AppState, RECENT_LIMIT, RecentEntry, RecentKind, user_state_path};
 pub use store::{
     SettingsChange, SettingsNotice, SettingsNoticeKind, SettingsStore, default_user_config_dir,
-    default_user_data_dir, site_render_cache_dir, user_config_path, user_data_dir,
-    user_dictionary_path, write_atomic,
+    default_user_data_dir, site_render_cache_dir, user_config_path, user_data_dir, write_atomic,
 };
 pub use styles::{
     AccentPalette, BLOCK_BORDER_BOTTOM_MAX, BLOCK_BORDER_LEFT_MAX, BLOCK_FONT_SCALE_MAX,

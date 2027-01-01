@@ -17,21 +17,19 @@ use super::save_effects::{
 use super::{CliResult, active_doc_projection, active_surface_slug, cli_err, opt_bool};
 use crate::ipc_mcp_host::{SingleInstanceHost, map_write_mode};
 use crate::state::WorkbenchState;
-use crate::workbench_host::{flush_session_now, open_recent_path};
+use crate::workbench_host::flush_session_now;
 
 /// Returns `true` when `command` is a strictly read-only status/inspection
 /// probe that can execute from `&WorkbenchState` inside
 /// `AppHandle::update_if(|s, _| { ...; false })` with **zero extra UI redraws**.
 #[must_use]
 pub(crate) fn is_zero_redraw_probe_command(command: &str) -> bool {
-    matches!(
-        command,
-        "ui_status" | "daemon_status" | "ui_audit" | "ui_changes_list" | "daemon_events"
-    )
+    matches!(command, "ui_status" | "ui_audit" | "ui_changes_list")
 }
 
 /// Computes a redacted read-only status snapshot purely from `&WorkbenchState`
 /// without mutating UI state or triggering any redraw.
+#[cfg(test)]
 #[must_use]
 pub(crate) fn read_only_status_snapshot(
     state: &WorkbenchState,
@@ -47,16 +45,15 @@ pub(crate) fn handle_zero_redraw_probe(
     window_key: &str,
     workspace_hint: Option<&Path>,
     command: &str,
-    args: &serde_json::Value,
+    _args: &serde_json::Value,
 ) -> CliResult {
     if command == "ui_changes_list" {
         verify_workspace_alignment(state, workspace_hint)?;
     }
     let result = match command {
-        "ui_status" | "daemon_status" => Ok(cli_ui_status_value(state, window_key)),
+        "ui_status" => Ok(cli_ui_status_value(state, window_key)),
         "ui_audit" => cli_ui_audit(state, window_key),
         "ui_changes_list" => cli_ui_changes_list(state, window_key),
-        "daemon_events" => Ok(cli_daemon_events(state, args)),
         other => Err(cli_err(
             "unsupported_probe",
             format!("command `{other}` is not a read-only probe"),
@@ -140,34 +137,21 @@ pub(crate) fn handle_cli_command_tracked(
         );
     }
 
-    match command {
-        "daemon_stop" | "ui_quit" | "shutdown" | "stop" => {
-            flush_session_now(state, window_key);
-            crate::window::quit_app(state, tx);
-            return (
-                Ok(serde_json::json!({
-                    "stopped": true,
-                    "pid": std::process::id(),
-                    "host_mode": state.app.host_mode.as_str(),
-                })),
-                false,
-            );
-        }
-        "daemon_warm" => {
-            return cli_daemon_warm(state, window_key, workspace_hint, tx);
-        }
-        _ => {}
+    if matches!(command, "ui_quit" | "shutdown" | "stop") {
+        flush_session_now(state, window_key);
+        crate::window::quit_app(state, tx);
+        return (
+            Ok(serde_json::json!({
+                "stopped": true,
+                "pid": std::process::id(),
+            })),
+            false,
+        );
     }
 
     if !matches!(
         command,
-        "ui_status"
-            | "daemon_status"
-            | "daemon_events"
-            | "ui_open"
-            | "ui_focus"
-            | "ui_audit"
-            | "ui_reload_settings"
+        "ui_status" | "ui_open" | "ui_focus" | "ui_audit" | "ui_reload_settings"
     ) && let Err(err) = verify_workspace_alignment(state, workspace_hint)
     {
         return (Err(err), false);
@@ -353,15 +337,6 @@ fn cli_mcp_command_tracked(
     let ui_mutated = drain_live_workspace_effects(state, window_key, tx);
     let after_proposals = state.workspace.mcp().proposals().count();
     let proposals_changed = after_proposals != before_proposals;
-    if proposals_changed {
-        state.publish_host_event(
-            "review_updated",
-            serde_json::json!({
-                "pending_proposals": after_proposals,
-                "inline_changes": state.app.inline_review.total_count(),
-            }),
-        );
-    }
     (
         outcome.map_err(|failure| {
             let code = failure.code.as_str().to_owned();
@@ -382,67 +357,6 @@ const fn write_mode_slug(mode: McpWriteMode) -> &'static str {
         McpWriteMode::Review => "review",
         McpWriteMode::Auto => "auto",
     }
-}
-
-fn cli_daemon_events(state: &WorkbenchState, args: &serde_json::Value) -> serde_json::Value {
-    let since = args
-        .get("since")
-        .and_then(serde_json::Value::as_u64)
-        .unwrap_or(0);
-    let events: Vec<serde_json::Value> = state
-        .app
-        .desktop_events
-        .iter()
-        .filter(|(seq, _)| *seq > since)
-        .map(|(_, payload)| payload.clone())
-        .collect();
-    serde_json::json!({
-        "events": events,
-        "latest_seq": state.app.latest_event_seq,
-    })
-}
-
-fn cli_daemon_warm(
-    state: &mut WorkbenchState,
-    window_key: &str,
-    workspace_hint: Option<&Path>,
-    tx: &mut Tx,
-) -> (CliResult, bool) {
-    let Some(target) = workspace_hint else {
-        return (
-            Err(cli_err(
-                "invalid_argument",
-                "daemon_warm requires a workspace path",
-            )),
-            false,
-        );
-    };
-    let mut mutated = false;
-    if !state.has_workspace {
-        open_recent_path(state, window_key, target, tx);
-        mutated = true;
-    } else {
-        let active_root = canonical_path_lossy(state.workspace.root());
-        let requested = canonical_path_lossy(target);
-        if requested != active_root {
-            return (
-                Err(cli_err(
-                    "workspace_mismatch",
-                    format!(
-                        "desktop workspace is {}, requested {}",
-                        active_root.display(),
-                        requested.display()
-                    ),
-                )),
-                false,
-            );
-        }
-    }
-    let mut status = read_only_status_snapshot(state, window_key);
-    if let Some(obj) = status.as_object_mut() {
-        obj.insert("warmed".to_owned(), serde_json::Value::Bool(true));
-    }
-    (Ok(status), mutated)
 }
 
 fn cli_ui_status_value(state: &WorkbenchState, window_key: &str) -> serde_json::Value {
@@ -480,10 +394,6 @@ fn cli_ui_status_value(state: &WorkbenchState, window_key: &str) -> serde_json::
     let write_mode = write_mode_slug(settings.mcp.write_mode);
     let mut commands = vec![
         "ui_status",
-        "daemon_status",
-        "daemon_warm",
-        "daemon_events",
-        "daemon_stop",
         "ui_quit",
         "ui_audit",
         "ui_reload_settings",
@@ -531,17 +441,6 @@ fn cli_ui_status_value(state: &WorkbenchState, window_key: &str) -> serde_json::
         .into_iter()
         .map(|(k, v)| (k.to_owned(), v))
         .collect();
-    let http_port = state
-        .app
-        .single_instance
-        .as_ref()
-        .and_then(SingleInstanceHost::http_port);
-    let http_discovery = state
-        .app
-        .single_instance
-        .as_ref()
-        .and_then(SingleInstanceHost::http_discovery_path)
-        .map(|p| p.display().to_string());
     let ipc_dir = state
         .app
         .single_instance
@@ -552,16 +451,12 @@ fn cli_ui_status_value(state: &WorkbenchState, window_key: &str) -> serde_json::
     serde_json::json!({
         "live": true,
         "running": true,
-        "shared_desktop_host": true,
-        "host_mode": state.app.host_mode.as_str(),
         "window_visible": state.app.main_window_visible,
         "dock_icon_visible": state.app.dock_icon_visible,
         "keep_running_on_close": state.should_keep_running_on_close(),
         "pid": std::process::id(),
         "uptime_secs": state.app.started_at.elapsed().as_secs(),
         "ipc_dir": ipc_dir,
-        "http_port": http_port,
-        "http_discovery": http_discovery,
         "has_workspace": state.has_workspace,
         "workspace": active_root,
         "workspaces": workspaces,

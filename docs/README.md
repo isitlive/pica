@@ -20,7 +20,7 @@
 1. [维护与 UI 自查指南](maintenance-and-ui-check.zh-CN.md) — **改完 UI 或核心代码必看**：4 步闭环、五层动效红线、轻量运行时底线、`--features tooling` 无头 `--snap/--script/--tree`、120Hz `RUNE_MOTION_GATE` 动效自检、AI 看图清单、真机边界与提交前门禁。
 2. [系统架构与核心契约](architecture.zh-CN.md) — 19 个 Crate 单向分层、模块所有权、五层分级动效与界面契约、核心不变量（`C-1`–`C-10`）、4 个官方插件边界、改动入口速查表与 Rune 固定策略。
 3. [能力状态清单](feature-status.zh-CN.md) — 面向用户的真实能力总表（设置页「关于」直接链接至此）。
-4. [CLI-First 控制面与 Agent 审阅协议](mcp-server.zh-CN.md) — `pica-workspace`、`pica-cli`（28 条语义命令）、`pica-ipc`、嵌入式 `pica-mcp`、`block_ref` 稳定锚点、桌面权威三档写权限、悬浮审阅胶囊与底部「Agent 审阅」抽屉及 Visual Co-Pilot。
+4. [CLI-First 控制面与 Agent 审阅协议](mcp-server.zh-CN.md) — `pica-workspace`、`pica-cli`（28 条语义命令）、`pica-ipc`、嵌入式 `pica-mcp`、`block_ref` 稳定锚点、桌面权威三档写权限、悬浮审阅胶囊与底部「Agent 审阅」抽屉。
 5. [随包导出运行时](export-runtime.zh-CN.md) — 随包 Pandoc 3.14 / Typst 0.15.1 / Noto Sans SC Sans2.004 的固定清单、离线获取、签名封印与验收。
 6. [桌面发布、打包与更新检查](desktop-release.zh-CN.md) — 三平台安装包布局、Homebrew Cask 与一键脚本、校验和与安全更新检查（随 Linux/Windows 安装包附带）。
 7. [用户意图与第一性原理决策规范](user-intent-ux.zh-CN.md) — 双向第一性原理决策框架（自上而下用户意图与认知瓶颈 × 自下而上底层四连拷问）、三项交互铁律、Wave 0–11 完整演进、五大意图流思维导图与叶子节点体检表。

@@ -455,30 +455,11 @@ fn typography_styles_and_font_families_round_trip_and_validate() {
 }
 
 #[test]
-fn spell_check_level_round_trips_and_defaults_compatibly() {
-    let legacy = "version = 18\n[editor]\ndefault_markdown_view = \"live\"\n";
-    let parsed = Settings::from_toml(legacy).expect("parse legacy v18 without spell_check");
-    assert_eq!(parsed.editor.spell_check, SpellCheckLevel::Off);
-    assert!(!parsed.editor.spell_check.is_enabled());
-
-    for (level, token) in [
-        (SpellCheckLevel::Off, "spell_check = \"off\""),
-        (SpellCheckLevel::SystemOnly, "spell_check = \"system_only\""),
-        (
-            SpellCheckLevel::SystemAndGrammar,
-            "spell_check = \"system_and_grammar\"",
-        ),
-    ] {
-        let mut s = Settings::default();
-        s.editor.spell_check = level;
-        let toml = s.to_toml().expect("serialize");
-        assert!(toml.contains(token), "expected {token} in:\n{toml}");
-        assert_eq!(Settings::from_toml(&toml).expect("roundtrip"), s);
-    }
-    assert!(SpellCheckLevel::SystemOnly.uses_system_spell());
-    assert!(!SpellCheckLevel::SystemOnly.uses_offline_grammar());
-    assert!(SpellCheckLevel::SystemAndGrammar.uses_system_spell());
-    assert!(SpellCheckLevel::SystemAndGrammar.uses_offline_grammar());
+fn legacy_v19_spell_check_key_migrates_cleanly_to_v20() {
+    let legacy = "version = 19\n[editor]\ndefault_markdown_view = \"live\"\nspell_check = \"system_and_grammar\"\n";
+    let parsed = Settings::from_toml(legacy).expect("v19 with spell_check must migrate to v20");
+    assert_eq!(parsed.version, SETTINGS_VERSION);
+    assert_eq!(parsed.editor.default_markdown_view, MarkdownViewMode::Live);
 }
 
 #[test]

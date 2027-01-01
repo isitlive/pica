@@ -37,5 +37,4 @@ mod rope_source;
 mod snapshots;
 mod spec_corpus;
 mod spec_html;
-mod spell_ranges;
 mod tree_api;
