@@ -1,6 +1,6 @@
 # 工作区、CLI-First 控制面与 Agent 审阅协议
 
-> 工作区版本 `v1.9.3`，28 条语义命令（21 个顶层 CLI 子命令）。
+> 工作区版本 `v1.9.4`，28 条语义命令（21 个顶层 CLI 子命令）。
 > 面向外部 AI Agent 的日常调用速查与版本强绑定协议见 [`skills/pica/SKILL.md`](../skills/pica/SKILL.md)。
 
 ---
@@ -11,7 +11,7 @@ Pica 用单一 `pica` CLI 配合版本绑定的 [`skills/pica/SKILL.md`](../skil
 
 ```text
 外部 AI Agent / 终端脚本
-        │  第 0 步：pica skill --expect-version 1.9.3 --json
+        │  第 0 步：pica skill --expect-version 1.9.4 --json
         ▼
   pica CLI (crates/pica-cli, 统一 --json / --dry-run)
         │
