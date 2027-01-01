@@ -25,8 +25,7 @@ pub(super) fn titlebar(
     };
     let inspector_open = outline_inspector_visible(window);
     let kit = theme.kit();
-    let mut chrome_insets = cx.chrome_insets();
-    chrome_insets.leading = chrome_insets.leading.max(cx.titlebar_inset());
+    let chrome_insets = crate::window::effective_chrome_insets(cx);
     let usable_titlebar_w =
         window.sub.viewport_width - chrome_insets.leading - chrome_insets.trailing;
     let compact_titlebar = usable_titlebar_w < 580.0;

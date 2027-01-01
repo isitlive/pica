@@ -63,6 +63,23 @@ pub(crate) fn is_sidecar_dir(root: &Path, path: &Path) -> bool {
     })
 }
 
+/// Internal Pica workspace storage directories that are always excluded from
+/// document listings, search, and folder tree views (even if hidden files are
+/// enabled or whitelisted by `.gitignore`).
+const INTERNAL_PICA_DIRS: &[&str] = &[".pica-comments", ".pica-publish"];
+
+pub(crate) fn is_internal_pica_dir(root: &Path, path: &Path) -> bool {
+    path.strip_prefix(root).ok().is_some_and(|rel| {
+        rel.components().any(|component| {
+            component.as_os_str().to_str().is_some_and(|part| {
+                INTERNAL_PICA_DIRS
+                    .iter()
+                    .any(|dir| part.eq_ignore_ascii_case(dir))
+            })
+        })
+    })
+}
+
 /// The ignore rules that live in one directory.
 struct DirRules {
     ignore: Gitignore,
@@ -109,6 +126,7 @@ impl Visibility {
             || is_workspace_cache(&self.root, path)
             || is_managed_media_dir(&self.root, path)
             || is_sidecar_dir(&self.root, path)
+            || is_internal_pica_dir(&self.root, path)
         {
             return false;
         }
@@ -178,4 +196,37 @@ fn read_rules(dir: &Path, file: &Path) -> Gitignore {
         let _partial = builder.add(file);
     }
     builder.build().unwrap_or_else(|_| Gitignore::empty())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn internal_pica_directories_are_excluded_even_when_hidden_files_are_shown() {
+        let dir = tempfile::tempdir().unwrap();
+        let vis = Visibility::new(
+            dir.path(),
+            &WorkspaceConfig {
+                show_hidden: true,
+                ..WorkspaceConfig::default()
+            },
+        );
+        for hidden in [
+            ".pica-comments",
+            ".pica-publish",
+            ".pica-cache",
+            ".pica-meta",
+        ] {
+            assert!(
+                !vis.admits(&dir.path().join(hidden), true),
+                "{hidden} must never be listed in the workspace tree"
+            );
+            assert!(
+                !vis.admits(&dir.path().join(hidden).join("note.md"), false),
+                "files inside {hidden} must never be listed"
+            );
+        }
+        assert!(vis.admits(&dir.path().join("notes.md"), false));
+    }
 }

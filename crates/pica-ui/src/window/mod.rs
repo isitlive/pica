@@ -16,8 +16,8 @@ pub(crate) use self::geometry::{
     WindowPolicyTransition, clamp_size_to_work_area,
 };
 pub(crate) use self::geometry::{
-    NOTEBOOK_DEFAULT_SIZE, NOTEBOOK_MIN_SIZE, WindowSizeProfile, restore_normal_notebook_window,
-    sync_launcher_window_size, titlebar_band_height,
+    NOTEBOOK_DEFAULT_SIZE, NOTEBOOK_MIN_SIZE, WindowSizeProfile, effective_chrome_insets,
+    restore_normal_notebook_window, sync_launcher_window_size, titlebar_band_height,
 };
 pub(crate) use self::lifecycle::{
     app, open_workspace_window, open_workspace_window_with_path, quit_app, request_workspace_quit,

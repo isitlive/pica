@@ -219,7 +219,7 @@ fn floating_badge(
 ) -> El {
     let (badge_w, badge_h) = modality.above_badge_size();
     let label = modality.tag_label();
-    let gap = if label.is_some() { 1.5 } else { 0.0 };
+    let gap = if label.is_some() { 0.5 } else { 0.0 };
     let badge = row()
         .key(EDITOR_CARET_MODALITY)
         .label(modality.status_label())
@@ -233,7 +233,7 @@ fn floating_badge(
         .anchored_shift(false);
     if let Some(badge_label) = label {
         let (badge_fill, badge_ink) = modality_colors(theme);
-        let badge_font = TextStyle::new(13.0, 650.0).lh(15.0);
+        let badge_font = TextStyle::new(9.0, 700.0).lh(10.5);
         badge
             .origin(0.5, 1.0)
             .live_scale(
@@ -242,16 +242,8 @@ fn floating_badge(
                     .rest(rune::Spring::new(0.25, 0.0)),
             )
             .center()
-            .pt(1.0)
-            .radius(5.0)
+            .radius(3.5)
             .fill(badge_fill)
-            .child(
-                el().size(5.0, 5.0)
-                    .pin(Some(badge_w * 0.5 - 2.5), None, None, Some(-1.25))
-                    .radius(1.0)
-                    .rotate(std::f32::consts::FRAC_PI_4)
-                    .fill(badge_fill),
-            )
             .child(
                 text(badge_label)
                     .font(badge_font)

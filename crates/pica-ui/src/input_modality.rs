@@ -446,22 +446,23 @@ impl CaretModality {
         }
     }
 
-    /// The key floats above the caret. Its paint scale never changes line metrics.
+    /// The key floats above the caret. Kept compact so it fits cleanly inside
+    /// normal inter-line leading without obscuring glyphs on the line above (#737).
     #[must_use]
     pub(crate) fn above_badge_size(self) -> (f32, f32) {
         if self.composing || !self.has_reported_language() {
             return if self.is_caps_lock() || self.is_shift_or_upper_preedit() {
-                (22.0, 16.0)
+                (17.0, 11.5)
             } else {
                 (10.0, 3.0)
             };
         }
         let width = if self.case == CaseState::Lower {
-            22.0
+            17.0
         } else {
-            34.0
+            26.0
         };
-        (width, 16.0)
+        (width, 11.5)
     }
 
     /// Caret vertical bar color calibrated to Pica's monochrome-ink + single-accent

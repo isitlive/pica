@@ -92,6 +92,7 @@ pub(crate) fn view(state: &WorkbenchState, cx: &mut Cx<WorkbenchState>) -> El {
         return text("This window is no longer part of the workspace.");
     };
     window_view.window.last_system_dark.set(cx.system_dark());
+    window_view.window.last_full_screen.set(cx.is_full_screen());
     let theme = crate::settings_host::applied_theme(&window_view, cx.system_dark());
     if window_view.window.sub.permissions.onboarding_open {
         let actions = crate::workbench_chrome::build_permissions_view_actions(&window_key, true);
@@ -389,8 +390,7 @@ pub(crate) fn view(state: &WorkbenchState, cx: &mut Cx<WorkbenchState>) -> El {
         None
     };
 
-    let mut chrome_insets = cx.chrome_insets();
-    chrome_insets.leading = chrome_insets.leading.max(cx.titlebar_inset());
+    let chrome_insets = crate::window::effective_chrome_insets(cx);
     let settings_top = crate::window::titlebar_band_height(chrome_insets)
         + if cfg!(not(target_os = "macos")) && menubar.is_some() {
             30.0
@@ -442,7 +442,7 @@ pub(crate) fn view(state: &WorkbenchState, cx: &mut Cx<WorkbenchState>) -> El {
                     w,
                     rect[2],
                     rect[3],
-                    tx.window_maximized(),
+                    tx.window_maximized() || w.last_full_screen.get(),
                 );
                 if !w.update_viewport(rect[2], rect[3]) {
                     tx.live_only();
