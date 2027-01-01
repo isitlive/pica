@@ -129,6 +129,7 @@ pub(super) fn build_create_dialog<S: 'static>(
         .width(560.0)
         .body_padded(true)
         .body_scrollable(true)
+        .body_scroll_edge_fade(crate::ui_kit::DIALOG_SCROLL_EDGE_FADE)
         .close_button(false)
         .on_close(mcx.close())
         .child(body)
@@ -320,7 +321,11 @@ pub(super) fn build_review_dialog<S: 'static>(
     let dialog = if has_diff {
         dialog.width(820.0).height(580.0)
     } else {
-        dialog.width(540.0).fit().body_scrollable(true)
+        dialog
+            .width(540.0)
+            .fit()
+            .body_scrollable(true)
+            .body_scroll_edge_fade(crate::ui_kit::DIALOG_SCROLL_EDGE_FADE)
     };
     dialog.build(&mcx.kit, layer);
 }
@@ -423,6 +428,7 @@ pub(super) fn build_conflict_dialog<S: 'static>(
         .height(560.0)
         .body_padded(true)
         .body_scrollable(true)
+        .body_scroll_edge_fade(crate::ui_kit::DIALOG_SCROLL_EDGE_FADE)
         .close_button(false)
         .on_close(mcx.close())
         .child(body)

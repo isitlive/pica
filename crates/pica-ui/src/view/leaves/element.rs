@@ -225,9 +225,11 @@ pub(in crate::view) fn leaf_element(
         is_live_code_block && !leaf_revealed && code_overlay.as_ref().is_some_and(|o| o.folded);
     // Preserve 1:1 visual alignment with line-number gutters for Live code blocks
     // (unless soft-wrap is toggled on) and structured multi-line Source blocks,
-    // while prose paragraphs and wrapped code blocks soft-wrap naturally.
+    // while prose paragraphs and wrapped code blocks soft-wrap naturally
+    // (including trailing spaces, via `wrap_trailing_spaces`, so spaces typed
+    // at a wrap boundary wrap cleanly instead of hanging past the right edge).
     if (!is_live_code_block || code_wrap) && !is_nonwrapping_source {
-        element = element.wrap_anywhere();
+        element = element.wrap_anywhere().wrap_trailing_spaces();
     }
     for (range, img) in inline_images {
         element = element.inline_image(range, img);
