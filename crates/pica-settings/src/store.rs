@@ -108,22 +108,7 @@ impl SettingsStore {
             Ok(input) => match Settings::from_toml(&input) {
                 Ok(settings) => store.settings = Arc::new(settings),
                 Err(error) => {
-                    let kind = match &error {
-                        SettingsError::UnsupportedVersion(_) => {
-                            SettingsNoticeKind::UnsupportedVersion
-                        }
-                        SettingsError::OutOfRange { .. } | SettingsError::InvalidValue { .. } => {
-                            SettingsNoticeKind::Invalid
-                        }
-                        _ => SettingsNoticeKind::Corrupt,
-                    };
-                    store.notice = Some(SettingsNotice {
-                        kind,
-                        message: format!(
-                            "Using default settings; {} was not changed: {error}",
-                            path.display()
-                        ),
-                    });
+                    store.notice = Some(load_error_notice(&path, &error));
                 }
             },
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
@@ -196,10 +181,11 @@ impl SettingsStore {
     }
 
     /// Validates and atomically saves `next`. On every error the old file and
-    /// the old in-memory value stay untouched. Successful no-ops skip file IO.
+    /// the old in-memory value stay untouched. Successful no-ops skip file IO
+    /// unless a prior load warning indicates the on-disk file needs recovery.
     pub fn save(&mut self, next: Settings) -> Result<SettingsChange, SettingsError> {
         next.validate()?;
-        if next == *self.settings {
+        if next == *self.settings && self.notice.is_none() {
             return Ok(SettingsChange {
                 previous: (*self.settings).clone(),
                 current: next,
@@ -209,6 +195,71 @@ impl SettingsStore {
         if let Some(path) = &self.path {
             write_atomic(path, encoded.as_bytes())?;
         }
+        self.notice = None;
+        Ok(SettingsChange {
+            previous: Arc::unwrap_or_clone(std::mem::replace(
+                &mut self.settings,
+                Arc::new(next.clone()),
+            )),
+            current: next,
+        })
+    }
+
+    /// Atomically replaces the backing file (when file-backed) with default
+    /// settings, clears any load warning, and returns the resulting change.
+    pub fn reset_to_defaults(&mut self) -> Result<SettingsChange, SettingsError> {
+        let next = Settings::default();
+        let encoded = next.to_toml()?;
+        if let Some(path) = &self.path {
+            write_atomic(path, encoded.as_bytes())?;
+        }
+        self.notice = None;
+        Ok(SettingsChange {
+            previous: Arc::unwrap_or_clone(std::mem::replace(
+                &mut self.settings,
+                Arc::new(next.clone()),
+            )),
+            current: next,
+        })
+    }
+
+    /// Re-reads the backing file from disk (when file-backed). A missing file
+    /// cleanly restores defaults; a valid file clears any prior load warning.
+    /// Read/parse failures refresh [`Self::notice`] without altering the
+    /// active in-memory settings.
+    pub fn reload(&mut self) -> Result<SettingsChange, SettingsError> {
+        let Some(path) = self.path.clone() else {
+            return Ok(SettingsChange {
+                previous: (*self.settings).clone(),
+                current: (*self.settings).clone(),
+            });
+        };
+        let next = match std::fs::read_to_string(&path) {
+            Ok(raw) => match Settings::from_toml(&raw) {
+                Ok(parsed) => parsed,
+                Err(error) => {
+                    self.notice = Some(load_error_notice(&path, &error));
+                    return Err(error);
+                }
+            },
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Settings::default(),
+            Err(source) => {
+                let err = SettingsError::Io {
+                    action: "read",
+                    path: path.clone(),
+                    source,
+                };
+                self.notice = Some(SettingsNotice {
+                    kind: SettingsNoticeKind::Io,
+                    message: format!(
+                        "Using default settings; cannot read {}: {err}",
+                        path.display()
+                    ),
+                });
+                return Err(err);
+            }
+        };
+        self.notice = None;
         Ok(SettingsChange {
             previous: Arc::unwrap_or_clone(std::mem::replace(
                 &mut self.settings,
@@ -229,6 +280,23 @@ impl SettingsStore {
             write_atomic(path, encoded.as_bytes())?;
         }
         Ok(Some(path.clone()))
+    }
+}
+
+fn load_error_notice(path: &Path, error: &SettingsError) -> SettingsNotice {
+    let kind = match error {
+        SettingsError::UnsupportedVersion(_) => SettingsNoticeKind::UnsupportedVersion,
+        SettingsError::OutOfRange { .. } | SettingsError::InvalidValue { .. } => {
+            SettingsNoticeKind::Invalid
+        }
+        _ => SettingsNoticeKind::Corrupt,
+    };
+    SettingsNotice {
+        kind,
+        message: format!(
+            "Using default settings; {} was not changed: {error}",
+            path.display()
+        ),
     }
 }
 
@@ -498,5 +566,71 @@ mod tests {
             })
         ));
         assert!(!path.exists());
+    }
+
+    #[test]
+    fn saving_valid_settings_after_corrupt_load_writes_file_and_clears_notice() {
+        let directory = tempfile::tempdir().expect("tempdir");
+        let path = directory.path().join("settings.toml");
+        std::fs::write(&path, "version = 20\n[unknown_legacy]\nfoo = 1\n").expect("corrupt");
+        let mut store = SettingsStore::load(&path);
+        assert_eq!(
+            store.notice().map(|notice| notice.kind),
+            Some(SettingsNoticeKind::Corrupt)
+        );
+        // Even saving default settings overwrites the broken file and clears the notice.
+        store.save(Settings::default()).expect("save defaults");
+        assert!(store.notice().is_none());
+        let reloaded = SettingsStore::load(&path);
+        assert!(reloaded.notice().is_none());
+        assert_eq!(reloaded.settings(), &Settings::default());
+    }
+
+    #[test]
+    fn reset_to_defaults_rewrites_corrupt_or_custom_file_and_clears_notice() {
+        let directory = tempfile::tempdir().expect("tempdir");
+        let path = directory.path().join("settings.toml");
+        std::fs::write(&path, "not = [toml").expect("corrupt");
+        let mut store = SettingsStore::load(&path);
+        assert!(store.notice().is_some());
+
+        store.reset_to_defaults().expect("reset");
+        assert!(store.notice().is_none());
+        assert_eq!(store.settings(), &Settings::default());
+        let reloaded = SettingsStore::load(&path);
+        assert!(reloaded.notice().is_none());
+        assert_eq!(reloaded.settings(), &Settings::default());
+
+        let mut custom = Settings::default();
+        custom.appearance.theme = ThemeSetting::Dark;
+        store.save(custom).expect("save custom");
+        let change = store.reset_to_defaults().expect("reset custom");
+        assert!(change.theme_changed());
+        assert_eq!(SettingsStore::load(&path).settings(), &Settings::default());
+    }
+
+    #[test]
+    fn reload_recovers_after_manual_edit_or_file_deletion() {
+        let directory = tempfile::tempdir().expect("tempdir");
+        let path = directory.path().join("settings.toml");
+        std::fs::write(&path, "not = [toml").expect("corrupt");
+        let mut store = SettingsStore::load(&path);
+        assert!(store.notice().is_some());
+
+        // Manual fix on disk clears notice and loads updated values.
+        let mut fixed = Settings::default();
+        fixed.appearance.theme = ThemeSetting::Dark;
+        std::fs::write(&path, fixed.to_toml().expect("toml")).expect("write fixed");
+        let change = store.reload().expect("reload fixed");
+        assert!(change.theme_changed());
+        assert!(store.notice().is_none());
+        assert_eq!(store.settings(), &fixed);
+
+        // Deleting the file on disk recovers cleanly to defaults on reload.
+        std::fs::remove_file(&path).expect("remove");
+        let change = store.reload().expect("reload deleted");
+        assert!(change.theme_changed());
+        assert!(store.notice().is_none());
+        assert_eq!(store.settings(), &Settings::default());
     }
 }

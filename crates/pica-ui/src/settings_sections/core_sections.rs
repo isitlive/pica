@@ -4,7 +4,8 @@ use pica_settings::{
     AutoSaveMode, FileOpenGesture, FileOpenLocation, ImeIndicatorMode, ImeIndicatorPosition,
     Language, LaunchBehavior, MarkdownViewMode,
 };
-use rune::{El, Tx, col, icon, row, text, text_input};
+use rune::{Cursor, El, LiveRegion, Tx, col, icon, row, text, text_input};
+use rune_kit::{Button, ButtonVariant, ControlSize};
 
 use crate::i18n::tr;
 use crate::setting_item::{self, SettingItemMeta, TextItemOptions};
@@ -742,7 +743,8 @@ pub(crate) fn files_section<S: 'static>(
             Some(tr("settings.group_files_cleanup")),
             vec![auto_clean_item],
             theme,
-        ));
+        ))
+        .child(config_file_card(panel, theme, Rc::clone(&lens)));
     if let Some(maintenance_el) = tools {
         section = section.child(maintenance_el);
     }
@@ -754,4 +756,139 @@ pub(crate) fn files_section<S: 'static>(
         ));
     }
     section
+}
+
+fn config_file_card<S: 'static>(
+    panel: &SettingsPanel,
+    theme: WorkbenchTheme,
+    lens: PanelLens<S>,
+) -> El {
+    let kit = theme.kit();
+    let config_path = panel.config_file_path();
+    let has_disk_path = config_path.is_some();
+    let path_display = config_path.map_or_else(
+        || tr("settings.config_file_in_memory"),
+        |p| p.display().to_string(),
+    );
+
+    let mut actions = row().w_full().min_w(0.0).flex_wrap().gap(8.0);
+    if has_disk_path {
+        let open_l = Rc::clone(&lens);
+        let reveal_l = Rc::clone(&lens);
+        let reload_l = Rc::clone(&lens);
+        actions = actions
+            .child(
+                Button::new(tr("settings.config_open_file"))
+                    .variant(ButtonVariant::Outline)
+                    .control_size(ControlSize::Small)
+                    .on_press(move |host: &mut S, tx: &mut Tx| {
+                        open_l(host).open_config_file(tx);
+                    })
+                    .build(&kit)
+                    .key("settings-config-open")
+                    .cursor(Cursor::Pointer),
+            )
+            .child(
+                Button::new(tr("files.show_in_file_manager"))
+                    .variant(ButtonVariant::Outline)
+                    .control_size(ControlSize::Small)
+                    .on_press(move |host: &mut S, tx: &mut Tx| {
+                        reveal_l(host).reveal_config_file(tx);
+                    })
+                    .build(&kit)
+                    .key("settings-config-reveal")
+                    .cursor(Cursor::Pointer),
+            )
+            .child(
+                Button::new(tr("settings.config_reload"))
+                    .variant(ButtonVariant::Ghost)
+                    .control_size(ControlSize::Small)
+                    .on_press(move |host: &mut S, tx: &mut Tx| {
+                        if reload_l(host).reload_config_from_disk() {
+                            tx.announce(tr("settings.config_reloaded"), LiveRegion::Polite);
+                        }
+                    })
+                    .build(&kit)
+                    .key("settings-config-reload")
+                    .cursor(Cursor::Pointer),
+            );
+    }
+
+    if panel.confirming_reset_config() {
+        let confirm_l = Rc::clone(&lens);
+        let cancel_l = Rc::clone(&lens);
+        actions = actions
+            .child(
+                Button::new(tr("settings.config_reset_confirm"))
+                    .variant(ButtonVariant::Danger)
+                    .control_size(ControlSize::Small)
+                    .on_press(move |host: &mut S, tx: &mut Tx| {
+                        if confirm_l(host).reset_settings_to_defaults() {
+                            tx.announce(tr("settings.config_reset_done"), LiveRegion::Polite);
+                        }
+                    })
+                    .build(&kit)
+                    .key("settings-config-reset-confirm")
+                    .cursor(Cursor::Pointer),
+            )
+            .child(
+                Button::new(tr("tasks.cancel"))
+                    .variant(ButtonVariant::Ghost)
+                    .control_size(ControlSize::Small)
+                    .on_press(move |host: &mut S, _: &mut Tx| {
+                        cancel_l(host).set_confirm_reset_config(false);
+                    })
+                    .build(&kit)
+                    .key("settings-config-reset-cancel")
+                    .cursor(Cursor::Pointer),
+            );
+    } else {
+        let ask_l = Rc::clone(&lens);
+        actions = actions.child(
+            Button::new(tr("settings.config_reset_button"))
+                .variant(ButtonVariant::Outline)
+                .control_size(ControlSize::Small)
+                .on_press(move |host: &mut S, _: &mut Tx| {
+                    ask_l(host).set_confirm_reset_config(true);
+                })
+                .build(&kit)
+                .key("settings-config-reset")
+                .cursor(Cursor::Pointer),
+        );
+    }
+
+    let body = col()
+        .w_full()
+        .min_w(0.0)
+        .gap(10.0)
+        .child(
+            text(tr("settings.config_file_description"))
+                .font(theme.detail)
+                .color(theme.muted)
+                .wrap_anywhere(),
+        )
+        .child(
+            col()
+                .key("settings-config-path")
+                .w_full()
+                .min_w(0.0)
+                .px(10.0)
+                .py(7.0)
+                .radius(6.0)
+                .fill(theme.sunken)
+                .child(
+                    text(path_display)
+                        .font(theme.mono_xs)
+                        .color(theme.ink)
+                        .wrap_anywhere(),
+                ),
+        )
+        .child(actions);
+
+    setting_item::setting_group_card(
+        "settings-group-files-config",
+        Some(tr("settings.group_config_file")),
+        vec![body],
+        theme,
+    )
 }

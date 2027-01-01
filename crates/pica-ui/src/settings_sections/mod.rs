@@ -169,7 +169,7 @@ impl SettingsSection {
                 "editor markdown view live source wysiwyg 编辑器 视图 实时预览 只读 阅读 源码"
             }
             Self::Files => {
-                "files open click preview autosave delay assets folder orphan media cleanup trash storage disk clean empty folders vault statistics stats usage words lines size workspace repository 文件 自动保存 延迟 资源目录 双击 单击 预览 自动保存延迟 孤立媒体 清理 废纸篓 存储 磁盘 空目录 媒体库 收纳 统计 字数 行数 空间 仓库大小 工作区大小 笔记数量"
+                "files open click preview autosave delay assets folder orphan media cleanup trash storage disk clean empty folders vault statistics stats usage words lines size workspace repository config settings.toml toml reset 文件 自动保存 延迟 资源目录 双击 单击 预览 自动保存延迟 孤立媒体 清理 废纸篓 存储 磁盘 空目录 媒体库 收纳 统计 字数 行数 空间 仓库大小 工作区大小 笔记数量 配置 配置文件 重置 恢复默认"
             }
             Self::Backup => {
                 "backup sync auto snapshot s3 webdav local encryption 备份 同步 自动备份 快照 加密"

@@ -61,6 +61,7 @@ pub(crate) struct SettingsPanel {
     pub(super) feishu_probe_task: TaskSlot<Result<String, String>>,
     pub(super) last_plugin_transition: Option<PluginTransition>,
     pub(super) copied_agent_cmd: Option<&'static str>,
+    pub(super) confirm_reset_config: bool,
     pub(super) error: Option<String>,
     pub(super) status: Option<String>,
 }
@@ -125,6 +126,7 @@ impl SettingsPanel {
             waker,
             last_plugin_transition: None,
             copied_agent_cmd: None,
+            confirm_reset_config: false,
             error: None,
             status: None,
         }
@@ -254,6 +256,7 @@ impl SettingsPanel {
         if was_open && !open {
             self.clear_search();
             self.status = None;
+            self.confirm_reset_config = false;
             self.show_files = false;
             self.show_media_first = false;
             self.stats_maintenance = false;

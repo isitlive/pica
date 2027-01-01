@@ -91,6 +91,12 @@ impl SettingsSession {
         self.store.ensure_file_exists()
     }
 
+    /// The backing `settings.toml` path on disk, or `None` for an in-memory session.
+    #[must_use]
+    pub(crate) fn path(&self) -> Option<PathBuf> {
+        self.store.path().map(std::path::Path::to_path_buf)
+    }
+
     /// The committed, already persisted settings.
     pub(crate) fn settings(&self) -> &Settings {
         self.store.settings()
@@ -178,21 +184,26 @@ impl SettingsSession {
         Ok(change)
     }
 
-    /// Reloads committed settings from disk when this session is file-backed,
-    /// discarding any active unsaved preview so CLI edits take effect live.
-    pub(crate) fn reload_from_disk(&mut self) -> Result<bool, SettingsError> {
-        let Some(path) = self.store.path().map(std::path::Path::to_path_buf) else {
-            return Ok(false);
-        };
+    /// Atomically replaces the backing `settings.toml` with default settings,
+    /// discarding any preview and clearing load warnings.
+    pub(crate) fn reset_to_defaults(&mut self) -> Result<SettingsChange, SettingsError> {
         self.layout_writer.flush();
-        let raw = std::fs::read_to_string(&path).map_err(|source| SettingsError::Io {
-            action: "read",
-            path: path.clone(),
-            source,
-        })?;
-        let next = Settings::from_toml(&raw)?;
-        let changed = next != *self.store.settings() || self.preview.is_some();
-        self.store.set_runtime(next)?;
+        let change = self.store.reset_to_defaults()?;
+        self.preview = None;
+        self.revision = self.revision.wrapping_add(1);
+        Ok(change)
+    }
+
+    /// Reloads committed settings from disk when this session is file-backed,
+    /// discarding any active unsaved preview so CLI or manual edits take effect live.
+    pub(crate) fn reload_from_disk(&mut self) -> Result<bool, SettingsError> {
+        if self.store.path().is_none() {
+            return Ok(false);
+        }
+        self.layout_writer.flush();
+        let had_notice = self.store.notice().is_some();
+        let change = self.store.reload()?;
+        let changed = change.previous != change.current || self.preview.is_some() || had_notice;
         self.preview = None;
         if changed {
             self.revision = self.revision.wrapping_add(1);

@@ -15,9 +15,7 @@ use crate::ui_kit::button_base;
 use super::forms::TypographyField;
 use super::panel::SettingsPanel;
 use super::view::{PanelLens, section_heading};
-use super::{
-    SETTINGS_BODY_KEY, SETTINGS_LOAD_NOTICE_KEY, TYPOGRAPHY_SAMPLE, TYPOGRAPHY_SAMPLE_KEY,
-};
+use super::{SETTINGS_BODY_KEY, TYPOGRAPHY_SAMPLE, TYPOGRAPHY_SAMPLE_KEY};
 
 pub(super) const TYPOGRAPHY_PREVIEW_PANE_KEY: &str = "settings-typography-preview-pane";
 const TYPOGRAPHY_PREVIEW_SCROLL_KEY: &str = "settings-typography-preview-scroll";
@@ -99,17 +97,16 @@ pub(super) fn typography_wide_view<S: 'static>(
         .px(16.0)
         .py(16.0)
         .gap(16.0)
-        .scroll(ScrollSpec::default())
-        .children(typography_controls(panel, theme, lens, 120.0));
+        .scroll(ScrollSpec::default());
     if let Some(notice) = panel.notice() {
-        controls_body = controls_body.child(
-            text(notice.message)
-                .key(SETTINGS_LOAD_NOTICE_KEY)
-                .font(theme.detail)
-                .color(theme.muted)
-                .wrap_anywhere(),
-        );
+        controls_body = controls_body.child(super::view::settings_load_notice_card(
+            panel,
+            &notice,
+            theme,
+            Rc::clone(&lens),
+        ));
     }
+    controls_body = controls_body.children(typography_controls(panel, theme, lens, 120.0));
 
     let inspector_pane = col()
         .w(inspector_width)

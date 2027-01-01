@@ -1213,3 +1213,72 @@ fn keybindings_are_categorized_localized_and_ime_inputs_do_not_clip() {
     assert!(has_live_key(&rt, "settings-nav-agent"));
     assert!(has_live_key(&rt, "settings-card-agent"));
 }
+
+#[test]
+fn issue_752_corrupt_config_recovery_banner_and_files_config_card() {
+    let dir = tempdir().unwrap();
+    let path = dir.path().join("settings.toml");
+    std::fs::write(&path, "version = 20\n[unknown_legacy]\nfoo = true\n").unwrap();
+
+    let shared = session_at(&path);
+    let mut rt = runtime(panel("main", &shared));
+    settle(&mut rt);
+
+    // 1. Corrupt config surfaces an actionable recovery card at the top of Settings.
+    assert!(has_live_key(&rt, "settings-load-notice"));
+    let notice_rect = element(&rt, "settings-load-notice").rect;
+    let general_rect = element(&rt, "settings-card-general").rect;
+    assert!(
+        notice_rect[1] < general_rect[1],
+        "recovery banner must sit above the main section card (notice={notice_rect:?}, card={general_rect:?})"
+    );
+    for key in [
+        "settings-notice-reset-config",
+        "settings-notice-open-config",
+        "settings-notice-reveal-config",
+        "settings-notice-reload-config",
+    ] {
+        assert!(has_live_key(&rt, key), "missing recovery action {key}");
+    }
+
+    // 2. Clicking one-click Reset rewrites settings.toml cleanly and dismisses the banner.
+    rt.click("settings-notice-reset-config");
+    settle(&mut rt);
+    assert!(!has_live_key(&rt, "settings-load-notice"));
+    let disk_store = SettingsStore::load(&path);
+    assert!(disk_store.notice().is_none());
+    assert_eq!(disk_store.settings(), &Settings::default());
+
+    // 3. Files & Storage shows the permanent Configuration File card with path & actions.
+    assert!(rt.state.panel.set_theme(ThemeSetting::Dark));
+    rt.state.panel.set_active_section(SettingsSection::Files);
+    settle(&mut rt);
+    for key in [
+        "settings-group-files-config",
+        "settings-config-path",
+        "settings-config-open",
+        "settings-config-reveal",
+        "settings-config-reload",
+        "settings-config-reset",
+    ] {
+        assert!(has_live_key(&rt, key), "missing config card element {key}");
+    }
+
+    // Inline 2-step reset protects against accidental wipes, then resets on confirm.
+    rt.click("settings-config-reset");
+    settle(&mut rt);
+    assert!(has_live_key(&rt, "settings-config-reset-confirm"));
+    assert!(has_live_key(&rt, "settings-config-reset-cancel"));
+    assert_eq!(
+        shared.borrow().settings().appearance.theme,
+        ThemeSetting::Dark
+    );
+
+    rt.click("settings-config-reset-confirm");
+    settle(&mut rt);
+    assert_eq!(
+        shared.borrow().settings().appearance.theme,
+        Settings::default().appearance.theme
+    );
+    assert_eq!(SettingsStore::load(&path).settings(), &Settings::default());
+}

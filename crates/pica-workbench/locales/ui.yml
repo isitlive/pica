@@ -2846,6 +2846,42 @@ settings:
   settings_saved:
     en: "Settings saved."
     zh-CN: "设置已保存。"
+  group_config_file:
+    en: "Configuration file (settings.toml)"
+    zh-CN: "配置文件（settings.toml）"
+  config_file_description:
+    en: "Global preferences and plugin switches are stored in a local TOML file. Open or reveal it to edit/back up manually, reload after external edits, or reset to defaults."
+    zh-CN: "全局偏好与插件开关保存在本地 TOML 文件中。可直接打开或在文件管理器中定位该文件，手动编辑/删除后点击重新加载，或一键重置为默认设置。"
+  config_file_in_memory:
+    en: "In-memory session (not bound to a file on disk)"
+    zh-CN: "当前为内存会话（未绑定磁盘配置文件）"
+  config_load_failed_title:
+    en: "Could not load settings.toml — using defaults"
+    zh-CN: "配置文件加载失败，当前已回退默认设置"
+  config_load_failed_desc:
+    en: "The existing settings file was kept untouched (for example after a breaking schema update or manual syntax edit). You can reset it to clean defaults, open or locate the file to edit/delete it manually, and then reload."
+    zh-CN: "原配置文件未被自动改写（通常由版本破坏性变更或手动编辑格式错误引起）。你可以一键重置为默认配置，或打开/定位文件手动修改、删除后再点击重新加载。"
+  config_reset_now:
+    en: "Reset settings.toml"
+    zh-CN: "重置配置文件"
+  config_reset_button:
+    en: "Reset to defaults…"
+    zh-CN: "重置为默认设置…"
+  config_reset_confirm:
+    en: "Confirm reset"
+    zh-CN: "确认重置为默认"
+  config_reset_done:
+    en: "Settings reset to defaults and settings.toml updated."
+    zh-CN: "已重置为默认设置并更新 settings.toml。"
+  config_open_file:
+    en: "Open settings.toml"
+    zh-CN: "打开配置文件"
+  config_reload:
+    en: "Reload"
+    zh-CN: "重新加载"
+  config_reloaded:
+    en: "Reloaded settings.toml from disk."
+    zh-CN: "已从磁盘重新加载配置文件。"
   typography_preview:
     en: "Typography preview"
     zh-CN: "排版预览"
