@@ -108,6 +108,8 @@ pub enum CommandEffect {
     ZoomOut,
     /// Reset editor or PDF zoom.
     ZoomReset,
+    /// Open or close the live per-display UI zoom calibration card.
+    CalibrateDisplayZoom,
     /// Open the Folder Browser view.
     OpenFolders,
     /// Open the Workspace Problems page.
@@ -310,6 +312,7 @@ registry![
     ZoomIn: "view.zoom_in", "Zoom in", "放大 zoom in", ("⌘+", "Ctrl++"), Some("menu.zoom_in"), NO_WS | NO_DOC, None, Some(CommandEffect::ZoomIn);
     ZoomOut: "view.zoom_out", "Zoom out", "缩小 zoom out", ("⌘-", "Ctrl+-"), Some("menu.zoom_out"), NO_WS | NO_DOC, None, Some(CommandEffect::ZoomOut);
     ZoomReset: "view.zoom_reset", "Actual size", "重置缩放 实际大小 zoom reset", ("⌘0", "Ctrl+0"), Some("menu.actual_size"), NO_WS | NO_DOC, None, Some(CommandEffect::ZoomReset);
+    CalibrateDisplayZoom: "view.calibrate_display_zoom", "Adjust display zoom…", "调整显示效果 屏幕缩放 视角 校准 显示器 display zoom calibrate scale", ("", ""), Some("menu.calibrate_display_zoom"), NO_WS | NO_DOC, None, Some(CommandEffect::CalibrateDisplayZoom);
     ToggleSectionFold: wb_actions::TOGGLE_SECTION_FOLD_ID, "Toggle section fold", "折叠小节 展开小节 收起 toggle section fold collapse expand", ("⌥⌘/", "Ctrl+Alt+/"), Some("menu.toggle_section_fold"), MD_ONLY, None, Some(CommandEffect::ToggleSectionFold);
     ToggleBookmark: wb_actions::TOGGLE_BOOKMARK_ID, "Toggle line bookmark", "书签 插入书签 移除书签 toggle line bookmark", ("⌘F2", "Ctrl+F2"), Some("menu.toggle_bookmark"), 0, None, Some(CommandEffect::ToggleBookmark);
     NextBookmark: wb_actions::NEXT_BOOKMARK_ID, "Next bookmark", "下一个书签 跳回书签 next bookmark jump back", ("⌥F2", "Alt+F2"), Some("menu.next_bookmark"), 0, None, Some(CommandEffect::NextBookmark);

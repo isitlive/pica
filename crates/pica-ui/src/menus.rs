@@ -48,6 +48,8 @@ pub(crate) enum MenuCommand {
     ZoomOut,
     /// Reset editor or PDF zoom (`Mod+0`).
     ZoomReset,
+    /// Open or close the interactive per-display UI zoom calibration card.
+    CalibrateDisplayZoom,
     /// Navigate back in history.
     GoBack,
     /// Navigate forward in history.
@@ -470,6 +472,7 @@ fn build_menu_specs(snapshot: &MenuSnapshot) -> Vec<MenuSpec> {
                 item "native-view-zoom-in", tr("menu.zoom_in"), S::Platform { disp_mac: "⌘+", disp_other: "Ctrl++", native_mac: "Cmd+=", native_other: "Ctrl+=" }, true => C::ZoomIn;
                 item "native-view-zoom-out", tr("menu.zoom_out"), S::Mod("-"), true => C::ZoomOut;
                 item "native-view-zoom-reset", tr("menu.actual_size"), S::Mod("0"), true => C::ZoomReset;
+                cmd "native-view-display-zoom", tr("menu.calibrate_display_zoom"), true => Cmd::CalibrateDisplayZoom;
                 plugins MenuSection::View;
             ],
         },

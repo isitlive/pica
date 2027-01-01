@@ -141,6 +141,12 @@ pub(crate) struct StatusBarProps {
     pub input_modality: Option<crate::input_modality::CaretModality>,
     /// User-configurable compact status-bar labels for input methods & modifiers.
     pub ime_display: pica_settings::ImeDisplayConfig,
+    /// Active per-display whole-UI zoom percentage (`100` when unzoomed).
+    pub display_zoom_percent: u16,
+    /// Active display name shown in the zoom pill tooltip.
+    pub display_zoom_label: Option<String>,
+    /// Whether the interactive display calibration card is currently open.
+    pub display_zoom_calibrating: bool,
 }
 
 impl Default for StatusBarProps {
@@ -161,6 +167,9 @@ impl Default for StatusBarProps {
             target: None,
             input_modality: None,
             ime_display: pica_settings::ImeDisplayConfig::default(),
+            display_zoom_percent: 100,
+            display_zoom_label: None,
+            display_zoom_calibrating: false,
         }
     }
 }
@@ -188,6 +197,8 @@ pub(crate) enum StatusAction {
     OpenPdfGoToPage,
     /// Cycle the active PDF viewer's zoom preset (`FitWidth → 100% → 125% → 150% → FitPage`).
     CyclePdfZoom,
+    /// Open or close the interactive per-display UI zoom calibration card.
+    ToggleDisplayZoomCalibration,
 }
 
 /// Formats a badge count with the `99+` upper cap.
@@ -318,6 +329,38 @@ pub(crate) fn status_bar_view_with_doc_tools<S: 'static>(
 
     if let Some(target) = props.target {
         bar = append_target_controls(bar, target, compact, theme, &kit, on_action.clone());
+    }
+
+    if props.display_zoom_percent != 100 || props.display_zoom_calibrating {
+        let cb_zoom = on_action.clone();
+        let tip = match &props.display_zoom_label {
+            Some(name) => tr_fmt!(
+                "display_zoom.status_tooltip_named",
+                name => name,
+                percent => props.display_zoom_percent
+            ),
+            None => tr_fmt!(
+                "display_zoom.status_tooltip",
+                percent => props.display_zoom_percent
+            ),
+        };
+        let pill_btn = rune_kit::Button::new(format!("{}%", props.display_zoom_percent))
+            .variant(if props.display_zoom_calibrating {
+                rune_kit::ButtonVariant::Neutral
+            } else {
+                rune_kit::ButtonVariant::GhostMuted
+            })
+            .control_size(rune_kit::ControlSize::Small)
+            .on_press(move |s: &mut S, tx: &mut Tx| {
+                cb_zoom(s, StatusAction::ToggleDisplayZoomCalibration, tx);
+            })
+            .build(&kit)
+            .key(crate::display_zoom::STATUS_DISPLAY_ZOOM_KEY)
+            .label(tip.clone())
+            .help(tip)
+            .cursor(rune::Cursor::Pointer)
+            .frame_motion(rune::Anim::INSTANT);
+        bar = bar.child(pill_btn);
     }
 
     if props.workspace_bottom_dock {

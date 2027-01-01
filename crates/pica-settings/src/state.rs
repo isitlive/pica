@@ -14,7 +14,31 @@ use crate::{SettingsError, WindowFrame, user_data_dir};
 /// How many recent places are remembered.
 pub const RECENT_LIMIT: usize = 10;
 
+/// Maximum per-display UI zoom profiles retained in local `state.toml`.
+pub const DISPLAY_ZOOM_LIMIT: usize = 32;
+
 const STATE_VERSION: u32 = 1;
+
+/// Per-display calibrated UI zoom profile stored as a scale- and rotation-invariant
+/// target effective viewport diagonal (`L_win / zoom`).
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct DisplayZoomProfile {
+    /// Target effective logical diagonal (`L_win / zoom`) in zoomed view points.
+    pub effective_diagonal: f32,
+    /// Last applied zoom factor (`0.75..=1.60`) used when display geometry is unavailable.
+    pub last_zoom: f32,
+}
+
+impl DisplayZoomProfile {
+    /// Returns whether both stored values are finite and within sensible display ranges.
+    #[must_use]
+    pub fn is_valid(self) -> bool {
+        self.effective_diagonal.is_finite()
+            && (200.0..=20_000.0).contains(&self.effective_diagonal)
+            && self.last_zoom.is_finite()
+            && (0.5..=2.5).contains(&self.last_zoom)
+    }
+}
 
 /// What a recent place is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -58,6 +82,13 @@ pub struct AppState {
     /// completed or acknowledged the startup OS-permissions check.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     permissions_verified_signature: Option<String>,
+    /// Per-physical-display UI zoom calibration profiles keyed by stable display identity.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    display_zooms: BTreeMap<String, DisplayZoomProfile>,
+    /// Display keys previously observed on this machine so newly attached external
+    /// monitors can offer a gentle one-time "Adjust display" prompt.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    known_displays: Vec<String>,
 }
 
 impl PartialEq for AppState {
@@ -68,6 +99,8 @@ impl PartialEq for AppState {
             && self.pinned_workspaces == other.pinned_workspaces
             && self.pinned_notes == other.pinned_notes
             && self.permissions_verified_signature == other.permissions_verified_signature
+            && self.display_zooms == other.display_zooms
+            && self.known_displays == other.known_displays
     }
 }
 
@@ -81,6 +114,8 @@ impl Default for AppState {
             pinned_workspaces: Vec::new(),
             pinned_notes: BTreeMap::new(),
             permissions_verified_signature: None,
+            display_zooms: BTreeMap::new(),
+            known_displays: Vec::new(),
         }
     }
 }
@@ -124,6 +159,14 @@ impl AppState {
             notes.retain(|rel| !rel.trim().is_empty());
             root.is_absolute() && !notes.is_empty()
         });
+        state
+            .display_zooms
+            .retain(|key, profile| !key.trim().is_empty() && profile.is_valid());
+        let mut seen_displays = HashSet::new();
+        state
+            .known_displays
+            .retain(|key| !key.trim().is_empty() && seen_displays.insert(key.clone()));
+        state.known_displays.truncate(DISPLAY_ZOOM_LIMIT);
         state
     }
 
@@ -342,6 +385,60 @@ impl AppState {
             }
         }
     }
+
+    /// Returns the calibrated UI zoom profile for `display_key`, if one was saved.
+    #[must_use]
+    pub fn display_zoom(&self, display_key: &str) -> Option<DisplayZoomProfile> {
+        self.display_zooms
+            .get(display_key)
+            .copied()
+            .filter(|profile| profile.is_valid())
+    }
+
+    /// Records a calibrated UI zoom profile for `display_key`.
+    pub fn set_display_zoom(&mut self, display_key: &str, profile: DisplayZoomProfile) {
+        let key = display_key.trim();
+        if key.is_empty() || !profile.is_valid() {
+            return;
+        }
+        if !self.display_zooms.contains_key(key)
+            && self.display_zooms.len() >= DISPLAY_ZOOM_LIMIT
+            && let Some(oldest) = self.display_zooms.keys().next().cloned()
+        {
+            self.display_zooms.remove(&oldest);
+        }
+        self.display_zooms.insert(key.to_owned(), profile);
+        self.record_known_display(key);
+    }
+
+    /// Clears any custom UI zoom profile for `display_key`, returning whether one existed.
+    pub fn clear_display_zoom(&mut self, display_key: &str) -> bool {
+        self.display_zooms.remove(display_key).is_some()
+    }
+
+    /// Records `display_key` as observed on this machine and returns `true` when
+    /// it is a **newly attached** display (i.e. at least one display had already
+    /// been observed before and `display_key` was not previously known).
+    pub fn observe_display(&mut self, display_key: &str) -> bool {
+        let key = display_key.trim();
+        if key.is_empty() {
+            return false;
+        }
+        if self.known_displays.iter().any(|k| k == key) {
+            return false;
+        }
+        let is_new_additional = !self.known_displays.is_empty();
+        self.record_known_display(key);
+        is_new_additional
+    }
+
+    fn record_known_display(&mut self, key: &str) {
+        if let Some(pos) = self.known_displays.iter().position(|k| k == key) {
+            self.known_displays.remove(pos);
+        }
+        self.known_displays.insert(0, key.to_owned());
+        self.known_displays.truncate(DISPLAY_ZOOM_LIMIT);
+    }
 }
 
 fn is_protected_state_file(path: &Path) -> bool {
@@ -353,180 +450,5 @@ fn is_protected_state_file(path: &Path) -> bool {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::{Rect, WindowMode};
-
-    fn abs(rel: &str) -> PathBuf {
-        #[cfg(windows)]
-        {
-            PathBuf::from(format!("C:\\{}", rel.replace('/', "\\")))
-        }
-        #[cfg(not(windows))]
-        {
-            PathBuf::from(format!("/{rel}"))
-        }
-    }
-
-    fn folder(rel: &str) -> (PathBuf, RecentKind) {
-        (abs(rel), RecentKind::Folder)
-    }
-
-    #[test]
-    fn workspace_moves_and_trash_update_only_affected_history_and_stars() {
-        let mut state = AppState::default();
-        let root = abs("notes");
-        let old = root.join("docs");
-        let new = root.join("archive");
-        let neighbor = root.join("docs-old/missing.md");
-        let file = "子目录/周 计划.md";
-        state.push_recent(new.join(file), RecentKind::File);
-        state.push_recent(old.clone(), RecentKind::Folder);
-        state.push_recent(neighbor.clone(), RecentKind::File);
-        state.push_recent(old.join(file), RecentKind::File);
-        state.toggle_pinned_workspace(old.clone());
-        state.toggle_pinned_note(&old, file);
-        state.toggle_pinned_note(&root, "docs-old/missing.md");
-        state.toggle_pinned_note(&root, &format!("docs/{file}"));
-
-        state.rename_workspace_entry(&root, "docs", "archive");
-        let paths: Vec<_> = state.recents().iter().map(|e| e.path.clone()).collect();
-        assert_eq!(paths, [new.join(file), neighbor.clone(), new.clone()]);
-        assert_eq!(state.recents()[2].kind, RecentKind::Folder);
-        assert!(state.is_workspace_pinned(&new));
-        assert!(state.is_note_pinned(&new, file));
-        assert!(state.is_note_pinned(&root, &format!("archive/{file}")));
-
-        state.forget_workspace_entry(&root, "archive");
-        assert_eq!(state.recents().len(), 1);
-        assert_eq!(state.recents()[0].path, neighbor);
-        assert!(state.pinned_workspaces().is_empty());
-        assert!(state.pinned_notes(&new).is_empty());
-        assert_eq!(state.pinned_notes(&root), &["docs-old/missing.md"]);
-    }
-
-    #[test]
-    fn recents_are_newest_first_without_duplicates_and_capped() {
-        let mut state = AppState::default();
-        for index in 0..(RECENT_LIMIT + 3) {
-            let (path, kind) = folder(&format!("notes/笔记 {index} 🙂"));
-            state.push_recent(path, kind);
-        }
-        let (again, kind) = folder("notes/笔记 5 🙂");
-        state.push_recent(again.clone(), kind);
-        assert_eq!(state.recents().len(), RECENT_LIMIT);
-        assert_eq!(state.recents()[0].path, again);
-        assert_eq!(
-            state
-                .recents()
-                .iter()
-                .filter(|entry| entry.path == again)
-                .count(),
-            1
-        );
-    }
-
-    #[test]
-    fn forget_and_clear_remove_entries() {
-        let mut state = AppState::default();
-        let (a, kind) = folder("a");
-        state.push_recent(a.clone(), kind);
-        let (b, kind) = folder("b");
-        state.push_recent(b, kind);
-        state.forget_recent(&a);
-        assert_eq!(state.recents().len(), 1);
-        state.clear_recents();
-        assert!(state.recents().is_empty());
-    }
-
-    #[test]
-    fn state_round_trips_through_the_atomic_file() {
-        let directory = tempfile::tempdir().expect("tempdir");
-        let path = directory.path().join("nested/state.toml");
-        let mut state = AppState::default();
-        state.push_recent(abs("notes/my docs"), RecentKind::Folder);
-        state.push_recent(abs("notes/日记.md"), RecentKind::File);
-        state.window = Some(WindowFrame {
-            rect: Rect {
-                x: 10.0,
-                y: 20.0,
-                width: 1200.0,
-                height: 800.0,
-            },
-            mode: WindowMode::Maximized,
-        });
-        state.save(&path).expect("save");
-        assert_eq!(AppState::load(&path), state);
-    }
-
-    #[test]
-    fn a_corrupt_or_missing_file_loads_empty() {
-        let directory = tempfile::tempdir().expect("tempdir");
-        let path = directory.path().join("state.toml");
-        assert_eq!(AppState::load(&path), AppState::default());
-        std::fs::write(&path, "recents = [[[").expect("write");
-        assert_eq!(AppState::load(&path), AppState::default());
-        std::fs::write(&path, "version = 0\n").expect("write");
-        assert_eq!(AppState::load(&path), AppState::default());
-    }
-
-    #[test]
-    fn a_newer_state_file_is_never_overwritten() {
-        let directory = tempfile::tempdir().expect("tempdir");
-        let path = directory.path().join("state.toml");
-        let newer = "version = 99\nfuture = \"keep\"\n";
-        std::fs::write(&path, newer).expect("write");
-        let mut state = AppState::load(&path);
-        state.push_recent(abs("notes"), RecentKind::Folder);
-        state.save(&path).expect("save is a no-op");
-        assert_eq!(std::fs::read_to_string(&path).expect("read"), newer);
-    }
-
-    #[test]
-    fn a_corrupt_state_file_is_never_overwritten() {
-        let directory = tempfile::tempdir().expect("tempdir");
-        for corrupt in ["recents = [[[", "version = 1\nrecents = 42\n"] {
-            let path = directory.path().join("state.toml");
-            std::fs::write(&path, corrupt).expect("write");
-            let mut state = AppState::load(&path);
-            assert_eq!(state, AppState::default());
-            state.push_recent(abs("notes"), RecentKind::Folder);
-            state.save(&path).expect("corrupt save must be a no-op");
-            assert_eq!(std::fs::read_to_string(&path).expect("read"), corrupt);
-            let mut fresh = AppState::default();
-            fresh.push_recent(abs("other"), RecentKind::Folder);
-            fresh.save(&path).expect("fresh save must not clobber");
-            assert_eq!(std::fs::read_to_string(&path).expect("read"), corrupt);
-        }
-    }
-
-    #[test]
-    fn relative_recents_are_dropped_on_load_and_refused_on_push() {
-        let directory = tempfile::tempdir().expect("tempdir");
-        let path = directory.path().join("state.toml");
-        let abs_dir = abs("abs/日记");
-        let abs_toml = abs_dir.to_string_lossy().replace('\\', "\\\\");
-        std::fs::write(
-            &path,
-            format!(
-                "version = 1\n[[recents]]\npath = \"relative/笔记\"\nkind = \"folder\"\n\n[[recents]]\npath = \"{abs_toml}\"\nkind = \"folder\"\n"
-            ),
-        )
-        .expect("write");
-        let mut state = AppState::load(&path);
-        assert_eq!(state.recents().len(), 1);
-        state.push_recent(PathBuf::from("also/relative"), RecentKind::File);
-        assert_eq!(state.recents().len(), 1);
-    }
-
-    #[test]
-    fn last_existing_skips_vanished_places() {
-        let directory = tempfile::tempdir().expect("tempdir");
-        let real = directory.path().join("空 格");
-        std::fs::create_dir(&real).expect("dir");
-        let mut state = AppState::default();
-        state.push_recent(real.clone(), RecentKind::Folder);
-        state.push_recent(directory.path().join("gone"), RecentKind::Folder);
-        assert_eq!(state.last_existing().map(|entry| &entry.path), Some(&real));
-    }
-}
+#[path = "state_tests.rs"]
+mod tests;

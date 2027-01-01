@@ -258,6 +258,8 @@ pub(crate) struct WindowSubsystems {
     pub(crate) pending_plain_paste: bool,
     /// OS & macOS TCC system permissions checker and standalone startup onboarding page state.
     pub(crate) permissions: crate::permissions::PermissionsHost,
+    /// Per-window display identity, active UI zoom factor (`Cx::zoom`), and calibration card state.
+    pub(crate) display_zoom: crate::display_zoom::WindowDisplayZoomState,
 }
 
 // ── lifecycle.rs ─────────────────────────────────────────────────────────────────
@@ -444,6 +446,7 @@ impl WindowSubsystems {
             workspace_root: root,
             custom_syntax_slot: TaskSlot::with_waker(waker_slot.clone()),
             permissions: crate::permissions::PermissionsHost::new(waker_slot.clone()),
+            display_zoom: crate::display_zoom::WindowDisplayZoomState::default(),
             waker_slot,
             sidecar,
             pending_plain_paste: false,

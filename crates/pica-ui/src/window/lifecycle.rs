@@ -27,6 +27,7 @@ pub(crate) fn app(mut state: WorkbenchState) -> App<WorkbenchState> {
     let perf_ready = perf_monitor.clone();
     let perf_obs = perf_monitor.clone();
     let perf_gate = perf_monitor.gate();
+    let displays_epoch = state.app.displays_epoch.clone();
     let first_frame_ready = std::sync::Arc::clone(&state.app.first_frame_ready);
     let app_handle_slot = std::rc::Rc::clone(&state.app.app_handle);
     let ipc_handle_slot = state
@@ -117,6 +118,10 @@ pub(crate) fn app(mut state: WorkbenchState) -> App<WorkbenchState> {
         .on_key_capture(command_key_capture)
         .on_open_files(handle_open_files)
         .on_open_url(handle_open_url)
+        .on_placement(handle_window_placement)
+        .on_displays(move |_event, _displays| {
+            displays_epoch.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        })
         .on_close_request(close_request)
         .on_close(primary_window_closed)
         .on_reopen(reopen_request)
@@ -180,6 +185,16 @@ fn handle_open_url(state: &mut WorkbenchState, url: &str, tx: &mut Tx) {
         state.ensure_primary_window_visible(tx);
         tx.focus_window(&key);
     }
+}
+
+fn handle_window_placement(
+    state: &mut WorkbenchState,
+    placement: rune::WindowPlacement,
+    tx: &mut Tx,
+) -> bool {
+    let key = WorkbenchState::event_key(tx).to_owned();
+    let displays = rune::displays();
+    crate::display_zoom::sync_window_display(state, &key, placement.display, &displays, Some(tx))
 }
 
 /// Runs when the primary window closes (including hiding under `App::keep_running`).
@@ -327,6 +342,7 @@ fn shared_window(key: String) -> SharedWindowSpec<WorkbenchState> {
     .on_mods(launcher_modifiers)
     .on_focus(launcher_focus)
     .on_key_capture(command_key_capture)
+    .on_placement(handle_window_placement)
     .on_close_request(close_request)
     .on_open_failed(window_open_failed)
     .on_close(close_window)

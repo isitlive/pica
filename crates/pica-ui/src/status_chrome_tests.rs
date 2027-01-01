@@ -357,6 +357,7 @@ fn calm_status_bar_omits_position_and_99plus_while_preserving_stats_dock_pdf_and
                 target: Some(target),
                 input_modality: None,
                 ime_display: pica_settings::ImeDisplayConfig::default(),
+                ..StatusBarProps::default()
             },
             actions: Vec::new(),
         },

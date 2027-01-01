@@ -503,6 +503,17 @@ pub(crate) fn mount_overlays(
         mount_tab_overflow_popover(state, window_view, window_key, theme, overlays);
     }
 
+    // 10e. Interactive per-display UI zoom calibration floating card (`Cx::zoom`).
+    if window.sub.display_zoom.calibrating && active_modal.is_none() {
+        let on_zoom = wk.on_action_tx(crate::display_zoom::apply_action);
+        overlays.push(crate::display_zoom::display_zoom_calibration_card(
+            &window.sub.display_zoom,
+            window.sub.viewport_width,
+            theme,
+            on_zoom,
+        ));
+    }
+
     // Mount the unified Top-Center toast stack unless a blocking modal decision
     // dialog owns the foreground; outer centering row is pointer-passthrough.
     let suppress_toast_over_blocking = matches!(

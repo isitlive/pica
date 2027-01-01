@@ -2,7 +2,7 @@
 
 use std::path::Path;
 
-use pica_settings::{ThemeSetting, ZoomStep, zoomed_font_size};
+use pica_settings::ThemeSetting;
 use pica_workbench::actions;
 use rune::Tx;
 
@@ -272,19 +272,15 @@ pub(crate) fn dispatch_menu_command(
                 mark_session_dirty(state, window_key);
                 return;
             }
-            let step = match command {
-                MenuCommand::ZoomIn => ZoomStep::In,
-                MenuCommand::ZoomOut => ZoomStep::Out,
-                _ => ZoomStep::Reset,
+            let action = match command {
+                MenuCommand::ZoomIn => crate::display_zoom::DisplayZoomAction::Step(1),
+                MenuCommand::ZoomOut => crate::display_zoom::DisplayZoomAction::Step(-1),
+                _ => crate::display_zoom::DisplayZoomAction::Reset,
             };
-            state.with_window_mut(window_key, |window| {
-                let current = window.settings_panel.draft().typography.font_size;
-                let next = zoomed_font_size(current, step);
-                window
-                    .settings_panel
-                    .update_typography(|t| t.font_size = next);
-                let _ = window.settings_panel.save();
-            });
+            crate::display_zoom::apply_action(state, window_key, action, tx);
+        }
+        MenuCommand::CalibrateDisplayZoom => {
+            crate::display_zoom::toggle_calibration(state, window_key, tx);
         }
         MenuCommand::GoBack | MenuCommand::GoForward => {
             record_current_nav_place(state, window_key);

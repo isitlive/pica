@@ -556,6 +556,14 @@ pub(crate) fn status_bar_section(
         target,
         input_modality: (surface == ActiveSurface::Document).then(|| window.caret_modality()),
         ime_display: applied.editor.ime_display.clone(),
+        display_zoom_percent: window.sub.display_zoom.zoom_percent(),
+        display_zoom_label: window
+            .sub
+            .display_zoom
+            .current_display
+            .as_ref()
+            .map(|d| d.label.clone()),
+        display_zoom_calibrating: window.sub.display_zoom.calibrating,
     };
 
     let single_pane_doc = !is_primary_overlay_open(window)
@@ -605,6 +613,9 @@ pub(crate) fn status_bar_section(
         props.agent_open.hash(&mut h);
         props.input_modality.hash(&mut h);
         props.ime_display.hash(&mut h);
+        props.display_zoom_percent.hash(&mut h);
+        props.display_zoom_label.hash(&mut h);
+        props.display_zoom_calibrating.hash(&mut h);
         single_pane_md.hash(&mut h);
         active_projection.hash(&mut h);
         projection_menu_here.hash(&mut h);

@@ -64,7 +64,10 @@ pub use session::{
     ViewPosition, session_path,
 };
 pub use site_publish::SitePublishRecord;
-pub use state::{AppState, RECENT_LIMIT, RecentEntry, RecentKind, user_state_path};
+pub use state::{
+    AppState, DISPLAY_ZOOM_LIMIT, DisplayZoomProfile, RECENT_LIMIT, RecentEntry, RecentKind,
+    user_state_path,
+};
 pub use store::{
     SettingsChange, SettingsNotice, SettingsNoticeKind, SettingsStore, default_user_config_dir,
     default_user_data_dir, site_render_cache_dir, user_config_path, user_data_dir, write_atomic,
