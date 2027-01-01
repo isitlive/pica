@@ -34,7 +34,7 @@ Pica 用工程纪律兑现产品克制：整个代码库由 **19 个严格单向
   - ActionRegistry & 任务     - 静态站构建 & 内部 Git 发布
          │
          ▼
- pica-ui + apps/pica-desktop（唯一 Rune GPU 桌面宿主，f2825b95）
+ pica-ui + apps/pica-desktop（唯一 Rune GPU 桌面宿主，d76f1054）
 ```
 
 | 分层 | Crate | 职责边界 |
@@ -56,7 +56,7 @@ Pica 用工程纪律兑现产品克制：整个代码库由 **19 个严格单向
 4. **全程原子与可撤销**：保留原始 CRLF/LF、BOM 与未改动空白；编辑、格式化、本地历史恢复及已开文档链接改写均走 `Transaction`。
 5. **五层分级动效边界**：禁止在根容器一刀切关闭弹簧或全局清零过渡；侧栏/抽屉临界阻尼滑展与阅读列锁步，全舞台覆层硬切零闪动，正文零延迟。
 6. **零主线程自旋**：后台扫描与富媒体解码完成时才唤醒 UI，静止态保持 `the window draws none`。
-7. **依赖纯净与内存安全**：全部 19 个 Workspace Crate 强制 `unsafe_code = "forbid"`，零 `[patch.crates-io]`，Rune 统一锁定单一 rev（`f2825b95`）。
+7. **依赖纯净与内存安全**：全部 19 个 Workspace Crate 强制 `unsafe_code = "forbid"`，零 `[patch.crates-io]`，Rune 统一锁定单一 rev（`d76f1054`）。
 8. **内建核心与插件解耦**：12 项核心写作/阅读能力内建常开，**4 个官方内置插件**停用后不影响正文读写与保存。
 
 ---

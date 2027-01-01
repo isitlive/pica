@@ -94,7 +94,7 @@ pica-ui + apps/pica-desktop（唯一 Rune GPU 桌面宿主）
 - **直接渲染与异步 Islands**：正文直接从 `DocumentSession` + CST run 构建（严禁用 `rune::TextEdit` 镜像正文）；超过 64 个顶层块自动切换 `El::virtual_rows`；公式（RaTeX）、高亮（纯 Rust `rune-highlights`，80+ 语言）、Mermaid、表格、媒体与 PDF 均复用统一 `DocumentStyleSheet` 与主题。
 - **媒体库、历史与备份**：图片/音频/视频统一收纳于隐藏 `.pica-assets/{images,audio,video}/` 并由 `ledger.json` 按 SHA-256 溯源；本地历史快照隔离存放在用户数据目录；`pica-sync` 提供本地/S3/WebDAV 去重备份。
 - **导出运行时安全**：非 Markdown 导出只调用随包固定的 Pandoc 3.14 / Typst 0.15.1 / Noto Sans SC（见 [随包导出运行时](export-runtime.zh-CN.md)），参数数组 + 清空环境 + 死代理（`127.0.0.1:9`）运行，绝不联网或扫描用户 `PATH`。
-- **Rune 固定策略**：整组 Rune Crate 锁定于单一 rev（当前 `f2825b95`，`default-features = false`，零 `[patch.crates-io]`，零 MPL-2.0）；`rune-kit` 指向 `rune-kit-core`（禁用 `markdown` 与 `studio`）；无头 `--snap`/`--script`/`--tree` 与 `RUNE_MOTION_GATE` 通过按需特性 `--features tooling` 开启（仅额外引入一方 `rune-preview`，零发版体积开销）。
+- **Rune 固定策略**：整组 Rune Crate 锁定于单一 rev（当前 `d76f1054`，`default-features = false`，零 `[patch.crates-io]`，零 MPL-2.0）；`rune-kit` 指向 `rune-kit-core`（禁用 `markdown` 与 `studio`）；无头 `--snap`/`--script`/`--tree` 与 `RUNE_MOTION_GATE` 通过按需特性 `--features tooling` 开启（仅额外引入一方 `rune-preview`，零发版体积开销）。
 
 ---
 

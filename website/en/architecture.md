@@ -34,7 +34,7 @@ Keyboard / Mouse / IME / Trackpad           AI Agents & Scripts (34 pica CLI Com
    - ActionRegistry & i18n     - Static sites & internal Git
           │
           ▼
-  pica-ui + apps/pica-desktop (sole Rune GPU host, pinned at f2825b95)
+  pica-ui + apps/pica-desktop (sole Rune GPU host, pinned at d76f1054)
 ```
 
 | Layer | Crates | Responsibilities |
@@ -56,7 +56,7 @@ Keyboard / Mouse / IME / Trackpad           AI Agents & Scripts (34 pica CLI Com
 4. **Lossless & undoable**: CRLF/LF, BOM, and untouched whitespace survive intact; edits, formatting, local history restores, and open-note link rewrites run through `Transaction`.
 5. **Five-tier layered motion**: No root `.motion(Spring::NONE)` or global transition wipeouts; rails and drawers glide in phase lockstep, full stages cut flash-free, and the editor body stays zero-latency.
 6. **Zero main-thread spinning**: Background scans and async media decoders wake UI only on completion, preserving `the window draws none` at rest.
-7. **Dependency & memory safety**: All 19 workspace crates enforce `unsafe_code = "forbid"`, zero `[patch.crates-io]`, Rune pinned to one rev (`f2825b95`).
+7. **Dependency & memory safety**: All 19 workspace crates enforce `unsafe_code = "forbid"`, zero `[patch.crates-io]`, Rune pinned to one rev (`d76f1054`).
 8. **Core vs. plugin decoupling**: 12 core capabilities are always on; disabling any of the **4 official built-in plugins** never disrupts prose editing, undo, or saving.
 
 ---
