@@ -35,10 +35,10 @@ pica-ui = { path = "crates/pica-ui" }
 # Rune host. All Rune crates share one exact pin; `rune` uses `default-features = false`
 # so unused web/devtools/CSD modules stay out of the graph, while `rune-kit` resolves directly
 # to `rune-kit-core` with `default-features = false` (no `studio` bloat, no `rune-markdown`).
-# Upstream `f2825b95` runs entirely on first-party `rune-gpu`, `rune-wgsl`, `rune-window`,
+# Upstream `d76f1054` runs entirely on first-party `rune-gpu`, `rune-wgsl`, `rune-window`,
 # `rune-font`, `rune-text`, and `rune-audio` (MIT) — zero MPL-2.0 crates
 # and zero `[patch.crates-io]` overrides required.
-rune = { git = "https://github.com/anomalyco/rune.git", rev = "f2825b95eecbb05acb5a167ea7f88352b65151f1", default-features = false, features = [
+rune = { git = "https://github.com/anomalyco/rune.git", rev = "d76f10546e42156b41f57b42aee556b977b54ec3", default-features = false, features = [
     "aat",
     "accessibility",
     "animated",
@@ -82,10 +82,10 @@ rune = { git = "https://github.com/anomalyco/rune.git", rev = "f2825b95eecbb05ac
     "windows-media",
     "x11",
 ] }
-rune-kit = { package = "rune-kit-core", git = "https://github.com/anomalyco/rune.git", rev = "f2825b95eecbb05acb5a167ea7f88352b65151f1", default-features = false, features = ["code-editor", "extra-widgets", "menu", "serde", "shell-layout", "zoom-pan"] }
-procwatch = { git = "https://github.com/anomalyco/rune.git", rev = "f2825b95eecbb05acb5a167ea7f88352b65151f1" }
-rune-mermaid = { git = "https://github.com/anomalyco/rune.git", rev = "f2825b95eecbb05acb5a167ea7f88352b65151f1" }
-rune-highlights = { git = "https://github.com/anomalyco/rune.git", rev = "f2825b95eecbb05acb5a167ea7f88352b65151f1" }
+rune-kit = { package = "rune-kit-core", git = "https://github.com/anomalyco/rune.git", rev = "d76f10546e42156b41f57b42aee556b977b54ec3", default-features = false, features = ["code-editor", "extra-widgets", "menu", "serde", "shell-layout", "zoom-pan"] }
+procwatch = { git = "https://github.com/anomalyco/rune.git", rev = "d76f10546e42156b41f57b42aee556b977b54ec3" }
+rune-mermaid = { git = "https://github.com/anomalyco/rune.git", rev = "d76f10546e42156b41f57b42aee556b977b54ec3" }
+rune-highlights = { git = "https://github.com/anomalyco/rune.git", rev = "d76f10546e42156b41f57b42aee556b977b54ec3" }
 base64 = "0.23"
 bitflags = "2"
 clap = { version = "4", features = ["derive"] }
