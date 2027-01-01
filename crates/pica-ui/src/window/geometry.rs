@@ -49,6 +49,21 @@ pub(crate) struct WindowPolicyTransition {
     pub(crate) target_size: (f32, f32),
     pub(crate) exited_full_screen: bool,
     pub(crate) requested_unmaximize: bool,
+    pub(crate) resized_immediately: bool,
+}
+
+/// Resolves safe `ChromeInsets` for titlebars across windowed and native
+/// full-screen modes: when full screen on macOS, traffic lights live in the
+/// detached OS bar so `leading` is strictly `0.0` (never padded by a stale
+/// `titlebar_inset()`).
+pub(crate) fn effective_chrome_insets<S>(cx: &rune::Cx<S>) -> rune::ChromeInsets {
+    let mut insets = cx.chrome_insets();
+    if cx.is_full_screen() {
+        insets.leading = 0.0;
+    } else {
+        insets.leading = insets.leading.max(cx.titlebar_inset());
+    }
+    insets
 }
 
 /// Total height of the titlebar band in view points, including any revealed
@@ -98,19 +113,29 @@ pub(crate) fn clamp_size_to_work_area(
     }
 }
 
+/// Returns the largest logical work area across connected displays so windows on a
+/// larger external monitor are not clamped down to a smaller built-in primary display,
+/// while single-display setups still clamp cleanly to that display's usable work area.
 pub(super) fn primary_display_work_area_logical() -> Option<(f32, f32)> {
     let list = rune::displays();
-    let display = list.iter().find(|d| d.primary).or_else(|| list.first())?;
-    let (_, (px_w, px_h)) = display.work_area();
-    if px_w == 0 || px_h == 0 {
-        return None;
+    let mut best: Option<(f32, f32)> = None;
+    for display in &list {
+        let (_, (px_w, px_h)) = display.work_area();
+        if px_w == 0 || px_h == 0 {
+            continue;
+        }
+        let scale = if display.scale.is_finite() && display.scale > 0.0 {
+            display.scale as f32
+        } else {
+            1.0
+        };
+        let (w, h) = (px_w as f32 / scale, px_h as f32 / scale);
+        best = Some(match best {
+            Some((bw, bh)) if bw * bh >= w * h => (bw, bh),
+            _ => (w, h),
+        });
     }
-    let scale = if display.scale.is_finite() && display.scale > 0.0 {
-        display.scale as f32
-    } else {
-        1.0
-    };
-    Some((px_w as f32 / scale, px_h as f32 / scale))
+    best
 }
 
 /// Resolves the target full workbench window size from persisted `AppState`,
@@ -182,26 +207,64 @@ fn apply_window_size_profile(
     to: WindowSizeProfile,
     tx: &mut Tx,
 ) {
+    let is_full_screen = state
+        .windows
+        .get(window_key)
+        .is_some_and(|w| w.last_full_screen.get());
     if let Some(w) = state.windows.get_mut(window_key) {
         w.window_size_profile = to;
         w.last_window_size = None;
         w.sub.pending_frame_save = None;
         w.sub.pending_notebook_size_save = None;
+        w.pending_post_fullscreen_frame = None;
     }
     let work_area = primary_display_work_area_logical();
     match to {
-        WindowSizeProfile::Launcher => {
-            let target =
-                clamp_size_to_work_area(LAUNCHER_WINDOW_SIZE, LAUNCHER_MIN_SIZE, work_area);
+        WindowSizeProfile::Launcher
+        | WindowSizeProfile::Permissions
+        | WindowSizeProfile::Notebook => {
+            let (target, min_size, focus_key) = match to {
+                WindowSizeProfile::Launcher => (
+                    clamp_size_to_work_area(LAUNCHER_WINDOW_SIZE, LAUNCHER_MIN_SIZE, work_area),
+                    LAUNCHER_MIN_SIZE,
+                    Some(crate::view::LAUNCHER_FILTER_KEY),
+                ),
+                WindowSizeProfile::Permissions => (
+                    clamp_size_to_work_area(
+                        PERMISSIONS_WINDOW_SIZE,
+                        PERMISSIONS_MIN_SIZE,
+                        work_area,
+                    ),
+                    PERMISSIONS_MIN_SIZE,
+                    None,
+                ),
+                WindowSizeProfile::Notebook => {
+                    (saved_notebook_window_size(state), NOTEBOOK_MIN_SIZE, None)
+                }
+                WindowSizeProfile::Workbench => unreachable!(),
+            };
             let unmax = tx.window_maximized();
+            tx.set_window_size_limits(Some(min_size), None);
             tx.set_full_screen(false);
-            if unmax {
-                tx.toggle_maximized();
-            }
-            tx.set_window_size_limits(Some(LAUNCHER_MIN_SIZE), None);
-            tx.resize_window(target);
-            tx.center_window();
-            tx.focus_when_shown(crate::view::LAUNCHER_FILTER_KEY, false);
+            let resized_immediately = if is_full_screen {
+                // On macOS, exiting native full screen is asynchronous; never call
+                // `resize_window` / `center_window` while still in the FullScreen Space
+                // (doing so shrinks and letterboxes the window with black sidebars).
+                if let Some(w) = state.windows.get_mut(window_key) {
+                    w.pending_post_fullscreen_frame = Some((target, focus_key));
+                }
+                false
+            } else {
+                if unmax {
+                    tx.toggle_maximized();
+                }
+                tx.resize_window(target);
+                tx.center_window();
+                if let Some(fk) = focus_key {
+                    tx.focus_when_shown(fk, false);
+                }
+                true
+            };
             #[cfg(test)]
             if let Some(w) = state.windows.get_mut(window_key) {
                 w.last_window_policy_transition = Some(WindowPolicyTransition {
@@ -210,57 +273,24 @@ fn apply_window_size_profile(
                     target_size: target,
                     exited_full_screen: true,
                     requested_unmaximize: unmax,
+                    resized_immediately,
                 });
             }
-        }
-        WindowSizeProfile::Permissions => {
-            let target =
-                clamp_size_to_work_area(PERMISSIONS_WINDOW_SIZE, PERMISSIONS_MIN_SIZE, work_area);
-            let unmax = tx.window_maximized();
-            tx.set_full_screen(false);
-            if unmax {
-                tx.toggle_maximized();
-            }
-            tx.set_window_size_limits(Some(PERMISSIONS_MIN_SIZE), None);
-            tx.resize_window(target);
-            tx.center_window();
-            #[cfg(test)]
-            if let Some(w) = state.windows.get_mut(window_key) {
-                w.last_window_policy_transition = Some(WindowPolicyTransition {
-                    from,
-                    to,
-                    target_size: target,
-                    exited_full_screen: true,
-                    requested_unmaximize: unmax,
-                });
-            }
-        }
-        WindowSizeProfile::Notebook => {
-            let target = saved_notebook_window_size(state);
-            let unmax = tx.window_maximized();
-            tx.set_full_screen(false);
-            if unmax {
-                tx.toggle_maximized();
-            }
-            tx.set_window_size_limits(Some(NOTEBOOK_MIN_SIZE), None);
-            tx.resize_window(target);
-            tx.center_window();
-            #[cfg(test)]
-            if let Some(w) = state.windows.get_mut(window_key) {
-                w.last_window_policy_transition = Some(WindowPolicyTransition {
-                    from,
-                    to,
-                    target_size: target,
-                    exited_full_screen: true,
-                    requested_unmaximize: unmax,
-                });
-            }
+            let _ = resized_immediately;
         }
         WindowSizeProfile::Workbench => {
             let target = saved_workbench_window_size(state);
             tx.set_window_size_limits(Some(WORKBENCH_MIN_SIZE), None);
-            tx.resize_window(target);
-            tx.center_window();
+            // Never resize or center a fullscreen or maximized Workbench window:
+            // doing so inside a macOS FullScreen Space shrinks the window into the
+            // center of the Space with solid black bars on both sides (#737).
+            let resized_immediately = if !is_full_screen && !tx.window_maximized() {
+                tx.resize_window(target);
+                tx.center_window();
+                true
+            } else {
+                false
+            };
             #[cfg(test)]
             if let Some(w) = state.windows.get_mut(window_key) {
                 w.last_window_policy_transition = Some(WindowPolicyTransition {
@@ -269,11 +299,35 @@ fn apply_window_size_profile(
                     target_size: target,
                     exited_full_screen: false,
                     requested_unmaximize: false,
+                    resized_immediately,
                 });
             }
+            let _ = resized_immediately;
         }
     }
     let _ = from;
+}
+
+/// Applies any deferred post-fullscreen windowed resize once macOS finishes
+/// transitioning out of a native FullScreen Space.
+fn flush_pending_post_fullscreen_frame(state: &mut WorkbenchState, window_key: &str, tx: &mut Tx) {
+    let pending = state.windows.get_mut(window_key).and_then(|w| {
+        if w.last_full_screen.get() {
+            None
+        } else {
+            w.pending_post_fullscreen_frame.take()
+        }
+    });
+    if let Some((target, focus_key)) = pending {
+        if tx.window_maximized() {
+            tx.toggle_maximized();
+        }
+        tx.resize_window(target);
+        tx.center_window();
+        if let Some(fk) = focus_key {
+            tx.focus_when_shown(fk, false);
+        }
+    }
 }
 
 /// Synchronizes the main OS window geometry across compact Launcher
@@ -288,6 +342,7 @@ pub(crate) fn sync_launcher_window_size(state: &mut WorkbenchState, window_key: 
     };
     let want_profile = desired_window_size_profile(state, window_key);
     if was_profile == want_profile {
+        flush_pending_post_fullscreen_frame(state, window_key, tx);
         return;
     }
     apply_window_size_profile(state, window_key, was_profile, want_profile, tx);
@@ -304,7 +359,11 @@ pub(crate) fn restore_normal_notebook_window(
     if window_key != MAIN_WINDOW_KEY {
         return;
     }
-    let Some(was_profile) = state.windows.get(window_key).map(|w| w.window_size_profile) else {
+    let Some((was_profile, is_full_screen)) = state
+        .windows
+        .get(window_key)
+        .map(|w| (w.window_size_profile, w.last_full_screen.get()))
+    else {
         return;
     };
     let want_profile = desired_window_size_profile(state, window_key);
@@ -312,7 +371,7 @@ pub(crate) fn restore_normal_notebook_window(
         sync_launcher_window_size(state, window_key, tx);
         return;
     }
-    if was_profile != WindowSizeProfile::Notebook || tx.window_maximized() {
+    if was_profile != WindowSizeProfile::Notebook || tx.window_maximized() || is_full_screen {
         apply_window_size_profile(state, window_key, was_profile, want_profile, tx);
     } else {
         tx.set_full_screen(false);

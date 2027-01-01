@@ -454,8 +454,8 @@ fn pinyin_preedit_advances_caret_with_zero_cursor_and_renders_visible_modality_b
     );
     let caps_badge_rect = rt.element_rect(EDITOR_CARET_MODALITY);
     assert!(
-        (caps_badge_rect[2] - 34.0).abs() < 0.05 && (caps_badge_rect[3] - 16.0).abs() < 0.05,
-        "Caps Lock above-caret badge must expand to 34.0x16.0pt: {caps_badge_rect:?}"
+        (caps_badge_rect[2] - 26.0).abs() < 0.05 && (caps_badge_rect[3] - 11.5).abs() < 0.05,
+        "Caps Lock above-caret badge must expand to 26.0x11.5pt: {caps_badge_rect:?}"
     );
     assert_above_and_centered(&rt, "caps");
     assert!(
@@ -861,7 +861,7 @@ fn unreported_modes_do_not_latch_or_guess_a_pinyin_engine() {
     let shift = tracker.modality(None);
     assert!(shift.has_caret_hint());
     assert_eq!(shift.tag_label().as_deref(), Some("⇧"));
-    assert_eq!(shift.above_badge_size(), (22.0, 16.0));
+    assert_eq!(shift.above_badge_size(), (17.0, 11.5));
     tracker.sync_shift(false);
     assert!(tracker.on_text_input("q"));
     assert_eq!(tracker.modality(None).tag_label().as_deref(), Some("A?"));
@@ -1038,7 +1038,7 @@ fn only_reported_mode_changes_enlarge_the_badge_and_typing_releases_it() {
         w.sync_ime_indicator_transient(7.0, None);
         assert_eq!(w.ime_badge_scale.get(), 1.0);
         assert!(!w.sync_ime_indicator_transient(7.1, None));
-        assert!(w.ime_badge_scale.get() > 1.5);
+        assert!(w.ime_badge_scale.get() > 1.3);
         w.sync_ime_indicator_transient(7.5, None);
         assert_eq!(w.ime_badge_scale.get(), 1.0);
 
@@ -1051,14 +1051,14 @@ fn only_reported_mode_changes_enlarge_the_badge_and_typing_releases_it() {
     });
     rt.set_input_source(pinyin);
     rt.frame(0.10);
-    assert!(rt.main_win().ime_badge_scale.get() > 1.5);
+    assert!(rt.main_win().ime_badge_scale.get() > 1.3);
     rt.ime_frame(Ime::Preedit("ni".into(), None, vec![]));
     assert_eq!(rt.main_win().ime_badge_scale.get(), 1.0);
     assert_eq!(rt.active_text(), "");
     rt.ime_frame(Ime::Commit("你".into()));
     rt.set_input_source(keyboard);
     rt.frame(0.10);
-    assert!(rt.main_win().ime_badge_scale.get() > 1.5);
+    assert!(rt.main_win().ime_badge_scale.get() > 1.3);
     rt.press_key(Key::Text("a".into()));
     assert_eq!(rt.main_win().ime_badge_scale.get(), 1.0);
     assert_eq!(rt.active_text(), "你a");
@@ -1081,7 +1081,7 @@ fn native_window_blur_hides_the_badge_and_releases_its_scale() {
             .with_conversion_mode(InputConversionMode::Native),
     );
     rt.frame(0.1);
-    assert!(rt.main_win().ime_badge_scale.get() > 1.5);
+    assert!(rt.main_win().ime_badge_scale.get() > 1.3);
     rt.window_focus(false);
     rt.step();
     assert!(!rt.has_key(EDITOR_CARET_MODALITY));

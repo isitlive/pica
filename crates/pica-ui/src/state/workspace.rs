@@ -159,6 +159,13 @@ impl WorkbenchState {
             next_win.window_size_profile = prev_profile;
             if let Some(previous) = self.windows.get(&key) {
                 next_win.update_viewport(previous.sub.viewport_width, previous.sub.viewport_height);
+                next_win
+                    .last_system_dark
+                    .set(previous.last_system_dark.get());
+                next_win
+                    .last_full_screen
+                    .set(previous.last_full_screen.get());
+                next_win.pending_post_fullscreen_frame = previous.pending_post_fullscreen_frame;
             }
             configure(&mut next_win, auxiliary);
             if next_win.sub.session_persistence.app_state.window.is_none() {

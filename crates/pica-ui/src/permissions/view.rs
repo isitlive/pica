@@ -550,8 +550,7 @@ pub(crate) fn permissions_onboarding_view(
     actions: PermissionsViewActions<WorkbenchState>,
 ) -> El {
     let kit = theme.kit();
-    let mut chrome_insets = cx.chrome_insets();
-    chrome_insets.leading = chrome_insets.leading.max(cx.titlebar_inset());
+    let chrome_insets = crate::window::effective_chrome_insets(cx);
     let titlebar = rune_kit::WindowTitlebar::from_insets(chrome_insets)
         .key("permissions-titlebar")
         .height(crate::window::titlebar_band_height(chrome_insets))

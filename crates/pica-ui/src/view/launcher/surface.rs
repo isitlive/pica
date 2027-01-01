@@ -14,8 +14,7 @@ use crate::workbench_chrome::{menubar_section, mount_overlays};
 
 impl LauncherCtx<'_> {
     fn titlebar(&self, cx: &Cx<WorkbenchState>, settings_open: bool) -> El {
-        let mut chrome_insets = cx.chrome_insets();
-        chrome_insets.leading = chrome_insets.leading.max(cx.titlebar_inset());
+        let chrome_insets = crate::window::effective_chrome_insets(cx);
         rune_kit::WindowTitlebar::from_insets(chrome_insets)
             .key("workspace-titlebar")
             .height(crate::window::titlebar_band_height(chrome_insets))
@@ -485,8 +484,7 @@ pub(in crate::view) fn welcome_window_view(
     } else {
         None
     };
-    let mut chrome_insets = cx.chrome_insets();
-    chrome_insets.leading = chrome_insets.leading.max(cx.titlebar_inset());
+    let chrome_insets = crate::window::effective_chrome_insets(cx);
     let settings_top = crate::window::titlebar_band_height(chrome_insets) + 1.0;
     let settings_host = el()
         .key("settings-stage-host")

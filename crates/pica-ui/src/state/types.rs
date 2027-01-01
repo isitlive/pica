@@ -301,6 +301,12 @@ pub(crate) struct WindowState {
     /// Last `cx.system_dark()` observed during `view()`, so pointer hit-testing resolves
     /// the exact same inline-math theme cache key as the rendered frame.
     pub(crate) last_system_dark: std::cell::Cell<bool>,
+    /// Last `cx.is_full_screen()` observed during `view()`, preventing window-profile
+    /// transitions or debounced geometry saves from shrinking/centering a macOS fullscreen window.
+    pub(crate) last_full_screen: std::cell::Cell<bool>,
+    /// Deferred `(target_size, optional_focus_key)` waiting for an async macOS
+    /// full-screen exit to finish before resizing and centering the windowed frame.
+    pub(crate) pending_post_fullscreen_frame: Option<((f32, f32), Option<&'static str>)>,
     /// Whether the right-side collapsible inspector rail (`Outline | Comments`) is open.
     pub(crate) outline_inspector_open: bool,
     /// Active tab inside the right-side collapsible inspector rail.
@@ -476,6 +482,8 @@ impl WindowState {
             media_player_focus_index: None,
             display_scale: 1.0,
             last_system_dark: std::cell::Cell::new(false),
+            last_full_screen: std::cell::Cell::new(false),
+            pending_post_fullscreen_frame: None,
             outline_inspector_open: is_workspace,
             right_inspector_tab: RightInspectorTab::Outline,
             comparison: None,
@@ -630,7 +638,7 @@ impl WindowState {
                 self.release_ime_badge();
             } else {
                 if now >= grow {
-                    self.ime_badge_scale.set(1.62);
+                    self.ime_badge_scale.set(1.35);
                 }
                 if let Some(t) = tx.as_deref_mut() {
                     t.wake_at(if now < grow { grow } else { release });

@@ -148,7 +148,8 @@ fn notebook_window_policy_is_independent_and_exits_maximized_and_fullscreen() {
     rt.set_full_screen(true);
     rt.step();
 
-    // Enter Quick Note from maximized + fullscreen Workbench -> normal 900x640 Notebook window.
+    // Enter Quick Note from maximized + fullscreen Workbench -> requests fullscreen exit first
+    // and defers resize/center until macOS actually leaves the FullScreen Space (#737).
     rt.with_tx(|s, tx| crate::workbench_host::start_quick_note(s, MAIN_WINDOW_KEY, tx));
     assert!(rt.main_win().sub.session_mode.is_quick_note());
     assert_eq!(
@@ -163,6 +164,18 @@ fn notebook_window_policy_is_independent_and_exits_maximized_and_fullscreen() {
     assert_eq!(transition.target_size, NOTEBOOK_DEFAULT_SIZE);
     assert!(transition.requested_unmaximize);
     assert!(transition.exited_full_screen);
+    assert!(
+        !transition.resized_immediately,
+        "must defer resize_window while still inside a native FullScreen Space"
+    );
+    assert!(rt.main_win().pending_post_fullscreen_frame.is_some());
+
+    // Once macOS finishes exiting full screen, sync flushes the deferred Notebook resize cleanly.
+    rt.set_full_screen(false);
+    rt.set_maximized(false);
+    rt.step();
+    rt.with_tx(|s, tx| crate::window::sync_launcher_window_size(s, MAIN_WINDOW_KEY, tx));
+    assert!(rt.main_win().pending_post_fullscreen_frame.is_none());
 
     // Resizing Quick Note schedules notebook size save ONLY and never overwrites Workbench frame.
     rt.with_tx(|s, _tx| {
@@ -187,7 +200,7 @@ fn notebook_window_policy_is_independent_and_exits_maximized_and_fullscreen() {
         Some((1440.0, 900.0))
     );
 
-    // Switching back to full Workspace restores Workbench's untouched 1440x900 frame.
+    // Switching back to full Workspace in windowed mode restores Workbench's untouched 1440x900 frame.
     rt.with_tx(|s, tx| {
         crate::workbench_host::open_recent_path(s, MAIN_WINDOW_KEY, &ws, tx);
     });
@@ -202,6 +215,22 @@ fn notebook_window_policy_is_independent_and_exits_maximized_and_fullscreen() {
         .expect("recorded workbench window transition");
     assert_eq!(ws_transition.to, WindowSizeProfile::Workbench);
     assert_eq!(ws_transition.target_size, (1440.0, 900.0));
+    assert!(ws_transition.resized_immediately);
+
+    // Entering Settings/Workbench while already in fullscreen MUST NOT shrink or center the window!
+    rt.set_full_screen(true);
+    rt.step();
+    rt.main_win_mut().window_size_profile = WindowSizeProfile::Notebook;
+    rt.with_tx(|s, tx| crate::window::sync_launcher_window_size(s, MAIN_WINDOW_KEY, tx));
+    let fs_ws = rt
+        .main_win()
+        .last_window_policy_transition
+        .expect("recorded fullscreen workbench transition");
+    assert_eq!(fs_ws.to, WindowSizeProfile::Workbench);
+    assert!(
+        !fs_ws.resized_immediately,
+        "never call resize_window/center_window on a fullscreen Workbench window"
+    );
 }
 
 #[test]

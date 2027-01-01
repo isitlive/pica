@@ -1173,6 +1173,15 @@ fn titlebar_clears_macos_traffic_lights_and_collapses_in_fullscreen() {
     rt.step();
     rt.settle();
     assert!(rt.element_rect(crate::window::TITLEBAR_SIDEBAR_KEY)[0] < 24.0);
+
+    // Even if a stale leading inset is reported during macOS fullscreen, the
+    // titlebar collapses leading inset to 0 because traffic lights live in the
+    // detached top menu bar (#737).
+    rt.set_chrome_insets(mac_insets);
+    rt.set_full_screen(true);
+    rt.step();
+    rt.settle();
+    assert!(rt.element_rect(crate::window::TITLEBAR_SIDEBAR_KEY)[0] < 24.0);
 }
 
 #[test]
