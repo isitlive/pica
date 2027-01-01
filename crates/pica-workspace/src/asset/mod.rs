@@ -22,7 +22,9 @@ use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use pica_media::{RasterDecodeError, copy_hashed, decode_raster, mark_process_start, probe_reader};
+use pica_media::{
+    MediaProbe, RasterDecodeError, copy_hashed, decode_raster, mark_process_start, probe_reader,
+};
 
 pub use self::collect::{
     CollectDisposition, CollectProgress, MediaCollectPlan, MediaCollectReport, RewrittenOpenNote,
@@ -34,6 +36,7 @@ pub use self::kind::{
     is_importable_media_path,
 };
 pub(crate) use self::kind::{sanitize_generic_extension, stored_extension};
+use self::stream::StreamFormat;
 pub use self::vault::{
     AssetImportMeta, AssetLedger, AssetOrigin, AssetProvenance, DEFAULT_AUTO_GC_GRACE_SECS,
     MEDIA_LEDGER_FILE, MediaGcReport, MediaVaultReport, VaultAssetStatus, VaultKindStats,
@@ -356,40 +359,15 @@ impl AssetStore {
         hooks: ImportHooks<'_>,
         meta: &AssetImportMeta,
     ) -> Result<StoredAsset, AssetError> {
-        hooks.check()?;
-        let mut file =
-            File::open(source).map_err(|error| WorkspaceError::from_io(source, error))?;
-        let metadata = file
-            .metadata()
-            .map_err(|error| WorkspaceError::from_io(source, error))?;
-        if !metadata.is_file() {
-            return Err(WorkspaceError::NotAFile {
-                path: source.to_path_buf(),
-            }
-            .into());
-        }
-        let probe = probe_reader(&mut file)
-            .map_err(|error| WorkspaceError::from_io(source, error))?
-            .ok_or(AssetError::UnsupportedFormat)?;
+        let (mut file, expected, probe) = open_source(source, hooks)?;
+        let probe = probe.ok_or(AssetError::UnsupportedFormat)?;
         let kind = AssetKind::from(probe.kind);
-        if metadata.len() > kind.max_bytes() {
+        if expected > kind.max_bytes() {
             return Err(too_large(kind));
         }
         file.seek(SeekFrom::Start(0))
             .map_err(|error| WorkspaceError::from_io(source, error))?;
-        if kind == AssetKind::Image {
-            let mut bytes = Vec::with_capacity(usize::try_from(metadata.len()).unwrap_or(0));
-            let copied = copy_hashed(
-                &mut file,
-                &mut bytes,
-                kind.max_bytes(),
-                &|| hooks.is_cancelled(),
-                &mut |done| hooks.report(done, metadata.len()),
-            )
-            .map_err(|error| stream::asset_error(error, kind, source, &self.directory))?;
-            return self.store_image(document, &bytes, &copied.digest, meta);
-        }
-        self.import_stream(document, source, file, &probe, metadata.len(), hooks, meta)
+        self.import_media(document, source, file, &probe, expected, hooks, meta)
     }
 
     /// Imports either a supported media asset (image/SVG/audio/video) or a
@@ -408,68 +386,55 @@ impl AssetStore {
         hooks: ImportHooks<'_>,
         meta: &AssetImportMeta,
     ) -> Result<StoredAsset, AssetError> {
-        hooks.check()?;
-        let mut file =
-            File::open(source).map_err(|error| WorkspaceError::from_io(source, error))?;
-        let metadata = file
-            .metadata()
-            .map_err(|error| WorkspaceError::from_io(source, error))?;
-        if !metadata.is_file() {
-            return Err(WorkspaceError::NotAFile {
-                path: source.to_path_buf(),
-            }
-            .into());
-        }
-        let probe =
-            probe_reader(&mut file).map_err(|error| WorkspaceError::from_io(source, error))?;
+        let (mut file, expected, probe) = open_source(source, hooks)?;
         file.seek(SeekFrom::Start(0))
             .map_err(|error| WorkspaceError::from_io(source, error))?;
-        if let Some(probe) = probe {
-            let kind = AssetKind::from(probe.kind);
-            if metadata.len() > kind.max_bytes() {
-                return Err(too_large(kind));
-            }
-            if probe.container == pica_media::Container::Svg {
-                return self.import_unprobed_stream(
-                    document,
-                    source,
-                    file,
-                    AssetKind::Image,
-                    "svg",
-                    metadata.len(),
-                    hooks,
-                    meta,
-                    true,
-                );
-            }
-            if kind == AssetKind::Image {
-                let mut bytes = Vec::with_capacity(usize::try_from(metadata.len()).unwrap_or(0));
-                let copied = copy_hashed(
-                    &mut file,
-                    &mut bytes,
-                    kind.max_bytes(),
-                    &|| hooks.is_cancelled(),
-                    &mut |done| hooks.report(done, metadata.len()),
-                )
-                .map_err(|error| stream::asset_error(error, kind, source, &self.directory))?;
-                return self.store_image(document, &bytes, &copied.digest, meta);
-            }
-            return self.import_stream(document, source, file, &probe, metadata.len(), hooks, meta);
+        let kind = probe.as_ref().map_or(AssetKind::File, |p| p.kind.into());
+        if expected > kind.max_bytes() {
+            return Err(too_large(kind));
         }
-        if metadata.len() > AssetKind::File.max_bytes() {
-            return Err(too_large(AssetKind::File));
+        let format = match probe {
+            Some(probe) if probe.container == pica_media::Container::Svg => StreamFormat::Svg,
+            Some(probe) => {
+                return self.import_media(document, source, file, &probe, expected, hooks, meta);
+            }
+            None => StreamFormat::File(sanitize_generic_extension(source)),
+        };
+        self.import_stream(document, source, file, format, expected, hooks, meta)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn import_media(
+        &self,
+        document: &WorkspacePath,
+        source: &Path,
+        mut file: File,
+        probe: &MediaProbe,
+        expected: u64,
+        hooks: ImportHooks<'_>,
+        meta: &AssetImportMeta,
+    ) -> Result<StoredAsset, AssetError> {
+        let kind = AssetKind::from(probe.kind);
+        if kind == AssetKind::Image {
+            let mut bytes = Vec::with_capacity(usize::try_from(expected).unwrap_or(0));
+            let copied = copy_hashed(
+                &mut file,
+                &mut bytes,
+                kind.max_bytes(),
+                &|| hooks.is_cancelled(),
+                &mut |done| hooks.report(done, expected),
+            )
+            .map_err(|error| stream::asset_error(error, kind, source, &self.directory))?;
+            return self.store_image(document, &bytes, &copied.digest, meta);
         }
-        let extension = sanitize_generic_extension(source);
-        self.import_unprobed_stream(
+        self.import_stream(
             document,
             source,
             file,
-            AssetKind::File,
-            &extension,
-            metadata.len(),
+            StreamFormat::Media(probe),
+            expected,
             hooks,
             meta,
-            false,
         )
     }
 
@@ -597,6 +562,24 @@ impl WorkspaceSession {
     pub fn asset_store(&self, directory: &str) -> Result<AssetStore, AssetError> {
         AssetStore::from_session(self, directory)
     }
+}
+
+fn open_source(
+    source: &Path,
+    hooks: ImportHooks<'_>,
+) -> Result<(File, u64, Option<MediaProbe>), AssetError> {
+    hooks.check()?;
+    let io = |error| WorkspaceError::from_io(source, error);
+    let mut file = File::open(source).map_err(io)?;
+    let metadata = file.metadata().map_err(io)?;
+    if !metadata.is_file() {
+        return Err(WorkspaceError::NotAFile {
+            path: source.to_path_buf(),
+        }
+        .into());
+    }
+    let probe = probe_reader(&mut file).map_err(io)?;
+    Ok((file, metadata.len(), probe))
 }
 
 fn too_large(kind: AssetKind) -> AssetError {

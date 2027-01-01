@@ -61,7 +61,17 @@ fn compared_keep_mine_and_reload_both_require_a_new_review_if_disk_moves_again()
 }
 
 fn crash_draft(original: &str, dirty: bool) -> TestRuntime {
-    let mut wb = TestWorkbench::new().with_files(&[("draft.md", original)]);
+    crash_draft_with_autosave(original, dirty, pica_settings::AutoSaveMode::default())
+}
+
+fn crash_draft_with_autosave(
+    original: &str,
+    dirty: bool,
+    mode: pica_settings::AutoSaveMode,
+) -> TestRuntime {
+    let mut wb = TestWorkbench::new()
+        .with_files(&[("draft.md", original)])
+        .auto_save(mode);
     let root = wb.root().to_owned();
     let location = root.parent().unwrap().join("recovery");
     {
@@ -92,6 +102,49 @@ fn crash_draft(original: &str, dirty: bool) -> TestRuntime {
     state.windows.get_mut(MAIN_WINDOW_KEY).unwrap().sub.recovery =
         crate::persistence::RecoveryController::open(location);
     TestRuntime::boot_app(Some(temp), state, (1200.0, 800.0), false, false)
+}
+
+#[test]
+fn new_window_preserves_restored_draft_on_focus_loss() {
+    let mut rt =
+        crash_draft_with_autosave("base\n", false, pica_settings::AutoSaveMode::OnFocusChange);
+    rt.click_frame("recovery-restore-0");
+    assert_eq!(rt.active_text(), "未保存的草稿 base\n");
+    let id = rt.active_doc();
+    rt.with_tx(|s, tx| {
+        crate::window::open_workspace_window_with_path(s, Some("draft.md"), tx);
+    });
+    rt.settle_frames(1);
+    assert_eq!(rt.state.active_doc_id("workspace-1"), Some(id));
+    rt.with_window("workspace-1", |window| {
+        window.frame(0.1);
+        window.window_focus(true);
+        window.frame(0.1);
+        window.window_focus(false);
+        window.frame(0.1);
+    });
+    rt.wait_for_saves();
+    assert_eq!(
+        fs::read_to_string(rt.root().join("draft.md")).unwrap(),
+        "base\n"
+    );
+    assert!(rt.state.document_is_dirty(id).unwrap());
+    rt.window_focus(true);
+    rt.focus_editor();
+    rt.press_key(rune::Key::Text("!".into()));
+    let edited = rt.active_text();
+    assert!(edited.contains('!'));
+    rt.with_window("workspace-1", |window| {
+        window.window_focus(true);
+        window.frame(0.1);
+        window.window_focus(false);
+        window.frame(0.1);
+    });
+    rt.wait_for_saves();
+    assert_eq!(
+        fs::read_to_string(rt.root().join("draft.md")).unwrap(),
+        edited
+    );
 }
 
 #[test]

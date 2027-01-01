@@ -95,6 +95,9 @@ pub(crate) fn plugins_section<S: 'static>(
             );
 
             let title_row = row()
+                .grow(1.0)
+                .min_w(0.0)
+                .flex_wrap()
                 .items_center()
                 .gap(6.0)
                 .child(text(plugin_name).font(theme.heading_sm).color(theme.ink))
@@ -103,22 +106,26 @@ pub(crate) fn plugins_section<S: 'static>(
             let mut card = col()
                 .key(format!("settings-plugin-card-{id}"))
                 .w_full()
-                .gap(10.0)
+                .min_w(0.0)
+                .gap(6.0)
                 .child(
                     row()
                         .w_full()
+                        .min_w(0.0)
+                        .flex_wrap()
                         .items_center()
                         .justify_between()
-                        .gap(12.0)
-                        .child(
-                            col().grow(1.0).min_w(0.0).gap(4.0).child(title_row).child(
-                                text(plugin_desc)
-                                    .font(theme.detail)
-                                    .color(theme.muted)
-                                    .wrap_anywhere(),
-                            ),
-                        )
-                        .child(right),
+                        .gap(10.0)
+                        .child(title_row)
+                        .child(right.shrink_by(0.0)),
+                )
+                .child(
+                    text(plugin_desc)
+                        .w_full()
+                        .min_w(0.0)
+                        .font(theme.detail)
+                        .color(theme.muted)
+                        .wrap_anywhere(),
                 );
 
             if enabled && id == plugin_ids::FEISHU {

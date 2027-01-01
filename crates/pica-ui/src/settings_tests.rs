@@ -251,6 +251,39 @@ fn runtime(panel: SettingsPanel) -> Runtime<App> {
     runtime
 }
 
+#[test]
+fn narrow_settings_picker_navigates_and_preserves_search() {
+    let mut rt = Runtime::new(
+        App {
+            panel: panel("main", &session()),
+        },
+        app_view,
+        (425.0, 475.0),
+        Env::new(true, 1.0),
+    );
+    rt.frame(0.0);
+    settle(&mut rt);
+    assert!(!has_live_key(&rt, "settings-nav-rail"));
+    rt.click("settings-section-trigger");
+    settle(&mut rt);
+    rt.click("settings-section-option-settings-nav-editor");
+    settle(&mut rt);
+    assert!(has_live_key(&rt, "settings-card-editor"));
+    rt.click("settings-search");
+    rt.key(KeyEvent::from(Key::Text("agent".to_owned())));
+    settle(&mut rt);
+    assert!(has_live_key(&rt, "settings-card-agent"));
+    rt.click("settings-section-trigger");
+    settle(&mut rt);
+    rt.key(KeyEvent::from(Key::Escape));
+    settle(&mut rt);
+    assert!(!has_live_key(
+        &rt,
+        "settings-section-option-settings-nav-agent"
+    ));
+    assert!(has_live_key(&rt, "settings-card-agent"));
+}
+
 fn element(runtime: &Runtime<App>, key: &str) -> ElementInfo {
     live_element(runtime, key)
 }

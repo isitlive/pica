@@ -197,7 +197,9 @@ pub(crate) struct TabContextMenuState {
 /// Editor drafts have independent persistence and must never be saved into Markdown.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum UnsavedContent {
-    Documents,
+    Documents {
+        revisions: std::collections::BTreeMap<DocumentId, pica_buffer::Revision>,
+    },
     SyntaxStudio {
         owner: String,
     },
@@ -216,6 +218,24 @@ pub(crate) struct UnsavedPrompt {
     pub documents: Vec<DocumentId>,
     /// Deferred destructive action to resume if the user chooses Save or Don't Save.
     pub action: PendingDirtyAction,
+}
+
+impl UnsavedPrompt {
+    pub(crate) fn for_documents(
+        workspace: &pica_workspace::WorkspaceSession,
+        documents: Vec<DocumentId>,
+        action: PendingDirtyAction,
+    ) -> Self {
+        let revisions = documents
+            .iter()
+            .filter_map(|&id| workspace.document(id).map(|doc| (id, doc.revision())))
+            .collect();
+        Self {
+            content: UnsavedContent::Documents { revisions },
+            documents,
+            action,
+        }
+    }
 }
 
 /// User choice in the Unsaved Changes modal.

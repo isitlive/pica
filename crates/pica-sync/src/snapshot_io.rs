@@ -473,12 +473,9 @@ pub(crate) fn latest_snapshot(
             .next()
             .map(|s| snapshot_object_key(&s.id))
     };
-    let Some(key) = newest_key else {
-        return Ok(None);
-    };
-    let Some(bytes) = get_decrypted_or_plain(backend, crypto, &key)? else {
-        return Ok(None);
-    };
+    let key = newest_key.ok_or_else(|| SyncError::NotFound("latest listed snapshot".into()))?;
+    let bytes = get_decrypted_or_plain(backend, crypto, &key)?
+        .ok_or_else(|| SyncError::NotFound(key.clone()))?;
     let manifest: SnapshotManifest = serde_json::from_slice(&bytes)
         .map_err(|e| SyncError::Format(format!("parse {key}: {e}")))?;
     Ok(Some(manifest))

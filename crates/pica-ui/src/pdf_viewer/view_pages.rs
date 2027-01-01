@@ -373,10 +373,12 @@ pub(super) fn goto_dialog_overlay<S: 'static>(
     let cancel_mut = get_mut.clone();
     let confirm_mut = get_mut.clone();
     let confirm_act = on_action;
+    let dismiss_mut = get_mut.clone();
     let scrim_mut = get_mut;
 
     let input = text_input(&tab.goto.input, theme.ui)
         .key(tab.goto_input_key())
+        .label(label.clone())
         .single_line()
         .input_mode(InputMode::Numeric)
         .autofocus()
@@ -426,6 +428,7 @@ pub(super) fn goto_dialog_overlay<S: 'static>(
         card_content = card_content.child(
             text(err.to_owned())
                 .key(tab.el_key("pdf-goto-error"))
+                .role("alert")
                 .w_full()
                 .wrap_anywhere()
                 .font(theme.detail)
@@ -466,6 +469,11 @@ pub(super) fn goto_dialog_overlay<S: 'static>(
 
     col()
         .key(tab.el_key("pdf-goto-overlay"))
+        .role("dialog")
+        .label(tr("pdf.goto_title"))
+        .modal_tx(true, move |state: &mut S, tx| {
+            dismiss_mut(state).close_goto(Some(tx));
+        })
         .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
         .center()
         .px(8.)

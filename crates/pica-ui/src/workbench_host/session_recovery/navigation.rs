@@ -44,7 +44,7 @@ pub(crate) fn follow_document_link(
             let _ = tx.open_url(&url);
         }
         LinkAction::JumpToFragment(fragment) => {
-            let _ = jump_active_document_to_heading(state, window_key, &fragment, tx);
+            let _ = jump_active_document_to_heading(state, window_key, &fragment, false, tx);
         }
         LinkAction::OpenDocument { path, fragment } => {
             if let Some(fragment) = fragment {
@@ -102,8 +102,10 @@ pub(in crate::workbench_host) fn open_heading(
     fragment: String,
     tx: &mut Tx,
 ) {
+    let source = state.active_doc_id(key);
     if let Err(err) = open_workspace_path_for_reveal(state, key, path, tx, move |state, key, tx| {
-        if !jump_active_document_to_heading(state, key, &fragment, tx)
+        let switched_document = state.active_doc_id(key) != source;
+        if !jump_active_document_to_heading(state, key, &fragment, switched_document, tx)
             && let Some(window) = state.windows.get(key)
             && let Some(id) = window.active_document_id()
         {
@@ -118,6 +120,7 @@ pub(in crate::workbench_host) fn jump_active_document_to_heading(
     state: &mut WorkbenchState,
     window_key: &str,
     fragment: &str,
+    switched_document: bool,
     tx: &mut Tx,
 ) -> bool {
     let prefix = state.active_pane_key_prefix(window_key);
@@ -136,7 +139,9 @@ pub(in crate::workbench_host) fn jump_active_document_to_heading(
         ))
     });
     if let Some((offset, row_key)) = target {
-        crate::workbench_host::commands_nav::record_current_nav_place(state, window_key);
+        if !switched_document {
+            crate::workbench_host::commands_nav::record_current_nav_place(state, window_key);
+        }
         let dest_path = state
             .active_doc_id(window_key)
             .and_then(|id| state.workspace.document_path(id))
@@ -146,10 +151,16 @@ pub(in crate::workbench_host) fn jump_active_document_to_heading(
         });
         if let Some(path) = dest_path {
             state.with_window_mut(window_key, |w| {
-                w.sub.dock.history.visit(crate::dock::NavPlace::Document {
+                let place = crate::dock::NavPlace::Document {
                     path,
                     offset: offset.get(),
-                });
+                };
+                if switched_document {
+                    // Attaching the destination already recorded this visit at offset zero.
+                    w.sub.dock.history.update_current(place);
+                } else {
+                    w.sub.dock.history.visit(place);
+                }
             });
         }
         tx.focus(state.active_editor_key(window_key), false);

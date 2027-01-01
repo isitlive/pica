@@ -410,6 +410,67 @@ fn z_axis_floating_draft_editor_debounces_preview_commits_only_on_apply_and_undo
 }
 
 #[test]
+fn image_popover_width_keeps_the_original_target_title_and_escapes() {
+    for (source, resized) in [
+        (
+            r#"![图](<fig)1.svg> "来源")"#,
+            r#"![图|50%](<fig)1.svg> "来源")"#,
+        ),
+        (
+            r"![a\]b](fig\)1.svg 'title')",
+            r"![a\]b|50%](fig\)1.svg 'title')",
+        ),
+        ("![图][ref]", "![图|50%][ref]"),
+        (
+            "<img src='fig)1.svg' alt='图'>",
+            "<img src='fig)1.svg' alt='图' width=\"50%\">",
+        ),
+    ] {
+        let note = |image: &str| format!("# Demo\n\n{image}\n\n[ref]: <fig)1.svg> \"来源\"\n");
+        let mut rt = TestWorkbench::new()
+            .with_file("fig)1.svg", SAMPLE_SVG)
+            .with_file("rich.md", note(source))
+            .open_markdown("rich.md")
+            .live()
+            .boot((1040.0, 740.0), false);
+        settle_rich(&mut rt);
+        let id = rt.active_doc();
+        let edit = rt.find_key_prefix("rich-obj-edit-image-").unwrap();
+        rt.click_frame(&edit);
+        settle_rich(&mut rt);
+        rt.click_frame("image-props-size-50");
+        rt.click_frame("image-props-apply");
+        assert_eq!(rt.doc_text(id), note(resized));
+        assert!(rt.state.undo());
+        assert_eq!(rt.doc_text(id), note(source));
+    }
+}
+
+#[test]
+fn image_popover_alt_edit_wraps_special_destination_in_angle_brackets() {
+    let source = r#"![图](<fig)1.svg> "来源")"#;
+    let note = |image: &str| format!("# Demo\n\n{image}\n");
+    let mut rt = TestWorkbench::new()
+        .with_file("fig)1.svg", SAMPLE_SVG)
+        .with_file("rich.md", note(source))
+        .open_markdown("rich.md")
+        .live()
+        .boot((1040.0, 740.0), false);
+    settle_rich(&mut rt);
+    let id = rt.active_doc();
+    let edit = rt.find_key_prefix("rich-obj-edit-image-").unwrap();
+    rt.click_frame(&edit);
+    settle_rich(&mut rt);
+    rt.click_frame("image-props-alt");
+    rt.press_cmd('a');
+    rt.press_key(rune::Key::Text("新图".into()));
+    rt.click_frame("image-props-apply");
+    assert_eq!(rt.doc_text(id), note("![新图](<fig)1.svg>)"));
+    assert!(rt.state.undo());
+    assert_eq!(rt.doc_text(id), note(source));
+}
+
+#[test]
 fn floating_editor_commits_mermaid_and_image_popover_edits_cleanly_all_viewports() {
     for (label, size, dark) in [
         ("wide-dark", (1280.0, 800.0), true),

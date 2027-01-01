@@ -43,7 +43,7 @@ impl<'a> RenderCache<'a> {
         let root = root.canonicalize().ok()?;
         // A caller-provided application directory must not make workspace files
         // authoritative cache receipts, including through a symbolic link.
-        let target = super::output::resolve_target(directory).ok()?;
+        let target = crate::portable_fs::resolve_target(directory).ok()?;
         if target.starts_with(&root) {
             return None;
         }

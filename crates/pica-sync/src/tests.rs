@@ -1,4 +1,5 @@
 use std::collections::BTreeMap;
+use std::fs;
 use std::io::{Read as _, Write as _};
 use std::net::TcpListener;
 use std::sync::{Arc, Mutex};
@@ -7,6 +8,155 @@ use std::thread;
 use secrecy::SecretString;
 
 use super::*;
+
+fn local_repo(tmp: &tempfile::TempDir) -> (SyncRepoConfig, LocalDirBackend) {
+    let path = tmp.path().join("repo");
+    let backend = LocalDirBackend::new(path.clone()).unwrap();
+    let cfg = SyncRepoConfig::new("local".into(), BackendConfig::LocalDir { path }, false);
+    (cfg, backend)
+}
+
+#[test]
+fn sync_rejects_failed_scans_and_a_missing_snapshot_directory() {
+    let tmp = tempfile::tempdir().unwrap();
+    let ws = tmp.path().join("ws");
+    let repo = tmp.path().join("repo");
+    fs::create_dir(&ws).unwrap();
+    fs::write(ws.join("note.md"), "keep me").unwrap();
+    let (cfg, backend) = local_repo(&tmp);
+    let engine = SyncEngine::open(&ws, &cfg, &backend, &RepoSecrets::default()).unwrap();
+    let head = engine.backup("initial", |_| {}).unwrap().snapshot_id;
+    let snapshots = repo.join("snapshots");
+    let hidden = repo.join("unavailable");
+    fs::rename(&snapshots, &hidden).unwrap();
+    assert!(engine.plan_sync().is_err());
+    assert!(engine.sync(ConflictPolicy::KeepBoth, "", |_| {}).is_err());
+    assert!(engine.plan_backup().is_err());
+    assert!(engine.backup("", |_| {}).is_err());
+    assert_eq!(fs::read_to_string(ws.join("note.md")).unwrap(), "keep me");
+    // A non-directory fails traversal even for privileged test runners.
+    fs::write(&snapshots, "unreadable").unwrap();
+    assert!(matches!(
+        backend.list_prefix("snapshots/"),
+        Err(SyncError::Io { .. })
+    ));
+    assert!(matches!(engine.plan_sync(), Err(SyncError::Io { .. })));
+    fs::remove_file(&snapshots).unwrap();
+    fs::rename(hidden, snapshots).unwrap();
+    fs::rename(&ws, tmp.path().join("offline")).unwrap();
+    assert!(matches!(engine.plan_sync(), Err(SyncError::Io { .. })));
+    assert!(matches!(engine.plan_backup(), Err(SyncError::Io { .. })));
+    assert!(matches!(
+        engine.backup("", |_| {}),
+        Err(SyncError::Io { .. })
+    ));
+    assert_eq!(engine.latest_snapshot().unwrap().unwrap().id, head);
+}
+
+#[test]
+fn stale_backup_requires_sync_before_publishing_over_peer_changes() {
+    let tmp = tempfile::tempdir().unwrap();
+    let a = tmp.path().join("a");
+    let b = tmp.path().join("b");
+    fs::create_dir(&a).unwrap();
+    fs::create_dir(&b).unwrap();
+    let (cfg, backend) = local_repo(&tmp);
+    let first = SyncEngine::open(&a, &cfg, &backend, &RepoSecrets::default()).unwrap();
+    let peer = SyncEngine::open(&b, &cfg, &backend, &RepoSecrets::default()).unwrap();
+    fs::write(a.join("x.md"), "base").unwrap();
+    first.backup("base", |_| {}).unwrap();
+    assert!(matches!(
+        peer.backup("fresh", |_| {}),
+        Err(SyncError::SyncRequired)
+    ));
+    peer.sync(ConflictPolicy::KeepBoth, "pull", |_| {}).unwrap();
+    fs::write(a.join("x.md"), "peer edit").unwrap();
+    fs::write(a.join("new.md"), "new").unwrap();
+    let head = first.backup("peer", |_| {}).unwrap().snapshot_id;
+    fs::write(b.join("x.md"), "offline").unwrap();
+    let before = backend.list_prefix("").unwrap();
+    let preview = SyncEngine::open_readonly(&b, &cfg, &backend, &RepoSecrets::default()).unwrap();
+    assert!(matches!(
+        preview.plan_backup(),
+        Err(SyncError::SyncRequired)
+    ));
+    assert!(matches!(
+        peer.backup("auto", |_| {}),
+        Err(SyncError::SyncRequired)
+    ));
+    assert_eq!(backend.list_prefix("").unwrap(), before);
+    assert_eq!(first.latest_snapshot().unwrap().unwrap().id, head);
+    assert!(!b.join("new.md").exists());
+    let merge = peer
+        .sync(ConflictPolicy::KeepBoth, "merge", |_| {})
+        .unwrap();
+    assert_eq!(merge.conflict_copies.len(), 1);
+    first
+        .sync(ConflictPolicy::KeepBoth, "pull", |_| {})
+        .unwrap();
+    for dir in [&a, &b] {
+        assert_eq!(fs::read_to_string(dir.join("new.md")).unwrap(), "new");
+        assert_eq!(fs::read_to_string(dir.join("x.md")).unwrap(), "offline");
+        assert_eq!(
+            fs::read_to_string(dir.join(&merge.conflict_copies[0])).unwrap(),
+            "peer edit"
+        );
+    }
+    assert!(peer.backup("retry", |_| {}).unwrap().unchanged);
+}
+
+#[test]
+fn interrupted_sync_retry_respects_deleted_downloads_and_later_local_edits() {
+    let tmp = tempfile::tempdir().unwrap();
+    let a = tmp.path().join("a");
+    let b = tmp.path().join("b");
+    fs::create_dir(&a).unwrap();
+    fs::create_dir(&b).unwrap();
+    let (cfg, backend) = local_repo(&tmp);
+    let open = || SyncEngine::open(&b, &cfg, &backend, &RepoSecrets::default()).unwrap();
+    let first = SyncEngine::open(&a, &cfg, &backend, &RepoSecrets::default()).unwrap();
+    first.backup("base", |_| {}).unwrap();
+    open()
+        .sync(ConflictPolicy::KeepBoth, "base", |_| {})
+        .unwrap();
+    for name in ["a.md", "b.md", "z.md"] {
+        fs::write(a.join(name), name).unwrap();
+    }
+    first.backup("added", |_| {}).unwrap();
+    fs::create_dir(b.join("z.md")).unwrap();
+    assert!(
+        open()
+            .sync(ConflictPolicy::KeepBoth, "partial", |_| {})
+            .is_err()
+    );
+    assert!(b.join("a.md").is_file());
+    fs::write(b.join("b.md"), "edited after failure").unwrap();
+    fs::remove_dir(b.join("z.md")).unwrap();
+    fs::remove_file(a.join("a.md")).unwrap();
+    fs::remove_file(a.join("b.md")).unwrap();
+    first.backup("deleted", |_| {}).unwrap();
+    let preview = SyncEngine::open_readonly(&b, &cfg, &backend, &RepoSecrets::default()).unwrap();
+    let plan = preview.plan_sync().unwrap();
+    assert_eq!(plan.remote_deleted, ["a.md"]);
+    assert_eq!(plan.local_modified[0].path, "b.md");
+    assert_eq!(plan.remote_added[0].path, "z.md");
+    assert!(b.join("a.md").is_file());
+    assert!(!b.join("z.md").exists());
+    open()
+        .sync(ConflictPolicy::KeepBoth, "retry", |_| {})
+        .unwrap();
+    first
+        .sync(ConflictPolicy::KeepBoth, "pull", |_| {})
+        .unwrap();
+    for dir in [&a, &b] {
+        assert!(!dir.join("a.md").exists());
+        assert_eq!(
+            fs::read_to_string(dir.join("b.md")).unwrap(),
+            "edited after failure"
+        );
+        assert_eq!(fs::read_to_string(dir.join("z.md")).unwrap(), "z.md");
+    }
+}
 
 #[test]
 fn deduplicates_images_across_renames_restores_and_garbage_collects() {

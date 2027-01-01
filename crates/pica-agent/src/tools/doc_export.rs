@@ -6,9 +6,8 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use pica_export::{
-    CancelToken, ExportEnvironment, ExportFormat, ExportRequest, ExportTheme, PrepareOptions,
-    StagedExport, load_workspace_custom_syntax, prepare_export_with_options, require_ready,
-    stage_export,
+    ExportEnvironment, ExportFormat, ExportRequest, ExportTheme, PrepareOptions, StagedExport,
+    load_workspace_custom_syntax, prepare_export_with_options, require_ready, stage_export,
 };
 use pica_markdown::CustomSyntaxRuleSet;
 use pica_workspace::WorkspacePath;
@@ -99,12 +98,12 @@ impl Tool for DocExport {
     }
 }
 
-pub(crate) enum ExportIntent {
+enum ExportIntent {
     Run(ExportAction),
     Review(ExportAction),
 }
 
-pub(crate) fn export_intent(
+fn export_intent(
     gate: &mut DocGate<'_>,
     mode: WriteMode,
     args: Value,
@@ -210,18 +209,17 @@ fn validate_fingerprint(fingerprint: &str) -> Result<(), ToolFailure> {
     Ok(())
 }
 
-/// Applies a create-new or fingerprint-bound artifact export. Review acceptance
-/// enters here only after the server has checked the proposal's plan hash.
+/// Applies a create-new or fingerprint-bound export for auto and approved writes.
 pub(crate) fn apply_export(
     gate: &mut DocGate<'_>,
     action: &ExportAction,
 ) -> Result<ProposalOutcome, ToolFailure> {
     ExportJob::capture(gate, action.clone())?
-        .run(gate.export, None)?
+        .run(gate.export)?
         .publish(gate)
 }
 
-pub(crate) struct ExportJob {
+struct ExportJob {
     action: ExportAction,
     document_dir: PathBuf,
     workspace_root: PathBuf,
@@ -231,10 +229,7 @@ pub(crate) struct ExportJob {
 }
 
 impl ExportJob {
-    pub(crate) fn capture(
-        gate: &mut DocGate<'_>,
-        action: ExportAction,
-    ) -> Result<Self, ToolFailure> {
+    fn capture(gate: &mut DocGate<'_>, action: ExportAction) -> Result<Self, ToolFailure> {
         let opened = gate.open_expecting(action.path.as_str(), action.base_revision)?;
         let output_real = validate_output(gate, &opened, &action.output_path, action.format)?;
         check_target_state(
@@ -259,12 +254,7 @@ impl ExportJob {
         })
     }
 
-    pub(crate) fn run(
-        self,
-        environment: &dyn ExportEnvironment,
-        cancel: Option<&CancelToken>,
-    ) -> Result<PreparedArtifact, ToolFailure> {
-        check_cancelled(cancel)?;
+    fn run(self, environment: &dyn ExportEnvironment) -> Result<PreparedArtifact, ToolFailure> {
         let action = self.action;
         let output_real = self.output_real;
         let custom_syntax =
@@ -282,10 +272,8 @@ impl ExportJob {
                 ..PrepareOptions::default()
             },
         )?;
-        check_cancelled(cancel)?;
         let status = environment.status();
         let runtime = require_ready(&status)?;
-        check_cancelled(cancel)?;
         if let Some(parent) = output_real.parent() {
             std::fs::create_dir_all(parent).map_err(|error| {
                 ToolFailure::new(
@@ -309,11 +297,10 @@ impl ExportJob {
                 staging_root: (action.format == ExportFormat::Pdf).then(|| prepared.root()),
                 metadata: &[],
                 timeout: EXPORT_TIMEOUT,
-                cancel,
+                cancel: None,
             },
         )?;
         let bytes = staged.byte_len()?;
-        check_cancelled(cancel)?;
         Ok(PreparedArtifact {
             action,
             output_real,
@@ -324,14 +311,7 @@ impl ExportJob {
     }
 }
 
-fn check_cancelled(cancel: Option<&CancelToken>) -> Result<(), ToolFailure> {
-    if cancel.is_some_and(CancelToken::is_cancelled) {
-        return Err(ToolFailure::new(ErrorCode::Cancelled, "task cancelled"));
-    }
-    Ok(())
-}
-
-pub(crate) struct PreparedArtifact {
+struct PreparedArtifact {
     action: ExportAction,
     output_real: PathBuf,
     staged: StagedExport,
@@ -340,21 +320,7 @@ pub(crate) struct PreparedArtifact {
 }
 
 impl PreparedArtifact {
-    pub(crate) fn publish_reviewed(
-        self,
-        gate: &mut DocGate<'_>,
-        reviewed: &ProposalAction,
-    ) -> Result<ProposalOutcome, ToolFailure> {
-        if !matches!(reviewed, ProposalAction::Export(action) if *action == self.action) {
-            return Err(ToolFailure::new(
-                ErrorCode::InvalidArgument,
-                "the artifact no longer matches the pending export operation",
-            ));
-        }
-        self.publish(gate)
-    }
-
-    pub(crate) fn publish(self, gate: &mut DocGate<'_>) -> Result<ProposalOutcome, ToolFailure> {
+    fn publish(self, gate: &mut DocGate<'_>) -> Result<ProposalOutcome, ToolFailure> {
         let Self {
             action,
             output_real,

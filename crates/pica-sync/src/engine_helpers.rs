@@ -149,19 +149,23 @@ pub(crate) fn list_local_prefix_with_sizes(
 ) -> SyncResult<Vec<(String, u64)>> {
     let norm_prefix = prefix.trim_start_matches('/');
     let start_dir = prefix_start_dir(root, norm_prefix);
-    if !start_dir.exists() {
-        return Ok(Vec::new());
-    }
     let mut out = Vec::new();
-    let mut stack = vec![start_dir];
+    let mut stack = vec![start_dir.clone()];
     while let Some(dir) = stack.pop() {
-        let Ok(entries) = std::fs::read_dir(&dir) else {
-            continue;
+        let entries = match std::fs::read_dir(&dir) {
+            Ok(entries) => entries,
+            // A fresh repository has no prefix directories yet. An incomplete
+            // traversal must never look like a successful empty listing.
+            Err(e) if dir == start_dir && e.kind() == std::io::ErrorKind::NotFound => {
+                return Ok(Vec::new());
+            }
+            Err(e) => return Err(SyncError::io(&dir, e)),
         };
-        for entry in entries.flatten() {
-            let Ok(ft) = entry.file_type() else {
-                continue;
-            };
+        for entry in entries {
+            let entry = entry.map_err(|e| SyncError::io(&dir, e))?;
+            let ft = entry
+                .file_type()
+                .map_err(|e| SyncError::io(entry.path(), e))?;
             if ft.is_symlink() {
                 continue;
             }
@@ -172,16 +176,17 @@ pub(crate) fn list_local_prefix_with_sizes(
                 if entry.file_name().to_string_lossy().ends_with(".pica-tmp") {
                     continue;
                 }
-                if let Ok(rel) = path.strip_prefix(root) {
-                    let rel_str = rel
-                        .components()
-                        .map(|c| c.as_os_str().to_string_lossy())
-                        .collect::<Vec<_>>()
-                        .join("/");
-                    if rel_str.starts_with(norm_prefix) {
-                        let size = entry.metadata().map_or(0, |m| m.len());
-                        out.push((rel_str, size));
-                    }
+                let rel = path
+                    .strip_prefix(root)
+                    .map_err(|_| SyncError::UnsafePath(path.display().to_string()))?;
+                let rel_str = rel
+                    .components()
+                    .map(|c| c.as_os_str().to_string_lossy())
+                    .collect::<Vec<_>>()
+                    .join("/");
+                if rel_str.starts_with(norm_prefix) {
+                    let size = entry.metadata().map_err(|e| SyncError::io(&path, e))?.len();
+                    out.push((rel_str, size));
                 }
             }
         }

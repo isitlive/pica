@@ -13,7 +13,7 @@ use rune_kit::{Button, ButtonVariant, ControlSize, IconButton, IconButtonVariant
 
 use crate::i18n::tr;
 use crate::rich_editor::effective_image_size;
-use crate::rich_islands::{ImageSizeSpec, parse_alt_with_size_spec, rewrite_image_source_width};
+use crate::rich_islands::{ImageSizeSpec, rewrite_image_source_width};
 use crate::state::{WinKey, WorkbenchState};
 use crate::theme::{WorkbenchTheme, frosted_surface};
 use crate::ui_kit::{Tone, action_chip_tx};
@@ -35,6 +35,8 @@ pub(crate) struct ImagePropsPopover {
     pub size_spec: Option<ImageSizeSpec>,
     pub custom_px: TextEdit,
     pub original_raw: String,
+    original_alt: String,
+    original_destination: String,
     pub is_html: bool,
 }
 
@@ -84,7 +86,6 @@ pub(crate) fn open_image_props_popover(
     };
     let original_raw = doc.text().slice(embed.node_range.clone()).into_owned();
     let is_html = original_raw.trim_start().starts_with('<');
-    let (clean_alt, _) = parse_alt_with_size_spec(&embed.alt);
     let px_str = match embed.size_spec {
         Some(ImageSizeSpec::Pixels(px)) => format!("{}", px.round() as u32),
         _ => String::new(),
@@ -95,8 +96,10 @@ pub(crate) fn open_image_props_popover(
         base_revision: doc.revision(),
         replace_range: embed.node_range,
         anchor_key,
-        alt: TextEdit::new(clean_alt),
+        alt: TextEdit::new(&embed.alt),
         destination: TextEdit::new(&embed.destination),
+        original_alt: embed.alt,
+        original_destination: embed.destination,
         size_spec: embed.size_spec,
         custom_px: TextEdit::new(&px_str),
         original_raw,
@@ -110,6 +113,27 @@ pub(crate) fn open_image_props_popover(
         )));
     tx.focus_when_shown("image-props-alt", false);
     true
+}
+
+fn format_markdown_destination(dest: &str) -> String {
+    if !dest.is_empty()
+        && dest
+            .chars()
+            .any(|c| c.is_whitespace() || matches!(c, '(' | ')' | '<' | '>') || c.is_control())
+    {
+        let mut out = String::with_capacity(dest.len() + 2);
+        out.push('<');
+        for ch in dest.chars() {
+            if matches!(ch, '<' | '>') {
+                out.push('\\');
+            }
+            out.push(ch);
+        }
+        out.push('>');
+        out
+    } else {
+        dest.to_owned()
+    }
 }
 
 /// Applies the popover edits as one undoable `DocumentSession` transaction.
@@ -128,24 +152,25 @@ pub(crate) fn apply_image_props_popover(state: &mut WorkbenchState, window_key: 
     let alt = pop.alt.text.trim();
     let dest = pop.destination.text.trim();
     let eff_size = effective_image_size(pop.size_spec, pop.custom_px.text.as_str());
-    let replacement = if pop.is_html {
-        let mut rebuilt = crate::rich_editor::rewrite_html_img(&pop.original_raw, dest, alt);
-        if let Some(sized) = rewrite_image_source_width(&rebuilt, eff_size) {
-            rebuilt = sized;
-        }
-        rebuilt
-    } else {
-        let base = if dest.contains(' ') {
-            format!("![{alt}](<{dest}>)")
+    // The destination shown by the popover is decoded. A width edit must
+    // preserve the source spelling, reference label, title and HTML attributes.
+    let replacement =
+        if pop.alt.text == pop.original_alt && pop.destination.text == pop.original_destination {
+            rewrite_image_source_width(&pop.original_raw, eff_size).unwrap_or(pop.original_raw)
+        } else if pop.is_html {
+            let mut rebuilt = crate::rich_editor::rewrite_html_img(&pop.original_raw, dest, alt);
+            if let Some(sized) = rewrite_image_source_width(&rebuilt, eff_size) {
+                rebuilt = sized;
+            }
+            rebuilt
         } else {
-            format!("![{alt}]({dest})")
+            let base = format!("![{alt}]({})", format_markdown_destination(dest));
+            if let Some(size) = eff_size {
+                rewrite_image_source_width(&base, Some(size)).unwrap_or(base)
+            } else {
+                base
+            }
         };
-        if let Some(size) = eff_size {
-            rewrite_image_source_width(&base, Some(size)).unwrap_or(base)
-        } else {
-            base
-        }
-    };
     let applied = state.workspace.document_mut(pop.doc_id).is_some_and(|doc| {
         if doc.revision() != pop.base_revision {
             return false;

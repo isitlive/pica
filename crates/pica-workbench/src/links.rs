@@ -117,6 +117,12 @@ pub fn link_action(
     }
     match session.is_explicit_open_target(&path) {
         Ok(true) => {}
+        // Only a registered PDF attachment may use the read-only PDF route.
+        // Keep the general open policy for internal paths unchanged.
+        Ok(false)
+            if path.is_pdf()
+                && pica_workspace::AssetLedger::managed_pdf_digest(session.root(), &path)
+                    .is_some() => {}
         Ok(false) => return refuse("links.reason_hidden"),
         Err(error) => return LinkAction::Refuse(error.to_string()),
     }
@@ -238,6 +244,27 @@ mod tests {
             pdf_uri_action("relative/doc.md"),
             LinkAction::Refuse(_)
         ));
+    }
+
+    #[test]
+    fn unmanaged_files_and_other_internal_targets_stay_hidden() {
+        let temp = tempfile::tempdir().unwrap();
+        let session = WorkspaceSession::open(temp.path(), Default::default()).unwrap();
+        for target in [
+            ".pica-assets/files/pica-1234567890abcdef1234567890abcdef.pdf",
+            ".pica-assets/files/random.pdf",
+            ".pica-assets/ledger.json",
+            ".pica-meta/guide.pdf",
+            ".git/guide.pdf",
+        ] {
+            let abs = temp.path().join(target);
+            std::fs::create_dir_all(abs.parent().unwrap()).unwrap();
+            std::fs::write(abs, b"%PDF-1.4").unwrap();
+            assert!(
+                matches!(link_action(target, None, &session), LinkAction::Refuse(_)),
+                "{target}"
+            );
+        }
     }
 
     #[test]

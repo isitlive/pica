@@ -1,20 +1,12 @@
-//! Live-only editor context, navigation effects, and human-approved background
-//! export jobs. This module is UI-framework-free: the desktop captures plain
+//! Live-only editor context and navigation effects. The desktop captures plain
 //! buffer state and executes the returned reveal.
 
-use crate::error::{AgentError, ErrorCode, ToolFailure};
-use crate::gate::DocGate;
-use crate::proposal::{ProposalAction, ProposalId, ProposalOutcome};
 use crate::server::AgentServer;
-use crate::tools::doc_export::{ExportJob, PreparedArtifact};
 use pica_buffer::{BufferOffset, SelectionSet, TextSource};
-use pica_export::{CancelToken, ExportEnvironment};
 use pica_markdown::outline;
 use pica_workspace::{DocumentId, WorkspacePath};
 use serde_json::{Value, json};
 use std::ops::Range;
-use std::path::PathBuf;
-use std::sync::Arc;
 
 /// A validated navigation request returned to the desktop host. It contains no
 /// UI entity and never changes the document or its revision.
@@ -153,113 +145,5 @@ impl AgentServer {
     /// Takes the navigation effect produced by `editor_reveal`.
     pub fn take_reveal(&mut self) -> Option<RevealRequest> {
         self.pending_reveal.take()
-    }
-}
-
-// ── export.rs ─────────────────────────────────────────────────────────────────
-// Detached conversion and guarded publication for human-approved export proposals.
-
-/// Worker-side conversion for a human-approved export operation.
-pub struct ExportApprovalJob {
-    id: ProposalId,
-    root: PathBuf,
-    title: String,
-    environment: Arc<dyn ExportEnvironment>,
-    job: ExportJob,
-}
-
-/// A staged human-approved artifact awaiting the output gate.
-pub struct ExportApprovalResult {
-    id: ProposalId,
-    root: PathBuf,
-    artifact: Result<PreparedArtifact, ToolFailure>,
-}
-
-impl ExportApprovalJob {
-    /// The workspace-relative artifact path for task display.
-    #[must_use]
-    pub fn title(&self) -> &str {
-        &self.title
-    }
-
-    /// Stages an artifact without consuming the approval.
-    #[must_use]
-    pub fn run(self, cancel: &CancelToken) -> ExportApprovalResult {
-        ExportApprovalResult {
-            id: self.id,
-            root: self.root,
-            artifact: self.job.run(&*self.environment, Some(cancel)),
-        }
-    }
-}
-
-impl AgentServer {
-    /// Captures a pending export for background conversion.
-    ///
-    /// # Errors
-    ///
-    /// Returns the proposal, revision, disk or output validation failure.
-    pub fn prepare_export_approval(
-        &mut self,
-        id: ProposalId,
-    ) -> Result<Option<ExportApprovalJob>, AgentError> {
-        let proposal = self
-            .proposals
-            .get(id)
-            .ok_or(AgentError::ProposalNotFound(id))?;
-        let ProposalAction::Export(action) = &proposal.action else {
-            return Ok(None);
-        };
-        let title = action.output_path.as_str().to_owned();
-        let root = self.workspace.root().to_owned();
-        let environment = self.export.clone();
-        let job = ExportJob::capture(
-            &mut DocGate::new(
-                &mut self.workspace,
-                &mut self.ledger,
-                &mut self.cache,
-                &*self.export,
-            ),
-            action.clone(),
-        )?;
-        Ok(Some(ExportApprovalJob {
-            id,
-            root,
-            title,
-            environment,
-            job,
-        }))
-    }
-
-    /// Publishes a reviewed artifact only if its pending operation still exists.
-    ///
-    /// # Errors
-    ///
-    /// Returns the proposal or export failure. A failed conversion keeps the
-    /// operation pending and a cancelled artifact is discarded by its owner.
-    pub fn complete_export_approval(
-        &mut self,
-        prepared: ExportApprovalResult,
-    ) -> Result<ProposalOutcome, AgentError> {
-        let ExportApprovalResult { id, root, artifact } = prepared;
-        if self.workspace.root() != root {
-            return Err(ToolFailure::new(
-                ErrorCode::OutsideWorkspace,
-                "the approval belongs to a different workspace",
-            )
-            .into());
-        }
-        let result = self.proposals.accept_with(
-            &mut DocGate::new(
-                &mut self.workspace,
-                &mut self.ledger,
-                &mut self.cache,
-                &*self.export,
-            ),
-            id,
-            |gate, proposal| artifact?.publish_reviewed(gate, &proposal.action),
-        );
-        self.tidy();
-        result
     }
 }

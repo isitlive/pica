@@ -28,80 +28,7 @@ fn request_document_action(
     action: PendingDirtyAction,
     tx: &mut Tx,
 ) -> bool {
-    let candidates: Vec<DocumentId> = match &action {
-        PendingDirtyAction::CloseDocument(id) => {
-            let is_last = state
-                .workspace
-                .document(*id)
-                .is_none_or(|doc| doc.pane_ids().count() <= 1);
-            if is_last { vec![*id] } else { Vec::new() }
-        }
-        PendingDirtyAction::ClosePaneTab { slot, tab } => match tab {
-            PaneTab::Document(id)
-                if is_document_last_pane_if_slot_closed(state, window_key, *slot, *id) =>
-            {
-                vec![*id]
-            }
-            _ => Vec::new(),
-        },
-        PendingDirtyAction::CloseManyTabs { slot, tabs } => {
-            let mut docs = Vec::new();
-            for tab in tabs {
-                if let PaneTab::Document(id) = tab
-                    && is_document_last_pane_if_slot_closed(state, window_key, *slot, *id)
-                    && !docs.contains(id)
-                {
-                    docs.push(*id);
-                }
-            }
-            docs
-        }
-        PendingDirtyAction::ClosePane(slot) => state
-            .with_window(window_key, |w| {
-                w.sub.dock.panes.get(slot).map(|pane| {
-                    pane.all_tabs()
-                        .into_iter()
-                        .filter_map(|tab| match tab {
-                            PaneTab::Document(id)
-                                if is_document_last_pane_if_slot_closed(
-                                    state, window_key, *slot, id,
-                                ) =>
-                            {
-                                Some(id)
-                            }
-                            _ => None,
-                        })
-                        .collect()
-                })
-            })
-            .flatten()
-            .unwrap_or_default(),
-        PendingDirtyAction::CloseWindow => {
-            if window_key == crate::state::MAIN_WINDOW_KEY {
-                state.workspace.open_documents().map(|(id, _)| id).collect()
-            } else {
-                state
-                    .with_window(window_key, |w| {
-                        w.pane
-                            .tabs()
-                            .tabs()
-                            .iter()
-                            .copied()
-                            .filter(|&id| state.doc_only_in_window(window_key, id))
-                            .collect()
-                    })
-                    .unwrap_or_default()
-            }
-        }
-        PendingDirtyAction::SwitchWorkspace { .. }
-        | PendingDirtyAction::OpenSingleFile { .. }
-        | PendingDirtyAction::StartQuickNote
-        | PendingDirtyAction::OpenInboxNote { .. }
-        | PendingDirtyAction::ShowLauncher
-        | PendingDirtyAction::QuitApp => {
-            state.workspace.open_documents().map(|(id, _)| id).collect()
-        }
-    };
+    let (candidates, _) = super::draft_guard::document_scope(state, window_key, &action);
 
     let finished = state
         .app
@@ -154,16 +81,8 @@ fn request_document_action(
         execute_pending_dirty_action(state, window_key, action, false, tx);
         true
     } else {
-        mount_unsaved(
-            state,
-            window_key,
-            UnsavedPrompt {
-                content: UnsavedContent::Documents,
-                documents: remaining,
-                action,
-            },
-            tx,
-        );
+        let prompt = UnsavedPrompt::for_documents(&state.workspace, remaining, action);
+        mount_unsaved(state, window_key, prompt, tx);
         false
     }
 }
@@ -219,7 +138,35 @@ pub(crate) fn resolve_unsaved_prompt(
                 request_dirty_guarded_action(state, window_key, prompt.action, tx);
                 return;
             }
-            UnsavedContent::Documents => {}
+            UnsavedContent::Documents { revisions } => {
+                // Other windows and live commands can edit while this dialog is open.
+                // Recheck before saving anything or retiring any recovery draft.
+                if guard_drafts(state, window_key, &prompt.action, tx) {
+                    return;
+                }
+                let (scope, _) =
+                    super::draft_guard::document_scope(state, window_key, &prompt.action);
+                let dirty: Vec<_> = scope
+                    .into_iter()
+                    .filter(|&id| {
+                        state
+                            .workspace
+                            .document(id)
+                            .is_some_and(|doc| doc.is_dirty())
+                    })
+                    .collect();
+                if dirty.iter().any(|&id| {
+                    state
+                        .workspace
+                        .document(id)
+                        .is_some_and(|doc| revisions.get(&id) != Some(&doc.revision()))
+                }) {
+                    let updated =
+                        UnsavedPrompt::for_documents(&state.workspace, dirty, prompt.action);
+                    mount_unsaved(state, window_key, updated, tx);
+                    return;
+                }
+            }
         }
     }
     match choice {

@@ -204,6 +204,38 @@ fn rename_directory_updates_documents_inside_and_saves_to_new_place() {
 }
 
 #[test]
+fn rename_refuses_a_missing_destination_still_owned_by_an_open_document() {
+    let (_dir, mut ws) = workspace();
+    write(ws.root(), "old/note.md", "source");
+    write(ws.root(), "new/note.md", "destination");
+    let from = path(&ws, "old/note.md");
+    let to = path(&ws, "new/note.md");
+    let source = ws.open_document(&from).unwrap();
+    let destination = ws.open_document(&to).unwrap();
+    fs::remove_dir_all(ws.root().join("new")).unwrap();
+
+    for (a, b) in [
+        (from.clone(), to.clone()),
+        (path(&ws, "old"), path(&ws, "new")),
+    ] {
+        assert!(matches!(
+            ws.check_rename(&a, &b),
+            Err(WorkspaceError::DocumentOpen { .. })
+        ));
+        assert!(matches!(
+            ws.rename(&a, &b),
+            Err(WorkspaceError::DocumentOpen { .. })
+        ));
+    }
+    assert_eq!(ws.document_path(source), Some(&from));
+    assert_eq!(ws.document_path(destination), Some(&to));
+    assert!(!ws.root().join("new").exists());
+    ws.close_document(destination).unwrap();
+    ws.rename(&from, &to).unwrap();
+    assert_eq!(ws.find_open(&to), Some(source));
+}
+
+#[test]
 fn rename_errors() {
     let (_dir, mut ws) = workspace();
     write(ws.root(), "a.md", "a");

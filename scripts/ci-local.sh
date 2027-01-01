@@ -18,7 +18,7 @@ Options:
   --tier fast|pr               Verification tier to run (default: pr)
   --doctor                     Inspect local CI tools, native libs, and print install hints
   --windows                    Require Windows cross-check via cargo-xwin
-  --docs                       Force VitePress docs site build
+  --docs                       Force VitePress docs site build on either tier
   -h, --help                   Show this help message
 EOF
 }
@@ -336,6 +336,9 @@ case "$TIER" in
     run_step "Script unit tests" run_governance_scripts
     run_linux_full_check
     run_windows_cross_check
-    run_docs_check
     ;;
 esac
+
+if [[ "$TIER" == "pr" || "$RUN_DOCS" -eq 1 ]]; then
+  run_docs_check
+fi

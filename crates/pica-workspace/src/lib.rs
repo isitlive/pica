@@ -67,9 +67,9 @@ pub use cleanup::{
     clean_orphaned_sidecars, prune_empty_dirs, scan_empty_dirs, scan_orphaned_sidecars,
 };
 pub use diagnostics::{
-    PreparedSafeFix, WorkspaceDiagnosticFile, WorkspaceDiagnosticReport,
-    WorkspaceDiagnosticsCancel, WorkspaceDiagnosticsSnapshot, WorkspaceFixError,
-    WorkspaceFixFileResult, WorkspaceFixOutcome, WorkspaceFixReport, safe_workspace_fix_edits,
+    WorkspaceDiagnosticFile, WorkspaceDiagnosticReport, WorkspaceDiagnosticsCancel,
+    WorkspaceDiagnosticsSnapshot, WorkspaceFixError, WorkspaceFixFileResult, WorkspaceFixOutcome,
+    WorkspaceFixReport, safe_workspace_fix_edits,
 };
 pub use diagnostics_cache::{WorkspaceDiagnosticsCache, WorkspaceDiagnosticsCacheStats};
 pub use disk::DiskState;

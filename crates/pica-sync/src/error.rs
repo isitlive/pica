@@ -36,6 +36,10 @@ pub enum SyncError {
     #[error("storage backend error: {0}")]
     Backend(String),
 
+    /// Publishing this workspace would bypass changes on another device.
+    #[error("the repository has changes missing from this workspace. Run sync before backing up")]
+    SyncRequired,
+
     /// Requested snapshot or blob does not exist in the repository.
     #[error("not found in backup repository: {0}")]
     NotFound(String),

@@ -222,6 +222,7 @@ impl WorkspaceSnapshot {
         mut visit: impl FnMut(&WorkspacePath, &Rope, &SyntaxTree),
     ) -> Vec<WorkspacePath> {
         self.scan_with_progress(
+            None,
             cancel,
             |_| {},
             |document| {
@@ -234,21 +235,10 @@ impl WorkspaceSnapshot {
 
     pub(crate) fn scan_with_progress(
         &self,
-        cancel: &ScanCancel,
-        progress: impl FnMut(ScanProgress),
-        mut visit: impl FnMut(SnapshotDocument) -> bool,
-    ) -> Vec<WorkspacePath> {
-        self.scan_sources(cancel, progress, |path, source| {
-            source.into_document(path.clone()).map(&mut visit)
-        })
-    }
-
-    /// The callback returns None for an undecodable file, or Some(continue_scan).
-    pub(crate) fn scan_sources(
-        &self,
+        explicit_source: Option<&WorkspacePath>,
         cancel: &ScanCancel,
         mut progress: impl FnMut(ScanProgress),
-        mut visit: impl FnMut(&WorkspacePath, SnapshotSource<'_>) -> Option<bool>,
+        mut visit: impl FnMut(SnapshotDocument) -> bool,
     ) -> Vec<WorkspacePath> {
         let mut skipped = Vec::new();
         let mut seen_paths = HashSet::new();
@@ -257,7 +247,17 @@ impl WorkspaceSnapshot {
             return skipped;
         }
         progress(ScanProgress::Discovering);
-        let paths = tree::markdown_files_cancellable(&self.root, &self.config, cancel);
+        let mut paths = tree::markdown_files_cancellable(&self.root, &self.config, cancel);
+        // A note moved explicitly from the tree needs its own outgoing links
+        // rebased even when Git ignores it. Keep all other discovery rules.
+        if !cancel.is_cancelled()
+            && let Some(path) = explicit_source.filter(|p| p.is_markdown())
+            && let Err(index) = paths.binary_search(path)
+            && let Ok(real) = sandbox::check_real(&self.root, path, Path::new(path.as_str()))
+            && tree::is_explicit_open_target(&self.root, &self.config, path, &real).unwrap_or(false)
+        {
+            paths.insert(index, path.clone());
+        }
         let total = paths.len();
         let complete = paths.into_iter().enumerate().all(|(done, path)| {
             if cancel.is_cancelled() {
@@ -285,8 +285,8 @@ impl WorkspaceSnapshot {
             if cancel.is_cancelled() {
                 return false;
             }
-            if let Some(more) = source.and_then(|source| visit(&path, source)) {
-                more
+            if let Some(document) = source.and_then(|source| source.into_document(path.clone())) {
+                visit(document)
             } else {
                 skipped.push(path);
                 true

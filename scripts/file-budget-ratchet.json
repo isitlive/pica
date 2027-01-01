@@ -1,5 +1,5 @@
 {
   "default_max_lines": 1500,
   "max_inline_test_lines": 200,
-  "max_item_allow_dead_code": 17
+  "max_item_allow_dead_code": 15
 }

@@ -23,7 +23,7 @@ mod doc_create;
 mod doc_diagnostics;
 mod doc_edit_section;
 mod doc_edit_table;
-pub(crate) mod doc_export;
+mod doc_export;
 mod doc_format;
 
 pub(crate) use doc_export::apply_export;

@@ -1540,8 +1540,8 @@ pdf:
     en: "%{percent}%"
     zh-CN: "%{percent}%"
   zoom_toggle_fit:
-    en: "Toggle Fit Width / Fit Page (%{modifier}+0 / %{modifier}+9)"
-    zh-CN: "切换适合宽度 / 适合页面 (%{modifier}+0 / %{modifier}+9)"
+    en: "Toggle Fit Width / Fit Page (%{modifier}+0 / %{modifier}+Shift+0)"
+    zh-CN: "切换适合宽度 / 适合页面 (%{modifier}+0 / %{modifier}+Shift+0)"
   goto_title:
     en: "Go to page"
     zh-CN: "跳转到页码"

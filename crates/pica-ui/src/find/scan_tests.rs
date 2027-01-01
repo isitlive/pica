@@ -278,6 +278,30 @@ fn a_refined_query_keeps_the_first_hit_and_escape_releases_matches() {
 }
 
 #[test]
+fn find_partial_grapheme_backspace_keeps_the_preceding_character() {
+    for (cluster, query) in [("e\u{301}", "e"), ("👩‍💻", "👩")] {
+        let source = format!("中{cluster}文");
+        let mut rt = runtime(&source);
+        let id = rt.active_doc();
+        rt.press_cmd('f');
+        rt.settle();
+        assert!(rt.element(QUERY_KEY).focused);
+        rt.press_key(Key::Text(query.into()));
+        rt.settle();
+        rt.press_key(Key::Enter);
+        rt.settle();
+        rt.press_key(Key::Escape);
+        rt.settle();
+        assert_eq!(rt.selection(id), (3, 3 + query.len()));
+        rt.press_key(Key::Backspace);
+        assert_eq!(rt.active_text(), "中文");
+        assert_eq!(rt.selection(id), (3, 3));
+        rt.press_cmd('z');
+        assert_eq!(rt.active_text(), source);
+    }
+}
+
+#[test]
 fn cancelling_an_incremental_preview_resumes_typing_at_the_original_caret() {
     for click_close in [true, false] {
         let mut rt = runtime("one two one tail");

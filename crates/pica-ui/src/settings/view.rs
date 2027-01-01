@@ -209,8 +209,16 @@ pub(crate) fn view_with_plugin_cards<S: 'static>(
     let theme = crate::settings_host::theme_for_settings(&applied, cx.system_dark());
     let (width, height) = cx.window_size();
     let compact = width < 960.0;
+    // Leave room for the activity bar and a readable settings card after UI zoom.
+    let stacked = width < 650.0;
     let short = height < 710.0;
-    let inset = if compact { 18.0 } else { 30.0 };
+    let inset = if stacked {
+        12.0
+    } else if compact {
+        18.0
+    } else {
+        30.0
+    };
     let current_theme = panel.draft().appearance.theme;
     let visible_section = panel.effective_section();
     let typography_wide = visible_section == Some(SettingsSection::Typography) && !compact;
@@ -470,7 +478,6 @@ pub(crate) fn view_with_plugin_cards<S: 'static>(
                 .child(icon(&glyphs::CIRCLE_X, 14.0).color(theme.muted)),
         );
     }
-    let rail = crate::settings_sections::navigation_rail(panel, theme, short, Rc::clone(&lens));
     let kit = theme.kit();
     let main_content = if typography_wide {
         super::typography_view::typography_wide_view(
@@ -532,36 +539,74 @@ pub(crate) fn view_with_plugin_cards<S: 'static>(
             .on_press(close_settings)
             .child(icon(&glyphs::CLOSE, 15.0).color(theme.muted))
     });
-    let sidebar = col()
-        .w(if compact {
-            180.0
-        } else if typography_wide {
-            188.0
-        } else {
-            202.0
-        })
-        .shrink_by(0.0)
-        .h_full()
-        .min_h(0.0)
-        .gap(14.0)
-        .child(
-            row()
-                .w_full()
-                .items_center()
-                .justify_between()
-                .pl(8.0)
-                .child(
-                    text(tr("settings.title"))
-                        .key("settings-title")
-                        .role("heading")
-                        .level(1)
-                        .font(theme.title)
-                        .color(theme.ink),
-                )
-                .children(close),
-        )
-        .child(search_box)
-        .child(rail);
+    let mut overlays = Vec::new();
+    let navigation = if stacked {
+        let options = SettingsSection::ALL
+            .into_iter()
+            .filter(|s| s.is_visible_for(&panel.draft().plugins) && s.matches_panel(panel))
+            .map(|s| rune_kit::SelectOption::new(s.nav_key(), s.label()));
+        let picker_lens = Rc::clone(&lens);
+        let picker = rune_kit::Select::options("settings-section", options)
+            .label(tr("settings.title"))
+            .placeholder(tr("settings.title"))
+            .appearance(rune_kit::SelectAppearance::Field)
+            .width(156.0)
+            .max_height(280.0)
+            .current(visible_section.map(SettingsSection::nav_key))
+            .open_state(&panel.section_picker, move |host: &mut S| {
+                &mut picker_lens(host).section_picker
+            })
+            .on_choose(move |host: &mut S, id, tx| {
+                if let Some(section) = SettingsSection::ALL.into_iter().find(|s| s.nav_key() == id)
+                {
+                    let panel = lens(host);
+                    panel.set_active_section(section);
+                    panel.reveal_search_target(tx);
+                }
+            })
+            .build(&kit, &mut overlays);
+        row()
+            .w_full()
+            .min_w(0.0)
+            .items_center()
+            .gap(8.0)
+            .shrink_by(0.0)
+            .child(picker)
+            .child(search_box.grow(1.0).min_w(0.0))
+            .children(close)
+    } else {
+        let rail = crate::settings_sections::navigation_rail(panel, theme, short, lens);
+        col()
+            .w(if compact {
+                180.0
+            } else if typography_wide {
+                188.0
+            } else {
+                202.0
+            })
+            .shrink_by(0.0)
+            .h_full()
+            .min_h(0.0)
+            .gap(14.0)
+            .child(
+                row()
+                    .w_full()
+                    .items_center()
+                    .justify_between()
+                    .pl(8.0)
+                    .child(
+                        text(tr("settings.title"))
+                            .key("settings-title")
+                            .role("heading")
+                            .level(1)
+                            .font(theme.title)
+                            .color(theme.ink),
+                    )
+                    .children(close),
+            )
+            .child(search_box)
+            .child(rail)
+    };
 
     let show_footer =
         panel.error().is_some() || panel.preview_note().is_some() || panel.status().is_some();
@@ -586,6 +631,17 @@ pub(crate) fn view_with_plugin_cards<S: 'static>(
         };
         page = page.child(footer);
     }
+    let content = if stacked {
+        col().gap(8.0)
+    } else {
+        row().gap(if compact {
+            14.0
+        } else if typography_wide {
+            16.0
+        } else {
+            24.0
+        })
+    };
     col()
         .key(SETTINGS_PANEL_KEY)
         .role("region")
@@ -594,7 +650,9 @@ pub(crate) fn view_with_plugin_cards<S: 'static>(
         .min_w(0.0)
         .h_full()
         .fill(theme.canvas)
-        .px(if compact {
+        .px(if stacked {
+            8.0
+        } else if compact {
             14.0
         } else if typography_wide {
             16.0
@@ -604,22 +662,16 @@ pub(crate) fn view_with_plugin_cards<S: 'static>(
         .py(if short { 10.0 } else { 18.0 })
         .items_center()
         .child(
-            row()
+            content
                 .w_full()
                 .max_w(if typography_wide { 1360.0 } else { 1120.0 })
                 .min_w(0.0)
                 .grow(1.0)
                 .min_h(0.0)
-                .gap(if compact {
-                    14.0
-                } else if typography_wide {
-                    16.0
-                } else {
-                    24.0
-                })
-                .child(sidebar)
+                .child(navigation)
                 .child(page),
         )
+        .children(overlays)
 }
 
 // Use the active accent in all three thumbnails. System shows both palettes.

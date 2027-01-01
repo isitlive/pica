@@ -39,7 +39,7 @@ pub use identity::{
     AGENT_ENV_FINGERPRINTS, agent_from_env, agent_from_env_lookup, resolve_client_identity,
     resolve_client_identity_with,
 };
-pub use live::{ExportApprovalJob, ExportApprovalResult, RevealRequest};
+pub use live::RevealRequest;
 pub use methods::BatchOperation;
 pub use proposal::{
     ExportAction, PendingAgentProposal, ProposalAction, ProposalId, ProposalOutcome,

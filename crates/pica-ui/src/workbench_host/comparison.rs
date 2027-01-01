@@ -110,10 +110,9 @@ impl Request {
         super::unfold_enclosing_at_offset(state, key, id, range.start);
         state.route(key, |w| {
             let search = w.window.search_host.search();
-            let search_query = search.query().trim().to_owned();
-            let opts = search.options();
-            if !search_query.is_empty() {
-                w.window.find.seed_query(&search_query, opts);
+            let query = search.query();
+            if !query.trim().is_empty() {
+                w.window.find.seed_query(query, search.options());
             } else if w.window.find.is_open() {
                 w.close_find();
             }

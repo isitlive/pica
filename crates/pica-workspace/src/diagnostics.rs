@@ -19,7 +19,6 @@ use crate::diagnostics_scan;
 use crate::error::WorkspaceError;
 use crate::path::WorkspacePath;
 use crate::recovery::RecoveryBase;
-use crate::resources::AnalysisSnapshot;
 use crate::scan::{ScanCancel, ScanProgress};
 use crate::session::{DocumentId, WorkspaceSession};
 use crate::snapshot::WorkspaceSnapshot;
@@ -146,68 +145,6 @@ impl WorkspaceDiagnosticsSnapshot {
         progress: impl FnMut(ScanProgress) + Send,
     ) -> WorkspaceDiagnosticReport {
         diagnostics_scan::scan_parallel(&self.workspace, &self.lint, &self.cache, cancel, progress)
-    }
-
-    /// Recomputes safe edits against an immutable source for later guarded application.
-    #[must_use]
-    pub fn prepare_safe_fix(
-        &self,
-        expected: &WorkspaceDiagnosticFile,
-        cancel: &ScanCancel,
-    ) -> Option<Result<PreparedSafeFix, WorkspaceFixError>> {
-        let Some(document) = self
-            .workspace
-            .document_at_cancellable(&expected.path, cancel)
-        else {
-            return (!cancel.is_cancelled()).then_some(Err(WorkspaceFixError::SourceChanged));
-        };
-        let revision = document.revision.unwrap_or_default();
-        let source = document.original_bytes.as_ref().map_or_else(
-            || {
-                expected
-                    .source
-                    .same_content(&document.metadata.encode(&document.text))
-            },
-            |bytes| expected.source.same_content(bytes),
-        );
-        if revision != expected.revision
-            || expected.document.is_some_and(|id| document.id != Some(id))
-            || !source
-        {
-            return Some(Err(WorkspaceFixError::SourceChanged));
-        }
-        let syntax = document.syntax(self.workspace.config);
-        let diagnostics = AnalysisSnapshot::from_parts(
-            self.workspace.root.clone(),
-            self.workspace.config,
-            document.path,
-            revision,
-            document.text,
-            syntax,
-        )
-        .check_cancellable(&self.lint, cancel)?
-        .diagnostics;
-        Some(
-            safe_workspace_fix_edits(&diagnostics)
-                .map_err(WorkspaceFixError::from)
-                .and_then(|edits| {
-                    if edits.is_empty() {
-                        return Err(WorkspaceFixError::ActionUnavailable);
-                    }
-                    Ok(PreparedSafeFix {
-                        path: expected.path.clone(),
-                        source: expected.source,
-                        revision,
-                        document: expected.document,
-                        config: self.workspace.config,
-                        lint: self.lint.clone(),
-                        prepared: PreparedWorkspaceFix {
-                            transaction: Transaction::new(edits),
-                            target: BufferOffset::ZERO,
-                        },
-                    })
-                }),
-        )
     }
 
     /// Re-reads disk-only sources at the end of a background Live job. Clean
@@ -382,46 +319,6 @@ impl WorkspaceSession {
         expected: &WorkspaceDiagnosticFile,
         selection: FixSelection<'_>,
     ) -> Result<WorkspaceFixOutcome, WorkspaceFixError> {
-        self.apply_workspace_fix_with(expected, |session, id| {
-            session.prepare_fix(id, expected, &selection)
-        })
-    }
-
-    /// Commits a background fix after checking the exact document source again.
-    ///
-    /// # Errors
-    ///
-    /// Returns the current source/revision, transaction or save failure.
-    pub fn apply_prepared_safe_fix(
-        &mut self,
-        expected: &WorkspaceDiagnosticFile,
-        plan: PreparedSafeFix,
-    ) -> Result<WorkspaceFixOutcome, WorkspaceFixError> {
-        if plan.path != expected.path
-            || plan.source != expected.source
-            || plan.revision != expected.revision
-            || plan.document != expected.document
-            || plan.config != *self.config()
-            || &plan.lint != self.lint_config()
-        {
-            return Err(WorkspaceFixError::SourceChanged);
-        }
-        self.apply_workspace_fix_with(expected, |session, id| {
-            validate_source(
-                session
-                    .document(id)
-                    .ok_or(WorkspaceFixError::SourceChanged)?,
-                expected,
-            )?;
-            Ok(plan.prepared)
-        })
-    }
-
-    fn apply_workspace_fix_with(
-        &mut self,
-        expected: &WorkspaceDiagnosticFile,
-        prepare: impl FnOnce(&Self, DocumentId) -> Result<PreparedWorkspaceFix, WorkspaceFixError>,
-    ) -> Result<WorkspaceFixOutcome, WorkspaceFixError> {
         let open = match expected.document {
             Some(id) => {
                 if self.document(id).is_none() {
@@ -432,7 +329,7 @@ impl WorkspaceSession {
             None => self.find_open(&expected.path),
         };
         if let Some(id) = open {
-            let prepared = prepare(self, id)?;
+            let prepared = self.prepare_fix(id, expected, &selection)?;
             return self.commit_prepared_fix(id, expected.revision, prepared, Some(id));
         }
 
@@ -440,7 +337,7 @@ impl WorkspaceSession {
         // original on-disk fingerprint again immediately before atomic replace.
         let id = self.open_document(&expected.path)?;
         let result = (|| {
-            let prepared = prepare(self, id)?;
+            let prepared = self.prepare_fix(id, expected, &selection)?;
             let result = self.commit_prepared_fix(id, expected.revision, prepared, None)?;
             self.save_document(id)?;
             Ok(result)
@@ -507,17 +404,6 @@ impl WorkspaceSession {
             target,
         })
     }
-}
-
-/// A safe-fix transaction tied to the document and configuration it checked.
-pub struct PreparedSafeFix {
-    path: WorkspacePath,
-    source: RecoveryBase,
-    revision: Revision,
-    document: Option<DocumentId>,
-    config: crate::WorkspaceConfig,
-    lint: LintConfig,
-    prepared: PreparedWorkspaceFix,
 }
 
 struct PreparedWorkspaceFix {

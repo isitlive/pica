@@ -23,7 +23,7 @@ pub(crate) fn mount_unsaved(
     });
 }
 
-fn review_guard_scope(
+pub(super) fn document_scope(
     state: &WorkbenchState,
     key: &str,
     action: &PendingDirtyAction,
@@ -115,7 +115,7 @@ pub(crate) fn guard_drafts(
     action: &PendingDirtyAction,
     tx: &mut Tx,
 ) -> bool {
-    let (candidates, is_workspace_wide) = review_guard_scope(state, key, action);
+    let (candidates, is_workspace_wide) = document_scope(state, key, action);
     let pending_docs: Vec<DocumentId> = candidates
         .into_iter()
         .filter(|&id| state.app.inline_review.has_pending_for(id))

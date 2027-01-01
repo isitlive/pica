@@ -47,6 +47,14 @@ impl Default for SaveFlow {
     }
 }
 
+/// Outcome of [`SaveFlow::save_all_sync`] before running backup, sync, or site export.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum SaveAllSyncResult {
+    Saved,
+    BlockedByPendingReview(usize),
+    Failed,
+}
+
 impl SaveFlow {
     /// Creates an idle save flow.
     #[must_use]
@@ -295,10 +303,19 @@ impl SaveFlow {
         results
     }
 
-    /// Synchronous save-all used prior to Git commit/pull, Site Export, or quit.
+    /// Preflight the whole batch before writing any note for backup, sync or site export.
     pub(crate) fn save_all_sync(
+        &mut self,
         workspace: &mut WorkspaceSession,
-    ) -> Result<usize, (DocumentId, WorkspaceError)> {
+        review: &crate::agent_inline_review::InlineReviewStore,
+    ) -> SaveAllSyncResult {
+        if workspace
+            .open_documents()
+            .any(|(id, _)| review.has_pending_for(id))
+        {
+            return SaveAllSyncResult::BlockedByPendingReview(review.total_count().max(1));
+        }
+        self.wait_for_documents(workspace, &[]);
         let dirty_ids: Vec<DocumentId> = workspace
             .open_documents()
             .filter_map(|(id, _path)| {
@@ -308,20 +325,13 @@ impl SaveFlow {
                     .then_some(id)
             })
             .collect();
-        let mut saved = 0;
-        for id in dirty_ids {
-            let plan = workspace.begin_save(id).map_err(|err| (id, err))?;
-            match plan.write() {
-                Ok(receipt) => {
-                    workspace.finish_save(receipt).map_err(|err| (id, err))?;
-                    saved += 1;
-                }
-                Err(error) => {
-                    workspace.cancel_save(id);
-                    return Err((id, error));
-                }
-            }
+        if dirty_ids
+            .into_iter()
+            .all(|id| workspace.save_document(id).is_ok())
+        {
+            SaveAllSyncResult::Saved
+        } else {
+            SaveAllSyncResult::Failed
         }
-        Ok(saved)
     }
 }

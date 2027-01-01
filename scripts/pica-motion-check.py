@@ -25,6 +25,7 @@ from __future__ import annotations
 import argparse
 from dataclasses import dataclass, field
 import json
+import math
 import os
 from pathlib import Path
 import re
@@ -243,8 +244,6 @@ def run_scenario(
         str(script_path),
         "--fps",
         str(fps),
-        "--frames",
-        str(total_frames),
         "--size",
         "1280x800",
         "--scale",
@@ -254,9 +253,17 @@ def run_scenario(
         "--trace-all",
     ]
     if make_strips and scenario.strip_start is not None and scenario.strip_duration is not None:
-        strip_every = max(1, total_frames // 9)
+        # Rune limits strip output to --start + --duration. Its timeline still
+        # steps from frame zero through --at, including the entire settle tail.
+        strip_every = max(1, math.ceil(scenario.strip_duration * fps / 9))
         cmd.extend(
             [
+                "--start",
+                str(scenario.strip_start),
+                "--duration",
+                str(scenario.strip_duration),
+                "--at",
+                str((total_frames - 1) / fps),
                 "--strip",
                 str(strip_path),
                 "--every",
@@ -265,6 +272,8 @@ def run_scenario(
                 str(scenario.strip_cols),
             ]
         )
+    else:
+        cmd.extend(["--frames", str(total_frames)])
 
     proc = subprocess.run(cmd, env=env, capture_output=True, text=True, check=False)
     stderr = proc.stderr or ""
@@ -284,6 +293,10 @@ def run_scenario(
         errors.append(f"pica-desktop exited with {proc.returncode}:\n{stderr.strip()}")
     if not trace_path.exists() or trace_path.stat().st_size == 0:
         errors.append("missing or empty --trace output")
+    if not gate_path.is_file():
+        errors.append("missing RUNE_MOTION_GATE report")
+    if "--strip" in cmd and (not strip_path.exists() or strip_path.stat().st_size == 0):
+        errors.append("missing or empty --strip output")
     if "unkeyed sibling shift" in stderr:
         errors.append("detected 'unkeyed sibling shift' warning in stderr")
     if "duplicate key" in stderr.lower():
@@ -301,6 +314,11 @@ def run_scenario(
             f"expected > 0 at-rest frames after settle tail, got {rest_frames} "
             "(motion may not be settling)"
         )
+    # Rune excludes the initial frame from both timing counters.
+    if anim_frames is not None and rest_frames is not None:
+        recorded = 1 + anim_frames + rest_frames
+        if recorded != total_frames:
+            errors.append(f"expected {total_frames} scenario frames, got {recorded}")
     if not draws_none:
         errors.append("idle window did not report 'the window draws none'")
 
@@ -504,7 +522,7 @@ def main() -> int:
     parser.add_argument(
         "--strips",
         action="store_true",
-        help="Also render compact 1x `--strip` contact sheets for visual inspection.",
+        help="Sample each transition window into a 1x contact sheet while checking the full scenario.",
     )
     parser.add_argument(
         "--fps",
@@ -519,6 +537,8 @@ def main() -> int:
         help="Run only scenarios whose name contains this substring.",
     )
     args = parser.parse_args()
+    if args.fps <= 0:
+        parser.error("--fps must be positive")
 
     if args.build:
         build_cmd = [

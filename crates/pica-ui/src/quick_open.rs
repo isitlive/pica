@@ -87,6 +87,12 @@ struct RankResult {
     matches: Matches,
 }
 
+#[derive(Clone, Copy, Default)]
+struct Confirm {
+    split: bool,
+    allow_workspace_search: bool,
+}
+
 /// Per-window Quick Open state with Rune [`Latest`] async listing and ranking.
 pub(crate) struct QuickOpen {
     open: bool,
@@ -100,7 +106,7 @@ pub(crate) struct QuickOpen {
     rank_generation: u64,
     early: EventChannel<RankResult>,
     ranking: bool,
-    pending_confirm: Option<bool>,
+    pending_confirm: Option<Confirm>,
     rows: Vec<QuickOpenRow>,
     selected: usize,
     loading: bool,
@@ -346,34 +352,34 @@ impl QuickOpen {
 
     // Enter can arrive before the initial directory walk or a debounced rank.
     // The next edit or dismissal cancels that intent.
-    fn submit(&mut self, search: bool) -> Option<QuickOpenAction> {
+    fn submit(&mut self, intent: Confirm) -> Option<QuickOpenAction> {
         if self.busy() {
-            self.pending_confirm = Some(search);
+            self.pending_confirm = Some(intent);
             return None;
         }
-        self.confirm(search)
+        self.confirm(intent)
     }
 
     pub(crate) fn take_ready_action(&mut self) -> Option<QuickOpenAction> {
         if !self.open || self.busy() {
             return None;
         }
-        let search = self.pending_confirm.take()?;
-        self.confirm(search)
+        let intent = self.pending_confirm.take()?;
+        self.confirm(intent)
     }
 
     /// Confirms the highlighted row, or falls back to Workspace Search if empty.
     #[must_use]
-    pub(crate) fn confirm(&self, allow_workspace_search: bool) -> Option<QuickOpenAction> {
-        if self.busy() {
-            return None;
-        }
-        let visible = self.visible_rows();
-        if let Some(row) = visible.get(self.selected) {
-            return Some(row.action());
+    fn confirm(&self, intent: Confirm) -> Option<QuickOpenAction> {
+        if let Some(row) = self.rows.get(self.selected) {
+            return Some(if intent.split {
+                QuickOpenAction::OpenSplit(row.path.clone())
+            } else {
+                row.action()
+            });
         }
         let query = self.query.text.trim();
-        if allow_workspace_search && !query.is_empty() {
+        if intent.allow_workspace_search && !query.is_empty() {
             return Some(QuickOpenAction::SearchWorkspace(query.to_owned()));
         }
         None

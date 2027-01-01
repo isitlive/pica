@@ -10,10 +10,10 @@
 //!   rolling back on any I/O failure so the existing output stays intact.
 
 use std::io::ErrorKind;
-use std::path::{Component, Path, PathBuf};
+use std::path::Path;
 
 use crate::error::ExportError;
-use crate::portable::publish;
+use crate::portable_fs::{publish, resolve_target};
 
 use super::report::{BATCH_MANIFEST_FILE, BatchManifest};
 
@@ -26,40 +26,6 @@ pub(crate) enum ExistingBatchDir {
     Manifest,
     /// Existing non-empty directory explicitly allowed via `--overwrite`.
     Overwrite,
-}
-
-/// Resolves `output` to an absolute path with symlinks resolved for the deepest
-/// existing ancestor so workspace containment cannot be bypassed via symlinks.
-pub(crate) fn resolve_target(output: &Path) -> Result<PathBuf, ExportError> {
-    let absolute = std::path::absolute(output)
-        .map_err(|error| ExportError::io("resolving the output directory", error))?;
-    let mut missing = Vec::new();
-    let mut existing = absolute.as_path();
-    loop {
-        match existing.canonicalize() {
-            Ok(real) => {
-                let mut resolved = real;
-                resolved.extend(missing.iter().rev());
-                return Ok(resolved);
-            }
-            Err(_) => {
-                let Some(name) = existing.file_name() else {
-                    return Ok(absolute);
-                };
-                if matches!(
-                    Path::new(name).components().next(),
-                    Some(Component::ParentDir)
-                ) {
-                    return Ok(absolute);
-                }
-                missing.push(name.to_owned());
-                let Some(parent) = existing.parent() else {
-                    return Ok(absolute);
-                };
-                existing = parent;
-            }
-        }
-    }
 }
 
 /// Validates that `output` is safe to write for a workspace rooted at

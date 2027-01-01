@@ -28,6 +28,29 @@ fn image_urls(value: &Value, out: &mut Vec<String>) {
 }
 
 #[test]
+fn pdf_callout_keeps_rich_titles_and_omits_only_the_plain_fallback() {
+    let root = tempfile::tempdir().unwrap();
+    let markdown = "> [!WARNING] **禁止带电操作**\n> 正文\n\n> [!NOTE] Note `v2`\n> Body\n\n> [!TIP]\n> Text\n";
+    let tree = SyntaxTree::parse(markdown, DialectFlags::pica());
+    let prepared = prepare_export(
+        &tree,
+        markdown,
+        root.path(),
+        ExportFormat::Pdf,
+        ExportTheme::Light,
+    )
+    .unwrap();
+    let blocks = &prepared.document().as_value()["blocks"];
+    let header = |i: usize| blocks[i].pointer("/c/1/0/c/0/c/0/c").unwrap();
+    assert_eq!(header(0)[0]["c"], "[WARNING]");
+    assert_eq!(header(0)[2]["t"], "Strong");
+    assert_eq!(header(0)[2]["c"][0]["c"], "禁止带电操作");
+    assert_eq!(header(1)[4]["c"][1], "v2");
+    assert_eq!(header(2).as_array().unwrap().len(), 1);
+    assert_eq!(header(2)[0]["c"], "[TIP]");
+}
+
+#[test]
 fn html_prepares_svg_dark_css_and_only_contained_materialized_images() {
     let outside = tempfile::tempdir().unwrap();
     std::fs::write(outside.path().join("secret.png"), PNG).unwrap();

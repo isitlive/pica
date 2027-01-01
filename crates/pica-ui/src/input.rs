@@ -93,28 +93,21 @@ pub fn key(state: &mut WorkbenchState, event: &KeyEvent, tx: &mut Tx) -> bool {
             let table_handled = state
                 .route(&key, |window| {
                     if window.projection() != Some(pica_editor::ProjectionPolicy::LiveWysiwyg) {
-                        return None;
+                        return false;
                     }
-                    let id = window.active_document()?;
-                    let pane_id = window.window.active_pane_id(id)?;
-                    let document = window.workspace.document_mut(id)?;
                     let dir = if up {
                         pica_editor::TableNavigation::Above
                     } else {
                         pica_editor::TableNavigation::Below
                     };
-                    if matches!(
-                        crate::rich_islands::table::navigate_table(document, pane_id, dir),
-                        Ok(true)
-                    ) {
+                    let handled = window.run_table_navigation(|doc, pane| {
+                        crate::rich_islands::table::navigate_table(doc, pane, dir)
+                    });
+                    if handled {
                         window.touch_caret(tx.clock());
-                        window.sync_table_menu(id);
-                        Some(true)
-                    } else {
-                        None
                     }
+                    handled
                 })
-                .flatten()
                 .unwrap_or(false);
             if table_handled {
                 state.route(&key, |window| reveal_after_edit(window, tx));
@@ -394,21 +387,6 @@ fn key_window(state: &mut WindowViewMut<'_>, event: &KeyEvent, tx: &mut Tx) -> b
                 return true;
             }
         }
-    }
-
-    // Alt+Shift+F formats the active Markdown document when the formatter plugin is active.
-    if event.mods.alt
-        && event.mods.shift
-        && !event.mods.cmd
-        && !event.mods.ctrl
-        && matches!(&event.key, Key::Text(t) if t.eq_ignore_ascii_case("f"))
-    {
-        if tx.key_repeat() {
-            return true;
-        }
-        let formatter_active = state.active_document().is_some();
-        let _ = state.format_document_with_tx(Some(tx));
-        return formatter_active;
     }
 
     // A Command variant with non-standard modifiers, Ctrl/Alt text chords and

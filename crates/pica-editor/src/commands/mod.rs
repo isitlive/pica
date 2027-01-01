@@ -39,6 +39,7 @@ pub use block::{
     set_code_block_language, set_code_block_language_at, toggle_blockquote, toggle_ordered_list,
     toggle_task_list, toggle_unordered_list,
 };
+pub use context::snapped_selections;
 pub use enter::{TrailingEscape, enter, leave_trailing_block, soft_enter};
 pub use heading::set_heading_level;
 pub use inline::{InlineFormat, toggle_inline};
