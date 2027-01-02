@@ -104,8 +104,8 @@ impl SavePlan {
     /// [`WorkspaceError::NotAFile`], [`WorkspaceError::ReadOnly`] or
     /// [`WorkspaceError::Io`]. On failure the file on disk is unchanged.
     pub fn write(self) -> Result<SaveReceipt, WorkspaceError> {
-        let base = self.expected.recovery_base();
-        self.write_if_matches(base)
+        let expected = self.expected;
+        self.write_checked(WriteCheck::Expected(expected))
     }
 
     /// Replace the exact disk content a user reviewed in a conflict comparison.
@@ -117,7 +117,7 @@ impl SavePlan {
     /// Returns the same errors as the normal save, comparing against the
     /// reviewed disk version even if the size and mtime have not changed.
     pub fn write_if_matches(self, reviewed: RecoveryBase) -> Result<SaveReceipt, WorkspaceError> {
-        self.write_checked(Some(reviewed))
+        self.write_checked(WriteCheck::Reviewed(reviewed))
     }
 
     /// Recreate a missing original only after the user explicitly chose its path in Save As.
@@ -127,22 +127,27 @@ impl SavePlan {
     /// Returns the same errors as a normal save and [`WorkspaceError::DiskChanged`]
     /// if the file reappears before the atomic commit.
     pub fn write_if_missing(self) -> Result<SaveReceipt, WorkspaceError> {
-        self.write_checked(None)
+        self.write_checked(WriteCheck::Missing)
     }
 
-    fn write_checked(self, reviewed: Option<RecoveryBase>) -> Result<SaveReceipt, WorkspaceError> {
+    fn write_checked(self, check: WriteCheck) -> Result<SaveReceipt, WorkspaceError> {
         let target = sandbox::save_target(&self.root, &self.canonical)?;
+        let mut written_len = 0u64;
+        let mut written_checksum = crate::recovery::FNV64_OFFSET;
         write_atomic_with(
             &target,
-            if reviewed.is_some() {
-                WriteMode::Replace
-            } else {
-                WriteMode::CreateNew
+            match check {
+                WriteCheck::Missing => WriteMode::CreateNew,
+                WriteCheck::Expected(_) | WriteCheck::Reviewed(_) => WriteMode::Replace,
             },
             |file| {
                 let mut writer = BufWriter::with_capacity(self.text.len().min(64 * 1024), file);
+                written_len = 0;
+                written_checksum = crate::recovery::FNV64_OFFSET;
                 for bytes in self.metadata.encoded_chunks(&self.text) {
                     writer.write_all(bytes)?;
+                    written_len = written_len.saturating_add(bytes.len() as u64);
+                    written_checksum = crate::recovery::fnv64_with(written_checksum, bytes);
                 }
                 writer.flush()
             },
@@ -153,22 +158,56 @@ impl SavePlan {
                 if sandbox::save_target(&self.root, &self.canonical)? != target {
                     return Err(changed());
                 }
-                let Some(reviewed) = reviewed else {
-                    // persist_noclobber performs the final absence check atomically.
-                    return Ok(());
-                };
-                let (file, metadata) = match open_regular(&target, &self.shown) {
-                    Err(WorkspaceError::NotFound { .. }) => return Err(changed()),
-                    result => result?,
-                };
-                if metadata.len() != reviewed.len
-                    || !reviewed
-                        .matches_reader(file)
-                        .map_err(|err| WorkspaceError::from_io(&self.shown, err))?
-                {
-                    return Err(changed());
+                match check {
+                    WriteCheck::Missing => {
+                        // persist_noclobber performs the final absence check atomically.
+                        Ok(())
+                    }
+                    WriteCheck::Expected(expected) => {
+                        let metadata = match std::fs::metadata(&target) {
+                            Ok(meta) => meta,
+                            Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
+                                return Err(changed());
+                            }
+                            Err(err) => return Err(WorkspaceError::from_io(&self.shown, err)),
+                        };
+                        if !metadata.is_file() {
+                            return Err(WorkspaceError::NotAFile {
+                                path: self.shown.clone(),
+                            });
+                        }
+                        if expected.matches_stat(&metadata) {
+                            return Ok(());
+                        }
+                        let (file, metadata) = match open_regular(&target, &self.shown) {
+                            Err(WorkspaceError::NotFound { .. }) => return Err(changed()),
+                            result => result?,
+                        };
+                        let base = expected.recovery_base();
+                        if metadata.len() != base.len
+                            || !base
+                                .matches_reader(file)
+                                .map_err(|err| WorkspaceError::from_io(&self.shown, err))?
+                        {
+                            return Err(changed());
+                        }
+                        Ok(())
+                    }
+                    WriteCheck::Reviewed(reviewed) => {
+                        let (file, metadata) = match open_regular(&target, &self.shown) {
+                            Err(WorkspaceError::NotFound { .. }) => return Err(changed()),
+                            result => result?,
+                        };
+                        if metadata.len() != reviewed.len
+                            || !reviewed
+                                .matches_reader(file)
+                                .map_err(|err| WorkspaceError::from_io(&self.shown, err))?
+                        {
+                            return Err(changed());
+                        }
+                        Ok(())
+                    }
                 }
-                Ok(())
             },
         )?;
         // The atomic replace gave the file a new inode and modification time.
@@ -178,13 +217,21 @@ impl SavePlan {
             revision: self.revision,
             canonical: self.canonical,
             expected: self.expected,
-            fingerprint: Fingerprint::of_chunks(
-                self.metadata.encoded_chunks(&self.text),
+            fingerprint: Fingerprint::from_checksum(
+                written_len,
+                written_checksum,
                 metadata.as_ref(),
             ),
             identity: metadata.as_ref().and_then(file_id),
         })
     }
+}
+
+#[derive(Clone, Copy)]
+enum WriteCheck {
+    Expected(Fingerprint),
+    Reviewed(RecoveryBase),
+    Missing,
 }
 
 impl WorkspaceSession {

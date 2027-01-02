@@ -113,8 +113,7 @@ pub fn compute_document_fingerprints_from_tree(
     tree: &SyntaxTree,
     source: &str,
 ) -> DocumentFingerprints {
-    let default_rules = default_fold_custom_rules();
-    compute_document_fingerprints_with_rules(tree, source, Some(&default_rules))
+    compute_document_fingerprints_with_rules(tree, source, Some(default_fold_custom_rules()))
 }
 
 /// Computes all fold block fingerprints from an existing [`SyntaxTree`] and
@@ -162,16 +161,19 @@ pub fn compute_document_fingerprints_with_rules(
     DocumentFingerprints { folds }
 }
 
-fn default_fold_custom_rules() -> CompiledSyntaxRules {
-    let ruleset = CustomSyntaxRuleSet {
-        inline: Vec::new(),
-        block: vec![
-            CustomBlockRule::preset_fold(),
-            CustomBlockRule::builtin_proof(),
-            CustomBlockRule::preset_card(),
-        ],
-    };
-    CompiledSyntaxRules::compile(&ruleset)
+fn default_fold_custom_rules() -> &'static CompiledSyntaxRules {
+    static RULES: OnceLock<CompiledSyntaxRules> = OnceLock::new();
+    RULES.get_or_init(|| {
+        let ruleset = CustomSyntaxRuleSet {
+            inline: Vec::new(),
+            block: vec![
+                CustomBlockRule::preset_fold(),
+                CustomBlockRule::builtin_proof(),
+                CustomBlockRule::preset_card(),
+            ],
+        };
+        CompiledSyntaxRules::compile(&ruleset)
+    })
 }
 
 fn visit_custom(
@@ -374,6 +376,10 @@ pub struct PresentationIndex {
     len: usize,
     entries: Vec<Entry>,
     has_custom: bool,
+    /// Sorted top-level block indices of `Paragraph`/`Heading` blocks whose
+    /// text contains `":::"`, maintained incrementally via `changed_blocks_since`
+    /// so plain-paragraph edits skip full-Rope `":::"` scans in O(1).
+    custom_fence_blocks: Vec<usize>,
 }
 
 impl PresentationIndex {
@@ -397,7 +403,7 @@ impl PresentationIndex {
             let end = self.entries.partition_point(|e| e.bytes.start < old_end);
             let mut inserted = Vec::new();
             walk_cst_blocks(
-                addressable_roots(tree, change.new),
+                addressable_roots(tree, change.new.clone()),
                 source,
                 &mut |block, bytes| inserted.push(Entry::new(block, bytes)),
             );
@@ -413,15 +419,56 @@ impl PresentationIndex {
                 sort_entries(&mut inserted);
                 self.entries.splice(first..end, inserted);
             }
-            // A custom fence may contain any number of top-level blocks. A
-            // change to either delimiter can affect both sides of the splice.
-            let has_custom = self.refresh_custom(tree, source);
+
+            // Update incremental custom-fence tracking using ONLY the changed blocks.
+            let old_lo = self
+                .custom_fence_blocks
+                .partition_point(|&idx| idx < change.old.start);
+            let old_hi = self
+                .custom_fence_blocks
+                .partition_point(|&idx| idx < change.old.end);
+            let old_had_fence = old_lo != old_hi;
+            let mut new_fences = Vec::new();
+            for (offset, (kind, range)) in tree
+                .top_level_spans_from(change.new.start)
+                .take(change.new.len())
+                .enumerate()
+            {
+                if matches!(kind, SyntaxKind::Paragraph | SyntaxKind::Heading)
+                    && source.slice(range).contains(":::")
+                {
+                    new_fences.push(change.new.start + offset);
+                }
+            }
+            let new_has_fence = !new_fences.is_empty();
+            if change.old.end != change.new.end {
+                for idx in &mut self.custom_fence_blocks[old_hi..] {
+                    *idx = *idx - change.old.end + change.new.end;
+                }
+            }
+            if old_had_fence || new_has_fence {
+                self.custom_fence_blocks.splice(old_lo..old_hi, new_fences);
+            }
+
+            // A custom fence may contain any number of top-level blocks. Skip
+            // the scan in O(1) when neither old nor new changed blocks contain
+            // `":::"` and no custom fences exist anywhere in the document.
+            let needs_custom_refresh = old_had_fence
+                || new_has_fence
+                || self.has_custom
+                || !self.custom_fence_blocks.is_empty();
+            let has_custom = if needs_custom_refresh {
+                self.refresh_custom(tree, source)
+            } else {
+                false
+            };
             if renumber || has_custom {
                 self.renumber();
             }
         } else {
             self.entries.clear();
             self.has_custom = false;
+            self.custom_fence_blocks.clear();
             walk_cst_blocks(
                 addressable_roots(tree, 0..tree.top_level_count()),
                 source,
@@ -429,7 +476,18 @@ impl PresentationIndex {
                     self.entries.push(Entry::new(block, bytes));
                 },
             );
-            self.refresh_custom(tree, source);
+            if source.find_literal(":::").is_some() {
+                for (i, (kind, range)) in tree.top_level_spans_from(0).enumerate() {
+                    if matches!(kind, SyntaxKind::Paragraph | SyntaxKind::Heading)
+                        && source.slice(range).contains(":::")
+                    {
+                        self.custom_fence_blocks.push(i);
+                    }
+                }
+                if !self.custom_fence_blocks.is_empty() {
+                    self.refresh_custom(tree, source);
+                }
+            }
             sort_entries(&mut self.entries);
             self.renumber();
         }
@@ -446,7 +504,7 @@ impl PresentationIndex {
         visit_custom(
             tree,
             source,
-            Some(&default_fold_custom_rules()),
+            Some(default_fold_custom_rules()),
             &mut |block, bytes| {
                 self.entries.push(Entry::new(block, bytes));
             },

@@ -524,8 +524,10 @@ fn prepare_private_directory(root: &Path) -> Result<(), RecoveryError> {
     Ok(())
 }
 
+pub(crate) const FNV64_OFFSET: u64 = 0xcbf29ce484222325;
+
 fn fnv64(bytes: &[u8]) -> u64 {
-    fnv64_with(0xcbf29ce484222325, bytes)
+    fnv64_with(FNV64_OFFSET, bytes)
 }
 
 pub(crate) fn fnv64_with(mut hash: u64, bytes: &[u8]) -> u64 {

@@ -80,13 +80,14 @@ pub use fuzzy::{FuzzyMatch, RankedPath, fuzzy_match, rank_paths_cancellable};
 pub use import::{ImportOutcome, ImportPlan, ImportRequest, MAX_IMPORT_BYTES, MAX_IMPORT_ENTRIES};
 pub use inbox::{
     CreatedInboxNote, DEFAULT_MAX_NAME_ATTEMPTS, HandoffBlockingIssue, HandoffBlockingIssueKind,
-    HandoffStage, HandoffStageHook, InboxNoteEntry, MarkdownSummary, NoteHandoffOptions,
-    NoteHandoffPlan, NoteMigrationReport, PendingNoteSync, PlannedHandoffResource,
-    TargetCollisionPolicy, commit_note_handoff, commit_note_handoff_with_hooks, commit_note_merge,
-    compose_merged_markdown, create_quick_note_file_at, default_inbox_dir,
-    extract_markdown_preview, extract_markdown_summary, extract_markdown_title,
-    find_section_insert_offset, handoff_note_to_workspace, handoff_note_to_workspace_with_hooks,
-    list_inbox_notes, list_inbox_notes_cancellable, markdown_preview_prefix,
+    HandoffStage, HandoffStageHook, InboxListOptions, InboxNoteEntry, MarkdownSummary,
+    NoteHandoffOptions, NoteHandoffPlan, NoteMigrationReport, PendingNoteSync,
+    PlannedHandoffResource, TargetCollisionPolicy, commit_note_handoff,
+    commit_note_handoff_with_hooks, commit_note_merge, compose_merged_markdown,
+    create_quick_note_file_at, default_inbox_dir, extract_markdown_preview,
+    extract_markdown_summary, extract_markdown_title, find_section_insert_offset,
+    handoff_note_to_workspace, handoff_note_to_workspace_with_hooks, list_inbox_notes,
+    list_inbox_notes_cancellable, list_inbox_notes_with_options, markdown_preview_prefix,
     migrate_note_to_workspace_with_options, next_quick_note_filename, plan_note_handoff,
     reserve_quick_note, resolve_inbox_dir, suggest_note_filename, unique_target_rel_path,
 };

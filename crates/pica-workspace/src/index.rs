@@ -21,7 +21,7 @@ use crate::sandbox;
 use crate::scan::{ScanCancel, ScanProgress};
 use crate::session::WorkspaceConfig;
 use crate::snapshot::{SnapshotDocument, WorkspaceSnapshot, read_file};
-use crate::text_stats::count_rope_stats;
+use crate::text_stats::count_text_stats;
 use crate::tree;
 
 /// Whether a local destination currently resolves to an existing target.
@@ -139,19 +139,20 @@ impl WorkspaceIndex {
             return None;
         }
         progress(ScanProgress::Discovering);
-        let paths = tree::markdown_files_cancellable(&snapshot.root, &snapshot.config, cancel);
+        let walked =
+            tree::markdown_files_with_meta_cancellable(&snapshot.root, &snapshot.config, cancel);
         if cancel.is_cancelled() {
             return None;
         }
-        let total = paths.len();
+        let total = walked.len();
         let catalog = WorkspaceCatalog::open(&snapshot.root);
-        let mut seen_paths = HashSet::new();
-        let mut seen_ids = HashSet::new();
+        let mut seen_paths = HashSet::with_capacity(total);
+        let mut seen_ids = HashSet::with_capacity(total);
         let mut live_paths = HashSet::with_capacity(total);
         let mut statuses = HashMap::new();
         let mut misses: Vec<(WorkspacePath, PathBuf, Option<FileStamp>)> = Vec::new();
 
-        for (done, path) in paths.into_iter().enumerate() {
+        for (done, item) in walked.into_iter().enumerate() {
             if cancel.is_cancelled() {
                 return None;
             }
@@ -159,15 +160,9 @@ impl WorkspaceIndex {
             if cancel.is_cancelled() {
                 return None;
             }
-            let shown = PathBuf::from(path.as_str());
-            let Ok(real) = sandbox::check_real(&snapshot.root, &path, &shown) else {
-                index.skipped.push(path);
-                continue;
-            };
-            let Ok(file_metadata) = std::fs::metadata(&real) else {
-                index.skipped.push(path);
-                continue;
-            };
+            let path = item.path;
+            let real = item.real;
+            let file_metadata = item.metadata;
             let identity = file_id(&file_metadata);
             // Canonical paths catch symlinks and inode identities catch hard links.
             if !seen_paths.insert(real.clone()) || identity.is_some_and(|id| !seen_ids.insert(id)) {
@@ -479,12 +474,12 @@ fn parse_one_miss(
         }
         return Some((path.clone(), None));
     };
-    let Ok((text, _metadata)) = BufferMetadata::decode(&bytes) else {
+    let Ok(text) = BufferMetadata::utf8_content(&bytes) else {
         return Some((path.clone(), None));
     };
-    let syntax = SyntaxTree::parse(&text, config.dialect);
+    let syntax = SyntaxTree::parse(text, config.dialect);
     let mut cached_links = Vec::new();
-    visit_written_targets(&syntax, &text, cancel, |target, _, _| {
+    visit_written_targets(&syntax, text, cancel, |target, _, _| {
         if is_local(&target.destination) {
             let (normalized, target_invalid) = match resolve_target(path, &target.destination) {
                 Ok(p) => (p.map(|p| p.as_str().to_owned()), false),
@@ -507,11 +502,11 @@ fn parse_one_miss(
     if cancel.is_cancelled() {
         return None;
     }
-    let outline_items = outline(&syntax, &text);
-    let frontmatter = pica_editor::frontmatter_metadata(&syntax, &text);
+    let outline_items = outline(&syntax, text);
+    let frontmatter = pica_editor::frontmatter_metadata(&syntax, text);
     let entry = stamp.map(|stamp| CatalogEntry {
         stamp,
-        stats: count_rope_stats(&text),
+        stats: count_text_stats(text),
         index: Some(CachedIndexPayload {
             dialect_bits: dialect_bits(config.dialect),
             outline: outline_items.iter().map(CachedOutlineItem::from).collect(),

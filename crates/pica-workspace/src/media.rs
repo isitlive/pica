@@ -15,7 +15,8 @@ use pica_media::{
 
 use crate::error::WorkspaceError;
 use crate::path::WorkspacePath;
-use crate::session::{EntryKind, TreeEntry, WorkspaceConfig, WorkspaceSession, shown};
+use crate::session::{EntryKind, WorkspaceConfig, WorkspaceSession, shown};
+use crate::visibility::Visibility;
 use crate::{sandbox, tree};
 
 /// What identifies one version of a file: path, length and modification time.
@@ -179,6 +180,8 @@ impl MediaProber {
     /// Files tree's order. Only the file signatures are read.
     #[must_use]
     pub fn adjacent_images(&self, path: &WorkspacePath) -> [Option<WorkspacePath>; 2] {
+        use std::cmp::Ordering;
+
         let parent = path.parent();
         let directory = match &parent {
             Some(parent) => match sandbox::check_real(&self.root, parent, &shown(parent)) {
@@ -187,24 +190,196 @@ impl MediaProber {
             },
             None => self.root.clone(),
         };
-        let entries = tree::list_dir(&self.root, &self.config, parent.as_ref(), &directory, false)
-            .unwrap_or_default();
-        let Some(index) = entries.iter().position(|entry| &entry.path == path) else {
+        let target_name = path.file_name();
+        if target_name.is_empty() {
+            return [None, None];
+        }
+        let visibility = Visibility::new(&self.root, &self.config);
+        if !visibility.admits_chain(&directory) {
+            return [None, None];
+        }
+        let Ok(children) = std::fs::read_dir(&directory) else {
             return [None, None];
         };
-        let image_path = |entry: &TreeEntry| {
-            let extension = Path::new(&entry.name).extension()?.to_str()?;
-            (entry.kind == EntryKind::Other
-                && is_raster_extension(extension)
-                && self
-                    .probe(&entry.path)
-                    .is_ok_and(|media| media.probe.kind == MediaKind::Image))
-            .then(|| entry.path.clone())
+
+        let make_wp = |name: &str| match &parent {
+            Some(parent) => parent.join(name),
+            None => WorkspacePath::from_normalized(name.to_owned()),
         };
-        [
-            entries[..index].iter().rev().find_map(image_path),
-            entries[index + 1..].iter().find_map(image_path),
-        ]
+
+        let mut found_target = false;
+        let mut best_prev: Option<(String, WorkspacePath)> = None;
+        let mut best_next: Option<(String, WorkspacePath)> = None;
+
+        // Single O(N) pass: avoid sorting all directory entries and only run
+        // visibility/classify checks on candidates that beat the current
+        // predecessor/successor (expected O(ln N) times).
+        for entry in children.flatten() {
+            let Ok(name) = entry.file_name().into_string() else {
+                continue;
+            };
+            if name == target_name {
+                let Ok(file_type) = entry.file_type() else {
+                    continue;
+                };
+                let entry_path = entry.path();
+                if visibility.admits(&entry_path, file_type.is_dir())
+                    && tree::classify(&self.root, &entry_path, file_type, &name).is_some()
+                {
+                    found_target = true;
+                }
+                continue;
+            }
+            let Some(ext) = Path::new(&name).extension().and_then(|e| e.to_str()) else {
+                continue;
+            };
+            if !is_raster_extension(ext) {
+                continue;
+            }
+            match cmp_tree_names(&name, target_name) {
+                Ordering::Less => {
+                    if best_prev.as_ref().is_some_and(|(prev_name, _)| {
+                        cmp_tree_names(&name, prev_name) != Ordering::Greater
+                    }) {
+                        continue;
+                    }
+                    let Ok(file_type) = entry.file_type() else {
+                        continue;
+                    };
+                    let entry_path = entry.path();
+                    if visibility.admits(&entry_path, file_type.is_dir())
+                        && tree::classify(&self.root, &entry_path, file_type, &name)
+                            == Some(EntryKind::Other)
+                    {
+                        let wp = make_wp(&name);
+                        best_prev = Some((name, wp));
+                    }
+                }
+                Ordering::Greater => {
+                    if best_next.as_ref().is_some_and(|(next_name, _)| {
+                        cmp_tree_names(&name, next_name) != Ordering::Less
+                    }) {
+                        continue;
+                    }
+                    let Ok(file_type) = entry.file_type() else {
+                        continue;
+                    };
+                    let entry_path = entry.path();
+                    if visibility.admits(&entry_path, file_type.is_dir())
+                        && tree::classify(&self.root, &entry_path, file_type, &name)
+                            == Some(EntryKind::Other)
+                    {
+                        let wp = make_wp(&name);
+                        best_next = Some((name, wp));
+                    }
+                }
+                Ordering::Equal => {}
+            }
+        }
+
+        if !found_target {
+            return [None, None];
+        }
+
+        let is_valid_image = |wp: &WorkspacePath| {
+            self.probe(wp)
+                .is_ok_and(|media| media.probe.kind == MediaKind::Image)
+        };
+
+        let mut prev_ok = None;
+        let mut need_prev_fallback = false;
+        if let Some((_, wp)) = best_prev {
+            if is_valid_image(&wp) {
+                prev_ok = Some(wp);
+            } else {
+                need_prev_fallback = true;
+            }
+        }
+
+        let mut next_ok = None;
+        let mut need_next_fallback = false;
+        if let Some((_, wp)) = best_next {
+            if is_valid_image(&wp) {
+                next_ok = Some(wp);
+            } else {
+                need_next_fallback = true;
+            }
+        }
+
+        // Rare fallback when the immediate raster-extension neighbor is a
+        // disguised or corrupt non-image: scan only raster-extension candidates
+        // on the needed side(s).
+        if need_prev_fallback || need_next_fallback {
+            let mut prev_candidates: Vec<String> = Vec::new();
+            let mut next_candidates: Vec<String> = Vec::new();
+            if let Ok(children) = std::fs::read_dir(&directory) {
+                for entry in children.flatten() {
+                    let Ok(name) = entry.file_name().into_string() else {
+                        continue;
+                    };
+                    if name == target_name {
+                        continue;
+                    }
+                    let Some(ext) = Path::new(&name).extension().and_then(|e| e.to_str()) else {
+                        continue;
+                    };
+                    if !is_raster_extension(ext) {
+                        continue;
+                    }
+                    let side = cmp_tree_names(&name, target_name);
+                    let want = (side == Ordering::Less && need_prev_fallback)
+                        || (side == Ordering::Greater && need_next_fallback);
+                    if !want {
+                        continue;
+                    }
+                    let Ok(file_type) = entry.file_type() else {
+                        continue;
+                    };
+                    let entry_path = entry.path();
+                    if visibility.admits(&entry_path, file_type.is_dir())
+                        && tree::classify(&self.root, &entry_path, file_type, &name)
+                            == Some(EntryKind::Other)
+                    {
+                        if side == Ordering::Less {
+                            prev_candidates.push(name);
+                        } else {
+                            next_candidates.push(name);
+                        }
+                    }
+                }
+            }
+            if need_prev_fallback {
+                prev_candidates.sort_by(|a, b| cmp_tree_names(b, a));
+                prev_ok = prev_candidates
+                    .into_iter()
+                    .map(|name| make_wp(&name))
+                    .find(|wp| is_valid_image(wp));
+            }
+            if need_next_fallback {
+                next_candidates.sort_by(|a, b| cmp_tree_names(a, b));
+                next_ok = next_candidates
+                    .into_iter()
+                    .map(|name| make_wp(&name))
+                    .find(|wp| is_valid_image(wp));
+            }
+        }
+
+        [prev_ok, next_ok]
+    }
+}
+
+/// Exact same case-insensitive name order as `tree::list_dir` without heap
+/// allocations when both names are ASCII.
+fn cmp_tree_names(a: &str, b: &str) -> std::cmp::Ordering {
+    if a.is_ascii() && b.is_ascii() {
+        a.bytes()
+            .map(|byte| byte.to_ascii_lowercase())
+            .cmp(b.bytes().map(|byte| byte.to_ascii_lowercase()))
+            .then_with(|| a.cmp(b))
+    } else {
+        a.to_lowercase()
+            .cmp(&b.to_lowercase())
+            .then_with(|| a.cmp(b))
     }
 }
 

@@ -181,19 +181,16 @@ impl AnalysisSnapshot {
         lint: &LintConfig,
         cancel: &ScanCancel,
     ) -> Option<(AsyncDiagnostics, Vec<WorkspacePath>)> {
-        let local = diagnostics_with_lints_cancellable(&self.syntax, &self.text, lint, || {
-            cancel.is_cancelled()
-        })?;
-        let (diagnostics, deps) = self.check_resources_with_deps(cancel);
-        (!cancel.is_cancelled()).then(|| {
-            (
-                AsyncDiagnostics {
-                    revision: self.revision,
-                    diagnostics: local.into_iter().chain(diagnostics).collect(),
-                },
-                deps,
-            )
-        })
+        check_source_cancellable_with_deps(
+            &self.root,
+            self.config,
+            &self.document,
+            self.revision,
+            &self.text,
+            &self.syntax,
+            lint,
+            cancel,
+        )
     }
 
     /// Parses embedded languages and checks local targets. Callers should run
@@ -207,55 +204,110 @@ impl AnalysisSnapshot {
     }
 
     fn check_resources(&self, cancel: &ScanCancel) -> DiagnosticSet {
-        self.check_resources_with_deps(cancel).0
+        check_resources_with_deps(
+            &self.root,
+            self.config,
+            &self.document,
+            &self.text,
+            &self.syntax,
+            cancel,
+        )
+        .0
     }
+}
 
-    fn check_resources_with_deps(
-        &self,
-        cancel: &ScanCancel,
-    ) -> (DiagnosticSet, Vec<WorkspacePath>) {
-        let embedded = embedded::analyse(&self.syntax, &self.text, || cancel.is_cancelled());
-        // Reuse only within this scan. An embed needs a media probe even
-        // when the path was already checked as an ordinary Markdown link.
-        let mut links = HashMap::new();
-        let mut images = HashMap::new();
-        let mut findings = Vec::new();
-        let mut deps = std::collections::BTreeSet::new();
-        visit_written_targets(&self.syntax, &self.text, cancel, |target, owner, embed| {
-            let dest = target.destination;
-            if !is_local(&dest) {
+/// Runs diagnostics, embedded checks, and local resource checks directly over
+/// any [`TextSource`] (such as a contiguous `&str` read from disk, without
+/// constructing a throwaway `Rope`).
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn check_source_cancellable_with_deps(
+    root: &Path,
+    config: WorkspaceConfig,
+    document: &WorkspacePath,
+    revision: Revision,
+    text: &(impl TextSource + ?Sized),
+    syntax: &SyntaxTree,
+    lint: &LintConfig,
+    cancel: &ScanCancel,
+) -> Option<(AsyncDiagnostics, Vec<WorkspacePath>)> {
+    let local = diagnostics_with_lints_cancellable(syntax, text, lint, || cancel.is_cancelled())?;
+    let (diagnostics, deps) =
+        check_resources_with_deps(root, config, document, text, syntax, cancel);
+    (!cancel.is_cancelled()).then(|| {
+        (
+            AsyncDiagnostics {
+                revision,
+                diagnostics: local.into_iter().chain(diagnostics).collect(),
+            },
+            deps,
+        )
+    })
+}
+
+fn check_resources_with_deps(
+    root: &Path,
+    config: WorkspaceConfig,
+    document: &WorkspacePath,
+    text: &(impl TextSource + ?Sized),
+    syntax: &SyntaxTree,
+    cancel: &ScanCancel,
+) -> (DiagnosticSet, Vec<WorkspacePath>) {
+    let embedded = embedded::analyse(syntax, text, || cancel.is_cancelled());
+    // Reuse only within this scan. An embed needs a media probe even
+    // when the path was already checked as an ordinary Markdown link.
+    let mut links = HashMap::new();
+    let mut images = HashMap::new();
+    let mut findings = Vec::new();
+    let mut deps = std::collections::BTreeSet::new();
+    let mut prober: Option<MediaProber> = None;
+    visit_written_targets(syntax, text, cancel, |target, owner, embed| {
+        let dest = target.destination;
+        if !is_local(&dest) {
+            return;
+        }
+        if let Ok(Some(resolved)) = resolve_target(document, &dest) {
+            deps.insert(resolved);
+        }
+        let cache = if embed { &mut images } else { &mut links };
+        let issue = if let Some(hit) = cache.get(&dest) {
+            hit
+        } else {
+            let result = check_target(root, &config, &mut prober, document, &dest, embed);
+            if cache.len() < 512 && dest.len() <= 512 {
+                cache.entry(dest.clone()).or_insert(result)
+            } else {
+                if let Some((issue, message)) = result {
+                    findings.push(Diagnostic::new(
+                        DiagnosticCode::Vmd203,
+                        target.span,
+                        owner,
+                        vec![
+                            ("target".to_owned(), dest),
+                            ("issue".to_owned(), issue.to_owned()),
+                        ],
+                        message,
+                    ));
+                }
                 return;
             }
-            if let Ok(Some(resolved)) = resolve_target(&self.document, &dest) {
-                deps.insert(resolved);
-            }
-            let cache = if embed { &mut images } else { &mut links };
-            let probe = || check_target(&self.root, &self.config, &self.document, &dest, embed);
-            let issue = if let Some(hit) = cache.get(&dest) {
-                hit
-            } else if cache.len() < 512 && dest.len() <= 512 {
-                cache.entry(dest.clone()).or_insert_with(probe)
-            } else {
-                &probe()
-            };
-            if let Some((issue, message)) = issue {
-                findings.push(Diagnostic::new(
-                    DiagnosticCode::Vmd203,
-                    target.span,
-                    owner,
-                    vec![
-                        ("target".to_owned(), dest),
-                        ("issue".to_owned(), (*issue).to_owned()),
-                    ],
-                    message.clone(),
-                ));
-            }
-        });
-        (
-            embedded.into_iter().chain(findings).collect(),
-            deps.into_iter().collect(),
-        )
-    }
+        };
+        if let Some((issue, message)) = issue {
+            findings.push(Diagnostic::new(
+                DiagnosticCode::Vmd203,
+                target.span,
+                owner,
+                vec![
+                    ("target".to_owned(), dest),
+                    ("issue".to_owned(), (*issue).to_owned()),
+                ],
+                message.clone(),
+            ));
+        }
+    });
+    (
+        embedded.into_iter().chain(findings).collect(),
+        deps.into_iter().collect(),
+    )
 }
 
 impl WorkspaceSession {
@@ -373,6 +425,7 @@ pub(crate) fn resolve_target(
 fn check_target(
     root: &Path,
     config: &WorkspaceConfig,
+    prober: &mut Option<MediaProber>,
     document: &WorkspacePath,
     destination: &str,
     embed: bool,
@@ -402,7 +455,8 @@ fn check_target(
     match std::fs::metadata(&real) {
         Ok(metadata) if embed && metadata.is_file() => {
             // Hidden and unreadable embeds display their own island state.
-            let prober = MediaProber::new(root.to_path_buf(), *config);
+            let prober =
+                prober.get_or_insert_with(|| MediaProber::new(root.to_path_buf(), *config));
             matches!(prober.probe(&path), Err(MediaProbeError::Unrecognised)).then(|| {
                 (
                     "media_mismatch",

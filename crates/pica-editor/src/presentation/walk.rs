@@ -28,7 +28,7 @@ pub(super) struct Span {
 
 /// What the elements below a node inherit.
 #[derive(Clone)]
-struct Ctx {
+pub(super) struct Ctx {
     style: RunStyle,
     class: TokenClass,
     link: Option<Rc<LinkTarget>>,
@@ -49,18 +49,46 @@ pub(super) struct Walk<'a> {
 impl Walk<'_> {
     /// Returns the spans of `roots` and everything below them, in order.
     pub(super) fn spans(&self, roots: Vec<RedElement>) -> Vec<Span> {
+        let mut stack = Vec::new();
+        let mut spans = Vec::new();
         let start = Ctx {
             style: self.base,
             class: TokenClass::Text,
             link: None,
             footnote_node_start: None,
         };
-        let mut stack: Vec<(RedElement, Ctx)> = roots
-            .into_iter()
-            .rev()
-            .map(|element| (element, start.clone()))
-            .collect();
-        let mut spans = Vec::new();
+        stack.extend(
+            roots
+                .into_iter()
+                .rev()
+                .map(|element| (element, start.clone())),
+        );
+        self.drain(&mut stack, &mut spans);
+        spans
+    }
+
+    /// Appends the spans of `root` and everything below it into `spans`,
+    /// reusing `stack` across leaves to avoid per-leaf allocations.
+    pub(super) fn push_spans(
+        &self,
+        root: RedElement,
+        stack: &mut Vec<(RedElement, Ctx)>,
+        spans: &mut Vec<Span>,
+    ) {
+        stack.clear();
+        stack.push((
+            root,
+            Ctx {
+                style: self.base,
+                class: TokenClass::Text,
+                link: None,
+                footnote_node_start: None,
+            },
+        ));
+        self.drain(stack, spans);
+    }
+
+    fn drain(&self, stack: &mut Vec<(RedElement, Ctx)>, spans: &mut Vec<Span>) {
         while let Some((element, ctx)) = stack.pop() {
             match element {
                 RedElement::Token(token) => {
@@ -76,10 +104,9 @@ impl Walk<'_> {
                         });
                     }
                 }
-                RedElement::Node(node) => self.enter(&node, &ctx, &mut stack),
+                RedElement::Node(node) => self.enter(&node, &ctx, stack),
             }
         }
-        spans
     }
 
     /// Pushes the children of `node` with the context they inherit.
@@ -106,31 +133,30 @@ impl Walk<'_> {
         let count = children.len();
         // Whitespace in front of a paragraph's content is the spacing of the
         // marker or indentation before it.
-        let content_at = children.iter().position(
-            |child| matches!(child, RedElement::Node(n) if n.kind() == SyntaxKind::InlineContent),
-        );
-        let next: Vec<(RedElement, Ctx)> = children
-            .into_iter()
-            .enumerate()
-            .map(|(index, child)| {
-                let mut child_ctx = inner.clone();
-                let leading =
-                    kind == SyntaxKind::Paragraph && content_at.is_some_and(|at| index < at);
-                if (leading && matches!(child, RedElement::Token(_)))
-                    || is_syntax(kind, &child, index == 0, index + 1 == count)
-                {
-                    child_ctx.style |= RunStyle::SYNTAX;
-                }
-                if leading && matches!(child, RedElement::Token(_)) {
-                    child_ctx.class = TokenClass::Marker;
-                }
-                if let Some(class) = child_class(kind, &child, index == 0, index + 1 == count) {
-                    child_ctx.class = class;
-                }
-                (child, child_ctx)
+        let content_at = if kind == SyntaxKind::Paragraph {
+            children.iter().position(|child| {
+                matches!(child, RedElement::Node(n) if n.kind() == SyntaxKind::InlineContent)
             })
-            .collect();
-        stack.extend(next.into_iter().rev());
+        } else {
+            None
+        };
+        stack.reserve(count);
+        for (index, child) in children.into_iter().enumerate().rev() {
+            let mut child_ctx = inner.clone();
+            let leading = content_at.is_some_and(|at| index < at);
+            if (leading && matches!(child, RedElement::Token(_)))
+                || is_syntax(kind, &child, index == 0, index + 1 == count)
+            {
+                child_ctx.style |= RunStyle::SYNTAX;
+            }
+            if leading && matches!(child, RedElement::Token(_)) {
+                child_ctx.class = TokenClass::Marker;
+            }
+            if let Some(class) = child_class(kind, &child, index == 0, index + 1 == count) {
+                child_ctx.class = class;
+            }
+            stack.push((child, child_ctx));
+        }
     }
 }
 

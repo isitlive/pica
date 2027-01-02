@@ -8,7 +8,7 @@ use std::collections::BTreeMap;
 use std::ops::Range;
 
 use pica_buffer::{BufferMetadata, BufferOffset, Revision};
-use pica_editor::{FindOptions, FindState, LineMatch};
+use pica_editor::{FindJob, FindOptions, FindState, LineMatch};
 
 use crate::error::WorkspaceError;
 use crate::path::WorkspacePath;
@@ -102,7 +102,7 @@ impl WorkspaceSnapshot {
         query: &SearchQuery,
         cancel: &SearchCancel,
     ) -> Result<SearchResults, WorkspaceError> {
-        self.search_with_progress(query, cancel, |_| {})
+        run(self, query, cancel, None)
     }
 
     /// Searches the snapshot and reports directory discovery and files checked.
@@ -114,9 +114,9 @@ impl WorkspaceSnapshot {
         &self,
         query: &SearchQuery,
         cancel: &SearchCancel,
-        progress: impl FnMut(ScanProgress),
+        mut progress: impl FnMut(ScanProgress),
     ) -> Result<SearchResults, WorkspaceError> {
-        run(self, query, cancel, progress)
+        run(self, query, cancel, Some(&mut progress))
     }
 }
 
@@ -131,19 +131,27 @@ fn run(
     snapshot: &WorkspaceSnapshot,
     query: &SearchQuery,
     cancel: &SearchCancel,
-    mut progress: impl FnMut(ScanProgress),
+    mut progress: Option<&mut dyn FnMut(ScanProgress)>,
 ) -> Result<SearchResults, WorkspaceError> {
     use std::collections::HashSet;
     use std::path::PathBuf;
-    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+    use std::sync::{Condvar, Mutex, PoisonError};
 
     use crate::registry::file_id;
-    use crate::{sandbox, tree};
+    use crate::tree;
 
-    // Compile the query before any directory traversal or disk read.
+    let report = |cb: &mut Option<&mut dyn FnMut(ScanProgress)>, event: ScanProgress| {
+        if let Some(f) = cb.as_deref_mut() {
+            f(event);
+        }
+    };
+
+    // Compile the query once before any directory traversal or disk read,
+    // then share the compiled `FindJob` across all worker threads.
     let mut validator = FindState::new();
-    validator
-        .set_query(&query.pattern, query.options)
+    let shared_job: FindJob = validator
+        .begin_query(&query.pattern, query.options)
         .map_err(|error| WorkspaceError::Search(error.to_string()))?;
 
     let mut results = SearchResults::default();
@@ -152,8 +160,9 @@ fn run(
         return Ok(results);
     }
 
-    progress(ScanProgress::Discovering);
-    let paths = tree::markdown_files_cancellable(&snapshot.root, &snapshot.config, cancel);
+    report(&mut progress, ScanProgress::Discovering);
+    let walked =
+        tree::markdown_files_with_meta_cancellable(&snapshot.root, &snapshot.config, cancel);
     if cancel.is_cancelled() {
         results.cancelled = true;
         return Ok(results);
@@ -164,42 +173,37 @@ fn run(
         WorkspacePath,
         PathBuf,
         Option<crate::registry::FileId>,
-    )> = Vec::with_capacity(paths.len());
-    let mut skipped_early: Vec<(usize, WorkspacePath)> = Vec::new();
-    let mut seen_paths = HashSet::with_capacity(paths.len());
-    let mut seen_ids = HashSet::with_capacity(paths.len());
-    for (index, path) in paths.into_iter().enumerate() {
+    )> = Vec::with_capacity(walked.len());
+    let skipped_early: Vec<(usize, WorkspacePath)> = Vec::new();
+    let mut seen_paths = HashSet::with_capacity(walked.len());
+    let mut seen_ids = HashSet::with_capacity(walked.len());
+    for (index, item) in walked.into_iter().enumerate() {
         if cancel.is_cancelled() {
             results.cancelled = true;
             return Ok(results);
         }
-        let shown = PathBuf::from(path.as_str());
-        let Ok(real) = sandbox::check_real(&snapshot.root, &path, &shown) else {
-            skipped_early.push((index, path));
-            continue;
-        };
-        let Ok(file_metadata) = std::fs::metadata(&real) else {
-            skipped_early.push((index, path));
-            continue;
-        };
-        let identity = file_id(&file_metadata);
-        if !seen_paths.insert(real.clone()) || identity.is_some_and(|id| !seen_ids.insert(id)) {
+        let identity = file_id(&item.metadata);
+        if !seen_paths.insert(item.real.clone()) || identity.is_some_and(|id| !seen_ids.insert(id))
+        {
             continue;
         }
-        work.push((index, path, real, identity));
+        work.push((index, item.path, item.real, identity));
     }
 
     let total = work.len() + skipped_early.len();
     let done_counter = AtomicUsize::new(skipped_early.len());
-    progress(ScanProgress::Files {
-        done: skipped_early.len(),
-        total,
-    });
+    report(
+        &mut progress,
+        ScanProgress::Files {
+            done: skipped_early.len(),
+            total,
+        },
+    );
 
     if work.is_empty() {
         results.skipped = skipped_early.into_iter().map(|(_, p)| p).collect();
         if !cancel.is_cancelled() {
-            progress(ScanProgress::Files { done: total, total });
+            report(&mut progress, ScanProgress::Files { done: total, total });
         }
         results.cancelled = cancel.is_cancelled();
         return Ok(results);
@@ -223,13 +227,12 @@ fn run(
             .min(work.len())
     };
 
-    let search_one = |finder: &FindState,
+    let search_one = |job: &FindJob,
                       path: &WorkspacePath,
                       real: &std::path::Path,
                       identity: Option<crate::registry::FileId>,
                       per_file_cap: usize|
      -> ItemOutcome {
-        let job = finder.job();
         let cancelled = || cancel.is_cancelled();
         let mut hits = Vec::new();
         let mut open_rev = None;
@@ -274,9 +277,9 @@ fn run(
             if cancel.is_cancelled() {
                 break;
             }
-            let outcome = search_one(&validator, path, real, *identity, remaining);
+            let outcome = search_one(&shared_job, path, real, *identity, remaining);
             let done = done_counter.fetch_add(1, Ordering::Relaxed) + 1;
-            progress(ScanProgress::Files { done, total });
+            report(&mut progress, ScanProgress::Files { done, total });
             let stop = match &outcome {
                 ItemOutcome::Hits { hits, capped, .. } => {
                     remaining = remaining.saturating_sub(hits.len());
@@ -292,7 +295,9 @@ fn run(
     } else {
         let next_idx = AtomicUsize::new(0);
         let hit_count = AtomicUsize::new(0);
-        let exceeded_limit = std::sync::atomic::AtomicBool::new(false);
+        let exceeded_limit = AtomicBool::new(false);
+        let has_progress = progress.is_some();
+        let wake = (Mutex::new(workers), Condvar::new());
         let buckets: Vec<Vec<(usize, ItemOutcome)>> = std::thread::scope(|scope| {
             let mut handles = Vec::with_capacity(workers);
             for _ in 0..workers {
@@ -301,11 +306,9 @@ fn run(
                 let exceeded_limit = &exceeded_limit;
                 let done_counter = &done_counter;
                 let work = &work;
-                let pattern = query.pattern.as_str();
-                let options = query.options;
+                let job = &shared_job;
+                let wake = &wake;
                 handles.push(scope.spawn(move || {
-                    let mut finder = FindState::new();
-                    let _ = finder.set_query(pattern, options);
                     let mut local = Vec::new();
                     loop {
                         if cancel.is_cancelled() || exceeded_limit.load(Ordering::Acquire) {
@@ -315,7 +318,7 @@ fn run(
                         let Some((index, path, real, identity)) = work.get(pos) else {
                             break;
                         };
-                        let outcome = search_one(&finder, path, real, *identity, query.limit);
+                        let outcome = search_one(job, path, real, *identity, query.limit);
                         if let ItemOutcome::Hits { hits, capped, .. } = &outcome {
                             let total_hits =
                                 hit_count.fetch_add(hits.len(), Ordering::Relaxed) + hits.len();
@@ -323,24 +326,37 @@ fn run(
                                 exceeded_limit.store(true, Ordering::Release);
                             }
                         }
-                        done_counter.fetch_add(1, Ordering::Relaxed);
+                        let done = done_counter.fetch_add(1, Ordering::Relaxed) + 1;
+                        if has_progress && done.is_multiple_of(16) {
+                            wake.1.notify_one();
+                        }
                         local.push((*index, outcome));
+                    }
+                    if has_progress {
+                        let mut active = wake.0.lock().unwrap_or_else(PoisonError::into_inner);
+                        *active = active.saturating_sub(1);
+                        wake.1.notify_one();
                     }
                     local
                 }));
             }
-            let mut last_done = 0;
-            while handles.iter().any(|h| !h.is_finished()) {
-                let cur = done_counter.load(Ordering::Relaxed);
-                if cur > last_done {
-                    last_done = cur;
-                    progress(ScanProgress::Files { done: cur, total });
+            if let Some(cb) = progress.as_deref_mut() {
+                let mut last_done = done_counter.load(Ordering::Relaxed);
+                let mut active = wake.0.lock().unwrap_or_else(PoisonError::into_inner);
+                loop {
+                    let cur = done_counter.load(Ordering::Relaxed);
+                    if cur > last_done {
+                        drop(active);
+                        last_done = cur;
+                        cb(ScanProgress::Files { done: cur, total });
+                        active = wake.0.lock().unwrap_or_else(PoisonError::into_inner);
+                        continue;
+                    }
+                    if *active == 0 {
+                        break;
+                    }
+                    active = wake.1.wait(active).unwrap_or_else(PoisonError::into_inner);
                 }
-                std::thread::sleep(std::time::Duration::from_millis(8));
-            }
-            let cur = done_counter.load(Ordering::Relaxed);
-            if cur > last_done {
-                progress(ScanProgress::Files { done: cur, total });
             }
             handles.into_iter().filter_map(|h| h.join().ok()).collect()
         });
@@ -381,7 +397,7 @@ fn run(
     skipped_all.sort_unstable_by_key(|(idx, _)| *idx);
     results.skipped = skipped_all.into_iter().map(|(_, p)| p).collect();
     if !cancel.is_cancelled() && !results.truncated {
-        progress(ScanProgress::Files { done: total, total });
+        report(&mut progress, ScanProgress::Files { done: total, total });
     }
     results.cancelled = cancel.is_cancelled();
     Ok(results)

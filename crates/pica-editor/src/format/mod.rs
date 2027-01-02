@@ -35,8 +35,8 @@ mod verify;
 
 use std::ops::Range;
 
-use pica_buffer::{BufferOffset, TextEdit, Transaction, UndoPolicy};
-use pica_markdown::LintConfig;
+use pica_buffer::{BufferOffset, InputEdit, Rope, TextEdit, Transaction, UndoPolicy};
+use pica_markdown::{LintConfig, SyntaxTree};
 
 use crate::{DocumentSession, PaneState};
 
@@ -171,25 +171,26 @@ pub fn format_ranges_edits(
     ranges: &[Range<BufferOffset>],
     options: &FormatOptions,
 ) -> Vec<TextEdit> {
+    format_ranges_edits_raw(session.text(), session.syntax(), ranges, options)
+}
+
+fn format_ranges_edits_raw(
+    text: &Rope,
+    syntax: &SyntaxTree,
+    ranges: &[Range<BufferOffset>],
+    options: &FormatOptions,
+) -> Vec<TextEdit> {
     if ranges.is_empty() {
         return Vec::new();
     }
     match options.level {
         FormatLevel::Strict => {
-            let groups = plan::plan_for_ranges(session.text(), session.syntax(), ranges, options);
-            verify::accept(
-                session.text(),
-                session.syntax(),
-                &groups,
-                options.cjk_spacing,
-            )
+            let groups = plan::plan_for_ranges(text, syntax, ranges, options);
+            verify::accept(text, syntax, &groups, options.cjk_spacing)
         }
-        FormatLevel::Constructive => constructive::format_constructive(
-            session.text(),
-            session.syntax(),
-            Some(ranges),
-            options,
-        ),
+        FormatLevel::Constructive => {
+            constructive::format_constructive(text, syntax, Some(ranges), options)
+        }
     }
 }
 
@@ -213,12 +214,11 @@ pub fn format_touched_after_edits(
         return (edits.to_vec(), 0);
     }
     let touched = constructive::post_edit_ranges(edits);
-    let trial_session = DocumentSession::new(
-        trial_text.clone(),
-        *session.metadata(),
-        session.syntax().dialect(),
-    );
-    let fmt_edits = format_ranges_edits(&trial_session, &touched, options);
+    let trial_tree = match InputEdit::covering(edits) {
+        Some(input) => session.syntax().reparse(&trial_text.reader(), input),
+        None => session.syntax().clone(),
+    };
+    let fmt_edits = format_ranges_edits_raw(&trial_text, &trial_tree, &touched, options);
     if fmt_edits.is_empty() {
         return (edits.to_vec(), 0);
     }

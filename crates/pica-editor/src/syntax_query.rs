@@ -26,6 +26,87 @@ pub(crate) fn is_leaf_block(kind: SyntaxKind) -> bool {
     )
 }
 
+/// Returns `true` when a top-level block of `kind` can be or contain a `Table`.
+pub(crate) fn can_contain_table(kind: SyntaxKind) -> bool {
+    matches!(
+        kind,
+        SyntaxKind::Table
+            | SyntaxKind::BlockQuote
+            | SyntaxKind::Callout
+            | SyntaxKind::List
+            | SyntaxKind::ListItem
+            | SyntaxKind::FootnoteDefinition
+    )
+}
+
+/// Returns the source range of the single `TableCell` containing `range`
+/// (boundaries included), without constructing a full [`crate::TableView`].
+///
+/// Mirrors `TableView::at` + `cell_at` + `cell_source_range` exactly, but runs
+/// in O(depth + row_columns) and exits in O(log blocks) when the top-level
+/// block cannot contain a table.
+pub(crate) fn table_cell_at(
+    tree: &SyntaxTree,
+    range: &Range<BufferOffset>,
+) -> Option<Range<BufferOffset>> {
+    let top_kind = tree
+        .top_level_index_at(range.start)
+        .and_then(|idx| tree.top_level_kind(idx))?;
+    if !can_contain_table(top_kind) {
+        return None;
+    }
+    let chain = node_chain_at(tree, range.start);
+    let table_pos = chain
+        .iter()
+        .position(|node| node.kind() == SyntaxKind::Table)?;
+    let table = &chain[table_pos];
+    // Verify the table has at least a header row and a delimiter row (same
+    // validity check as `TableView::new`), inspecting only the first rows.
+    let mut has_delimiter = false;
+    let mut row_count = 0usize;
+    for child in table.child_nodes() {
+        match child.kind() {
+            SyntaxKind::TableHeaderRow | SyntaxKind::TableBodyRow => {
+                row_count += 1;
+            }
+            SyntaxKind::TableDelimiterRow => {
+                row_count += 1;
+                has_delimiter = true;
+            }
+            _ => {}
+        }
+        if has_delimiter && row_count >= 2 {
+            break;
+        }
+    }
+    if !has_delimiter || row_count < 2 {
+        return None;
+    }
+    let row = chain.get(table_pos + 1)?;
+    if !matches!(
+        row.kind(),
+        SyntaxKind::TableHeaderRow | SyntaxKind::TableBodyRow
+    ) {
+        return None;
+    }
+    // Check if the chain already descended directly into a `TableCell`.
+    if let Some(cell) = chain.get(table_pos + 2)
+        && cell.kind() == SyntaxKind::TableCell
+    {
+        let cell_range = cell.range();
+        return (cell_range.start <= range.start && range.end <= cell_range.end)
+            .then_some(cell_range);
+    }
+    // Caret may sit right at `cell.end` (before a pipe or line ending), where
+    // half-open `node_chain_at` stops at the row. Scan only this row's cells.
+    let cell = row
+        .child_nodes()
+        .filter(|child| child.kind() == SyntaxKind::TableCell)
+        .find(|cell| range.start <= cell.range().end)?;
+    let cell_range = cell.range();
+    (cell_range.start <= range.start && range.end <= cell_range.end).then_some(cell_range)
+}
+
 /// Returns `true` for the container kinds whose lines carry a prefix.
 pub(crate) fn is_container(kind: SyntaxKind) -> bool {
     matches!(

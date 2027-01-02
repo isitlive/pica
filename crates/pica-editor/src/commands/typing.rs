@@ -4,7 +4,7 @@ use pica_buffer::{TextSource, Transaction, UndoPolicy};
 
 use super::context::snapped_selections;
 use super::edit::{Step, delete_each, finish, is_single_grapheme, replace_each};
-use crate::{DocumentSession, PaneState, TableView, escape_cell_insert};
+use crate::{DocumentSession, PaneState, escape_cell_insert};
 
 /// Replaces every selection with `text` and puts a caret after each
 /// insertion.
@@ -26,9 +26,11 @@ pub fn insert_text(session: &DocumentSession, pane: &PaneState, text: &str) -> O
     } else {
         UndoPolicy::Boundary
     };
-    let table_cells = selections
-        .iter()
-        .all(|selection| cell_containing(session, selection).is_some());
+    let needs_cell_escape = text.contains(['|', '\n', '\r']);
+    let table_cells = needs_cell_escape
+        && selections
+            .iter()
+            .all(|selection| cell_containing(session, selection).is_some());
     let (edits, after) = replace_each(&selections, |selection| {
         if table_cells {
             let start = selection.range().start;
@@ -77,11 +79,7 @@ pub(crate) fn cell_containing(
     session: &DocumentSession,
     selection: &pica_buffer::Selection,
 ) -> Option<std::ops::Range<pica_buffer::BufferOffset>> {
-    let range = selection.range();
-    let table = TableView::at(session.syntax(), range.start)?;
-    let (row, column) = table.cell_at(range.start)?;
-    let cell = table.cell_source_range(row, column)?;
-    (cell.start <= range.start && range.end <= cell.end).then_some(cell)
+    crate::syntax_query::table_cell_at(session.syntax(), &selection.range())
 }
 
 /// Deletes every selection, or the grapheme cluster after every caret (a
@@ -109,7 +107,7 @@ pub(crate) fn delete_plain(
     step: Step,
 ) -> Option<Transaction> {
     let (edits, after, only_carets) = delete_each(session.text(), selections, step, |at| {
-        crate::table::escaped_pipe_around(session.syntax(), at)
+        crate::table::escaped_pipe_around_in_text(session.text(), session.syntax(), at)
     })?;
     let policy = if only_carets {
         UndoPolicy::Coalesce

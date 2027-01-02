@@ -33,7 +33,7 @@ pub use html_paste::{HtmlPasteError, html_to_markdown, normalize_plain_paste};
 pub use pane::{PaneId, PaneState};
 pub use presentation::{
     BlockPresentation, Container, Leaf, LeafKind, LinkTarget, ListMarker, Run, RunStyle,
-    TokenClass, present_block,
+    TokenClass, present_block, present_block_range,
 };
 pub use projection::ProjectionPolicy;
 pub use session::{DocumentChange, DocumentSession, PreparedBulk, SessionError, TrackId};

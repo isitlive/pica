@@ -210,12 +210,30 @@ impl DocumentSession {
         text: Rope,
         metadata: BufferMetadata,
     ) -> Result<DocumentChange, SessionError> {
+        let replacement = if text.is_empty() {
+            String::new()
+        } else {
+            text.to_string()
+        };
+        self.replace_from_disk_str(replacement, metadata)
+    }
+
+    /// Like [`Self::replace_from_disk`], taking an already-decoded `String`
+    /// directly so callers that decoded bytes from disk do not build a
+    /// throwaway `Rope` only to flatten it back into a `String`.
+    ///
+    /// # Errors
+    ///
+    /// Returns a transaction error if the full-range replacement cannot be
+    /// applied. Text, metadata, history and panes are unchanged in that case.
+    pub fn replace_from_disk_str(
+        &mut self,
+        text: String,
+        metadata: BufferMetadata,
+    ) -> Result<DocumentChange, SessionError> {
         let end = BufferOffset::new(self.text().len());
-        let transaction = Transaction::new(vec![TextEdit::replace(
-            BufferOffset::ZERO..end,
-            text.to_string(),
-        )])
-        .with_undo_policy(UndoPolicy::Boundary);
+        let transaction = Transaction::new(vec![TextEdit::replace(BufferOffset::ZERO..end, text)])
+            .with_undo_policy(UndoPolicy::Boundary);
         let change = self.commit(None, &transaction, None, Timestamp::from_millis(0))?;
         self.local_edit_baseline = self.syntax.id();
         self.metadata = metadata;

@@ -97,6 +97,12 @@ pub(crate) fn escaped_pipe_around(
 ) -> Option<std::ops::Range<pica_buffer::BufferOffset>> {
     use pica_markdown::{SyntaxKind, TokenKind};
     let start = pica_buffer::BufferOffset::new(offset.get().checked_sub(1)?);
+    let top_kind = syntax
+        .top_level_index_at(offset)
+        .and_then(|idx| syntax.top_level_kind(idx))?;
+    if !crate::syntax_query::can_contain_table(top_kind) {
+        return None;
+    }
     let block = syntax.top_level_block_at(offset)?;
     let pipe = block.token_at_offset(offset)?;
     let backslash = block.token_at_offset(start)?;
@@ -110,4 +116,27 @@ pub(crate) fn escaped_pipe_around(
         && backslash.range() == (start..offset)
         && in_cell)
         .then(|| start..pipe.range().end)
+}
+
+/// Fast-path wrapper around [`escaped_pipe_around`] that checks the two bytes
+/// around `offset` in `text` before touching the CST.
+pub(crate) fn escaped_pipe_around_in_text(
+    text: &pica_buffer::Rope,
+    syntax: &pica_markdown::SyntaxTree,
+    offset: pica_buffer::BufferOffset,
+) -> Option<std::ops::Range<pica_buffer::BufferOffset>> {
+    use pica_buffer::{BufferOffset, TextSource};
+    let pos = offset.get();
+    if pos == 0 || pos >= text.len() {
+        return None;
+    }
+    let prev = BufferOffset::new(pos - 1);
+    let next = BufferOffset::new(pos + 1);
+    if !text.is_char_boundary(prev) || !text.is_char_boundary(next) {
+        return None;
+    }
+    if text.slice(prev..next) != "\\|" {
+        return None;
+    }
+    escaped_pipe_around(syntax, offset)
 }

@@ -6,7 +6,7 @@ use pica_buffer::BufferOffset;
 use pica_markdown::cst::table_delimiters;
 use pica_markdown::{RedElement, RedNode, SyntaxKind, SyntaxTree, TokenKind};
 
-use crate::syntax_query::node_chain_at;
+use crate::syntax_query::{can_contain_table, node_chain_at};
 
 pub use pica_markdown::cst::ColumnAlignment;
 
@@ -163,6 +163,12 @@ impl TableView {
     /// Returns the table containing `offset`, if any.
     #[must_use]
     pub fn at(syntax: &SyntaxTree, offset: BufferOffset) -> Option<Self> {
+        let top_kind = syntax
+            .top_level_index_at(offset)
+            .and_then(|idx| syntax.top_level_kind(idx))?;
+        if !can_contain_table(top_kind) {
+            return None;
+        }
         let table = node_chain_at(syntax, offset)
             .into_iter()
             .find(|node| node.kind() == SyntaxKind::Table)?;

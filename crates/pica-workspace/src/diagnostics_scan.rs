@@ -7,7 +7,7 @@
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Mutex, RwLock};
+use std::sync::{Arc, Mutex, RwLock};
 
 use pica_buffer::{BufferMetadata, Revision};
 use pica_markdown::{LintConfig, SyntaxTree};
@@ -17,8 +17,7 @@ use crate::diagnostics_cache::{AssetStamp, DiskFileStamp, WorkspaceDiagnosticsCa
 use crate::path::WorkspacePath;
 use crate::recovery::RecoveryBase;
 use crate::registry::file_id;
-use crate::resources::AnalysisSnapshot;
-use crate::sandbox;
+use crate::resources::{AnalysisSnapshot, check_source_cancellable_with_deps};
 use crate::scan::{ScanCancel, ScanProgress};
 use crate::snapshot::{OpenSnapshot, WorkspaceSnapshot, read_file};
 use crate::tree;
@@ -64,7 +63,8 @@ pub(crate) fn scan_parallel(
         };
     }
     progress(ScanProgress::Discovering);
-    let paths = tree::markdown_files_cancellable(&workspace.root, &workspace.config, cancel);
+    let walked =
+        tree::markdown_files_with_meta_cancellable(&workspace.root, &workspace.config, cancel);
     if cancel.is_cancelled() {
         return WorkspaceDiagnosticReport {
             files: Vec::new(),
@@ -73,13 +73,14 @@ pub(crate) fn scan_parallel(
         };
     }
 
-    let mut work: Vec<ScanWorkItem> = Vec::with_capacity(paths.len());
-    let mut skipped_early: Vec<(usize, WorkspacePath)> = Vec::new();
-    let mut seen_paths = HashSet::with_capacity(paths.len());
-    let mut seen_ids = HashSet::with_capacity(paths.len());
-    let mut listed_set = HashSet::with_capacity(paths.len());
+    let lint_arc = Arc::new(lint.clone());
+    let mut work: Vec<ScanWorkItem> = Vec::with_capacity(walked.len());
+    let skipped_early: Vec<(usize, WorkspacePath)> = Vec::new();
+    let mut seen_paths = HashSet::with_capacity(walked.len());
+    let mut seen_ids = HashSet::with_capacity(walked.len());
+    let mut listed_set = HashSet::with_capacity(walked.len());
 
-    for (index, path) in paths.into_iter().enumerate() {
+    for (index, item) in walked.into_iter().enumerate() {
         if cancel.is_cancelled() {
             return WorkspaceDiagnosticReport {
                 files: Vec::new(),
@@ -87,32 +88,24 @@ pub(crate) fn scan_parallel(
                 cancelled: true,
             };
         }
-        let shown = PathBuf::from(path.as_str());
-        let Ok(real) = sandbox::check_real(&workspace.root, &path, &shown) else {
-            skipped_early.push((index, path));
-            continue;
-        };
-        let Ok(metadata) = std::fs::metadata(&real) else {
-            skipped_early.push((index, path));
-            continue;
-        };
-        let identity = file_id(&metadata);
-        if !seen_paths.insert(real.clone()) || identity.is_some_and(|id| !seen_ids.insert(id)) {
+        let identity = file_id(&item.metadata);
+        if !seen_paths.insert(item.real.clone()) || identity.is_some_and(|id| !seen_ids.insert(id))
+        {
             continue;
         }
-        listed_set.insert(path.clone());
-        if let Some(open) = workspace.find_open(&real, identity) {
+        listed_set.insert(item.path.clone());
+        if let Some(open) = workspace.find_open(&item.real, identity) {
             work.push(ScanWorkItem::Open {
                 index,
-                path,
+                path: item.path,
                 open: open.clone(),
             });
         } else {
-            let stamp = DiskFileStamp::from_metadata(&metadata, workspace.config, lint);
+            let stamp = DiskFileStamp::from_metadata(&item.metadata, workspace.config, &lint_arc);
             work.push(ScanWorkItem::Disk {
                 index,
-                path,
-                real,
+                path: item.path,
+                real: item.real,
                 stamp,
             });
         }
@@ -268,20 +261,21 @@ fn process_work_item(
                     ScanItemOutcome::Skipped(path.clone())
                 };
             };
-            let Ok((text, _metadata)) = BufferMetadata::decode(&bytes) else {
+            let Ok(text) = BufferMetadata::utf8_content(&bytes) else {
                 return ScanItemOutcome::Skipped(path.clone());
             };
             let source = RecoveryBase::of(&bytes, None);
-            let syntax = SyntaxTree::parse(&text, workspace.config.dialect);
-            let Some((report, deps)) = AnalysisSnapshot::from_parts(
-                workspace.root.clone(),
+            let syntax = SyntaxTree::parse(text, workspace.config.dialect);
+            let Some((report, deps)) = check_source_cancellable_with_deps(
+                &workspace.root,
                 workspace.config,
-                path.clone(),
+                path,
                 Revision::default(),
                 text,
-                syntax,
-            )
-            .check_cancellable_with_deps(lint, cancel) else {
+                &syntax,
+                lint,
+                cancel,
+            ) else {
                 return ScanItemOutcome::Cancelled;
             };
             cache.insert(

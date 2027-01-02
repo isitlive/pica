@@ -9,7 +9,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::sidecar::fingerprint::{DocumentFingerprints, FoldFingerprint};
 use crate::sidecar::hlc::LwwEntry;
-use crate::sidecar::selector::{AnchorMatch, TextQuoteSelector, relocate_selector};
+use crate::sidecar::relocate::{contextual_match, relocate_after_context_miss};
+use crate::sidecar::selector::{AnchorMatch, TextQuoteSelector};
 
 /// Schema version for `.pica-meta/<device-id>/<00..3f>.json` shard files.
 pub const META_SHARD_VERSION: u32 = 1;
@@ -125,17 +126,20 @@ pub fn resolve_bookmarks(records: &[BookmarkRecord], source: &Rope) -> Vec<Resol
         return Vec::new();
     }
     let total_lines = source.line_count().max(1);
-    let text_str = records
-        .iter()
-        .any(|r| r.selector.is_some())
-        .then(|| source.to_string());
+    let mut full_text: Option<String> = None;
     let mut out: Vec<ResolvedBookmark> = Vec::with_capacity(records.len());
     for rec in records {
-        let relocated = rec
-            .selector
-            .as_ref()
-            .zip(text_str.as_deref())
-            .and_then(|(sel, full)| match relocate_selector(full, sel) {
+        let relocated = rec.selector.as_ref().and_then(|sel| {
+            if sel.exact.is_empty() || source.is_empty() {
+                return None;
+            }
+            let matched = if let Some(range) = contextual_match(source, sel) {
+                AnchorMatch::Exact { range }
+            } else {
+                let full = full_text.get_or_insert_with(|| source.to_string());
+                relocate_after_context_miss(full, sel)
+            };
+            match matched {
                 AnchorMatch::Exact { range } | AnchorMatch::Fuzzy { range, .. } => {
                     let off = BufferOffset::new(range.start.min(source.len()));
                     let line = source.offset_to_point(off).row as usize + 1;
@@ -146,7 +150,8 @@ pub fn resolve_bookmarks(records: &[BookmarkRecord], source: &Rope) -> Vec<Resol
                     Some((line, line_start))
                 }
                 AnchorMatch::Orphaned => None,
-            });
+            }
+        });
         let (line, byte_offset) = relocated.unwrap_or_else(|| {
             let clamped = rec.line.clamp(1, total_lines);
             let off = u32::try_from(clamped - 1)

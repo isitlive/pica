@@ -2,7 +2,7 @@
 
 use std::ffi::OsString;
 use std::fs::{FileType, Metadata};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use ignore::WalkBuilder;
@@ -36,7 +36,12 @@ fn walker(root: &Path, visibility: Arc<Visibility>, cancel: ScanCancel) -> WalkB
 /// Classifies the entry at `path`, resolving symlinks. Returns `None` for
 /// entries that must not appear: links leaving the workspace, dangling links
 /// and special files.
-fn classify(root: &Path, path: &Path, file_type: FileType, name: &str) -> Option<EntryKind> {
+pub(crate) fn classify(
+    root: &Path,
+    path: &Path,
+    file_type: FileType,
+    name: &str,
+) -> Option<EntryKind> {
     let (is_dir, is_file) = if file_type.is_symlink() {
         let real = std::fs::canonicalize(path).ok()?;
         if !real.starts_with(root) || is_workspace_cache(root, &real) || is_sidecar_dir(root, &real)
@@ -181,6 +186,15 @@ pub(crate) fn all_user_markdown_files(root: &Path) -> Result<Vec<WorkspacePath>,
     Ok(files)
 }
 
+/// One visible file yielded by a canonical non-symlink directory walk, carrying
+/// its resolved canonical path and filesystem metadata so callers avoid
+/// redundant `canonicalize()` and `metadata()` syscalls on regular files.
+pub(crate) struct WalkedFile {
+    pub(crate) path: WorkspacePath,
+    pub(crate) real: PathBuf,
+    pub(crate) metadata: Metadata,
+}
+
 pub(crate) fn markdown_files_cancellable(
     root: &Path,
     config: &WorkspaceConfig,
@@ -189,6 +203,66 @@ pub(crate) fn markdown_files_cancellable(
     files_of_kind(root, config, cancel, is_markdown_name, |kind| {
         kind == EntryKind::Markdown
     })
+}
+
+/// Walks every visible Markdown file in `root`, returning `(path, real, metadata)`
+/// sorted by `path`. Because `root` is canonical and `follow_links(false)` never
+/// descends symlinked directories, `std::fs::canonicalize()` is invoked ONLY on
+/// symbolic links.
+pub(crate) fn markdown_files_with_meta_cancellable(
+    root: &Path,
+    config: &WorkspaceConfig,
+    cancel: &ScanCancel,
+) -> Vec<WalkedFile> {
+    let visibility = Arc::new(Visibility::new(root, config));
+    let mut files: Vec<WalkedFile> = walker(root, visibility, cancel.clone())
+        .build()
+        .take_while(|_| !cancel.is_cancelled())
+        .flatten()
+        .filter(|entry| entry.depth() > 0)
+        .filter_map(|entry| {
+            let name = entry.file_name().to_str()?;
+            if !is_markdown_name(name) {
+                return None;
+            }
+            let file_type = entry.file_type()?;
+            let (real, metadata) = if file_type.is_symlink() {
+                let real = std::fs::canonicalize(entry.path()).ok()?;
+                if !real.starts_with(root)
+                    || is_workspace_cache(root, &real)
+                    || is_sidecar_dir(root, &real)
+                {
+                    return None;
+                }
+                let metadata = std::fs::metadata(&real).ok()?;
+                if !metadata.is_file() {
+                    return None;
+                }
+                (real, metadata)
+            } else {
+                if !file_type.is_file() {
+                    return None;
+                }
+                let metadata = entry.metadata().ok()?;
+                (entry.path().to_path_buf(), metadata)
+            };
+            let relative = entry.path().strip_prefix(root).ok()?;
+            let parts: Option<Vec<&str>> = relative
+                .components()
+                .map(|c| c.as_os_str().to_str())
+                .collect();
+            Some(WalkedFile {
+                path: WorkspacePath::from_normalized(parts?.join("/")),
+                real,
+                metadata,
+            })
+        })
+        .collect();
+    if cancel.is_cancelled() {
+        return Vec::new();
+    }
+    files.sort_by(|a, b| a.path.cmp(&b.path));
+    files
 }
 
 /// Every file in the default listed-document set, of any kind, sorted by

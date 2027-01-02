@@ -4,7 +4,7 @@
 //! stack, so nesting depth costs heap, not call stack.
 
 use super::types::{Container, Leaf, LeafKind, ListMarker, RunStyle, TokenClass};
-use super::walk::{Span, Walk};
+use super::walk::{Ctx, Span, Walk};
 use crate::FoldSource;
 use crate::presentation::runs::into_runs;
 use pica_buffer::{BufferOffset, Rope, TextSource};
@@ -21,11 +21,44 @@ fn tokens_text(text: &Rope, tokens: &[RedToken]) -> String {
     out
 }
 
+fn is_block_kind(kind: SyntaxKind) -> bool {
+    matches!(
+        kind,
+        SyntaxKind::BlockQuote
+            | SyntaxKind::Callout
+            | SyntaxKind::List
+            | SyntaxKind::ListItem
+            | SyntaxKind::FootnoteDefinition
+            | SyntaxKind::Paragraph
+            | SyntaxKind::Heading
+            | SyntaxKind::FencedCodeBlock
+            | SyntaxKind::IndentedCodeBlock
+            | SyntaxKind::MathBlock
+            | SyntaxKind::HtmlBlock
+            | SyntaxKind::ThematicBreak
+            | SyntaxKind::Table
+            | SyntaxKind::Frontmatter
+            | SyntaxKind::LinkReferenceDefinition
+            | SyntaxKind::BlankLines
+    )
+}
+
+/// Compact representation of a non-leaf token (container marker, prefix,
+/// checkbox, whitespace, or line ending) collected lazily during the walk.
+#[derive(Clone, Debug)]
+struct InterToken {
+    range: Range<BufferOffset>,
+    line_ending: bool,
+}
+
 enum Work {
     /// Visits a node; `ordinal` is the number of an item of an ordered list.
     Visit(RedNode, Option<u64>),
-    /// The title line of a callout: its header and the line ending after it.
-    Title(RedNode, Option<RedToken>),
+    /// Records a direct token of a container.
+    Token(InterToken),
+    /// The title line of a callout: its header, trailing spans up to its line
+    /// ending, and the end offset of that line ending (if any).
+    Title(RedNode, Vec<Span>, Option<BufferOffset>),
     /// Leaves the container opened by the node.
     Exit(RedNode),
 }
@@ -37,7 +70,19 @@ pub(super) fn leaves(
     map: &impl FoldSource,
     block: RedNode,
 ) -> Vec<Leaf> {
-    let (flattener, block_range) = flatten(text, syntax, map, block);
+    let (flattener, block_range) = flatten(text, syntax, map, block, None);
+    flattener.finish(&block_range)
+}
+
+/// Returns only the leaves of `block` intersecting `viewport`, in document order.
+pub(super) fn leaves_in_range(
+    text: &Rope,
+    syntax: &SyntaxTree,
+    map: &impl FoldSource,
+    block: RedNode,
+    viewport: Range<BufferOffset>,
+) -> Vec<Leaf> {
+    let (flattener, block_range) = flatten(text, syntax, map, block, Some(viewport));
     flattener.finish(&block_range)
 }
 
@@ -47,14 +92,17 @@ fn flatten<'a, F: FoldSource>(
     syntax: &'a SyntaxTree,
     map: &'a F,
     block: RedNode,
+    viewport: Option<Range<BufferOffset>>,
 ) -> (Flattener<'a, F>, Range<BufferOffset>) {
     let block_range = block.range();
     let mut flattener = Flattener {
         text,
         syntax,
         map,
-        tokens: block.descendant_tokens(),
+        viewport,
+        inter_tokens: Vec::new(),
         cursor: block_range.start,
+        clipped_end: false,
         containers: Vec::new(),
         opened: Vec::new(),
         pending: Vec::new(),
@@ -63,7 +111,14 @@ fn flatten<'a, F: FoldSource>(
     while let Some(work) = stack.pop() {
         match work {
             Work::Visit(node, ordinal) => flattener.visit(node, ordinal, &mut stack),
-            Work::Title(header, ending) => flattener.title(&header, ending),
+            Work::Token(token) => {
+                if token.range.start < token.range.end && token.range.end > flattener.cursor {
+                    flattener.inter_tokens.push(token);
+                }
+            }
+            Work::Title(header, trailing, ending_end) => {
+                flattener.title(&header, trailing, ending_end);
+            }
             Work::Exit(node) => flattener.exit(&node),
         }
     }
@@ -93,63 +148,166 @@ struct Pending {
     body: Body,
 }
 
+struct OpenContainer {
+    pending_at_open: usize,
+    skipped_child: bool,
+}
+
 struct Flattener<'a, F> {
     text: &'a Rope,
     syntax: &'a SyntaxTree,
     map: &'a F,
-    /// Every token of the block, in order.
-    tokens: Vec<RedToken>,
-    /// Where the previous leaf ended.
+    viewport: Option<Range<BufferOffset>>,
+    /// Non-leaf tokens collected in document order during container traversal.
+    inter_tokens: Vec<InterToken>,
+    /// Where the previous leaf (or skipped prefix subtree) ended.
     cursor: BufferOffset,
+    /// Set when viewport slicing stopped before the end of the block.
+    clipped_end: bool,
     containers: Vec<Container>,
-    /// For each open container, how many leaves existed when it opened.
-    opened: Vec<usize>,
+    /// For each open container, how many leaves existed when it opened and
+    /// whether viewport slicing skipped any child block inside it.
+    opened: Vec<OpenContainer>,
     pending: Vec<Pending>,
 }
 
 impl<F: FoldSource> Flattener<'_, F> {
+    fn mark_skipped_before_viewport(&mut self, child_end: BufferOffset) {
+        self.cursor = self.cursor.max(child_end);
+        for container in &mut self.containers {
+            match container {
+                Container::ListItem { first, .. } | Container::Footnote { first, .. } => {
+                    *first = false;
+                }
+                Container::Quote | Container::Callout { .. } => {}
+            }
+        }
+        for open in &mut self.opened {
+            open.skipped_child = true;
+        }
+    }
+
     fn visit(&mut self, node: RedNode, ordinal: Option<u64>, stack: &mut Vec<Work>) {
         match node.kind() {
             SyntaxKind::BlockQuote => self.open(node, Container::Quote, stack),
             SyntaxKind::Callout => {
+                self.flush_lines(node.range().start);
                 let (kind, fold) = self.callout_kind_and_fold(&node);
                 let range = node.range();
                 let elements: Vec<RedElement> = node.children().collect();
                 self.containers
                     .push(Container::Callout { kind, range, fold });
-                self.opened.push(self.pending.len());
+                self.opened.push(OpenContainer {
+                    pending_at_open: self.pending.len(),
+                    skipped_child: false,
+                });
                 stack.push(Work::Exit(node));
-                for (index, element) in elements.iter().enumerate().rev() {
-                    let RedElement::Node(child) = element else {
-                        continue;
-                    };
-                    if child.kind() == SyntaxKind::CalloutHeader {
-                        // The line ending after the header, past any
-                        // trailing whitespace.
-                        let ending = elements
-                            .iter()
-                            .skip(index + 1)
-                            .find_map(|element| match element {
-                                RedElement::Token(token)
-                                    if token.kind() == TokenKind::Whitespace =>
-                                {
-                                    None
+
+                // Identify the CalloutHeader and its trailing whitespace + line ending
+                // in forward order so viewport slicing and token ownership stay exact.
+                let mut forward_work: Vec<Work> = Vec::with_capacity(elements.len());
+                let mut idx = 0;
+                while idx < elements.len() {
+                    let element = &elements[idx];
+                    match element {
+                        RedElement::Node(child) if child.kind() == SyntaxKind::CalloutHeader => {
+                            let mut trailing = Vec::new();
+                            let mut ending_end = None;
+                            let mut next_idx = idx + 1;
+                            while let Some(RedElement::Token(token)) = elements.get(next_idx) {
+                                if token.kind() == TokenKind::Whitespace {
+                                    let r = token.range();
+                                    if r.start < r.end {
+                                        trailing.push(Span {
+                                            range: r,
+                                            style: RunStyle::SYNTAX,
+                                            class: TokenClass::Marker,
+                                            link: None,
+                                            line_ending: false,
+                                            footnote_node_start: None,
+                                        });
+                                    }
+                                    next_idx += 1;
+                                } else if token.kind() == TokenKind::LineEnding {
+                                    let r = token.range();
+                                    ending_end = Some(r.end);
+                                    if r.start < r.end {
+                                        trailing.push(Span {
+                                            range: r,
+                                            style: RunStyle::SYNTAX,
+                                            class: TokenClass::Marker,
+                                            link: None,
+                                            line_ending: true,
+                                            footnote_node_start: None,
+                                        });
+                                    }
+                                    next_idx += 1;
+                                    break;
+                                } else {
+                                    break;
                                 }
-                                other => Some(other),
-                            })
-                            .and_then(|element| match element {
-                                RedElement::Token(token)
-                                    if token.kind() == TokenKind::LineEnding =>
-                                {
-                                    Some(token.clone())
+                            }
+                            let title_end = ending_end.unwrap_or_else(|| child.range().end);
+                            if ending_end.is_none() {
+                                // Only attach trailing whitespace when a line ending followed.
+                                trailing.clear();
+                                next_idx = idx + 1;
+                            }
+                            if let Some(vp) = &self.viewport {
+                                if title_end <= vp.start {
+                                    self.mark_skipped_before_viewport(title_end);
+                                    idx = next_idx;
+                                    continue;
                                 }
-                                _ => None,
-                            });
-                        stack.push(Work::Title(child.clone(), ending));
-                    } else {
-                        stack.push(Work::Visit(child.clone(), None));
+                                if child.range().start >= vp.end {
+                                    self.clipped_end = true;
+                                    if let Some(open) = self.opened.last_mut() {
+                                        open.skipped_child = true;
+                                    }
+                                    break;
+                                }
+                            }
+                            forward_work.push(Work::Title(child.clone(), trailing, ending_end));
+                            idx = next_idx;
+                        }
+                        RedElement::Node(child) => {
+                            let child_range = child.range();
+                            if let Some(vp) = &self.viewport {
+                                if is_block_kind(child.kind()) && child_range.end <= vp.start {
+                                    self.mark_skipped_before_viewport(child_range.end);
+                                    idx += 1;
+                                    continue;
+                                }
+                                if child_range.start >= vp.end {
+                                    self.clipped_end = true;
+                                    if let Some(open) = self.opened.last_mut() {
+                                        open.skipped_child = true;
+                                    }
+                                    break;
+                                }
+                            }
+                            forward_work.push(Work::Visit(child.clone(), None));
+                            idx += 1;
+                        }
+                        RedElement::Token(token) => {
+                            let r = token.range();
+                            if let Some(vp) = &self.viewport
+                                && r.start >= vp.end
+                            {
+                                self.clipped_end = true;
+                                break;
+                            }
+                            if r.start < r.end {
+                                forward_work.push(Work::Token(InterToken {
+                                    range: r,
+                                    line_ending: token.kind() == TokenKind::LineEnding,
+                                }));
+                            }
+                            idx += 1;
+                        }
                     }
                 }
+                stack.extend(forward_work.into_iter().rev());
             }
             SyntaxKind::List => self.visit_list(&node, stack),
             SyntaxKind::ListItem => {
@@ -198,8 +356,30 @@ impl<F: FoldSource> Flattener<'_, F> {
                 self.leaf(&node, LeafKind::Definition, RunStyle::empty(), false);
             }
             SyntaxKind::BlankLines => self.leaf(&node, LeafKind::Blank, RunStyle::empty(), false),
-            // Markers, prefixes and checkboxes are not blocks.
-            _ => {}
+            // Markers, prefixes and checkboxes are not blocks, but their tokens
+            // belong to the container lead/tail around neighbouring leaves.
+            _ => self.collect_marker_tokens(&node),
+        }
+    }
+
+    fn collect_marker_tokens(&mut self, root: &RedNode) {
+        let mut stack = vec![RedElement::Node(root.clone())];
+        while let Some(element) = stack.pop() {
+            match element {
+                RedElement::Token(token) => {
+                    let range = token.range();
+                    if range.start < range.end && range.end > self.cursor {
+                        self.inter_tokens.push(InterToken {
+                            range,
+                            line_ending: token.kind() == TokenKind::LineEnding,
+                        });
+                    }
+                }
+                RedElement::Node(node) => {
+                    let children: Vec<RedElement> = node.children().collect();
+                    stack.extend(children.into_iter().rev());
+                }
+            }
         }
     }
 
@@ -207,35 +387,103 @@ impl<F: FoldSource> Flattener<'_, F> {
     fn open(&mut self, node: RedNode, container: Container, stack: &mut Vec<Work>) {
         self.flush_lines(node.range().start);
         self.containers.push(container);
-        self.opened.push(self.pending.len());
-        let children: Vec<RedNode> = node.child_nodes().collect();
+        self.opened.push(OpenContainer {
+            pending_at_open: self.pending.len(),
+            skipped_child: false,
+        });
+        let mut forward_work = Vec::new();
+        for element in node.children() {
+            match element {
+                RedElement::Node(child) => {
+                    let child_range = child.range();
+                    if let Some(vp) = &self.viewport {
+                        if is_block_kind(child.kind()) && child_range.end <= vp.start {
+                            self.mark_skipped_before_viewport(child_range.end);
+                            continue;
+                        }
+                        if child_range.start >= vp.end {
+                            self.clipped_end = true;
+                            if let Some(open) = self.opened.last_mut() {
+                                open.skipped_child = true;
+                            }
+                            break;
+                        }
+                    }
+                    forward_work.push(Work::Visit(child, None));
+                }
+                RedElement::Token(token) => {
+                    let r = token.range();
+                    if let Some(vp) = &self.viewport
+                        && r.start >= vp.end
+                    {
+                        self.clipped_end = true;
+                        break;
+                    }
+                    if r.start < r.end {
+                        forward_work.push(Work::Token(InterToken {
+                            range: r,
+                            line_ending: token.kind() == TokenKind::LineEnding,
+                        }));
+                    }
+                }
+            }
+        }
         stack.push(Work::Exit(node));
-        stack.extend(
-            children
-                .into_iter()
-                .rev()
-                .map(|child| Work::Visit(child, None)),
-        );
+        stack.extend(forward_work.into_iter().rev());
     }
 
     /// Visits the items of a list, numbering them when the list is ordered.
-    fn visit_list(&self, list: &RedNode, stack: &mut Vec<Work>) {
-        let children: Vec<RedNode> = list.child_nodes().collect();
-        let start = children
-            .iter()
-            .find(|child| child.kind() == SyntaxKind::ListItem)
-            .and_then(|item| self.item_number(item));
+    fn visit_list(&mut self, list: &RedNode, stack: &mut Vec<Work>) {
+        let mut start_known = false;
+        let mut start: Option<u64> = None;
         let mut items = 0_u64;
-        let mut work = Vec::with_capacity(children.len());
-        for child in children {
-            let ordinal = if child.kind() == SyntaxKind::ListItem {
-                let ordinal = start.map(|start| start.saturating_add(items));
-                items = items.saturating_add(1);
-                ordinal
-            } else {
-                None
-            };
-            work.push(Work::Visit(child, ordinal));
+        let mut work = Vec::new();
+        for element in list.children() {
+            match element {
+                RedElement::Node(child) => {
+                    let ordinal = if child.kind() == SyntaxKind::ListItem {
+                        if !start_known {
+                            start = self.item_number(&child);
+                            start_known = true;
+                        }
+                        let ordinal = start.map(|s| s.saturating_add(items));
+                        items = items.saturating_add(1);
+                        ordinal
+                    } else {
+                        None
+                    };
+                    let child_range = child.range();
+                    if let Some(vp) = &self.viewport {
+                        if is_block_kind(child.kind()) && child_range.end <= vp.start {
+                            self.mark_skipped_before_viewport(child_range.end);
+                            continue;
+                        }
+                        if child_range.start >= vp.end {
+                            self.clipped_end = true;
+                            if let Some(open) = self.opened.last_mut() {
+                                open.skipped_child = true;
+                            }
+                            break;
+                        }
+                    }
+                    work.push(Work::Visit(child, ordinal));
+                }
+                RedElement::Token(token) => {
+                    let r = token.range();
+                    if let Some(vp) = &self.viewport
+                        && r.start >= vp.end
+                    {
+                        self.clipped_end = true;
+                        break;
+                    }
+                    if r.start < r.end {
+                        work.push(Work::Token(InterToken {
+                            range: r,
+                            line_ending: token.kind() == TokenKind::LineEnding,
+                        }));
+                    }
+                }
+            }
         }
         stack.extend(work.into_iter().rev());
     }
@@ -343,7 +591,10 @@ impl<F: FoldSource> Flattener<'_, F> {
     /// Leaves a container; one that never held a leaf gets an empty one so
     /// its bullet has a line to sit on and its markers belong to a leaf.
     fn exit(&mut self, node: &RedNode) {
-        let unfilled = self.opened.pop() == Some(self.pending.len());
+        let unfilled = self
+            .opened
+            .pop()
+            .is_some_and(|open| !open.skipped_child && open.pending_at_open == self.pending.len());
         if unfilled {
             let ending = node.children().find_map(|element| match element {
                 RedElement::Token(token) if token.kind() == TokenKind::LineEnding => {
@@ -379,17 +630,19 @@ impl<F: FoldSource> Flattener<'_, F> {
     /// starts later) a leaf in the containers open at that line, so
     /// each line that starts a container maps to a distinct leaf.
     fn flush_lines(&mut self, until: BufferOffset) {
+        if self.cursor >= until || self.inter_tokens.is_empty() {
+            return;
+        }
         let first = self
-            .tokens
-            .partition_point(|token| token.range().start < self.cursor);
+            .inter_tokens
+            .partition_point(|token| token.range.start < self.cursor);
         let endings: Vec<Range<BufferOffset>> = self
-            .tokens
+            .inter_tokens
             .iter()
             .skip(first)
-            .take_while(|token| token.range().end <= until)
-            .filter(|token| token.kind() == TokenKind::LineEnding)
-            .map(RedToken::range)
-            .filter(|range| range.start < range.end)
+            .take_while(|token| token.range.end <= until)
+            .filter(|token| token.line_ending && token.range.start < token.range.end)
+            .map(|token| token.range.clone())
             .collect();
         for ending in endings {
             self.blank_line(ending);
@@ -400,7 +653,7 @@ impl<F: FoldSource> Flattener<'_, F> {
     /// the whitespace after it and the line ending. The marker and optional
     /// custom title remain separate ranges so the canvas can synthesize a
     /// default title without replacing or reparsing inline source.
-    fn title(&mut self, header: &RedNode, ending: Option<RedToken>) {
+    fn title(&mut self, header: &RedNode, trailing: Vec<Span>, ending_end: Option<BufferOffset>) {
         let walk = Walk {
             text: self.text,
             syntax: self.syntax,
@@ -417,9 +670,9 @@ impl<F: FoldSource> Flattener<'_, F> {
                 .map_or_else(|| header.range().end, |title| title.start);
         let mut spans = walk.spans(vec![RedElement::Node(header.clone())]);
         let mut range = header.range();
-        if let Some(ending) = ending {
-            range.end = ending.range().end;
-            spans.extend(self.marker_spans(header.range().end..range.end));
+        if let Some(end) = ending_end {
+            range.end = end;
+            spans.extend(trailing);
         }
         self.push_leaf(
             range,
@@ -478,26 +731,30 @@ impl<F: FoldSource> Flattener<'_, F> {
         });
     }
 
-    /// The tokens in `range`, which lies between two leaves: container
-    /// markers, checkboxes and the whitespace around them, all syntax.
-    fn marker_spans(&self, range: Range<BufferOffset>) -> Vec<Span> {
+    /// Appends the non-leaf tokens in `range` (container markers, checkboxes
+    /// and the whitespace around them, all syntax) into `out`.
+    fn push_marker_spans(&self, range: &Range<BufferOffset>, out: &mut Vec<Span>) {
+        if range.start >= range.end || self.inter_tokens.is_empty() {
+            return;
+        }
         let first = self
-            .tokens
-            .partition_point(|token| token.range().start < range.start);
-        self.tokens
-            .iter()
-            .skip(first)
-            .take_while(|token| token.range().end <= range.end)
-            .filter(|token| token.range().start < token.range().end)
-            .map(|token| Span {
-                range: token.range(),
-                style: RunStyle::SYNTAX,
-                class: TokenClass::Marker,
-                link: None,
-                line_ending: token.kind() == TokenKind::LineEnding,
-                footnote_node_start: None,
-            })
-            .collect()
+            .inter_tokens
+            .partition_point(|token| token.range.start < range.start);
+        for token in &self.inter_tokens[first..] {
+            if token.range.end > range.end {
+                break;
+            }
+            if token.range.start < token.range.end {
+                out.push(Span {
+                    range: token.range.clone(),
+                    style: RunStyle::SYNTAX,
+                    class: TokenClass::Marker,
+                    link: None,
+                    line_ending: token.line_ending,
+                    footnote_node_start: None,
+                });
+            }
+        }
     }
 }
 
@@ -528,62 +785,101 @@ impl<F: FoldSource> Flattener<'_, F> {
     /// block start, each other leaf where the previous one ended, and the last
     /// one ends at the block end.
     fn finish(mut self, block: &Range<BufferOffset>) -> Vec<Leaf> {
-        let mut tail = Some(self.marker_spans(self.cursor..block.end));
         let count = self.pending.len();
-        let last = count.checked_sub(1);
+        if count == 0 {
+            return Vec::new();
+        }
+        let last = count - 1;
+        let first_start = if self.viewport.is_some() {
+            self.pending[0].lead.start
+        } else {
+            block.start
+        };
+        let last_end = if self.clipped_end {
+            self.pending[last].content_range.end
+        } else {
+            block.end.max(self.pending[last].content_range.end)
+        };
+        let tail_range = if self.clipped_end {
+            self.cursor..self.cursor
+        } else {
+            self.cursor..block.end
+        };
+
+        // Hoist the fold query once across the active span and sweep a single
+        // cursor across sorted leaves instead of locking/seeking per leaf.
+        let fold_span = first_start..last_end;
+        let all_folds: Vec<Range<BufferOffset>> = self
+            .map
+            .folds_in(&fold_span)
+            .map(|fold| fold.range)
+            .collect();
+        let mut fold_cursor = 0usize;
+
         let pending = std::mem::take(&mut self.pending);
         let mut leaves = Vec::with_capacity(count);
-        let mut start = block.start;
-        for (index, pending) in pending.into_iter().enumerate() {
-            let end = if Some(index) == last {
-                block.end.max(pending.content_range.end)
+        let mut spans_buf: Vec<Span> = Vec::new();
+        let mut walk_stack: Vec<(RedElement, Ctx)> = Vec::new();
+        let mut start = first_start;
+        for (index, item) in pending.into_iter().enumerate() {
+            let end = if index == last && !self.clipped_end {
+                block.end.max(item.content_range.end)
             } else {
-                pending.content_range.end
+                item.content_range.end
             };
             let range = start..end;
-            let closing = if Some(index) == last {
-                tail.take().unwrap_or_default()
-            } else {
-                Vec::new()
-            };
-            let folds: Vec<_> = self.map.folds_in(&range).map(|fold| fold.range).collect();
-            let content_range = pending.content_range.clone();
-            let kind = pending.kind.clone();
-            let containers = pending.containers.clone();
-            let runs = into_runs(&self.spans_of(pending, closing), &folds);
-            leaves.push(Leaf {
-                range,
-                content_range,
-                kind,
-                containers,
-                runs,
-            });
             start = end;
-        }
-        leaves
-    }
 
-    /// Every span of a leaf, in order: its leading markers, its own content
-    /// and, for the last leaf of the block, the markers after it.
-    fn spans_of(&self, pending: Pending, closing: Vec<Span>) -> Vec<Span> {
-        let mut spans = self.marker_spans(pending.lead);
-        match pending.body {
-            Body::Spans(own) => spans.extend(own),
-            Body::Node {
-                node,
-                base,
-                resolve_inline,
-            } => {
-                let walk = Walk {
-                    text: self.text,
-                    syntax: self.syntax,
+            if let Some(vp) = &self.viewport
+                && (range.end <= vp.start || range.start >= vp.end)
+            {
+                continue;
+            }
+
+            while all_folds
+                .get(fold_cursor)
+                .is_some_and(|fold| fold.end <= range.start)
+            {
+                fold_cursor += 1;
+            }
+            let mut fold_end = fold_cursor;
+            while all_folds
+                .get(fold_end)
+                .is_some_and(|fold| fold.start < range.end)
+            {
+                fold_end += 1;
+            }
+
+            spans_buf.clear();
+            self.push_marker_spans(&item.lead, &mut spans_buf);
+            match item.body {
+                Body::Spans(own) => spans_buf.extend(own),
+                Body::Node {
+                    node,
                     base,
                     resolve_inline,
-                };
-                spans.extend(walk.spans(vec![RedElement::Node(node)]));
+                } => {
+                    let walk = Walk {
+                        text: self.text,
+                        syntax: self.syntax,
+                        base,
+                        resolve_inline,
+                    };
+                    walk.push_spans(RedElement::Node(node), &mut walk_stack, &mut spans_buf);
+                }
             }
+            if index == last && !self.clipped_end {
+                self.push_marker_spans(&tail_range, &mut spans_buf);
+            }
+            let runs = into_runs(&spans_buf, &all_folds[fold_cursor..fold_end]);
+            leaves.push(Leaf {
+                range,
+                content_range: item.content_range,
+                kind: item.kind,
+                containers: item.containers,
+                runs,
+            });
         }
-        spans.extend(closing);
-        spans
+        leaves
     }
 }

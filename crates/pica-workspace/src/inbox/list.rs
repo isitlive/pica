@@ -53,6 +53,23 @@ pub struct InboxNoteEntry {
     pub is_empty: bool,
 }
 
+/// Filtering and pagination options for [`list_inbox_notes_with_options`].
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct InboxListOptions {
+    /// Maximum number of entries to return (`None` returns all matching notes).
+    pub limit: Option<usize>,
+    /// Skip empty or whitespace-only notes before reaching `limit`.
+    pub non_empty_only: bool,
+}
+
+struct InboxCandidate {
+    modified: SystemTime,
+    rel_path: String,
+    abs_path: PathBuf,
+    file_name: String,
+    bytes: u64,
+}
+
 /// Deterministically flat-lists Markdown notes inside `inbox_dir`.
 ///
 /// - Strictly excludes `.pica-assets`, `.pica-meta`,
@@ -83,6 +100,23 @@ pub fn list_inbox_notes_cancellable(
     inbox_dir: &Path,
     cancel: &ScanCancel,
 ) -> Result<Vec<InboxNoteEntry>, WorkspaceError> {
+    list_inbox_notes_with_options(inbox_dir, InboxListOptions::default(), cancel)
+}
+
+/// Sorts inbox candidates by `(mtime desc, rel_path asc)` from directory
+/// metadata FIRST, then lazily opens and parses only up to `options.limit`
+/// matching entries (skipping 0-byte files without opening when
+/// `options.non_empty_only` is set).
+///
+/// # Errors
+///
+/// Returns [`WorkspaceError::Cancelled`] if `cancel` triggers mid-scan, or
+/// [`WorkspaceError`] if `inbox_dir` cannot be inspected.
+pub fn list_inbox_notes_with_options(
+    inbox_dir: &Path,
+    options: InboxListOptions,
+    cancel: &ScanCancel,
+) -> Result<Vec<InboxNoteEntry>, WorkspaceError> {
     if cancel.is_cancelled() {
         return Err(WorkspaceError::Cancelled);
     }
@@ -98,11 +132,15 @@ pub fn list_inbox_notes_cancellable(
         Err(source) => return Err(WorkspaceError::from_io(inbox_dir, source)),
     }
 
+    if options.limit == Some(0) {
+        return Ok(Vec::new());
+    }
+
     let root = std::fs::canonicalize(inbox_dir)
         .map_err(|source| WorkspaceError::from_io(inbox_dir, source))?;
 
     let mut stack: Vec<(PathBuf, String)> = vec![(root.clone(), String::new())];
-    let mut collected: Vec<(SystemTime, InboxNoteEntry)> = Vec::new();
+    let mut candidates: Vec<InboxCandidate> = Vec::new();
 
     while let Some((dir_abs, rel_prefix)) = stack.pop() {
         if cancel.is_cancelled() {
@@ -154,29 +192,58 @@ pub fn list_inbox_notes_cancellable(
                 if !meta.is_file() || !is_markdown_name(&name) {
                     continue;
                 }
-                if let Some(item) = build_inbox_entry(rel_path, real, name, &meta) {
-                    collected.push(item);
-                }
+                candidates.push(InboxCandidate {
+                    modified: meta.modified().unwrap_or(UNIX_EPOCH),
+                    rel_path,
+                    abs_path: real,
+                    file_name: name,
+                    bytes: meta.len(),
+                });
             } else if file_type.is_dir() {
                 stack.push((path, rel_path));
             } else if file_type.is_file() && is_markdown_name(&name) {
                 let Ok(meta) = entry.metadata() else {
                     continue;
                 };
-                if let Some(item) = build_inbox_entry(rel_path, path, name, &meta) {
-                    collected.push(item);
-                }
+                candidates.push(InboxCandidate {
+                    modified: meta.modified().unwrap_or(UNIX_EPOCH),
+                    rel_path,
+                    abs_path: path,
+                    file_name: name,
+                    bytes: meta.len(),
+                });
             }
         }
     }
 
-    collected.sort_by(|(a_mtime, a_entry), (b_mtime, b_entry)| {
-        b_mtime
-            .cmp(a_mtime)
-            .then_with(|| a_entry.rel_path.cmp(&b_entry.rel_path))
+    candidates.sort_by(|a, b| {
+        b.modified
+            .cmp(&a.modified)
+            .then_with(|| a.rel_path.cmp(&b.rel_path))
     });
 
-    Ok(collected.into_iter().map(|(_, entry)| entry).collect())
+    let cap = options
+        .limit
+        .map_or(candidates.len(), |limit| limit.min(candidates.len()));
+    let mut entries = Vec::with_capacity(cap);
+    for candidate in candidates {
+        if cancel.is_cancelled() {
+            return Err(WorkspaceError::Cancelled);
+        }
+        if options.non_empty_only && candidate.bytes == 0 {
+            continue;
+        }
+        let entry = build_inbox_entry(candidate);
+        if options.non_empty_only && entry.is_empty {
+            continue;
+        }
+        entries.push(entry);
+        if options.limit.is_some_and(|limit| entries.len() >= limit) {
+            break;
+        }
+    }
+
+    Ok(entries)
 }
 
 fn is_excluded_inbox_name(name: &str) -> bool {
@@ -215,17 +282,17 @@ fn is_admitted_real_target(root: &Path, real: &Path) -> bool {
     has_component
 }
 
-fn build_inbox_entry(
-    rel_path: String,
-    abs_path: PathBuf,
-    file_name: String,
-    meta: &std::fs::Metadata,
-) -> Option<(SystemTime, InboxNoteEntry)> {
-    let modified = meta.modified().unwrap_or(UNIX_EPOCH);
+fn build_inbox_entry(candidate: InboxCandidate) -> InboxNoteEntry {
+    let InboxCandidate {
+        modified,
+        rel_path,
+        abs_path,
+        file_name,
+        bytes,
+    } = candidate;
     let duration = modified.duration_since(UNIX_EPOCH).unwrap_or_default();
     let modified_secs = duration.as_secs();
     let modified_ms = u64::try_from(duration.as_millis()).unwrap_or(u64::MAX);
-    let bytes = meta.len();
 
     let (title, preview, is_empty) = if bytes == 0 {
         (None, String::new(), true)
@@ -242,21 +309,18 @@ fn build_inbox_entry(
         .unwrap_or_else(|| file_name.clone());
     let display_title = title.clone().unwrap_or(stem);
 
-    Some((
-        modified,
-        InboxNoteEntry {
-            rel_path,
-            abs_path,
-            file_name,
-            title,
-            display_title,
-            preview,
-            modified_ms,
-            modified_secs,
-            bytes,
-            is_empty,
-        },
-    ))
+    InboxNoteEntry {
+        rel_path,
+        abs_path,
+        file_name,
+        title,
+        display_title,
+        preview,
+        modified_ms,
+        modified_secs,
+        bytes,
+        is_empty,
+    }
 }
 
 fn read_bounded_utf8_prefix(path: &Path) -> Option<(String, usize)> {
@@ -276,5 +340,46 @@ fn read_bounded_utf8_prefix(path: &Path) -> Option<(String, usize)> {
                 .map(|text| (text.to_owned(), raw_len))
         }
         Err(_) => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn list_with_options_respects_limit_and_non_empty_filtering() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        std::fs::write(dir.path().join("a-empty.md"), "").expect("write");
+        std::fs::write(dir.path().join("b-blank.md"), "   \n\t\n").expect("write");
+        std::fs::write(dir.path().join("c-one.md"), "# One\n\nbody one\n").expect("write");
+        std::fs::write(dir.path().join("d-two.md"), "# Two\n\nbody two\n").expect("write");
+        std::fs::write(dir.path().join("e-three.md"), "# Three\n\nbody three\n").expect("write");
+
+        let all = list_inbox_notes(dir.path()).expect("all");
+        assert_eq!(all.len(), 5);
+
+        let non_empty_limited = list_inbox_notes_with_options(
+            dir.path(),
+            InboxListOptions {
+                limit: Some(2),
+                non_empty_only: true,
+            },
+            &ScanCancel::new(),
+        )
+        .expect("limited");
+        let expected: Vec<_> = all.into_iter().filter(|n| !n.is_empty).take(2).collect();
+        assert_eq!(non_empty_limited, expected);
+
+        let zero = list_inbox_notes_with_options(
+            dir.path(),
+            InboxListOptions {
+                limit: Some(0),
+                non_empty_only: false,
+            },
+            &ScanCancel::new(),
+        )
+        .expect("zero");
+        assert!(zero.is_empty());
     }
 }

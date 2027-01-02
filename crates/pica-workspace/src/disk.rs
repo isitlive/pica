@@ -1,18 +1,16 @@
 //! Fingerprints of the bytes a document was loaded from or saved as, and the
 //! reconciliation of open documents with changes made on disk by others.
 
-use std::collections::hash_map::DefaultHasher;
 use std::fs::{File, Metadata};
-use std::hash::Hasher;
 use std::io::Read;
 use std::path::Path;
 use std::time::SystemTime;
 
-use pica_buffer::BufferMetadata;
+use pica_buffer::{BufferMetadata, DecodeError, LineEnding};
 
 use crate::atomic::write_atomic;
 use crate::error::WorkspaceError;
-use crate::recovery::RecoveryBase;
+use crate::recovery::{FNV64_OFFSET, RecoveryBase, fnv64_with};
 use crate::registry::{DocumentId, FileId, file_id};
 use crate::sandbox;
 use crate::session::{WorkspaceSession, shown};
@@ -22,8 +20,7 @@ use crate::session::{WorkspaceSession, shown};
 pub(crate) struct Fingerprint {
     len: u64,
     modified: Option<SystemTime>,
-    hash: u64,
-    recovery_checksum: u64,
+    checksum: u64,
 }
 
 impl Fingerprint {
@@ -36,18 +33,22 @@ impl Fingerprint {
         chunks: impl IntoIterator<Item = &'a [u8]>,
         metadata: Option<&Metadata>,
     ) -> Self {
-        let mut hasher = DefaultHasher::new();
-        let mut base = RecoveryBase::of(&[], None);
+        let mut len = 0u64;
+        let mut checksum = FNV64_OFFSET;
         for chunk in chunks {
-            hasher.write(chunk);
-            base.len = base.len.saturating_add(chunk.len() as u64);
-            base.checksum = crate::recovery::fnv64_with(base.checksum, chunk);
+            len = len.saturating_add(chunk.len() as u64);
+            checksum = fnv64_with(checksum, chunk);
         }
+        Self::from_checksum(len, checksum, metadata)
+    }
+
+    /// Constructs a fingerprint from a length and checksum already accumulated
+    /// while streaming bytes to disk, avoiding a second pass over the buffer.
+    pub(crate) fn from_checksum(len: u64, checksum: u64, metadata: Option<&Metadata>) -> Self {
         Self {
-            len: base.len,
+            len,
             modified: metadata.and_then(|metadata| metadata.modified().ok()),
-            hash: hasher.finish(),
-            recovery_checksum: base.checksum,
+            checksum,
         }
     }
 
@@ -55,7 +56,7 @@ impl Fingerprint {
     pub(crate) fn recovery_base(self) -> RecoveryBase {
         RecoveryBase {
             len: self.len,
-            checksum: self.recovery_checksum,
+            checksum: self.checksum,
             modified_ms: self
                 .modified
                 .and_then(|modified| modified.duration_since(SystemTime::UNIX_EPOCH).ok())
@@ -65,7 +66,7 @@ impl Fingerprint {
 
     /// Whether length and modification time alone say the file is unchanged.
     /// Without a modification time nothing can be said.
-    fn matches_stat(&self, metadata: &Metadata) -> bool {
+    pub(crate) fn matches_stat(&self, metadata: &Metadata) -> bool {
         self.modified.is_some()
             && self.len == metadata.len()
             && self.modified == metadata.modified().ok()
@@ -73,7 +74,45 @@ impl Fingerprint {
 
     /// Whether the content is the same, whatever the modification time.
     fn same_content(&self, other: &Self) -> bool {
-        self.len == other.len && self.hash == other.hash
+        self.len == other.len && self.checksum == other.checksum
+    }
+}
+
+fn decode_string(mut bytes: Vec<u8>) -> Result<(String, BufferMetadata), DecodeError> {
+    let text = BufferMetadata::utf8_content(&bytes)?;
+    let has_bom = text.len() != bytes.len();
+    let line_ending = detect_line_ending(text.as_bytes());
+    if has_bom {
+        bytes.drain(..3);
+    }
+    let content = String::from_utf8(bytes).unwrap_or_default();
+    Ok((
+        content,
+        BufferMetadata {
+            has_bom,
+            line_ending,
+        },
+    ))
+}
+
+fn detect_line_ending(bytes: &[u8]) -> LineEnding {
+    let mut crlf = 0usize;
+    let mut lf = 0usize;
+    let mut previous = None;
+    for &byte in bytes {
+        if byte == b'\n' {
+            if previous == Some(b'\r') {
+                crlf += 1;
+            } else {
+                lf += 1;
+            }
+        }
+        previous = Some(byte);
+    }
+    if crlf > lf {
+        LineEnding::Crlf
+    } else {
+        LineEnding::Lf
     }
 }
 
@@ -220,17 +259,16 @@ impl WorkspaceSession {
             return Ok(DiskState::Diverged);
         }
         let path = shown(&open.path);
-        let (text, metadata) =
-            BufferMetadata::decode(&bytes).map_err(|source| WorkspaceError::Decode {
-                path: path.clone(),
-                source,
-            })?;
+        let (text, metadata) = decode_string(bytes).map_err(|source| WorkspaceError::Decode {
+            path: path.clone(),
+            source,
+        })?;
         let open = self
             .registry
             .get_mut(id)
             .ok_or(WorkspaceError::UnknownDocument(id))?;
         open.session
-            .replace_from_disk(text, metadata)
+            .replace_from_disk_str(text, metadata)
             .map_err(|error| WorkspaceError::Edit {
                 path,
                 reason: error.to_string(),
@@ -415,19 +453,19 @@ impl WorkspaceSession {
         if expected.is_some_and(|expected| !expected.same_content(&bytes)) {
             return Err(WorkspaceError::DiskChanged { path: shown(&path) });
         }
+        let identity = file_id(&metadata);
+        let fingerprint = Fingerprint::of(&bytes, Some(&metadata));
         let (text, buffer_metadata) =
-            BufferMetadata::decode(&bytes).map_err(|source| WorkspaceError::Decode {
+            decode_string(bytes).map_err(|source| WorkspaceError::Decode {
                 path: shown(&path),
                 source,
             })?;
-        let identity = file_id(&metadata);
-        let fingerprint = Fingerprint::of(&bytes, Some(&metadata));
         let open = self
             .registry
             .get_mut(id)
             .ok_or(WorkspaceError::UnknownDocument(id))?;
         open.session
-            .replace_from_disk(text, buffer_metadata)
+            .replace_from_disk_str(text, buffer_metadata)
             .map_err(|error| WorkspaceError::Edit {
                 path: shown(&path),
                 reason: error.to_string(),

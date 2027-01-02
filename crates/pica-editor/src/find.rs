@@ -42,6 +42,7 @@ pub struct FindState {
     query: String,
     options: FindOptions,
     pattern: Option<Regex>,
+    literal: Option<LiteralMatcher>,
     hits: FindHighlights,
     searched: Option<Revision>,
 }
@@ -164,10 +165,120 @@ fn compile(query: &str, options: FindOptions) -> Result<Regex, FindError> {
     Regex::new(&source).map_err(|error| FindError::InvalidPattern(error.to_string()))
 }
 
+/// Fast byte-slice literal matcher for plain queries that cannot cross a line break.
+#[derive(Clone, Debug)]
+enum LiteralMatcher {
+    /// Exact UTF-8 substring search (`case_sensitive: true`, `!whole_word`, `!regex`).
+    Exact(Arc<str>),
+    /// ASCII case-insensitive Boyer-Moore-Horspool search when Unicode case
+    /// folding cannot match any non-ASCII character (no `k`/`K`/`s`/`S`).
+    AsciiCaseless(Arc<AsciiCaseless>),
+}
+
+#[derive(Debug)]
+struct AsciiCaseless {
+    lower: Box<[u8]>,
+    shift: [usize; 256],
+}
+
+impl AsciiCaseless {
+    fn new(query: &str) -> Self {
+        let lower: Box<[u8]> = query.bytes().map(|b| b.to_ascii_lowercase()).collect();
+        let m = lower.len();
+        let mut shift = [m; 256];
+        for (i, &b) in lower[..m.saturating_sub(1)].iter().enumerate() {
+            let skip = m - 1 - i;
+            shift[usize::from(b)] = skip;
+            shift[usize::from(b.to_ascii_uppercase())] = skip;
+        }
+        Self { lower, shift }
+    }
+
+    #[inline]
+    fn find(&self, haystack: &[u8]) -> Option<usize> {
+        let m = self.lower.len();
+        if m == 0 {
+            return Some(0);
+        }
+        let n = haystack.len();
+        if m > n {
+            return None;
+        }
+        if m == 1 {
+            let lo = self.lower[0];
+            let hi = lo.to_ascii_uppercase();
+            return haystack.iter().position(|&b| b == lo || b == hi);
+        }
+        let last = m - 1;
+        let last_lo = self.lower[last];
+        let last_hi = last_lo.to_ascii_uppercase();
+        let mut i = 0;
+        while i + m <= n {
+            let end_byte = haystack[i + last];
+            if end_byte == last_lo || end_byte == last_hi {
+                let mut j = 0;
+                while j < last && haystack[i + j].to_ascii_lowercase() == self.lower[j] {
+                    j += 1;
+                }
+                if j == last {
+                    return Some(i);
+                }
+            }
+            i += self.shift[usize::from(end_byte)];
+        }
+        None
+    }
+}
+
+impl LiteralMatcher {
+    fn build(query: &str, options: FindOptions) -> Option<Self> {
+        if query.is_empty() || options.regex || options.whole_word || query.contains(['\n', '\r']) {
+            return None;
+        }
+        if options.case_sensitive {
+            return Some(Self::Exact(Arc::from(query)));
+        }
+        // Under Unicode `(?i)`, only `k`/`K` (U+212A) and `s`/`S` (U+017F) fold
+        // to non-ASCII characters; every other ASCII literal matches strictly
+        // ASCII bytes identically to `Regex`.
+        if query.is_ascii()
+            && !query
+                .bytes()
+                .any(|b| matches!(b, b'k' | b'K' | b's' | b'S'))
+        {
+            return Some(Self::AsciiCaseless(Arc::new(AsciiCaseless::new(query))));
+        }
+        None
+    }
+
+    #[inline]
+    fn len(&self) -> usize {
+        match self {
+            Self::Exact(needle) => needle.len(),
+            Self::AsciiCaseless(bmh) => bmh.lower.len(),
+        }
+    }
+
+    #[inline]
+    fn find(&self, haystack: &str) -> Option<usize> {
+        match self {
+            Self::Exact(needle) => haystack.find(needle.as_ref()),
+            Self::AsciiCaseless(bmh) => bmh.find(haystack.as_bytes()),
+        }
+    }
+}
+
+#[inline]
+fn count_newlines(text: &str) -> u32 {
+    let count = text.as_bytes().iter().filter(|&&b| b == b'\n').count();
+    u32::try_from(count).unwrap_or(u32::MAX)
+}
+
 /// A compiled query that scans a text snapshot, safe to run on any thread.
 #[derive(Clone, Debug)]
 pub struct FindJob {
     pattern: Option<Regex>,
+    literal: Option<LiteralMatcher>,
 }
 
 /// A nonempty match in a single logical line, borrowing the text already scanned.
@@ -226,7 +337,121 @@ impl FindJob {
         mut visit: impl FnMut(Range<BufferOffset>) -> bool,
     ) -> bool {
         // Do not even seek the first rope chunk for a superseded request.
-        !cancelled() && self.visit_line_matches(text.chunks(), cancelled, |hit| visit(hit.range()))
+        if cancelled() {
+            return false;
+        }
+        if let Some(literal) = &self.literal {
+            return Self::visit_matches_literal(literal, text.chunks(), cancelled, visit);
+        }
+        self.visit_line_matches(text.chunks(), cancelled, |hit| visit(hit.range()))
+    }
+
+    /// Chunk-direct literal scan that skips line splitting and row counting.
+    fn visit_matches_literal<'a>(
+        literal: &LiteralMatcher,
+        chunks: impl IntoIterator<Item = &'a str>,
+        cancelled: impl Fn() -> bool,
+        mut visit: impl FnMut(Range<BufferOffset>) -> bool,
+    ) -> bool {
+        let nlen = literal.len();
+        let overlap = nlen - 1;
+        let mut buf = String::new();
+        let mut buf_offset = 0usize;
+        let mut chunk_offset = 0usize;
+        let mut next_allowed = 0usize;
+
+        for chunk in chunks {
+            if cancelled() {
+                return false;
+            }
+            if chunk.is_empty() {
+                continue;
+            }
+            if chunk.len() >= nlen {
+                if !buf.is_empty() {
+                    let take = chunk.ceil_char_boundary(overlap.min(chunk.len()));
+                    buf.push_str(&chunk[..take]);
+                    let mut rel = next_allowed.saturating_sub(buf_offset);
+                    while rel + nlen <= buf.len() {
+                        let Some(found) = literal.find(&buf[rel..]) else {
+                            break;
+                        };
+                        let hit_start = buf_offset + rel + found;
+                        if hit_start >= chunk_offset {
+                            break;
+                        }
+                        let hit_end = hit_start + nlen;
+                        if cancelled()
+                            || !visit(BufferOffset::new(hit_start)..BufferOffset::new(hit_end))
+                        {
+                            return false;
+                        }
+                        next_allowed = hit_end;
+                        rel += found + nlen;
+                    }
+                    buf.clear();
+                }
+
+                let mut rel = next_allowed.saturating_sub(chunk_offset);
+                while rel + nlen <= chunk.len() {
+                    let Some(found) = literal.find(&chunk[rel..]) else {
+                        break;
+                    };
+                    let hit_start = chunk_offset + rel + found;
+                    let hit_end = hit_start + nlen;
+                    if cancelled()
+                        || !visit(BufferOffset::new(hit_start)..BufferOffset::new(hit_end))
+                    {
+                        return false;
+                    }
+                    next_allowed = hit_end;
+                    rel += found + nlen;
+                }
+
+                if overlap > 0 {
+                    let min_keep = next_allowed.saturating_sub(chunk_offset);
+                    let keep_from = chunk
+                        .floor_char_boundary(chunk.len().saturating_sub(overlap).max(min_keep));
+                    if keep_from < chunk.len() {
+                        buf.push_str(&chunk[keep_from..]);
+                        buf_offset = chunk_offset + keep_from;
+                    }
+                }
+            } else {
+                if buf.is_empty() {
+                    buf_offset = chunk_offset;
+                }
+                buf.push_str(chunk);
+                let mut rel = next_allowed.saturating_sub(buf_offset);
+                while rel + nlen <= buf.len() {
+                    let Some(found) = literal.find(&buf[rel..]) else {
+                        break;
+                    };
+                    let hit_start = buf_offset + rel + found;
+                    let hit_end = hit_start + nlen;
+                    if cancelled()
+                        || !visit(BufferOffset::new(hit_start)..BufferOffset::new(hit_end))
+                    {
+                        return false;
+                    }
+                    next_allowed = hit_end;
+                    rel += found + nlen;
+                }
+                if overlap == 0 {
+                    buf.clear();
+                } else {
+                    let min_keep = next_allowed.saturating_sub(buf_offset);
+                    let keep_from =
+                        buf.floor_char_boundary(buf.len().saturating_sub(overlap).max(min_keep));
+                    if keep_from > 0 {
+                        buf.drain(..keep_from);
+                        buf_offset += keep_from;
+                    }
+                }
+            }
+            chunk_offset += chunk.len();
+        }
+        !cancelled()
     }
 
     /// Searches a stream of UTF-8 chunks in order. Complete rows are borrowed.
@@ -238,6 +463,9 @@ impl FindJob {
         cancelled: impl Fn() -> bool,
         mut visit: impl FnMut(LineMatch<'_>) -> bool,
     ) -> bool {
+        if let Some(literal) = &self.literal {
+            return Self::visit_line_matches_literal(literal, chunks, cancelled, visit);
+        }
         let Some(pattern) = &self.pattern else {
             return !cancelled();
         };
@@ -296,6 +524,158 @@ impl FindJob {
         }
         (partial.is_empty() || scan(&partial, false)) && !cancelled()
     }
+
+    /// Scans chunks directly for literal hits, computing line boundaries and
+    /// row numbers lazily only when a hit occurs.
+    fn visit_line_matches_literal<'a>(
+        literal: &LiteralMatcher,
+        chunks: impl IntoIterator<Item = &'a str>,
+        cancelled: impl Fn() -> bool,
+        mut visit: impl FnMut(LineMatch<'_>) -> bool,
+    ) -> bool {
+        let nlen = literal.len();
+        let mut line_start = BufferOffset::ZERO;
+        let mut row = 0u32;
+
+        let scan_single_line = |raw: &str,
+                                terminated: bool,
+                                line_start: &mut BufferOffset,
+                                row: &mut u32,
+                                visit: &mut dyn FnMut(LineMatch<'_>) -> bool|
+         -> bool {
+            if cancelled() {
+                return false;
+            }
+            let line = if terminated {
+                raw.strip_suffix('\r').unwrap_or(raw)
+            } else {
+                raw
+            };
+            let mut pos = 0;
+            while pos + nlen <= line.len() {
+                let Some(rel) = literal.find(&line[pos..]) else {
+                    break;
+                };
+                pos += rel;
+                if cancelled()
+                    || !visit(LineMatch {
+                        row: *row,
+                        line_start: *line_start,
+                        line,
+                        matched: pos..pos + nlen,
+                    })
+                {
+                    return false;
+                }
+                pos += nlen;
+            }
+            *line_start += raw.len() + usize::from(terminated);
+            *row = row.saturating_add(1);
+            true
+        };
+
+        let scan_block = |block: &str,
+                          keep_line_state: bool,
+                          line_start: &mut BufferOffset,
+                          row: &mut u32,
+                          visit: &mut dyn FnMut(LineMatch<'_>) -> bool|
+         -> bool {
+            let mut offset = 0usize;
+            while offset < block.len() {
+                if cancelled() {
+                    return false;
+                }
+                let rest = &block[offset..];
+                let Some(rel_hit) = literal.find(rest) else {
+                    if keep_line_state {
+                        *row = row.saturating_add(count_newlines(rest));
+                        *line_start += rest.len();
+                    }
+                    return true;
+                };
+                let l_start_in_rest = rest[..rel_hit].rfind('\n').map_or(0, |nl| nl + 1);
+                if l_start_in_rest > 0 {
+                    *row = row.saturating_add(count_newlines(&rest[..l_start_in_rest]));
+                    *line_start += l_start_in_rest;
+                }
+                let from_line = &rest[l_start_in_rest..];
+                let (raw_len, terminated) = match from_line.find('\n') {
+                    Some(nl) => (nl, true),
+                    None => (from_line.len(), false),
+                };
+                let raw = &from_line[..raw_len];
+                let line = if terminated {
+                    raw.strip_suffix('\r').unwrap_or(raw)
+                } else {
+                    raw
+                };
+                let mut pos = rel_hit - l_start_in_rest;
+                loop {
+                    if cancelled()
+                        || !visit(LineMatch {
+                            row: *row,
+                            line_start: *line_start,
+                            line,
+                            matched: pos..pos + nlen,
+                        })
+                    {
+                        return false;
+                    }
+                    pos += nlen;
+                    if pos + nlen > line.len() {
+                        break;
+                    }
+                    match literal.find(&line[pos..]) {
+                        Some(next_rel) => pos += next_rel,
+                        None => break,
+                    }
+                }
+                let step = raw_len + usize::from(terminated);
+                *line_start += step;
+                *row = row.saturating_add(1);
+                offset += l_start_in_rest + step;
+            }
+            true
+        };
+
+        let mut partial = String::new();
+        let mut chunks = chunks.into_iter().peekable();
+        while let Some(mut chunk) = chunks.next() {
+            if cancelled() {
+                return false;
+            }
+            if !partial.is_empty() {
+                if let Some((fragment, rest)) = chunk.split_once('\n') {
+                    partial.push_str(fragment);
+                    if !scan_single_line(&partial, true, &mut line_start, &mut row, &mut visit) {
+                        return false;
+                    }
+                    partial.clear();
+                    chunk = rest;
+                } else {
+                    partial.push_str(chunk);
+                    continue;
+                }
+            }
+            let is_last = chunks.peek().is_none();
+            if is_last {
+                return scan_block(chunk, false, &mut line_start, &mut row, &mut visit)
+                    && !cancelled();
+            }
+            if let Some(last_nl) = chunk.rfind('\n') {
+                let complete = &chunk[..=last_nl];
+                if !scan_block(complete, true, &mut line_start, &mut row, &mut visit) {
+                    return false;
+                }
+                partial.push_str(&chunk[last_nl + 1..]);
+            } else {
+                partial.push_str(chunk);
+            }
+        }
+        (partial.is_empty()
+            || scan_single_line(&partial, false, &mut line_start, &mut row, &mut visit))
+            && !cancelled()
+    }
 }
 
 impl FindState {
@@ -319,6 +699,7 @@ impl FindState {
         } else {
             Some(compile(query, options)?)
         };
+        self.literal = LiteralMatcher::build(query, options);
         self.query = query.to_owned();
         self.options = options;
         self.pattern = pattern;
@@ -356,14 +737,16 @@ impl FindState {
         } else {
             Some(compile(query, options)?)
         };
+        let literal = LiteralMatcher::build(query, options);
         self.query = query.to_owned();
         self.options = options;
         self.pattern.clone_from(&pattern);
+        self.literal.clone_from(&literal);
         self.searched = None;
         if pattern.is_none() {
             self.hits = FindHighlights::default();
         }
-        Ok(FindJob { pattern })
+        Ok(FindJob { pattern, literal })
     }
 
     /// Returns a job scanning for the current query, for a snapshot of a
@@ -372,6 +755,7 @@ impl FindState {
     pub fn job(&self) -> FindJob {
         FindJob {
             pattern: self.pattern.clone(),
+            literal: self.literal.clone(),
         }
     }
 
@@ -1015,5 +1399,80 @@ mod tests {
         assert_eq!(state.searched_revision(), Some(rev));
         assert_eq!(state.match_count(), 1);
         assert_eq!(state.active(), Some(0));
+    }
+
+    #[test]
+    fn fast_literal_matcher_matches_regex_across_chunk_widths_and_case_modes() {
+        let sample = "alpha NEEDLE\r\naaa aa needle 中文 needle\nLine 3 Needle!\r\nend";
+        let rope = Rope::from(sample);
+        for (query, case_sensitive) in [
+            ("needle", false),
+            ("needle", true),
+            ("aa", true),
+            ("aa", false),
+            ("中文", true),
+        ] {
+            let literal_opts = FindOptions {
+                case_sensitive,
+                whole_word: false,
+                regex: false,
+            };
+            let regex_opts = FindOptions {
+                case_sensitive,
+                whole_word: false,
+                regex: true,
+            };
+            let lit_job = FindState::new()
+                .begin_query(query, literal_opts)
+                .expect("literal");
+            let reg_job = FindState::new()
+                .begin_query(&regex::escape(query), regex_opts)
+                .expect("regex");
+
+            assert_eq!(
+                lit_job.scan(&rope, || false),
+                reg_job.scan(&rope, || false),
+                "scan mismatch for query={query:?} case_sensitive={case_sensitive}"
+            );
+
+            // Exercise multi-chunk line boundaries across arbitrary UTF-8 splits.
+            let boundaries: Vec<usize> = sample
+                .char_indices()
+                .map(|(i, _)| i)
+                .chain(std::iter::once(sample.len()))
+                .collect();
+            for step in [1, 2, 3, 5, 11] {
+                let chunks: Vec<&str> = (0..boundaries.len().saturating_sub(1))
+                    .step_by(step)
+                    .map(|i| {
+                        let s = boundaries[i];
+                        let e = boundaries[(i + step).min(boundaries.len() - 1)];
+                        &sample[s..e]
+                    })
+                    .collect();
+                let mut lit_lines = Vec::new();
+                lit_job.visit_line_matches(
+                    chunks.iter().copied(),
+                    || false,
+                    |m| {
+                        lit_lines.push((m.row, m.range(), m.line().to_owned(), m.local_range()));
+                        true
+                    },
+                );
+                let mut reg_lines = Vec::new();
+                reg_job.visit_line_matches(
+                    chunks.iter().copied(),
+                    || false,
+                    |m| {
+                        reg_lines.push((m.row, m.range(), m.line().to_owned(), m.local_range()));
+                        true
+                    },
+                );
+                assert_eq!(
+                    lit_lines, reg_lines,
+                    "line mismatch for query={query:?} cs={case_sensitive} step={step}"
+                );
+            }
+        }
     }
 }

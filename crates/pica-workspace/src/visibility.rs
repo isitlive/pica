@@ -13,7 +13,8 @@
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError, RwLock};
+use std::time::SystemTime;
 
 use ignore::Match;
 use ignore::gitignore::{Gitignore, GitignoreBuilder};
@@ -84,6 +85,92 @@ pub(crate) fn is_internal_pica_dir(root: &Path, path: &Path) -> bool {
 struct DirRules {
     ignore: Gitignore,
     exclude: Gitignore,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct IgnoreFileStamp {
+    len: u64,
+    modified: Option<SystemTime>,
+}
+
+struct CachedDirRules {
+    ignore_stamp: Option<IgnoreFileStamp>,
+    exclude_stamp: Option<IgnoreFileStamp>,
+    rules: Arc<DirRules>,
+}
+
+const MAX_GLOBAL_DIR_RULES: usize = 4_096;
+static GLOBAL_DIR_RULES: RwLock<Option<HashMap<PathBuf, CachedDirRules>>> = RwLock::new(None);
+static EMPTY_DIR_RULES: OnceLock<Arc<DirRules>> = OnceLock::new();
+
+fn empty_dir_rules() -> Arc<DirRules> {
+    Arc::clone(EMPTY_DIR_RULES.get_or_init(|| {
+        Arc::new(DirRules {
+            ignore: Gitignore::empty(),
+            exclude: Gitignore::empty(),
+        })
+    }))
+}
+
+fn stat_ignore_file(file: &Path) -> Option<IgnoreFileStamp> {
+    let meta = std::fs::metadata(file).ok()?;
+    meta.is_file().then(|| IgnoreFileStamp {
+        len: meta.len(),
+        modified: meta.modified().ok(),
+    })
+}
+
+fn load_cached_dir_rules(dir: &Path) -> Arc<DirRules> {
+    let ignore_path = dir.join(".gitignore");
+    let exclude_path = dir.join(GIT_DIR).join("info").join("exclude");
+    let ignore_stamp = stat_ignore_file(&ignore_path);
+    let exclude_stamp = stat_ignore_file(&exclude_path);
+
+    if ignore_stamp.is_none() && exclude_stamp.is_none() {
+        return empty_dir_rules();
+    }
+
+    {
+        let guard = GLOBAL_DIR_RULES
+            .read()
+            .unwrap_or_else(PoisonError::into_inner);
+        if let Some(cached) = guard.as_ref().and_then(|map| map.get(dir))
+            && cached.ignore_stamp == ignore_stamp
+            && cached.exclude_stamp == exclude_stamp
+        {
+            return Arc::clone(&cached.rules);
+        }
+    }
+
+    let rules = Arc::new(DirRules {
+        ignore: if ignore_stamp.is_some() {
+            read_rules(dir, &ignore_path)
+        } else {
+            Gitignore::empty()
+        },
+        exclude: if exclude_stamp.is_some() {
+            read_rules(dir, &exclude_path)
+        } else {
+            Gitignore::empty()
+        },
+    });
+
+    let mut guard = GLOBAL_DIR_RULES
+        .write()
+        .unwrap_or_else(PoisonError::into_inner);
+    let map = guard.get_or_insert_with(HashMap::new);
+    if map.len() >= MAX_GLOBAL_DIR_RULES && !map.contains_key(dir) {
+        map.clear();
+    }
+    map.insert(
+        dir.to_path_buf(),
+        CachedDirRules {
+            ignore_stamp,
+            exclude_stamp,
+            rules: Arc::clone(&rules),
+        },
+    );
+    rules
 }
 
 /// The visibility rules of one workspace, with the ignore files read so far.
@@ -172,18 +259,21 @@ impl Visibility {
         ignore.or(exclude)
     }
 
-    /// The rules of `dir`, read on first use.
+    /// The rules of `dir`, read on first use and backed by the global
+    /// `(dir, mtime, len)` cache so repeated probes do not recompile `.gitignore`.
     fn rules_of(&self, dir: &Path) -> Arc<DirRules> {
+        {
+            let cache = self.rules.lock().unwrap_or_else(PoisonError::into_inner);
+            if let Some(rules) = cache.get(dir) {
+                return Arc::clone(rules);
+            }
+        }
+        let rules = load_cached_dir_rules(dir);
         let mut cache = self.rules.lock().unwrap_or_else(PoisonError::into_inner);
         cache
             .entry(dir.to_path_buf())
-            .or_insert_with(|| {
-                Arc::new(DirRules {
-                    ignore: read_rules(dir, &dir.join(".gitignore")),
-                    exclude: read_rules(dir, &dir.join(GIT_DIR).join("info").join("exclude")),
-                })
-            })
-            .clone()
+            .or_insert_with(|| Arc::clone(&rules));
+        rules
     }
 }
 

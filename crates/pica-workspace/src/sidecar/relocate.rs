@@ -6,7 +6,7 @@
 
 use crate::sidecar::selector::{AnchorMatch, SELECTOR_CONTEXT_CHARS, TextQuoteSelector};
 use pica_buffer::TextSource;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 use std::ops::Range;
 
 #[cfg(test)]
@@ -42,7 +42,7 @@ pub fn relocate_selector(doc_text: &str, selector: &TextQuoteSelector) -> Anchor
 
 /// Searching for the entire quote with both flanks at once also handles
 /// overlapping matches. A perfect score can never be beaten by another hit.
-fn contextual_match(
+pub(crate) fn contextual_match(
     source: &(impl TextSource + ?Sized),
     selector: &TextQuoteSelector,
 ) -> Option<Range<usize>> {
@@ -76,7 +76,10 @@ fn contextual_match(
     Some(start..start + exact.len())
 }
 
-fn relocate_after_context_miss(doc_text: &str, selector: &TextQuoteSelector) -> AnchorMatch {
+pub(crate) fn relocate_after_context_miss(
+    doc_text: &str,
+    selector: &TextQuoteSelector,
+) -> AnchorMatch {
     let mut hits = doc_text
         .match_indices(&selector.exact)
         .map(|(at, matched)| at..at + matched.len())
@@ -476,19 +479,80 @@ type QuotePattern = Pattern<{ MAX_CHAR_DIFF_LEN.div_ceil(64) }>;
 type ContextPattern = Pattern<{ SELECTOR_CONTEXT_CHARS.div_ceil(64) }>;
 
 struct Pattern<const N: usize> {
-    masks: HashMap<char, [u64; N]>,
+    ascii: [[u64; N]; 128],
+    non_ascii: Vec<(char, [u64; N])>,
     len: usize,
 }
 
 impl<const N: usize> Pattern<N> {
+    const ZERO: [u64; N] = [0_u64; N];
+
     fn new(chars: impl Iterator<Item = char>) -> Self {
-        let mut masks = HashMap::new();
+        let mut ascii = [[0_u64; N]; 128];
+        let mut non_ascii: Vec<(char, [u64; N])> = Vec::new();
         let mut len = 0;
         for (i, c) in chars.take(64 * N).enumerate() {
-            masks.entry(c).or_insert([0_u64; N])[i / 64] |= 1 << (i % 64);
+            let bit = 1_u64 << (i % 64);
+            let word = i / 64;
+            if (c as u32) < 128 {
+                ascii[c as usize][word] |= bit;
+            } else if let Some((_, mask)) = non_ascii.iter_mut().find(|(k, _)| *k == c) {
+                mask[word] |= bit;
+            } else {
+                let mut mask = [0_u64; N];
+                mask[word] = bit;
+                non_ascii.push((c, mask));
+            }
             len += 1;
         }
-        Self { masks, len }
+        non_ascii.sort_unstable_by_key(|&(c, _)| c);
+        Self {
+            ascii,
+            non_ascii,
+            len,
+        }
+    }
+
+    #[inline]
+    fn mask_for(&self, c: char) -> &[u64; N] {
+        let code = c as u32;
+        if code < 128 {
+            &self.ascii[code as usize]
+        } else if self.non_ascii.is_empty() {
+            &Self::ZERO
+        } else if self.non_ascii.len() <= 8 {
+            for (k, mask) in &self.non_ascii {
+                if *k == c {
+                    return mask;
+                }
+            }
+            &Self::ZERO
+        } else {
+            self.non_ascii
+                .binary_search_by_key(&c, |&(k, _)| k)
+                .map_or(&Self::ZERO, |idx| &self.non_ascii[idx].1)
+        }
+    }
+
+    #[inline]
+    fn mask_word0(&self, c: char) -> u64 {
+        let code = c as u32;
+        if code < 128 {
+            self.ascii[code as usize][0]
+        } else if self.non_ascii.is_empty() {
+            0
+        } else if self.non_ascii.len() <= 8 {
+            for (k, mask) in &self.non_ascii {
+                if *k == c {
+                    return mask[0];
+                }
+            }
+            0
+        } else {
+            self.non_ascii
+                .binary_search_by_key(&c, |&(k, _)| k)
+                .map_or(0, |idx| self.non_ascii[idx].1[0])
+        }
     }
 
     /// Scores every prefix of a window in one pass. Each update computes
@@ -497,12 +561,12 @@ impl<const N: usize> Pattern<N> {
         let mut row = [0_u64; N];
         let words = self.len.div_ceil(64);
         chars.enumerate().map(move |(i, c)| {
-            let matches = self.masks.get(&c);
+            let matches = self.mask_for(c);
             let mut shift = 1;
             let mut borrow = false;
             let mut common = 0;
             for (word, cell) in row[..words].iter_mut().enumerate() {
-                let x = *cell | matches.map_or(0, |mask| mask[word]);
+                let x = *cell | matches[word];
                 let y = (*cell << 1) | shift;
                 shift = *cell >> 63;
                 let (delta, next) = x.borrowing_sub(y, borrow);
@@ -515,7 +579,45 @@ impl<const N: usize> Pattern<N> {
     }
 
     fn score(&self, chars: impl Iterator<Item = char>) -> f32 {
-        self.scores(chars).last().unwrap_or(0.0)
+        let words = self.len.div_ceil(64);
+        if words == 0 {
+            return 0.0;
+        }
+        if words == 1 {
+            let mut cell = 0_u64;
+            let mut count = 0_usize;
+            for c in chars {
+                let x = cell | self.mask_word0(c);
+                let y = (cell << 1) | 1;
+                cell = x & !x.wrapping_sub(y);
+                count += 1;
+            }
+            if count == 0 {
+                return 0.0;
+            }
+            return 2.0 * cell.count_ones() as f32 / (self.len + count) as f32;
+        }
+        let mut row = [0_u64; N];
+        let mut count = 0_usize;
+        for c in chars {
+            let matches = self.mask_for(c);
+            let mut shift = 1;
+            let mut borrow = false;
+            for (word, cell) in row[..words].iter_mut().enumerate() {
+                let x = *cell | matches[word];
+                let y = (*cell << 1) | shift;
+                shift = *cell >> 63;
+                let (delta, next) = x.borrowing_sub(y, borrow);
+                borrow = next;
+                *cell = x & !delta;
+            }
+            count += 1;
+        }
+        if count == 0 {
+            return 0.0;
+        }
+        let common: u32 = row[..words].iter().map(|cell| cell.count_ones()).sum();
+        2.0 * common as f32 / (self.len + count) as f32
     }
 }
 

@@ -14,7 +14,8 @@ use super::walk::Span;
 /// link that touch in the buffer are merged, except line endings, which stay
 /// runs of their own. `folds` must be sorted and non-overlapping.
 pub(super) fn into_runs(spans: &[Span], folds: &[Range<BufferOffset>]) -> Vec<Run> {
-    let mut pieces: Vec<(Range<BufferOffset>, &Span)> = Vec::new();
+    let mut runs: Vec<Run> = Vec::with_capacity(spans.len());
+    let mut previous: Option<&Span> = None;
     let mut fold = 0;
     for span in spans {
         let mut start = span.range.start;
@@ -22,48 +23,58 @@ pub(super) fn into_runs(spans: &[Span], folds: &[Range<BufferOffset>]) -> Vec<Ru
             while folds.get(fold).is_some_and(|f| f.end <= start) {
                 fold += 1;
             }
-            match folds.get(fold) {
+            let piece_range = match folds.get(fold) {
                 Some(f) if f.start < span.range.end => {
-                    if f.start > start {
-                        pieces.push((start..f.start, span));
-                    }
+                    let emitted = if f.start > start {
+                        Some(start..f.start)
+                    } else {
+                        None
+                    };
                     start = f.end;
+                    if let Some(range) = emitted {
+                        push_piece(&mut runs, &mut previous, range, span);
+                    }
                     if start >= span.range.end {
                         break;
                     }
+                    continue;
                 }
-                _ => {
-                    pieces.push((start..span.range.end, span));
-                    break;
-                }
-            }
+                _ => start..span.range.end,
+            };
+            push_piece(&mut runs, &mut previous, piece_range, span);
+            break;
         }
     }
-    if pieces.last().is_some_and(|(_, span)| span.line_ending) {
-        pieces.pop();
-    }
-    let mut runs: Vec<Run> = Vec::with_capacity(pieces.len());
-    let mut previous: Option<&Span> = None;
-    for (range, span) in pieces {
-        if let (Some(run), Some(before)) = (runs.last_mut(), previous)
-            && run.range.end == range.start
-            && !before.line_ending
-            && !span.line_ending
-            && before.footnote_node_start == span.footnote_node_start
-            && run.style == span.style
-            && run.class == span.class
-            && run.link.as_ref() == span.link.as_deref()
-        {
-            run.range.end = range.end;
-        } else {
-            runs.push(Run {
-                range,
-                style: span.style,
-                class: span.class,
-                link: span.link.as_deref().cloned(),
-            });
-        }
-        previous = Some(span);
+    if previous.is_some_and(|span| span.line_ending) {
+        runs.pop();
     }
     runs
+}
+
+#[inline]
+fn push_piece<'a>(
+    runs: &mut Vec<Run>,
+    previous: &mut Option<&'a Span>,
+    range: Range<BufferOffset>,
+    span: &'a Span,
+) {
+    if let (Some(run), Some(before)) = (runs.last_mut(), *previous)
+        && run.range.end == range.start
+        && !before.line_ending
+        && !span.line_ending
+        && before.footnote_node_start == span.footnote_node_start
+        && run.style == span.style
+        && run.class == span.class
+        && run.link.as_ref() == span.link.as_deref()
+    {
+        run.range.end = range.end;
+    } else {
+        runs.push(Run {
+            range,
+            style: span.style,
+            class: span.class,
+            link: span.link.as_deref().cloned(),
+        });
+    }
+    *previous = Some(span);
 }

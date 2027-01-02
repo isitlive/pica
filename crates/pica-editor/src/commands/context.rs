@@ -6,7 +6,7 @@
 //! syntax in the text; it walks the concrete syntax tree.
 
 use crate::syntax_query::{is_container, is_leaf_block, node_chain_at};
-use crate::table::escaped_pipe_around;
+use crate::table::escaped_pipe_around_in_text;
 use crate::{DocumentSession, PaneState};
 use pica_buffer::{Bias, BufferOffset, LineEnding, Rope, Selection, SelectionSet, TextSource};
 use pica_markdown::{RedNode, SyntaxKind, TokenKind};
@@ -41,7 +41,7 @@ pub(crate) fn snap_selections(
         } else {
             text.prev_grapheme_boundary(offset)
         };
-        match (escaped_pipe_around(syntax, offset), outward) {
+        match (escaped_pipe_around_in_text(text, syntax, offset), outward) {
             (Some(pipe), Bias::Right) => pipe.end,
             (Some(pipe), Bias::Left) => pipe.start,
             (None, _) => offset,

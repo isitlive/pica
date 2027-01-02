@@ -35,7 +35,10 @@ pub use self::handoff::{
     handoff_note_to_workspace_with_hooks, migrate_note_to_workspace_with_options,
     plan_note_handoff,
 };
-pub use self::list::{InboxNoteEntry, list_inbox_notes, list_inbox_notes_cancellable};
+pub use self::list::{
+    InboxListOptions, InboxNoteEntry, list_inbox_notes, list_inbox_notes_cancellable,
+    list_inbox_notes_with_options,
+};
 
 /// Default bounded retry limit when atomically reserving non-colliding
 /// timestamped or suffixed Markdown filenames (`stem.md`, `stem-2.md`, ...).

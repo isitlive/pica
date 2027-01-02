@@ -10,7 +10,8 @@
 
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
-use std::sync::{Arc, Mutex, PoisonError, RwLock};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, PoisonError, RwLock};
 use std::time::SystemTime;
 
 use pica_markdown::{DiagnosticSet, LintConfig};
@@ -66,7 +67,7 @@ pub(crate) struct DiskFileStamp {
     pub(crate) len: u64,
     pub(crate) file_id: Option<FileId>,
     pub(crate) config: WorkspaceConfig,
-    pub(crate) lint: LintConfig,
+    pub(crate) lint: Arc<LintConfig>,
 }
 
 impl DiskFileStamp {
@@ -74,14 +75,14 @@ impl DiskFileStamp {
     pub(crate) fn from_metadata(
         metadata: &std::fs::Metadata,
         config: WorkspaceConfig,
-        lint: &LintConfig,
+        lint: &Arc<LintConfig>,
     ) -> Self {
         Self {
             modified: metadata.modified().ok(),
             len: metadata.len(),
             file_id: file_id(metadata),
             config,
-            lint: lint.clone(),
+            lint: Arc::clone(lint),
         }
     }
 }
@@ -120,32 +121,29 @@ pub struct WorkspaceDiagnosticsCacheStats {
 }
 
 #[derive(Default, Debug)]
-struct CacheInner {
-    entries: HashMap<WorkspacePath, CachedDiagnosticEntry>,
+struct CacheState {
+    entries: HashMap<WorkspacePath, Arc<CachedDiagnosticEntry>>,
     /// `local_target_path -> set of markdown files referencing it`.
     reverse_deps: HashMap<WorkspacePath, HashSet<WorkspacePath>>,
-    hits: u64,
-    misses: u64,
-    asset_invalidations: u64,
 }
 
-impl CacheInner {
+impl CacheState {
     fn remove_markdown(&mut self, path: &WorkspacePath) -> bool {
         let Some(old) = self.entries.remove(path) else {
             return false;
         };
-        for (dep, _) in old.local_deps {
-            if let Some(citers) = self.reverse_deps.get_mut(&dep) {
+        for (dep, _) in &old.local_deps {
+            if let Some(citers) = self.reverse_deps.get_mut(dep) {
                 citers.remove(path);
                 if citers.is_empty() {
-                    self.reverse_deps.remove(&dep);
+                    self.reverse_deps.remove(dep);
                 }
             }
         }
         true
     }
 
-    fn insert_markdown(&mut self, path: WorkspacePath, entry: CachedDiagnosticEntry) {
+    fn insert_markdown(&mut self, path: WorkspacePath, entry: Arc<CachedDiagnosticEntry>) {
         self.remove_markdown(&path);
         for (dep, _) in &entry.local_deps {
             self.reverse_deps
@@ -166,16 +164,23 @@ impl CacheInner {
                 invalidated += 1;
             }
         }
-        self.asset_invalidations = self.asset_invalidations.saturating_add(invalidated as u64);
         invalidated
     }
+}
+
+#[derive(Default, Debug)]
+struct CacheShared {
+    state: RwLock<CacheState>,
+    hits: AtomicU64,
+    misses: AtomicU64,
+    asset_invalidations: AtomicU64,
 }
 
 /// Thread-safe cross-scan cache shared between a [`crate::WorkspaceSession`]
 /// and its background [`crate::WorkspaceDiagnosticsSnapshot`] scans.
 #[derive(Clone, Debug, Default)]
 pub struct WorkspaceDiagnosticsCache {
-    inner: Arc<Mutex<CacheInner>>,
+    shared: Arc<CacheShared>,
 }
 
 impl WorkspaceDiagnosticsCache {
@@ -188,21 +193,29 @@ impl WorkspaceDiagnosticsCache {
     /// Snapshot of current hit/miss/invalidation statistics.
     #[must_use]
     pub fn stats(&self) -> WorkspaceDiagnosticsCacheStats {
-        let inner = self.inner.lock().unwrap_or_else(PoisonError::into_inner);
+        let state = self
+            .shared
+            .state
+            .read()
+            .unwrap_or_else(PoisonError::into_inner);
         WorkspaceDiagnosticsCacheStats {
-            hits: inner.hits,
-            misses: inner.misses,
-            asset_invalidations: inner.asset_invalidations,
-            entries: inner.entries.len(),
-            reverse_dep_targets: inner.reverse_deps.len(),
+            hits: self.shared.hits.load(Ordering::Relaxed),
+            misses: self.shared.misses.load(Ordering::Relaxed),
+            asset_invalidations: self.shared.asset_invalidations.load(Ordering::Relaxed),
+            entries: state.entries.len(),
+            reverse_dep_targets: state.reverse_deps.len(),
         }
     }
 
     /// Returns all Markdown files currently indexed as referencing `asset`.
     #[must_use]
     pub fn dependents_of(&self, asset: &WorkspacePath) -> Vec<WorkspacePath> {
-        let inner = self.inner.lock().unwrap_or_else(PoisonError::into_inner);
-        let mut deps: Vec<WorkspacePath> = inner
+        let state = self
+            .shared
+            .state
+            .read()
+            .unwrap_or_else(PoisonError::into_inner);
+        let mut deps: Vec<WorkspacePath> = state
             .reverse_deps
             .get(asset)
             .map(|set| set.iter().cloned().collect())
@@ -213,23 +226,46 @@ impl WorkspaceDiagnosticsCache {
 
     /// Invalidates cached diagnostics for one Markdown file.
     pub fn invalidate_markdown(&self, path: &WorkspacePath) {
-        let mut inner = self.inner.lock().unwrap_or_else(PoisonError::into_inner);
-        inner.remove_markdown(path);
+        let mut state = self
+            .shared
+            .state
+            .write()
+            .unwrap_or_else(PoisonError::into_inner);
+        state.remove_markdown(path);
     }
 
     /// Invalidates every Markdown file referencing `asset` via the reverse
     /// dependency table, returning how many cached Markdown entries were evicted.
     pub fn invalidate_asset(&self, asset: &WorkspacePath) -> usize {
-        let mut inner = self.inner.lock().unwrap_or_else(PoisonError::into_inner);
-        inner.invalidate_asset(asset)
+        let mut state = self
+            .shared
+            .state
+            .write()
+            .unwrap_or_else(PoisonError::into_inner);
+        let invalidated = state.invalidate_asset(asset);
+        if invalidated > 0 {
+            self.shared
+                .asset_invalidations
+                .fetch_add(invalidated as u64, Ordering::Relaxed);
+        }
+        invalidated
     }
 
     /// Invalidates `path` both as a Markdown document and as a referenced asset
     /// (for example when a Markdown note linked by other notes is deleted or renamed).
     pub fn invalidate_path(&self, path: &WorkspacePath) {
-        let mut inner = self.inner.lock().unwrap_or_else(PoisonError::into_inner);
-        inner.remove_markdown(path);
-        inner.invalidate_asset(path);
+        let mut state = self
+            .shared
+            .state
+            .write()
+            .unwrap_or_else(PoisonError::into_inner);
+        state.remove_markdown(path);
+        let invalidated = state.invalidate_asset(path);
+        if invalidated > 0 {
+            self.shared
+                .asset_invalidations
+                .fetch_add(invalidated as u64, Ordering::Relaxed);
+        }
     }
 
     /// Invalidates all cached entries and reverse-asset dependents affected by `changes`.
@@ -238,28 +274,38 @@ impl WorkspaceDiagnosticsCache {
             crate::FileChanges::None => {}
             crate::FileChanges::Rescan => self.clear(),
             crate::FileChanges::Paths(paths) => {
-                let mut inner = self.inner.lock().unwrap_or_else(PoisonError::into_inner);
-                let affected_assets: Vec<WorkspacePath> = inner
+                let mut state = self
+                    .shared
+                    .state
+                    .write()
+                    .unwrap_or_else(PoisonError::into_inner);
+                let mut total_invalidated = 0usize;
+                let affected_assets: Vec<WorkspacePath> = state
                     .reverse_deps
                     .keys()
                     .filter(|asset| changes.affects(asset))
                     .cloned()
                     .collect();
                 for asset in affected_assets {
-                    inner.invalidate_asset(&asset);
+                    total_invalidated += state.invalidate_asset(&asset);
                 }
-                let affected_docs: Vec<WorkspacePath> = inner
+                let affected_docs: Vec<WorkspacePath> = state
                     .entries
                     .keys()
                     .filter(|doc| changes.affects(doc))
                     .cloned()
                     .collect();
                 for doc in affected_docs {
-                    inner.remove_markdown(&doc);
+                    state.remove_markdown(&doc);
                 }
                 for path in paths {
-                    inner.remove_markdown(path);
-                    inner.invalidate_asset(path);
+                    state.remove_markdown(path);
+                    total_invalidated += state.invalidate_asset(path);
+                }
+                if total_invalidated > 0 {
+                    self.shared
+                        .asset_invalidations
+                        .fetch_add(total_invalidated as u64, Ordering::Relaxed);
                 }
             }
         }
@@ -267,9 +313,13 @@ impl WorkspaceDiagnosticsCache {
 
     /// Clears every cached file and reverse dependency edge.
     pub fn clear(&self) {
-        let mut inner = self.inner.lock().unwrap_or_else(PoisonError::into_inner);
-        inner.entries.clear();
-        inner.reverse_deps.clear();
+        let mut state = self
+            .shared
+            .state
+            .write()
+            .unwrap_or_else(PoisonError::into_inner);
+        state.entries.clear();
+        state.reverse_deps.clear();
     }
 
     /// Looks up a fresh cached result for a disk-only Markdown file.
@@ -285,16 +335,19 @@ impl WorkspaceDiagnosticsCache {
         asset_probes: &RwLock<HashMap<WorkspacePath, AssetStamp>>,
     ) -> Option<(RecoveryBase, DiagnosticSet)> {
         let candidate = {
-            let inner = self.inner.lock().unwrap_or_else(PoisonError::into_inner);
-            inner
+            let state = self
+                .shared
+                .state
+                .read()
+                .unwrap_or_else(PoisonError::into_inner);
+            state
                 .entries
                 .get(path)
                 .filter(|entry| entry.stamp == *stamp)
-                .cloned()
+                .map(Arc::clone)
         };
         let Some(entry) = candidate else {
-            let mut inner = self.inner.lock().unwrap_or_else(PoisonError::into_inner);
-            inner.misses = inner.misses.saturating_add(1);
+            self.shared.misses.fetch_add(1, Ordering::Relaxed);
             return None;
         };
 
@@ -302,17 +355,28 @@ impl WorkspaceDiagnosticsCache {
         for (dep, expected_stamp) in &entry.local_deps {
             let current = probe_asset_dedup(root, dep, asset_probes);
             if current != *expected_stamp {
-                let mut inner = self.inner.lock().unwrap_or_else(PoisonError::into_inner);
-                inner.invalidate_asset(dep);
-                inner.remove_markdown(path);
-                inner.misses = inner.misses.saturating_add(1);
+                let invalidated = {
+                    let mut state = self
+                        .shared
+                        .state
+                        .write()
+                        .unwrap_or_else(PoisonError::into_inner);
+                    let inv = state.invalidate_asset(dep);
+                    state.remove_markdown(path);
+                    inv
+                };
+                if invalidated > 0 {
+                    self.shared
+                        .asset_invalidations
+                        .fetch_add(invalidated as u64, Ordering::Relaxed);
+                }
+                self.shared.misses.fetch_add(1, Ordering::Relaxed);
                 return None;
             }
         }
 
-        let mut inner = self.inner.lock().unwrap_or_else(PoisonError::into_inner);
-        inner.hits = inner.hits.saturating_add(1);
-        Some((entry.source, entry.diagnostics))
+        self.shared.hits.fetch_add(1, Ordering::Relaxed);
+        Some((entry.source, entry.diagnostics.clone()))
     }
 
     /// Stores freshly computed diagnostics and updates the reverse asset table.
@@ -330,27 +394,46 @@ impl WorkspaceDiagnosticsCache {
                 (dep, st)
             })
             .collect();
-        let entry = CachedDiagnosticEntry {
+        let entry = Arc::new(CachedDiagnosticEntry {
             stamp: item.stamp,
             source: item.source,
             diagnostics: item.diagnostics,
             local_deps: stamped_deps,
-        };
-        let mut inner = self.inner.lock().unwrap_or_else(PoisonError::into_inner);
-        inner.insert_markdown(item.path, entry);
+        });
+        let mut state = self
+            .shared
+            .state
+            .write()
+            .unwrap_or_else(PoisonError::into_inner);
+        state.insert_markdown(item.path, entry);
     }
 
     /// Drops cache entries for Markdown files no longer listed in the workspace.
     pub(crate) fn prune_absent(&self, present: &HashSet<WorkspacePath>) {
-        let mut inner = self.inner.lock().unwrap_or_else(PoisonError::into_inner);
-        let absent: Vec<WorkspacePath> = inner
+        // Fast path under shared read lock when nothing was deleted.
+        {
+            let state = self
+                .shared
+                .state
+                .read()
+                .unwrap_or_else(PoisonError::into_inner);
+            if state.entries.keys().all(|path| present.contains(path)) {
+                return;
+            }
+        }
+        let mut state = self
+            .shared
+            .state
+            .write()
+            .unwrap_or_else(PoisonError::into_inner);
+        let absent: Vec<WorkspacePath> = state
             .entries
             .keys()
             .filter(|path| !present.contains(*path))
             .cloned()
             .collect();
         for path in absent {
-            inner.remove_markdown(&path);
+            state.remove_markdown(&path);
         }
     }
 }

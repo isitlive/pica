@@ -44,29 +44,32 @@ pub(super) fn format_constructive(
 
     // Stage A1: constructive safe diagnostic repairs.
     let before_diags = diagnostics_with_lints(tree, text, &options.lint);
+    let before_errs = structural_error_count(&before_diags);
     let diag_edits = constructive_diagnostic_edits(&before_diags, &in_scope);
-    let (after_diag_text, after_diag_tree, effective_diag) = if !diag_edits.is_empty() {
-        let mut candidate = text.clone();
-        if candidate.apply_edits(&diag_edits).is_ok() {
-            let reparsed = match InputEdit::covering(&diag_edits) {
-                Some(input) => tree.reparse(&candidate, input),
-                None => tree.clone(),
-            };
-            let after_diags = diagnostics_with_lints(&reparsed, &candidate, &options.lint);
-            if structural_error_count(&after_diags) <= structural_error_count(&before_diags) {
-                (candidate, reparsed, diag_edits)
+    let (after_diag_text, after_diag_tree, effective_diag, after_diag_errs) =
+        if !diag_edits.is_empty() {
+            let mut candidate = text.clone();
+            if candidate.apply_edits(&diag_edits).is_ok() {
+                let reparsed = match InputEdit::covering(&diag_edits) {
+                    Some(input) => tree.reparse(&candidate, input),
+                    None => tree.clone(),
+                };
+                let after_diags = diagnostics_with_lints(&reparsed, &candidate, &options.lint);
+                let after_errs = structural_error_count(&after_diags);
+                if after_errs <= before_errs {
+                    (candidate, reparsed, diag_edits, after_errs)
+                } else {
+                    (text.clone(), tree.clone(), Vec::new(), before_errs)
+                }
             } else {
-                (text.clone(), tree.clone(), Vec::new())
+                (text.clone(), tree.clone(), Vec::new(), before_errs)
             }
         } else {
-            (text.clone(), tree.clone(), Vec::new())
-        }
-    } else {
-        (text.clone(), tree.clone(), Vec::new())
-    };
+            (text.clone(), tree.clone(), Vec::new(), before_errs)
+        };
 
     // Stage A2: ordered list renumbering with synchronized child indentation,
-    // guarded by full structural equivalence (ignoring only list marker text).
+    // guarded by incremental structural equivalence (ignoring only list marker text).
     let (trial_text, trial_tree, effective_renumber) = if options.renumber_ordered_lists {
         let renumber_scope: Option<Vec<Range<BufferOffset>>> = scope.map(|ranges| {
             ranges
@@ -92,25 +95,39 @@ pub(super) fn format_constructive(
         }
         let renumber_edits = finalize_renumber_edits(&after_diag_text, marker_edits, line_deltas);
         if !renumber_edits.is_empty() {
-            let before_struct = structure_fingerprint(&after_diag_tree, &after_diag_text);
-            let before_errs = structural_error_count(&diagnostics_with_lints(
-                &after_diag_tree,
-                &after_diag_text,
-                &options.lint,
-            ));
             let mut candidate = after_diag_text.clone();
             if candidate.apply_edits(&renumber_edits).is_ok() {
                 let reparsed = match InputEdit::covering(&renumber_edits) {
                     Some(input) => after_diag_tree.reparse(&candidate, input),
                     None => after_diag_tree.clone(),
                 };
-                let after_struct = structure_fingerprint(&reparsed, &candidate);
-                let after_errs = structural_error_count(&diagnostics_with_lints(
-                    &reparsed,
-                    &candidate,
-                    &options.lint,
-                ));
-                if after_struct == before_struct && after_errs <= before_errs {
+                let same_structure = match reparsed.changed_blocks_since(after_diag_tree.id()) {
+                    Some(change) => {
+                        structure_fingerprint_blocks(&after_diag_tree, &after_diag_text, change.old)
+                            == structure_fingerprint_blocks(&reparsed, &candidate, change.new)
+                    }
+                    None => {
+                        structure_fingerprint_blocks(
+                            &after_diag_tree,
+                            &after_diag_text,
+                            0..after_diag_tree.top_level_count(),
+                        ) == structure_fingerprint_blocks(
+                            &reparsed,
+                            &candidate,
+                            0..reparsed.top_level_count(),
+                        )
+                    }
+                };
+                let after_errs = if same_structure {
+                    structural_error_count(&diagnostics_with_lints(
+                        &reparsed,
+                        &candidate,
+                        &options.lint,
+                    ))
+                } else {
+                    usize::MAX
+                };
+                if same_structure && after_errs <= after_diag_errs {
                     (candidate, reparsed, renumber_edits)
                 } else {
                     (after_diag_text, after_diag_tree, Vec::new())
@@ -364,45 +381,55 @@ enum StructEntry {
     CodeText(String),
 }
 
-fn structure_fingerprint(tree: &SyntaxTree, text: &Rope) -> Vec<StructEntry> {
+fn structure_fingerprint_blocks(
+    tree: &SyntaxTree,
+    text: &Rope,
+    blocks: Range<usize>,
+) -> Vec<StructEntry> {
     enum Work {
         Node(RedElement),
         Close,
     }
     let mut out = Vec::new();
-    let mut stack = vec![Work::Node(RedElement::Node(tree.root()))];
-    while let Some(item) = stack.pop() {
-        match item {
-            Work::Close => out.push(StructEntry::Close),
-            Work::Node(RedElement::Token(token)) => {
-                let kind = token.kind();
-                if matches!(kind, TokenKind::Whitespace | TokenKind::LineEnding) {
-                    continue;
+    let mut stack = Vec::new();
+    for idx in blocks {
+        let Some(block) = tree.top_level_block(idx) else {
+            continue;
+        };
+        stack.push(Work::Node(RedElement::Node(block)));
+        while let Some(item) = stack.pop() {
+            match item {
+                Work::Close => out.push(StructEntry::Close),
+                Work::Node(RedElement::Token(token)) => {
+                    let kind = token.kind();
+                    if matches!(kind, TokenKind::Whitespace | TokenKind::LineEnding) {
+                        continue;
+                    }
+                    // Ordered list renumbering is explicitly allowed to change marker text.
+                    if token.parent().kind() == SyntaxKind::ListMarker {
+                        continue;
+                    }
+                    out.push(StructEntry::Token(
+                        kind,
+                        text.slice(token.range()).into_owned(),
+                    ));
                 }
-                // Ordered list renumbering is explicitly allowed to change marker text.
-                if token.parent().kind() == SyntaxKind::ListMarker {
-                    continue;
+                Work::Node(RedElement::Node(node)) => {
+                    let kind = node.kind();
+                    if matches!(kind, SyntaxKind::BlankLines | SyntaxKind::ContainerPrefix) {
+                        continue;
+                    }
+                    out.push(StructEntry::Open(kind));
+                    if matches!(
+                        kind,
+                        SyntaxKind::FencedCodeBlock | SyntaxKind::IndentedCodeBlock
+                    ) {
+                        out.push(StructEntry::CodeText(code_block_text(text, &node)));
+                    }
+                    stack.push(Work::Close);
+                    let children: Vec<RedElement> = node.children().collect();
+                    stack.extend(children.into_iter().rev().map(Work::Node));
                 }
-                out.push(StructEntry::Token(
-                    kind,
-                    text.slice(token.range()).into_owned(),
-                ));
-            }
-            Work::Node(RedElement::Node(node)) => {
-                let kind = node.kind();
-                if matches!(kind, SyntaxKind::BlankLines | SyntaxKind::ContainerPrefix) {
-                    continue;
-                }
-                out.push(StructEntry::Open(kind));
-                if matches!(
-                    kind,
-                    SyntaxKind::FencedCodeBlock | SyntaxKind::IndentedCodeBlock
-                ) {
-                    out.push(StructEntry::CodeText(code_block_text(text, &node)));
-                }
-                stack.push(Work::Close);
-                let children: Vec<RedElement> = node.children().collect();
-                stack.extend(children.into_iter().rev().map(Work::Node));
             }
         }
     }
@@ -483,46 +510,32 @@ pub(super) fn post_edit_ranges(edits: &[TextEdit]) -> Vec<Range<BufferOffset>> {
 }
 
 /// Composes Stage A (in original coordinates) and Stage B (in Stage A coordinates)
-/// into one minimal non-overlapping edit list in original coordinates.
+/// into one minimal non-overlapping edit list in original coordinates without
+/// flattening either Rope to a full-document `String`.
 fn compose_minimal_block_edits(
     original: &Rope,
     final_text: &Rope,
     stage_a: &[TextEdit],
     stage_b: &[TextEdit],
 ) -> Vec<TextEdit> {
-    let orig_str = original.to_string();
-    let final_str = final_text.to_string();
-    if orig_str == final_str {
+    if stage_a.is_empty() && stage_b.is_empty() {
         return Vec::new();
     }
     // Map every Stage B edit back to an enclosing original span, merge with
     // Stage A spans, and emit one minimal prefix/suffix-trimmed edit per cluster.
-    let mut clusters: Vec<(Range<usize>, Range<usize>)> = Vec::new();
-    let mut delta_acc: isize = 0;
+    let mut orig_spans: Vec<Range<usize>> = Vec::with_capacity(stage_a.len() + stage_b.len());
     for edit in stage_a {
-        let old_s = edit.range.start.get();
-        let old_e = edit.range.end.get();
-        let new_s = (old_s as isize + delta_acc).max(0) as usize;
-        let new_e = new_s + edit.replacement.len();
-        clusters.push((old_s..old_e, new_s..new_e));
-        delta_acc += edit.replacement.len() as isize - (old_e - old_s) as isize;
+        orig_spans.push(edit.range.start.get()..edit.range.end.get());
     }
-
-    // Also project Stage B edit spans through Stage A inversely.
-    let mut b_delta_acc: isize = 0;
     for edit in stage_b {
         let a_s = edit.range.start.get();
         let a_e = edit.range.end.get();
         let orig_s = inv_map_offset(a_s, stage_a, false);
         let orig_e = inv_map_offset(a_e, stage_a, true);
-        let final_s = (a_s as isize + b_delta_acc).max(0) as usize;
-        let final_e = final_s + edit.replacement.len();
-        clusters.push((orig_s..orig_e, final_s..final_e));
-        b_delta_acc += edit.replacement.len() as isize - (a_e - a_s) as isize;
+        orig_spans.push(orig_s..orig_e);
     }
 
     // Recompute exact final positions by hulling overlapping original spans.
-    let mut orig_spans: Vec<Range<usize>> = clusters.into_iter().map(|(o, _)| o).collect();
     orig_spans.sort_by_key(|r| (r.start, r.end));
     let mut merged: Vec<Range<usize>> = Vec::new();
     for span in orig_spans {
@@ -535,28 +548,41 @@ fn compose_minimal_block_edits(
         }
     }
 
+    let orig_len = original.len();
+    let final_len = final_text.len();
     let mut out = Vec::with_capacity(merged.len());
+    let mut all_valid = true;
     for span in merged {
         let a_start = fwd_map_offset(span.start, stage_a, false);
         let a_end = fwd_map_offset(span.end, stage_a, true);
         let f_start = fwd_map_offset(a_start, stage_b, false);
         let f_end = fwd_map_offset(a_end, stage_b, true);
-        if span.end <= orig_str.len()
-            && f_end <= final_str.len()
-            && orig_str.is_char_boundary(span.start)
-            && orig_str.is_char_boundary(span.end)
-            && final_str.is_char_boundary(f_start)
-            && final_str.is_char_boundary(f_end)
+        let orig_s = BufferOffset::new(span.start);
+        let orig_e = BufferOffset::new(span.end);
+        let fin_s = BufferOffset::new(f_start);
+        let fin_e = BufferOffset::new(f_end);
+        if span.end <= orig_len
+            && f_end <= final_len
+            && original.is_char_boundary(orig_s)
+            && original.is_char_boundary(orig_e)
+            && final_text.is_char_boundary(fin_s)
+            && final_text.is_char_boundary(fin_e)
         {
-            let before = &orig_str[span.start..span.end];
-            let after = &final_str[f_start..f_end];
+            let before = original.slice(orig_s..orig_e);
+            let after = final_text.slice(fin_s..fin_e);
             if before != after {
-                out.push(trim_edit(span.start, before, after));
+                out.push(trim_edit(span.start, &before, &after));
             }
+        } else {
+            all_valid = false;
         }
     }
-    if out.is_empty() && orig_str != final_str {
-        out.push(trim_edit(0, &orig_str, &final_str));
+    if out.is_empty() && !all_valid {
+        let orig_str = original.to_string();
+        let final_str = final_text.to_string();
+        if orig_str != final_str {
+            out.push(trim_edit(0, &orig_str, &final_str));
+        }
     }
     out
 }
