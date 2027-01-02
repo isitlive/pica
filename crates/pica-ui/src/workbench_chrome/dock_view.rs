@@ -585,12 +585,17 @@ pub(super) fn location_bar_for_path(
     };
     let region_key = format!("location-bar-region-{}-{}", wk.as_str(), props.key_prefix);
     rune::region_with(region_key, sig, || {
-        crate::document_location::view_with_projection::<WorkbenchState>(
-            &props,
-            None,
-            theme,
-            wk.on_action_tx(dispatch_location_action),
-        )
+        row()
+            .w_full()
+            .min_w(0.0)
+            .child(crate::document_location::view_with_projection::<
+                WorkbenchState,
+            >(
+                &props,
+                None,
+                theme,
+                wk.on_action_tx(dispatch_location_action),
+            ))
     })
 }
 
