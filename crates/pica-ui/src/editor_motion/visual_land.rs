@@ -696,6 +696,10 @@ pub(super) fn map_normalized_goals(
 /// Computes the active collapsed heading sections for `doc_id` relative to
 /// `caret_head` so both visual neighbor probing and logical landing skip hidden
 /// body blocks consistently.
+///
+/// Reuses cached `CachedDocMetadata.heading_sections` from `window.snapshot_cache`
+/// in O(1) whenever available instead of rescanning the full document CST on
+/// every Up/Down keypress.
 pub(super) fn active_section_folds_for_motion(
     window: &crate::state::WindowState,
     doc_id: DocumentId,
@@ -706,7 +710,27 @@ pub(super) fn active_section_folds_for_motion(
     if !pane.projection().is_rendered() {
         return None;
     }
-    let sections = crate::section_fold::scan_heading_sections(document.syntax(), document.text());
+    let rev = document.revision().get();
+    let cached_sections = window.active_pane_id(doc_id).and_then(|pane_id| {
+        let map = window.snapshot_cache.borrow();
+        let entry = map
+            .get(&(doc_id, pane_id))
+            .filter(|c| c.id == doc_id && c.revision == rev)?;
+        entry
+            .doc_meta
+            .borrow()
+            .as_ref()
+            .map(|m| std::rc::Rc::clone(&m.heading_sections))
+    });
+    let owned_sections;
+    let sections: &[crate::section_fold::HeadingSection] = match &cached_sections {
+        Some(cached) => cached.as_slice(),
+        None => {
+            owned_sections =
+                crate::section_fold::scan_heading_sections(document.syntax(), document.text());
+            &owned_sections
+        }
+    };
     if sections.is_empty() {
         return None;
     }
@@ -714,7 +738,7 @@ pub(super) fn active_section_folds_for_motion(
     let find_matches = window.search_highlights(doc_id, None, pane, document.revision());
     let active_find = find_matches.active_range();
     Some(crate::section_fold::ActiveSectionFolds::resolve(
-        &sections,
+        sections,
         true,
         pane.projection().is_read_only(),
         caret_head,

@@ -278,6 +278,53 @@ pub(crate) fn clean_block_delete_range(
 }
 
 /// Deletes a rich block or inline math/image range as ONE atomic undoable
+/// transaction (`UndoPolicy::Boundary`), validating `target_range`'s live byte
+/// content hash against `expected_content_hash` and reading the live
+/// `doc.revision()` at invocation time so memoized blocks remain deletable
+/// across edits to unrelated blocks.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn delete_rich_range_verified_in_window(
+    state: &mut WorkbenchState,
+    window_key: &str,
+    doc_id: DocumentId,
+    pane_id: PaneId,
+    expected_content_hash: u64,
+    target_range: Range<BufferOffset>,
+    is_block_node: bool,
+    tx: &mut Tx,
+) -> bool {
+    let live_rev = {
+        let Some(doc) = state.workspace.document(doc_id) else {
+            return false;
+        };
+        let end_bound = doc.text().end();
+        if target_range.start >= target_range.end || target_range.end > end_bound {
+            return false;
+        }
+        let slice = doc.text().slice(target_range.clone());
+        let mut h = 0xcbf2_9ce4_8422_2325_u64;
+        for &b in slice.as_bytes() {
+            h ^= u64::from(b);
+            h = h.wrapping_mul(0x0100_0000_01b3);
+        }
+        if h != expected_content_hash {
+            return false;
+        }
+        doc.revision()
+    };
+    delete_rich_range_in_window(
+        state,
+        window_key,
+        doc_id,
+        pane_id,
+        live_rev,
+        target_range,
+        is_block_node,
+        tx,
+    )
+}
+
+/// Deletes a rich block or inline math/image range as ONE atomic undoable
 /// transaction (`UndoPolicy::Boundary`), closes any active rich editor or
 /// image popover, returns focus to the document editor, and flashes a quiet
 /// undo-hint toast.

@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use pica_media::MediaKind;
-use rune::{Image, Pixels};
+use rune::Pixels;
 
 use crate::rich_islands::async_store::lock;
 
@@ -301,7 +301,7 @@ impl MediaIslandStore {
             // strictly bounded by `MAX_IN_FLIGHT_DECODES` to prevent multi-hundred-MiB spikes.
             if in_flight_decodes < MAX_IN_FLIGHT_DECODES && !decode_candidates.is_empty() {
                 decode_candidates.sort_by_key(|a| std::cmp::Reverse(a.0));
-                let mut started: Vec<(MediaKey, Image, Arc<[u8]>, bool)> = Vec::new();
+                let mut started = Vec::new();
                 let mut started_svg: Vec<(MediaKey, bool)> = Vec::new();
                 for (_, key, is_upgrade) in decode_candidates {
                     if in_flight_decodes >= MAX_IN_FLIGHT_DECODES {
@@ -334,7 +334,11 @@ impl MediaIslandStore {
                         });
                         started_svg.push((key, is_upgrade));
                     } else {
-                        let source_bytes = Arc::clone(bytes);
+                        // Only retain encoded `source_bytes` during active decode when the image
+                        // container might be animated (GIF, animated WebP, APNG) so static-fallback
+                        // retry remains possible without dual-residency for static JPEG/PNG/BMP.
+                        let source_bytes =
+                            encoded_image_might_be_animated(bytes).then(|| Arc::clone(bytes));
                         let image = self.shared.image_cache.load_scaled_with_limits(
                             bytes.clone(),
                             entry.size_pt,
@@ -350,13 +354,13 @@ impl MediaIslandStore {
                         if is_upgrade {
                             entry.upgrade = Some(UpgradeState::DecodingImage {
                                 image,
-                                source_bytes: Some(source_bytes),
+                                source_bytes,
                                 static_fallback: false,
                             });
                         } else {
                             entry.state = EntryState::DecodingImage {
                                 image,
-                                source_bytes: Some(source_bytes),
+                                source_bytes,
                                 static_fallback: false,
                             };
                         }
@@ -572,4 +576,41 @@ impl MediaIslandStore {
             inner.queued_fetches.shrink_to(target);
         }
     }
+}
+
+/// Returns `true` only for encoded image containers that can contain animation
+/// frames (GIF, WebP with `VP8X`/`ANIM`, or PNG with an `acTL` chunk) so static
+/// JPEGs/PNGs/BMPs do not retain duplicate encoded `source_bytes` during decode.
+fn encoded_image_might_be_animated(bytes: &[u8]) -> bool {
+    if bytes.starts_with(b"GIF87a") || bytes.starts_with(b"GIF89a") {
+        return true;
+    }
+    if bytes.len() >= 16 && &bytes[0..4] == b"RIFF" && &bytes[8..12] == b"WEBP" {
+        return &bytes[12..16] == b"VP8X"
+            || bytes[12..bytes.len().min(64)]
+                .windows(4)
+                .any(|w| w == b"ANIM");
+    }
+    if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
+        // APNG requires an `acTL` chunk before the first `IDAT` chunk.
+        let mut off = 8usize;
+        while off + 8 <= bytes.len() {
+            let len =
+                u32::from_be_bytes([bytes[off], bytes[off + 1], bytes[off + 2], bytes[off + 3]])
+                    as usize;
+            let chunk = &bytes[off + 4..off + 8];
+            if chunk == b"acTL" {
+                return true;
+            }
+            if chunk == b"IDAT" {
+                return false;
+            }
+            let Some(next) = off.checked_add(12).and_then(|v| v.checked_add(len)) else {
+                break;
+            };
+            off = next;
+        }
+        return false;
+    }
+    false
 }

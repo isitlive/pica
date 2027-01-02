@@ -490,16 +490,29 @@ pub(super) fn poll_visible_media_and_math(
                             .media
                             .needs_dimension_prefetch(path.as_str(), doc.revision())
                     {
-                        let all_dests: Vec<String> =
+                        // Run full-document `detect_for_projection` ONLY on initial document open
+                        // (or small <= 64-block documents). On subsequent edits in large documents,
+                        // probe only the already-scanned visible+overscan `embeds` so keystrokes
+                        // never stall the UI thread with an O(N) full-document CST scan.
+                        let dests: Vec<String> = if doc.syntax().top_level_count() <= 64
+                            || ctx
+                                .app
+                                .islands
+                                .media
+                                .needs_initial_dimension_prefetch(path.as_str())
+                        {
                             crate::rich_islands::detect_for_projection(doc, *first_policy)
                                 .into_iter()
                                 .map(|e| e.destination)
-                                .collect();
+                                .collect()
+                        } else {
+                            embeds.iter().map(|e| e.destination.clone()).collect()
+                        };
                         ctx.app.islands.media.prefetch_document_dimensions(
                             path.as_str(),
                             doc.revision(),
                             media_files.clone(),
-                            all_dests,
+                            dests,
                         );
                     }
                     changed |= ctx.app.islands.media.sync_media(

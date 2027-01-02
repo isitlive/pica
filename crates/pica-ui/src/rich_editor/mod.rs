@@ -28,8 +28,9 @@ use crate::state::WorkbenchState;
 
 pub(crate) use self::actions::{
     apply_and_save_rich_editor, copy_image_to_clipboard, copy_rich_editor_draft,
-    delete_rich_editor_block, delete_rich_range_in_window, export_rich_editor_draft,
-    force_discard_rich_editor, keep_editing_rich_editor, request_dismiss_rich_editor,
+    delete_rich_editor_block, delete_rich_range_in_window, delete_rich_range_verified_in_window,
+    export_rich_editor_draft, force_discard_rich_editor, keep_editing_rich_editor,
+    request_dismiss_rich_editor,
 };
 pub(crate) use self::image_preview::{
     ImagePreviewState, open_image_preview_at, open_image_preview_in_window,

@@ -534,12 +534,64 @@ pub(super) fn location_bar_for_path(
         bookmark_count,
         current_line_bookmarked,
     };
-    crate::document_location::view_with_projection::<WorkbenchState>(
-        &props,
-        projection_slot,
-        theme,
-        wk.on_action_tx(dispatch_location_action),
-    )
+    if projection_slot.is_some() {
+        return crate::document_location::view_with_projection::<WorkbenchState>(
+            &props,
+            projection_slot,
+            theme,
+            wk.on_action_tx(dispatch_location_action),
+        );
+    }
+    let sig = {
+        use std::hash::{Hash as _, Hasher as _};
+        let mut h = std::collections::hash_map::DefaultHasher::new();
+        wk.as_str().hash(&mut h);
+        state.app.locale.epoch().hash(&mut h);
+        theme.cache_signature().hash(&mut h);
+        props.workspace_name.hash(&mut h);
+        props.relative_path.hash(&mut h);
+        match &props.return_origin {
+            None => 0u8.hash(&mut h),
+            Some(crate::dock::ReturnOrigin::Tab(tab)) => {
+                1u8.hash(&mut h);
+                tab.hash(&mut h);
+            }
+            Some(crate::dock::ReturnOrigin::Folder { folder }) => {
+                2u8.hash(&mut h);
+                folder.hash(&mut h);
+            }
+        }
+        props.can_go_back.hash(&mut h);
+        props.previous_is_folder.hash(&mut h);
+        props.can_go_forward.hash(&mut h);
+        props.key_prefix.hash(&mut h);
+        match &props.save_state {
+            None => 0u8.hash(&mut h),
+            Some(DocumentSaveState::Saved) => 1u8.hash(&mut h),
+            Some(DocumentSaveState::Unsaved) => 2u8.hash(&mut h),
+            Some(DocumentSaveState::Saving) => 3u8.hash(&mut h),
+            Some(DocumentSaveState::Failed(msg)) => {
+                4u8.hash(&mut h);
+                msg.hash(&mut h);
+            }
+        }
+        props.is_preview.hash(&mut h);
+        props.pane_width.to_bits().hash(&mut h);
+        std::mem::discriminant(&props.mode).hash(&mut h);
+        props.show_bookmarks_trigger.hash(&mut h);
+        props.bookmark_count.hash(&mut h);
+        props.current_line_bookmarked.hash(&mut h);
+        h.finish()
+    };
+    let region_key = format!("location-bar-region-{}-{}", wk.as_str(), props.key_prefix);
+    rune::region_with(region_key, sig, || {
+        crate::document_location::view_with_projection::<WorkbenchState>(
+            &props,
+            None,
+            theme,
+            wk.on_action_tx(dispatch_location_action),
+        )
+    })
 }
 
 /// Renders the top Disk Conflict banner when the active document diverged on disk

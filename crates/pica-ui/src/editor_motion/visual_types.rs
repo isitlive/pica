@@ -359,6 +359,10 @@ pub(super) struct Geometry {
     pub(super) leaf: Option<[f32; 4]>,
     pub(super) previous: Option<[f32; 4]>,
     pub(super) next: Option<[f32; 4]>,
+    /// Speculatively probed edge-line byte offset on the directional neighbour
+    /// (batched in the same frame as `read_layout` when `goal` is known) so
+    /// cross-block Up/Down lands in 1 frame instead of 2.
+    pub(super) spec_edge_byte: Option<usize>,
     pub(super) pending: usize,
 }
 

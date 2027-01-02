@@ -84,20 +84,50 @@ pub(crate) fn cjk_punctuation_span_styles(
     if text.is_ascii() {
         return Vec::new();
     }
-    let family_stack = match user_sans_family.map(str::trim).filter(|s| !s.is_empty()) {
-        Some(custom) if !is_pure_latin_sans_preset(custom) => {
-            format!("{custom}, {}", platform_cjk_sans_stack())
-        }
-        _ => platform_cjk_sans_stack().to_owned(),
-    };
-    let in_mono = |byte_idx: usize| -> bool {
-        let idx = byte_idx as u32;
-        spans
-            .iter()
-            .any(|s| s.mono && idx >= s.start && idx < s.end)
-    };
 
-    let has_cjk_context = text.chars().any(is_cjk_ideograph_or_kana);
+    // Single fast scan to detect whether any fullwidth CJK punctuation or
+    // CJK-context ambiguous punctuation exists before allocating anything.
+    let mut has_cjk_context = false;
+    let mut has_fullwidth_punct = false;
+    let mut has_ambiguous_punct = false;
+    for ch in text.chars() {
+        if is_cjk_fullwidth_punctuation(ch) {
+            has_fullwidth_punct = true;
+        } else if is_cjk_ideograph_or_kana(ch) {
+            has_cjk_context = true;
+        } else if matches!(ch, '\u{2014}' | '\u{2026}' | '\u{2018}'..='\u{201D}') {
+            has_ambiguous_punct = true;
+        }
+    }
+    if !has_fullwidth_punct && !(has_cjk_context && has_ambiguous_punct) {
+        return Vec::new();
+    }
+
+    let family_stack: std::borrow::Cow<'static, str> =
+        match user_sans_family.map(str::trim).filter(|s| !s.is_empty()) {
+            Some(custom) if !is_pure_latin_sans_preset(custom) => {
+                std::borrow::Cow::Owned(format!("{custom}, {}", platform_cjk_sans_stack()))
+            }
+            _ => std::borrow::Cow::Borrowed(platform_cjk_sans_stack()),
+        };
+
+    // Fast path: check whether `spans` contains any mono spans, and whether
+    // those mono spans are sorted by `start` so we can use an O(chars + spans)
+    // monotonic cursor instead of scanning all spans per character.
+    let mut has_mono = false;
+    let mut mono_sorted = true;
+    let mut prev_mono_start = 0u32;
+    for s in spans {
+        if s.mono {
+            if has_mono && s.start < prev_mono_start {
+                mono_sorted = false;
+            }
+            prev_mono_start = s.start;
+            has_mono = true;
+        }
+    }
+
+    let mut mono_cursor = 0usize;
     let mut out = Vec::new();
     let mut run_start: Option<usize> = None;
     let mut run_end: usize = 0;
@@ -105,18 +135,52 @@ pub(crate) fn cjk_punctuation_span_styles(
     for (idx, ch) in text.char_indices() {
         let is_ambiguous_cjk_punct =
             has_cjk_context && matches!(ch, '\u{2014}' | '\u{2026}' | '\u{2018}'..='\u{201D}');
-        if (is_cjk_fullwidth_punctuation(ch) || is_ambiguous_cjk_punct) && !in_mono(idx) {
+        let is_target_punct = is_cjk_fullwidth_punctuation(ch) || is_ambiguous_cjk_punct;
+        let in_mono = if !is_target_punct || !has_mono {
+            false
+        } else if mono_sorted {
+            let pos = idx as u32;
+            while mono_cursor < spans.len()
+                && (!spans[mono_cursor].mono || spans[mono_cursor].end <= pos)
+            {
+                mono_cursor += 1;
+            }
+            // Check from cursor forward while `s.start <= pos` (handles nested/overlapping mono spans).
+            let mut hit = false;
+            let mut j = mono_cursor;
+            while j < spans.len() {
+                let s = &spans[j];
+                if s.mono {
+                    if s.start > pos {
+                        break;
+                    }
+                    if pos < s.end {
+                        hit = true;
+                        break;
+                    }
+                }
+                j += 1;
+            }
+            hit
+        } else {
+            let pos = idx as u32;
+            spans
+                .iter()
+                .any(|s| s.mono && pos >= s.start && pos < s.end)
+        };
+
+        if is_target_punct && !in_mono {
             let end = idx + ch.len_utf8();
             if run_start.is_none() {
                 run_start = Some(idx);
             }
             run_end = end;
         } else if let Some(start) = run_start.take() {
-            out.push(rune::SpanStyle::new(start, run_end).family(family_stack.as_str()));
+            out.push(rune::SpanStyle::new(start, run_end).family(family_stack.as_ref()));
         }
     }
     if let Some(start) = run_start {
-        out.push(rune::SpanStyle::new(start, run_end).family(family_stack.as_str()));
+        out.push(rune::SpanStyle::new(start, run_end).family(family_stack.as_ref()));
     }
     out
 }

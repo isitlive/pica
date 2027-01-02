@@ -80,34 +80,99 @@ pub(crate) fn menubar_section(
             focus_writing: window.focus_writing,
             agent_read_only: applied.agent.write_mode == pica_settings::AgentWriteMode::ReadOnly,
         };
-        let keybindings = window.settings_panel.keybindings();
-        let kit = theme.kit();
-        let wk = WinKey::new(window_key);
-        let k_open = wk.clone();
-        let k_sub = wk.clone();
-        row()
-            .key("workbench-menubar-bar")
-            .w_full()
-            .px(8.0)
-            .fill(theme.canvas)
-            .border_sides([0.0, 0.0, 1.0, 0.0], theme.rule)
-            .child(menubar_view::<WorkbenchState>(
-                &snapshot,
-                &keybindings,
-                &kit,
-                overlays,
-                move |s, open| {
-                    s.with_window_mut(&k_open, |w| {
-                        if open.is_some() {
-                            w.dismiss_all_popovers();
-                        }
-                        w.sub.open_menu = open;
-                    });
-                },
-                move |s, sub| {
-                    s.with_window_mut(&k_sub, |w| w.sub.open_submenu = sub);
-                },
-                wk.on_action_tx(dispatch_menu_command),
-            ))
+        let build_bar = |overlays: &mut Vec<El>| {
+            let keybindings = window.settings_panel.keybindings();
+            let kit = theme.kit();
+            let wk = WinKey::new(window_key);
+            let k_open = wk.clone();
+            let k_sub = wk.clone();
+            row()
+                .key("workbench-menubar-bar")
+                .w_full()
+                .px(8.0)
+                .fill(theme.canvas)
+                .border_sides([0.0, 0.0, 1.0, 0.0], theme.rule)
+                .child(menubar_view::<WorkbenchState>(
+                    &snapshot,
+                    &keybindings,
+                    &kit,
+                    overlays,
+                    move |s, open| {
+                        s.with_window_mut(&k_open, |w| {
+                            if open.is_some() {
+                                w.dismiss_all_popovers();
+                            }
+                            w.sub.open_menu = open;
+                        });
+                    },
+                    move |s, sub| {
+                        s.with_window_mut(&k_sub, |w| w.sub.open_submenu = sub);
+                    },
+                    wk.on_action_tx(dispatch_menu_command),
+                ))
+        };
+
+        if snapshot.open_menu.is_some() {
+            return build_bar(overlays);
+        }
+
+        // Closed menubar emits zero overlays; memoize with `region_with` keyed
+        // by every menu-affecting state (excluding document revision!) so typing
+        // and cursor movement skip rebuilding the entire menubar tree.
+        let sig = {
+            use std::hash::{Hash as _, Hasher as _};
+            let mut h = std::collections::hash_map::DefaultHasher::new();
+            window_key.hash(&mut h);
+            state.app.locale.epoch().hash(&mut h);
+            theme.cache_signature().hash(&mut h);
+            for id in [
+                pica_workbench::plugins::ids::BACKUP_SYNC,
+                pica_workbench::plugins::ids::GITHUB,
+                pica_workbench::plugins::ids::SITE_PUBLISHING,
+                pica_workbench::plugins::ids::FEISHU,
+            ] {
+                snapshot.plugins.enabled(id).hash(&mut h);
+            }
+            std::mem::discriminant(&snapshot.target).hash(&mut h);
+            match &snapshot.target {
+                pica_workbench::actions::ActionTarget::OpenMarkdown { document, .. }
+                | pica_workbench::actions::ActionTarget::SourceText { document, .. } => {
+                    document.hash(&mut h);
+                }
+                pica_workbench::actions::ActionTarget::Resource(path) => {
+                    path.as_str().hash(&mut h);
+                }
+                _ => {}
+            }
+            snapshot.is_read_only.hash(&mut h);
+            snapshot.is_workspace.hash(&mut h);
+            snapshot.is_single_file.hash(&mut h);
+            snapshot.is_quick_note.hash(&mut h);
+            snapshot.recents.len().hash(&mut h);
+            for r in &snapshot.recents {
+                r.path.hash(&mut h);
+            }
+            snapshot.can_undo.hash(&mut h);
+            snapshot.can_redo.hash(&mut h);
+            snapshot.can_go_back.hash(&mut h);
+            snapshot.can_go_forward.hash(&mut h);
+            snapshot.has_active_tab.hash(&mut h);
+            snapshot.has_closed_tab.hash(&mut h);
+            snapshot.can_split.hash(&mut h);
+            snapshot.can_close_pane.hash(&mut h);
+            snapshot.sidebar_visible.hash(&mut h);
+            snapshot.outline_visible.hash(&mut h);
+            snapshot.focus_writing.hash(&mut h);
+            snapshot.agent_read_only.hash(&mut h);
+            h.finish()
+        };
+        rune::region_with(
+            format!("workbench-menubar-region-{window_key}"),
+            sig,
+            || {
+                let mut empty_overlays = Vec::new();
+                build_bar(&mut empty_overlays)
+            },
+        )
     }
 }

@@ -9,12 +9,13 @@ use std::fmt;
 use std::fs::File;
 use std::io::Read;
 use std::path::Path;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, OnceLock, mpsc};
 use std::time::UNIX_EPOCH;
 
-use hayro::hayro_interpret::InterpreterSettings;
+use hayro::hayro_interpret::{InterpreterCache, InterpreterSettings};
 use hayro::hayro_syntax::{LoadPdfError, Pdf};
 use hayro::vello_cpu::color::palette::css::WHITE;
+use hayro::vello_cpu::peniko::ImageAlphaType;
 use hayro::{PixmapSettings, RenderCache, RenderSettings};
 
 mod links;
@@ -87,6 +88,163 @@ impl FileVersion {
     }
 }
 
+enum WorkerRequest {
+    Render {
+        index: usize,
+        scale: f32,
+        reply: mpsc::SyncSender<Result<RasterPage, PdfError>>,
+    },
+    ExtractText {
+        index: usize,
+        reply: mpsc::SyncSender<Result<PageText, PdfError>>,
+    },
+}
+
+/// Lazily-started per-document worker thread owning a long-lived
+/// `hayro::RenderCache` and `InterpreterCache` tied to `Arc<Pdf>`.
+///
+/// Because `hayro::RenderCache<'a>` uses `Rc<RefCell<_>>` internally and borrows
+/// from `&'a Pdf`, pinning one cache per document onto a dedicated worker thread
+/// keeps `PdfDocument: Send + Sync` under `#![forbid(unsafe_code)]` while
+/// amortizing font, CMap, glyph-outline, and interpreter caching across pages.
+/// Dropping all clones of `PdfDocument` closes the channel and exits the thread.
+struct DocumentRenderWorker {
+    pdf: Arc<Pdf>,
+    tx: OnceLock<Option<Mutex<mpsc::Sender<WorkerRequest>>>>,
+}
+
+impl DocumentRenderWorker {
+    fn new(pdf: Arc<Pdf>) -> Self {
+        Self {
+            pdf,
+            tx: OnceLock::new(),
+        }
+    }
+
+    fn sender(&self) -> Option<&Mutex<mpsc::Sender<WorkerRequest>>> {
+        self.tx
+            .get_or_init(|| {
+                let (tx, rx) = mpsc::channel::<WorkerRequest>();
+                let pdf = Arc::clone(&self.pdf);
+                let spawned = std::thread::Builder::new()
+                    .name("pica-pdf-cache".to_owned())
+                    .spawn(move || {
+                        let render_cache = RenderCache::new();
+                        let text_cache = InterpreterCache::new();
+                        let pages = pdf.pages();
+                        while let Ok(req) = rx.recv() {
+                            match req {
+                                WorkerRequest::Render {
+                                    index,
+                                    scale,
+                                    reply,
+                                } => {
+                                    let res = render_page_with_cache(
+                                        pages.get(index),
+                                        index,
+                                        scale,
+                                        &render_cache,
+                                    );
+                                    let _ = reply.send(res);
+                                }
+                                WorkerRequest::ExtractText { index, reply } => {
+                                    let res = match pages.get(index) {
+                                        Some(page) => Ok(text::extract_page_text_with_cache(
+                                            page,
+                                            &text_cache,
+                                        )),
+                                        None => Err(PdfError::PageOutOfBounds(index)),
+                                    };
+                                    let _ = reply.send(res);
+                                }
+                            }
+                        }
+                    });
+                spawned.ok().map(|_| Mutex::new(tx))
+            })
+            .as_ref()
+    }
+
+    fn render_page(&self, index: usize, scale: f32) -> Result<RasterPage, PdfError> {
+        if let Some(sender) = self.sender() {
+            let (reply_tx, reply_rx) = mpsc::sync_channel(1);
+            let sent = sender.lock().ok().is_some_and(|tx| {
+                tx.send(WorkerRequest::Render {
+                    index,
+                    scale,
+                    reply: reply_tx,
+                })
+                .is_ok()
+            });
+            if sent && let Ok(res) = reply_rx.recv() {
+                return res;
+            }
+        }
+        let cache = RenderCache::new();
+        render_page_with_cache(self.pdf.pages().get(index), index, scale, &cache)
+    }
+
+    fn extract_page_text(&self, index: usize) -> Result<PageText, PdfError> {
+        if let Some(sender) = self.sender() {
+            let (reply_tx, reply_rx) = mpsc::sync_channel(1);
+            let sent = sender.lock().ok().is_some_and(|tx| {
+                tx.send(WorkerRequest::ExtractText {
+                    index,
+                    reply: reply_tx,
+                })
+                .is_ok()
+            });
+            if sent && let Ok(res) = reply_rx.recv() {
+                return res;
+            }
+        }
+        let page = self
+            .pdf
+            .pages()
+            .get(index)
+            .ok_or(PdfError::PageOutOfBounds(index))?;
+        let cache = InterpreterCache::new();
+        Ok(text::extract_page_text_with_cache(page, &cache))
+    }
+}
+
+fn render_page_with_cache<'a>(
+    pdf_page: Option<&'a hayro::hayro_syntax::page::Page<'a>>,
+    index: usize,
+    scale: f32,
+    cache: &RenderCache<'a>,
+) -> Result<RasterPage, PdfError> {
+    let pdf_page = pdf_page.ok_or(PdfError::PageOutOfBounds(index))?;
+    let pixmap = hayro::render(
+        pdf_page,
+        cache,
+        &InterpreterSettings::default(),
+        &RenderSettings::default(),
+        &PixmapSettings {
+            x_scale: scale,
+            y_scale: scale,
+            bg_color: WHITE,
+        },
+    );
+    let width = u32::from(pixmap.width());
+    let height = u32::from(pixmap.height());
+    // `bg_color: WHITE` renders onto an opaque white surface, so premultiplied RGBA8
+    // is identical to straight RGBA8 and `take_rgba8(AlphaPremultiplied)` transfers
+    // the underlying pixel buffer zero-copy via `bytemuck::cast_vec`.
+    let pixels = pixmap.take_rgba8(ImageAlphaType::AlphaPremultiplied);
+    let expected = width as usize * height as usize * 4;
+    if pixels.len() != expected {
+        return Err(PdfError::Invalid);
+    }
+    Ok(RasterPage {
+        page: index,
+        width,
+        height,
+        scale,
+        pixels: Arc::new(pixels),
+    })
+}
+
 /// A parsed PDF whose shared bytes and page tree can cross worker threads.
 #[derive(Clone)]
 pub struct PdfDocument {
@@ -97,7 +255,13 @@ pub struct PdfDocument {
     page_ids: links::PageIds,
     link_cache: links::LinkCache,
     name_cache: links::NameCache,
+    render_worker: Arc<DocumentRenderWorker>,
 }
+
+const _: fn() = || {
+    fn assert_send_sync<T: Send + Sync>() {}
+    assert_send_sync::<PdfDocument>();
+};
 
 impl fmt::Debug for PdfDocument {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -300,14 +464,17 @@ fn parse_with_version(
         return Err(PdfError::Empty);
     }
     let page_ids = links::page_ids(&pdf);
+    let pdf = Arc::new(pdf);
+    let render_worker = Arc::new(DocumentRenderWorker::new(Arc::clone(&pdf)));
     Ok((!cancelled()).then(|| PdfDocument {
-        pdf: Arc::new(pdf),
+        pdf,
         pages: pages.into(),
         version,
         text_cache: text::TextCache::new(),
         page_ids,
         link_cache: links::LinkCache::default(),
         name_cache: links::NameCache::default(),
+        render_worker,
     }))
 }
 
@@ -360,36 +527,7 @@ impl PdfDocument {
         if pixels > MAX_PAGE_PIXELS {
             return Err(PdfError::TooManyPixels);
         }
-        let pdf_page = self
-            .pdf
-            .pages()
-            .get(index)
-            .ok_or(PdfError::PageOutOfBounds(index))?;
-        let pixmap = hayro::render(
-            pdf_page,
-            &RenderCache::new(),
-            &InterpreterSettings::default(),
-            &RenderSettings::default(),
-            &PixmapSettings {
-                x_scale: scale,
-                y_scale: scale,
-                bg_color: WHITE,
-            },
-        );
-        let width = u32::from(pixmap.width());
-        let height = u32::from(pixmap.height());
-        let pixels = pixmap.data_as_u8_slice().to_vec();
-        let expected = width as usize * height as usize * 4;
-        if pixels.len() != expected {
-            return Err(PdfError::Invalid);
-        }
-        Ok(RasterPage {
-            page: index,
-            width,
-            height,
-            scale,
-            pixels: Arc::new(pixels),
-        })
+        self.render_worker.render_page(index, scale)
     }
 }
 
@@ -467,9 +605,15 @@ impl ContinuousLayout {
         let bottom = scroll_top + finite_nonnegative(viewport_height);
         let first = self
             .pages
-            .iter()
-            .position(|page| page.top + page.height >= scroll_top)?;
-        let last = self.pages.iter().rposition(|page| page.top <= bottom)?;
+            .partition_point(|page| page.top + page.height < scroll_top);
+        if first >= self.pages.len() {
+            return None;
+        }
+        let after_last = self.pages.partition_point(|page| page.top <= bottom);
+        if after_last == 0 {
+            return None;
+        }
+        let last = after_last - 1;
         if first > last {
             return None;
         }
@@ -486,30 +630,36 @@ impl ContinuousLayout {
             return None;
         }
         let center = finite_nonnegative(scroll_top) + finite_nonnegative(viewport_height) / 2.0;
-        self.pages
-            .iter()
-            .position(|page| center >= page.top && center < page.top + page.height)
-            .or_else(|| self.pages.iter().rposition(|page| page.top <= center))
-            .or(Some(0))
+        let idx = self
+            .pages
+            .partition_point(|page| page.top + page.height <= center);
+        if idx < self.pages.len() && center >= self.pages[idx].top {
+            return Some(idx);
+        }
+        let after = self.pages.partition_point(|page| page.top <= center);
+        Some(after.saturating_sub(1))
     }
 
     /// A page together with its relative offset within that page. This anchor
     /// survives a width change without jumping to another reading position.
     #[must_use]
     pub fn anchor(&self, scroll_top: f32) -> ScrollAnchor {
-        let scroll_top = finite_nonnegative(scroll_top);
-        let Some((index, page)) = self
-            .pages
-            .iter()
-            .enumerate()
-            .find(|(_, page)| scroll_top < page.top + page.height)
-            .or_else(|| self.pages.iter().enumerate().next_back())
-        else {
+        if self.pages.is_empty() {
             return ScrollAnchor {
                 page: 0,
                 relative: 0.0,
             };
+        }
+        let scroll_top = finite_nonnegative(scroll_top);
+        let idx = self
+            .pages
+            .partition_point(|page| page.top + page.height <= scroll_top);
+        let index = if idx < self.pages.len() {
+            idx
+        } else {
+            self.pages.len() - 1
         };
+        let page = self.pages[index];
         let relative = if page.height > 0.0 {
             ((scroll_top - page.top) / page.height).clamp(0.0, 1.0)
         } else {

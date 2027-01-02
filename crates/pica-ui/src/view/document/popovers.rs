@@ -97,10 +97,13 @@ pub(in crate::view) fn make_table_callbacks(
     window_key: &str,
     doc_id: DocumentId,
     pane_id: pica_editor::PaneId,
-    revision: pica_buffer::Revision,
+    _revision: pica_buffer::Revision,
 ) -> TableCallbacks<WorkbenchState> {
     // Menus and drag gestures can finish after changing the tab, editing the
-    // table, or entering reading mode. Never apply them to the new context.
+    // table, or entering reading mode. Every mutating handler additionally
+    // validates live `TableView::at(doc.syntax(), range.start)` and reads the
+    // live `doc.revision()` at invocation time so memoized tables stay clickable
+    // across unrelated edits elsewhere in the document.
     let current = move |s: &WorkbenchState, key: &str, controls: bool| {
         s.active_doc_id(key) == Some(doc_id)
             && s.windows.get(key).is_some_and(|w| {
@@ -108,11 +111,10 @@ pub(in crate::view) fn make_table_callbacks(
                     && (!controls || !crate::workbench_chrome::actions::focused(w))
             })
             && s.workspace.document(doc_id).is_some_and(|doc| {
-                doc.revision() == revision
-                    && doc.pane(pane_id).is_some_and(|pane| {
-                        pane.projection() == ProjectionPolicy::LiveWysiwyg
-                            && pane.marked_range().is_none()
-                    })
+                doc.pane(pane_id).is_some_and(|pane| {
+                    pane.projection() == ProjectionPolicy::LiveWysiwyg
+                        && pane.marked_range().is_none()
+                })
             })
     };
     let wk = WinKey::new(window_key);

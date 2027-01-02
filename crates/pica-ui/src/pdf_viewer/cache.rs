@@ -3,7 +3,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use pica_pdf::PdfDocument;
-use rune::{Image, ImageCache, Pixels, Waker};
+use rune::{Pixels, Waker};
 
 use crate::async_slot::EventChannel;
 use crate::rich_islands::budget::{BudgetAccount, CacheKind, RichIslandMemoryBudget};
@@ -36,7 +36,7 @@ impl RasterKey {
 }
 
 struct RasterEntry {
-    image: Option<Image>,
+    pixels: Option<Pixels>,
     bytes: usize,
     used: u64,
 }
@@ -44,13 +44,13 @@ struct RasterEntry {
 struct RasterMessage {
     key: RasterKey,
     evict_generation: u64,
-    outcome: Result<(Image, usize), String>,
+    outcome: Result<(Pixels, usize), String>,
 }
 
-/// Bounded byte-budget LRU raster cache uploading `pica_pdf::RasterPage` RGBA buffers into
-/// `rune::ImageCache::rgba` on background workers, with document, zoom, and eviction generation fencing.
+/// Bounded byte-budget LRU raster cache transferring `pica_pdf::RasterPage` RGBA buffers
+/// zero-copy into `rune::Pixels::from_rgba` on background workers, with document, zoom, and
+/// eviction generation fencing.
 pub(crate) struct PdfPageCache {
-    image_cache: Arc<ImageCache>,
     entries: HashMap<RasterKey, RasterEntry>,
     in_flight: HashSet<RasterKey>,
     pinned: HashSet<RasterKey>,
@@ -81,9 +81,7 @@ impl PdfPageCache {
     /// Creates a cache with a custom byte budget.
     #[must_use]
     pub(crate) fn with_budget(max_bytes: usize) -> Self {
-        let noop_waker: Waker = Arc::new(|| {});
         Self {
-            image_cache: Arc::new(ImageCache::new(noop_waker)),
             entries: HashMap::new(),
             in_flight: HashSet::new(),
             pinned: HashSet::new(),
@@ -107,9 +105,8 @@ impl PdfPageCache {
         self.evict_to_budget();
     }
 
-    /// Installs the Rune runtime waker for both worker notifications and `ImageCache::rgba`.
+    /// Installs the Rune runtime waker for worker completion notifications.
     pub(crate) fn install_waker(&mut self, waker: Waker) {
-        self.image_cache = Arc::new(ImageCache::new(Arc::clone(&waker)));
         self.rasters.install_waker(waker);
     }
 
@@ -203,16 +200,16 @@ impl PdfPageCache {
     #[must_use]
     pub(crate) fn pixels_for(&self, page: usize, scale: f32) -> Option<&Pixels> {
         let exact = RasterKey::new(self.doc_generation, self.zoom_generation, page, scale);
-        if let Some(image) = self.entries.get(&exact).and_then(|e| e.image.as_ref()) {
-            return Some(image.pixels());
+        if let Some(pixels) = self.entries.get(&exact).and_then(|e| e.pixels.as_ref()) {
+            return Some(pixels);
         }
         self.entries
             .iter()
             .filter(|(k, e)| {
-                k.doc_generation == self.doc_generation && k.page == page && e.image.is_some()
+                k.doc_generation == self.doc_generation && k.page == page && e.pixels.is_some()
             })
             .max_by_key(|(k, e)| (e.used, k.scale_bits))
-            .and_then(|(_, e)| e.image.as_ref().map(Image::pixels))
+            .and_then(|(_, e)| e.pixels.as_ref())
     }
 
     /// Whether an exact cached entry (success or error) exists for `page` at `scale`.
@@ -232,8 +229,8 @@ impl PdfPageCache {
         }
     }
 
-    /// Spawns a background raster job via `rune::task::spawn`, uploading the rendered RGBA buffer
-    /// directly into `rune::ImageCache::rgba`.
+    /// Spawns a background raster job via `rune::task::spawn`, transferring the rendered RGBA
+    /// buffer zero-copy directly into `rune::Pixels::from_rgba`.
     pub(crate) fn request_page(
         &mut self,
         document: Arc<PdfDocument>,
@@ -244,7 +241,6 @@ impl PdfPageCache {
         if !self.mark_loading(key) {
             return false;
         }
-        let image_cache = Arc::clone(&self.image_cache);
         let evict_generation = self.evict_generation;
         let evict_fence = Arc::clone(&self.evict_fence);
         let spawned = self
@@ -259,12 +255,10 @@ impl PdfPageCache {
                             return;
                         }
                         let cost = raster.cost();
-                        let rgba: Arc<[u8]> = match Arc::try_unwrap(raster.pixels) {
-                            Ok(vec) => Arc::from(vec),
-                            Err(shared) => Arc::from(shared.as_slice()),
-                        };
-                        let image = image_cache.rgba(raster.width, raster.height, rgba);
-                        Ok((image, cost))
+                        let rgba = Arc::try_unwrap(raster.pixels)
+                            .unwrap_or_else(|shared| (*shared).clone());
+                        let pixels = Pixels::from_rgba(raster.width, raster.height, rgba);
+                        Ok((pixels, cost))
                     }
                     Err(err) => Err(err.to_string()),
                 };
@@ -312,7 +306,7 @@ impl PdfPageCache {
         &mut self,
         key: RasterKey,
         evict_generation: u64,
-        outcome: Result<(Image, usize), String>,
+        outcome: Result<(Pixels, usize), String>,
     ) -> bool {
         if evict_generation != self.evict_generation {
             return false;
@@ -324,7 +318,7 @@ impl PdfPageCache {
     pub(crate) fn finish(
         &mut self,
         key: RasterKey,
-        outcome: Result<(Image, usize), String>,
+        outcome: Result<(Pixels, usize), String>,
     ) -> bool {
         self.in_flight.remove(&key);
         if key.doc_generation != self.doc_generation || key.zoom_generation != self.zoom_generation
@@ -333,13 +327,13 @@ impl PdfPageCache {
         }
         let used = self.tick();
         let entry = match outcome {
-            Ok((image, bytes)) => RasterEntry {
-                image: Some(image),
+            Ok((pixels, bytes)) => RasterEntry {
+                pixels: Some(pixels),
                 bytes,
                 used,
             },
             Err(_) => RasterEntry {
-                image: None,
+                pixels: None,
                 bytes: 0,
                 used,
             },

@@ -182,14 +182,17 @@ pub(super) fn memoized_block_row(
     // offsets depend on `block_range.start`; ordinary paragraphs, headings,
     // inline/block math, quotes, callouts, and lists resolve offsets at
     // click time and remain 100% cache-hit across edits in earlier blocks.
-    let offset_dep =
-        (is_table || is_code_block || diag_count > 0 || find_sig.is_some() || has_agent_overlap)
-            .then_some(block_range.start.get());
+    let offset_dep = (is_table
+        || is_code_block
+        || has_nested_code
+        || diag_count > 0
+        || find_sig.is_some()
+        || has_agent_overlap)
+        .then_some(block_range.start.get());
     let copied_start = window
         .copied_code_block
-        .and_then(|(doc_id, revision, start, _)| {
-            (doc_id == id && revision == document.revision() && block_range.contains(&start))
-                .then_some(start.get())
+        .and_then(|(doc_id, _revision, start, _)| {
+            (doc_id == id && block_range.contains(&start)).then_some(start.get())
         });
     let code_lang_open_here = is_code_block
         && window
@@ -228,18 +231,9 @@ pub(super) fn memoized_block_row(
         // and RawSource gutters embed the 1-based starting line number. Including both
         // prevents shifted blocks from reusing stale inner keys or gutter numbers after
         // structural Enter/Backspace edits while staying 100% cache-hit on intra-block typing.
-        // These controls retain the originating revision for guarded edits.
-        // Plain text and other islands remain reusable across revisions.
-        (
-            block_index,
-            source_start_row,
-            offset_dep,
-            (is_table
-                || is_code_block
-                || has_nested_code
-                || matches!(kind, Some(pica_markdown::SyntaxKind::Callout)))
-            .then(|| document.revision().get()),
-        ),
+        // Click/action handlers validate live block structure/hash and read `doc.revision()`
+        // at invocation time so tables, code blocks, and callouts never bust memo on unrelated edits.
+        (block_index, source_start_row, offset_dep),
         block_hash,
         document.syntax().reference_epoch(),
         (

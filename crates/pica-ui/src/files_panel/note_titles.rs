@@ -23,6 +23,7 @@ pub(super) struct NoteTitleCache {
     stale: HashSet<String>,
     pending: HashSet<String>,
     events: EventChannel<NoteTitleBatch>,
+    version: u64,
 }
 
 impl NoteTitleCache {
@@ -33,7 +34,13 @@ impl NoteTitleCache {
             stale: HashSet::new(),
             pending: HashSet::new(),
             events: EventChannel::new(),
+            version: 0,
         }
+    }
+
+    #[must_use]
+    pub(super) fn version(&self) -> u64 {
+        self.version
     }
 
     /// Returns the last known extracted title for `rel`, if any.
@@ -44,7 +51,9 @@ impl NoteTitleCache {
 
     /// Removes cached/stale/pending state for a deleted or renamed path.
     pub(super) fn remove(&mut self, rel: &str) {
-        self.titles.remove(rel);
+        if self.titles.remove(rel).is_some() {
+            self.version = self.version.wrapping_add(1);
+        }
         self.stale.remove(rel);
         self.pending.remove(rel);
     }
@@ -104,7 +113,10 @@ impl NoteTitleCache {
                 continue;
             }
             if let Some(title) = extract_open_doc_title(session, &entry.path) {
-                self.titles.insert(key.to_owned(), title);
+                if self.titles.get(key) != Some(&title) {
+                    self.titles.insert(key.to_owned(), title);
+                    self.version = self.version.wrapping_add(1);
+                }
                 self.stale.remove(key);
                 self.pending.remove(key);
                 continue;
@@ -149,7 +161,10 @@ impl NoteTitleCache {
                 let title = read_note_title(Some(&catalog), &key, &abs);
                 self.stale.remove(&key);
                 self.pending.remove(&key);
-                self.titles.insert(key, title);
+                if self.titles.get(&key) != Some(&title) {
+                    self.titles.insert(key, title);
+                    self.version = self.version.wrapping_add(1);
+                }
             }
         }
     }
@@ -163,6 +178,7 @@ impl NoteTitleCache {
                 self.pending.remove(&rel);
                 if self.titles.get(&rel) != Some(&title) {
                     self.titles.insert(rel, title);
+                    self.version = self.version.wrapping_add(1);
                     changed = true;
                 }
             }

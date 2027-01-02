@@ -238,23 +238,71 @@ fn document_view_inner(
                     && prev.policy == projection
                     && !prev.has_oversized
                 {
-                    let safe_prefix = if prev.revision == rev {
-                        Some(usize::MAX)
-                    } else if prev.syntax.reference_epoch() == document.syntax().reference_epoch() {
-                        document
-                            .syntax()
-                            .changed_blocks_since(prev.syntax.id())
-                            .map(|ch| ch.old.start)
-                    } else {
-                        None
-                    };
-                    if let Some(limit) = safe_prefix {
+                    if prev.revision == rev {
                         for (&bidx, blk) in prev.block_cache.borrow().iter() {
-                            if bidx < limit
-                                && !crate::document::range_touches_reveal(&blk.range, &prev.reveal)
+                            if !crate::document::range_touches_reveal(&blk.range, &prev.reveal)
                                 && !crate::document::range_touches_reveal(&blk.range, &reveal)
                             {
                                 next_block_cache.insert(bidx, std::sync::Arc::clone(blk));
+                            }
+                        }
+                    } else if prev.syntax.reference_epoch() == document.syntax().reference_epoch()
+                        && let Some(ch) = document.syntax().changed_blocks_since(prev.syntax.id())
+                    {
+                        let prev_len = prev.syntax.root().range().end.get();
+                        let new_len = document.syntax().root().range().end.get();
+                        let byte_delta = new_len as isize - prev_len as isize;
+                        let index_delta = ch.new.end as isize - ch.old.end as isize;
+                        let new_syntax = document.syntax();
+                        for (&bidx, blk) in prev.block_cache.borrow().iter() {
+                            if bidx < ch.old.start {
+                                if !crate::document::range_touches_reveal(&blk.range, &prev.reveal)
+                                    && !crate::document::range_touches_reveal(&blk.range, &reveal)
+                                {
+                                    next_block_cache.insert(bidx, std::sync::Arc::clone(blk));
+                                }
+                            } else if bidx >= ch.old.end {
+                                let Ok(new_bidx) = usize::try_from(bidx as isize + index_delta)
+                                else {
+                                    continue;
+                                };
+                                let Some(expected_range) = new_syntax.top_level_range(new_bidx)
+                                else {
+                                    continue;
+                                };
+                                let shifted_start =
+                                    usize::try_from(blk.range.start.get() as isize + byte_delta);
+                                let shifted_end =
+                                    usize::try_from(blk.range.end.get() as isize + byte_delta);
+                                let Ok(s_start) = shifted_start else {
+                                    continue;
+                                };
+                                let Ok(s_end) = shifted_end else {
+                                    continue;
+                                };
+                                let shifted_range =
+                                    BufferOffset::new(s_start)..BufferOffset::new(s_end);
+                                if shifted_range != expected_range {
+                                    continue;
+                                }
+                                if crate::document::range_touches_reveal(&blk.range, &prev.reveal)
+                                    || crate::document::range_touches_reveal(
+                                        &shifted_range,
+                                        &reveal,
+                                    )
+                                {
+                                    continue;
+                                }
+                                if index_delta == 0 && byte_delta == 0 {
+                                    next_block_cache.insert(new_bidx, std::sync::Arc::clone(blk));
+                                } else {
+                                    next_block_cache.insert(
+                                        new_bidx,
+                                        std::sync::Arc::new(shift_block_snapshot(
+                                            blk, new_bidx, byte_delta,
+                                        )),
+                                    );
+                                }
                             }
                         }
                     }
@@ -657,4 +705,85 @@ fn document_scrollbar_style(
         .thumb_hover(theme.ink.alpha(hover_alpha))
         .thumb_press(theme.accent.alpha(0.78))
         .track_hover(theme.ink.alpha(track_alpha))
+}
+
+#[inline]
+fn shift_offset(off: BufferOffset, delta: isize) -> BufferOffset {
+    BufferOffset::new((off.get() as isize + delta).max(0) as usize)
+}
+
+#[inline]
+fn shift_range(range: &Range<BufferOffset>, delta: isize) -> Range<BufferOffset> {
+    shift_offset(range.start, delta)..shift_offset(range.end, delta)
+}
+
+/// Re-indexes and byte-shifts an untouched trailing [`BlockSnapshot`] after an
+/// edit earlier in the document so scrolling or typing above a virtualized block
+/// does not discard and re-project every trailing snapshot below the caret.
+fn shift_block_snapshot(blk: &BlockSnapshot, new_index: usize, byte_delta: isize) -> BlockSnapshot {
+    let leaves = blk
+        .leaves
+        .iter()
+        .map(|leaf| {
+            let kind = match &leaf.kind {
+                LeafKind::CalloutTitle { marker, title } => LeafKind::CalloutTitle {
+                    marker: shift_range(marker, byte_delta),
+                    title: title.as_ref().map(|t| shift_range(t, byte_delta)),
+                },
+                other => other.clone(),
+            };
+            let containers = leaf
+                .containers
+                .iter()
+                .map(|c| match c {
+                    pica_editor::Container::Callout { kind, range, fold } => {
+                        pica_editor::Container::Callout {
+                            kind: kind.clone(),
+                            range: shift_range(range, byte_delta),
+                            fold: *fold,
+                        }
+                    }
+                    pica_editor::Container::ListItem {
+                        marker: pica_editor::ListMarker::Task { checked, at },
+                        first,
+                    } => pica_editor::Container::ListItem {
+                        marker: pica_editor::ListMarker::Task {
+                            checked: *checked,
+                            at: shift_offset(*at, byte_delta),
+                        },
+                        first: *first,
+                    },
+                    other => other.clone(),
+                })
+                .collect();
+            let runs = leaf
+                .runs
+                .iter()
+                .map(|run| crate::document::TextRun {
+                    range: shift_range(&run.range, byte_delta),
+                    text: run.text.clone(),
+                    style: run.style,
+                    class: run.class,
+                    link: run.link.as_ref().map(|l| pica_editor::LinkTarget {
+                        destination: l.destination.clone(),
+                        node: shift_range(&l.node, byte_delta),
+                    }),
+                })
+                .collect();
+            LeafSnapshot {
+                index: leaf.index,
+                range: shift_range(&leaf.range, byte_delta),
+                content_range: shift_range(&leaf.content_range, byte_delta),
+                kind,
+                containers,
+                runs,
+            }
+        })
+        .collect();
+    BlockSnapshot {
+        index: new_index,
+        range: shift_range(&blk.range, byte_delta),
+        leaves,
+        oversized_bytes: blk.oversized_bytes,
+    }
 }

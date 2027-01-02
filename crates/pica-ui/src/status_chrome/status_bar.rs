@@ -9,11 +9,14 @@ use super::{
 };
 use crate::i18n::{tr, tr_fmt};
 use crate::theme::WorkbenchTheme;
+#[cfg(test)]
 use pica_buffer::{BufferOffset, Rope};
 use pica_media::MediaKind;
 use pica_settings::PluginSettings;
+use pica_workbench::LineColumn;
+#[cfg(test)]
+use pica_workbench::line_column;
 use pica_workbench::plugins::ids::FEISHU;
-use pica_workbench::{LineColumn, line_column};
 use rune::{El, Tx, el, row, spacer, text};
 
 /// Feishu sync status badge displayed for linked notes (`feishu` plugin).
@@ -86,7 +89,18 @@ pub(crate) enum ActiveTargetStatus {
 }
 
 impl ActiveTargetStatus {
+    /// Builds an editor status without computing unused caret `line_column` on
+    /// every frame (`status_bar_controls` renders only `word_count`).
+    #[must_use]
+    pub(crate) const fn editor(word_count: Option<crate::usage_stats::ActiveDocWordCount>) -> Self {
+        Self::Editor {
+            position: LineColumn { line: 1, column: 1 },
+            word_count,
+        }
+    }
+
     /// Computes an editor status directly from `rope` and `caret` using [`line_column`].
+    #[cfg(test)]
     #[must_use]
     pub(crate) fn from_editor_rope(rope: &Rope, caret: BufferOffset) -> Self {
         Self::Editor {
@@ -96,6 +110,7 @@ impl ActiveTargetStatus {
     }
 
     /// Attaches live document word count statistics to an editor status readout.
+    #[cfg(test)]
     #[must_use]
     pub(crate) fn with_word_count(mut self, wc: crate::usage_stats::ActiveDocWordCount) -> Self {
         if let Self::Editor { word_count, .. } = &mut self {

@@ -904,3 +904,56 @@ pub(crate) struct FilesPanel {
     /// Optional Rune waker waking `poll_all` when background note titles finish loading.
     waker: Option<rune::Waker>,
 }
+
+impl FilesPanel {
+    /// Returns a state hash suitable for `rune::region_with` memoization when no
+    /// transient overlay (context menu, workspace menu, modal dialog, or active
+    /// drag hover) is open, or `None` when overlays must be pushed every frame.
+    #[must_use]
+    pub(crate) fn view_memo_signature(&self) -> Option<u64> {
+        if self.context_menu.is_some()
+            || self.workspace_menu_open
+            || self.dialog.is_some()
+            || self.drag_destination.is_some()
+            || self.hover_expand.is_some()
+        {
+            return None;
+        }
+        use std::hash::{Hash as _, Hasher as _};
+        let mut h = std::collections::hash_map::DefaultHasher::new();
+        self.tree.version().hash(&mut h);
+        self.tree.show_gitignored().hash(&mut h);
+        self.workspace_label.hash(&mut h);
+        self.active.as_ref().map(WorkspacePath::as_str).hash(&mut h);
+        self.selected
+            .as_ref()
+            .map(WorkspacePath::as_str)
+            .hash(&mut h);
+        self.selected_kind
+            .as_ref()
+            .map(std::mem::discriminant)
+            .hash(&mut h);
+        // Hash dirty paths in order-independent XOR/sum so HashSet iteration order never jitters.
+        self.dirty_paths.len().hash(&mut h);
+        let mut dirty_acc = 0u64;
+        for p in &self.dirty_paths {
+            let mut ph = std::collections::hash_map::DefaultHasher::new();
+            p.as_str().hash(&mut ph);
+            dirty_acc = dirty_acc.wrapping_add(ph.finish());
+        }
+        dirty_acc.hash(&mut h);
+        self.site_enabled.hash(&mut h);
+        self.site.error.hash(&mut h);
+        self.row_hidden.len().hash(&mut h);
+        let mut hidden_acc = 0u64;
+        for (p, r) in &self.row_hidden {
+            let mut rh = std::collections::hash_map::DefaultHasher::new();
+            p.as_str().hash(&mut rh);
+            std::mem::discriminant(r).hash(&mut rh);
+            hidden_acc = hidden_acc.wrapping_add(rh.finish());
+        }
+        hidden_acc.hash(&mut h);
+        self.note_titles.version().hash(&mut h);
+        Some(h.finish())
+    }
+}

@@ -482,3 +482,38 @@ fn hovering_mermaid_node_and_edge_lights_up_native_rune_hover_groups() {
     }
     assert_eq!(find(&rt, "hover:n:A").hover, 0.0);
 }
+
+#[test]
+fn ui_model_cache_retains_thirty_diagrams_without_reparse_on_redraw() {
+    native::reset_ui_model_cache_stats();
+    let store = MermaidStore::new();
+    let theme = WorkbenchTheme::new(false);
+    let sources: Vec<String> = (0..30)
+        .map(|i| format!("flowchart LR\n  N{i}[Step {i}] --> M{i}[End {i}]"))
+        .collect();
+    for (i, src) in sources.iter().enumerate() {
+        let _ = store.render_card(&format!("d-{i}"), src, theme, 640.0);
+    }
+    settle_store(&store);
+    assert_eq!(store.cached_len(), 30);
+
+    // First draw pass populates UI_MODEL_CACHE for all 30 diagrams (> rune-mermaid's 24-entry TLS cap).
+    for (i, src) in sources.iter().enumerate() {
+        let _ = store.render_card(&format!("d-{i}"), src, theme, 640.0);
+    }
+    let (entries_after_first, hits_first, misses_first) = native::ui_model_cache_stats();
+    assert_eq!(entries_after_first, 30);
+    assert_eq!(misses_first, 30);
+    assert_eq!(hits_first, 0);
+
+    // Second draw pass (scroll-back across all 30 diagrams) must hit 100% with 0 misses.
+    for (i, src) in sources.iter().enumerate() {
+        let _ = store.render_card(&format!("d-{i}"), src, theme, 640.0);
+    }
+    let (_, hits_second, misses_second) = native::ui_model_cache_stats();
+    assert_eq!(
+        misses_second, 30,
+        "scroll-back across 30 diagrams must not re-parse"
+    );
+    assert_eq!(hits_second, 30);
+}

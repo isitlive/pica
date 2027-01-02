@@ -90,15 +90,19 @@ pub(in crate::view) fn mount_live_math_edit_previews(
         }
         let max_pill_w = ctx.avail_width.clamp(120.0, 460.0);
         let scroll_boundary = format!("{}document-scroll", ctx.key_prefix);
+        let slot_key = format!(
+            "{}math-live-slot-b{block_index}-l{}-s{span_idx}",
+            ctx.key_prefix, leaf.index
+        );
         let (content, pill_min_w, pill_min_h) = if let Some((w, h, _, img_el)) =
-            inline_math_box_sized_mode(
+            crate::rich_islands::math::inline_math_box_sized_slot(
                 &ctx.host.app.islands.math,
+                &slot_key,
                 trimmed,
                 sp.display,
                 math_size,
                 math_color,
                 ctx.scale,
-                true,
             ) {
             let inner = row()
                 .w(w)
@@ -241,14 +245,18 @@ fn mount_table_live_math_preview(
                 );
             }),
         );
-        if let Some((w, h, _, img_el)) = inline_math_box_sized_mode(
+        let slot_key = format!(
+            "{}math-live-table-slot-b{block_index}-l{}-s{span_idx}",
+            ctx.key_prefix, leaf.index
+        );
+        if let Some((w, h, _, img_el)) = crate::rich_islands::math::inline_math_box_sized_slot(
             &ctx.host.app.islands.math,
+            &slot_key,
             trimmed,
             sp.display,
             math_size,
             math_color,
             ctx.scale,
-            true,
         ) {
             natural_w = natural_w.max(w + 28.0);
             max_item_h = max_item_h.max(h + 12.0);

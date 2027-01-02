@@ -118,11 +118,13 @@ pub(crate) enum MermaidStatus {
 
 struct MermaidDiagram {
     source: Arc<str>,
+    dark: bool,
     style: DiagramStyle,
     accent: Color,
     size: [f32; 2],
     surface: Color,
     cost_bytes: usize,
+    ui_cache_gen: u64,
 }
 
 type MermaidSlot = Slot<Arc<MermaidDiagram>>;
@@ -151,6 +153,7 @@ struct RenderJob {
     style: DiagramStyle,
     accent: Color,
     generation: u64,
+    ui_cache_gen: u64,
 }
 
 struct CompletedJob {
@@ -230,6 +233,7 @@ struct MermaidShared {
     waker: WakerSlot,
     budget: BudgetAccount,
     ready_epoch: AtomicU64,
+    ui_cache_gen: AtomicU64,
 }
 
 /// Asynchronous, theme-epoch-aware Mermaid diagram store shared across views.
@@ -265,6 +269,7 @@ impl MermaidStore {
                 waker: WakerSlot::new(),
                 budget: budget.register(CacheKind::Mermaid),
                 ready_epoch: AtomicU64::new(0),
+                ui_cache_gen: AtomicU64::new(1),
             }),
         }
     }
@@ -294,6 +299,8 @@ impl MermaidStore {
             }
         };
         if changed {
+            self.shared.ui_cache_gen.fetch_add(1, Ordering::AcqRel);
+            native::clear_ui_model_cache();
             self.shared.ready_epoch.fetch_add(1, Ordering::AcqRel);
         }
     }
@@ -305,6 +312,8 @@ impl MermaidStore {
             inner.cancel_all();
             self.shared.budget.set_bytes(0);
         }
+        self.shared.ui_cache_gen.fetch_add(1, Ordering::AcqRel);
+        native::clear_ui_model_cache();
         self.shared.ready_epoch.fetch_add(1, Ordering::AcqRel);
     }
 
@@ -344,6 +353,8 @@ impl MermaidStore {
             evicted
         };
         if evicted > 0 {
+            self.shared.ui_cache_gen.fetch_add(1, Ordering::AcqRel);
+            native::trim_ui_model_cache(max_bytes);
             self.shared.ready_epoch.fetch_add(1, Ordering::AcqRel);
         }
         evicted
@@ -460,11 +471,13 @@ impl MermaidStore {
             }
 
             let generation = inner.generation;
+            let ui_cache_gen = self.shared.ui_cache_gen.load(Ordering::Acquire);
             inner.enqueue(RenderJob {
                 key,
                 style: theme.mermaid_style(LAYOUT_WIDTH).min_scale(1.0),
                 accent: theme.accent,
                 generation,
+                ui_cache_gen,
             })
         };
 
@@ -555,7 +568,10 @@ enum LookupResult {
 fn render_diagram_off_thread(job: &RenderJob) -> MermaidSlot {
     let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         let source = native::flowchart_breaks(&job.key.source);
-        let model = try_prepare_drawing(&source, &job.style, Hover::Neighbours, job.accent)
+        // Validate syntax and compute natural dimensions off-thread using `Hover::Off`
+        // to avoid wasting worker time constructing throwaway hover hit-test geometry
+        // (rune-mermaid's `DrawingModel` holds `Rc<Scene>` and is `!Send`).
+        let model = try_prepare_drawing(&source, &job.style, Hover::Off, job.accent)
             .map_err(|err| err.to_string())?;
         let drawing = model.draw(|_| Vec::new());
         let [w, h] = drawing.size;
@@ -563,14 +579,24 @@ fn render_diagram_off_thread(job: &RenderJob) -> MermaidSlot {
             return Err("Mermaid diagram produced an empty layout".to_owned());
         }
         let norm: Arc<str> = Arc::from(source.as_ref());
-        let cost_bytes = norm.len().saturating_mul(4).max(256);
+        let label_bytes: usize = model
+            .labels()
+            .map(|(k, v)| k.len().saturating_add(v.len()).saturating_add(192))
+            .sum();
+        let cost_bytes = norm
+            .len()
+            .saturating_mul(16)
+            .saturating_add(label_bytes.saturating_mul(4))
+            .saturating_add(4096);
         Ok(MermaidDiagram {
             source: norm,
+            dark: job.key.dark,
             style: job.style,
             accent: job.accent,
             size: [w, h],
             surface: job.style.surface,
             cost_bytes,
+            ui_cache_gen: job.ui_cache_gen,
         })
     }));
     match outcome {

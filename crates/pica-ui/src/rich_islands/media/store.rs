@@ -297,6 +297,16 @@ impl MediaIslandStore {
         lock(&self.shared.inner).dimensions_epoch
     }
 
+    /// Returns `true` when header-only dimension prefetch has never run for
+    /// `document` (initial open), letting callers avoid running full-document
+    /// media scans synchronously on every keystroke.
+    #[must_use]
+    pub(crate) fn needs_initial_dimension_prefetch(&self, document: &str) -> bool {
+        !lock(&self.shared.inner)
+            .probed_dims_docs
+            .contains_key(document)
+    }
+
     /// Returns `true` when header-only dimension prefetch has not yet run for
     /// `(document, revision)`, letting callers skip full-document media scans
     /// on pure scroll ticks.

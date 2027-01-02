@@ -88,19 +88,21 @@ pub(crate) use self::store::MathStore;
 pub(crate) use self::svg_export::render_math_svg;
 #[cfg(test)]
 #[allow(unused_imports)]
-pub(crate) use self::view_block::{block_math_element, block_math_element_styled};
+pub(crate) use self::view_block::{
+    block_math_element, block_math_element_styled, block_math_preview_immediate,
+};
 #[allow(unused_imports)]
 pub(crate) use self::view_block::{
     block_math_element_styled_immediate, block_math_element_styled_numbered,
-    block_math_element_styled_slot, block_math_preview_immediate, extract_latex_tag,
-    strip_latex_tag,
+    block_math_element_styled_slot, block_math_preview_slot, extract_latex_tag, strip_latex_tag,
 };
 #[cfg(test)]
 #[allow(unused_imports)]
 pub(crate) use self::view_inline::inline_math_element;
 #[allow(unused_imports)]
 pub(crate) use self::view_inline::{
-    inline_math_box_sized, inline_math_box_sized_mode, inline_math_image_sized_mode,
+    inline_math_box_sized, inline_math_box_sized_mode, inline_math_box_sized_slot,
+    inline_math_image_sized_mode,
 };
 
 #[cfg(test)]

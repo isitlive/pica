@@ -27,6 +27,13 @@ pub use selection::{TextPosition, TextSelection};
 
 pub(crate) use cache::TextCache;
 
+pub(crate) fn extract_page_text_with_cache<'a>(
+    page: &'a hayro::hayro_syntax::page::Page<'a>,
+    cache: &hayro::hayro_interpret::InterpreterCache<'a>,
+) -> PageText {
+    layout::build(extract::collect_glyphs_with_cache(page, cache))
+}
+
 /// One character of a page and its box in page space. Spaces inserted
 /// between words have the box of the gap.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -122,12 +129,10 @@ impl PdfDocument {
         if let Some(text) = self.cached_page_text(index) {
             return Ok(text);
         }
-        let page = self
-            .pdf
-            .pages()
-            .get(index)
-            .ok_or(PdfError::PageOutOfBounds(index))?;
-        let text = Arc::new(layout::build(extract::collect_glyphs(page)));
+        if index >= self.pages.len() {
+            return Err(PdfError::PageOutOfBounds(index));
+        }
+        let text = Arc::new(self.render_worker.extract_page_text(index)?);
         self.text_cache.lock().insert(index, Arc::clone(&text));
         Ok(text)
     }

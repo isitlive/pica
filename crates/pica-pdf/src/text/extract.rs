@@ -43,7 +43,10 @@ pub(super) struct RawGlyph {
     pub(super) em: f32,
 }
 
-pub(super) fn collect_glyphs(page: &Page<'_>) -> Vec<RawGlyph> {
+pub(crate) fn collect_glyphs_with_cache<'a>(
+    page: &'a Page<'a>,
+    cache: &InterpreterCache<'a>,
+) -> Vec<RawGlyph> {
     // hayro has no way to abort an interpreter run, so the work is bounded up
     // front: an oversized content stream is skipped, and only the page
     // content (not annotation appearance streams) is interpreted.
@@ -55,11 +58,10 @@ pub(super) fn collect_glyphs(page: &Page<'_>) -> Vec<RawGlyph> {
     }
     let base = page.initial_transform(true).to_kurbo();
     let (width, height) = page.render_dimensions();
-    let cache = InterpreterCache::new();
     let mut context = Context::new(
         base,
         Rect::new(0.0, 0.0, f64::from(width), f64::from(height)),
-        &cache,
+        cache,
         page.xref(),
         InterpreterSettings {
             render_content: RenderContent::PAGE,

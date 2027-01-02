@@ -154,8 +154,7 @@ fn goto_state_validates_one_based_bounds_and_rejects_non_ascii_inputs() {
 
 #[test]
 fn raster_cache_enforces_byte_budget_pins_and_generation_fencing() {
-    let img_cache = ImageCache::new(Arc::new(|| {}));
-    let tiny_img = || img_cache.rgba(1, 1, vec![255, 255, 255, 255]);
+    let tiny_img = || rune::Pixels::from_rgba(1, 1, vec![255, 255, 255, 255]);
 
     let mut cache = PdfPageCache::with_budget(100);
     cache.reset_document(1);
@@ -643,9 +642,7 @@ fn hidden_pdf_in_flight_raster_completions_never_refill_cache_or_budget() {
 
     // Directly deliver both stale Ok and stale Err completions matching doc/zoom generation
     // but carrying the pre-hide eviction fence: neither may enter the cache.
-    let image_cache = ImageCache::new(Arc::new(|| {}));
-    let rgba: Arc<[u8]> = Arc::from([255_u8, 255, 255, 255]);
-    let tiny = image_cache.rgba(1, 1, rgba);
+    let tiny = rune::Pixels::from_rgba(1, 1, vec![255_u8, 255, 255, 255]);
     let stale_ok = RasterKey::new(stale_doc_gen, stale_zoom_gen, 0, 1.0);
     let stale_err = RasterKey::new(stale_doc_gen, stale_zoom_gen, 1, 1.0);
     assert!(

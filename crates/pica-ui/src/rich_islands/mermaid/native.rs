@@ -1,19 +1,168 @@
 //! Native `rune-mermaid` diagram drawing and standalone SVG export helpers.
 
-use rune::{El, el};
-use rune_mermaid::{Hover, try_prepare_drawing};
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::sync::Arc;
 
-use super::MermaidDiagram;
+use rune::{Color, El, el};
+use rune_mermaid::{DrawingModel, Hover, try_prepare_drawing};
+
+use super::{MAX_CACHE_ENTRIES, MAX_MERMAID_CACHE_BYTES, MermaidDiagram};
+
+#[derive(Clone, PartialEq, Eq, Hash)]
+struct UiModelKey {
+    source: Arc<str>,
+    dark: bool,
+    accent: [u32; 4],
+    style_hash: u64,
+    font_epoch: u64,
+    ui_cache_gen: u64,
+}
+
+impl UiModelKey {
+    fn from_diagram(d: &MermaidDiagram) -> Self {
+        use std::hash::{Hash as _, Hasher as _};
+        let color_bits = |c: Color| [c.r.to_bits(), c.g.to_bits(), c.b.to_bits(), c.a.to_bits()];
+        let mut sh = std::collections::hash_map::DefaultHasher::new();
+        d.style.hash(&mut sh);
+        Self {
+            source: Arc::clone(&d.source),
+            dark: d.dark,
+            accent: color_bits(d.accent),
+            style_hash: sh.finish(),
+            font_epoch: rune::text::font_epoch(),
+            ui_cache_gen: d.ui_cache_gen,
+        }
+    }
+}
+
+struct UiModelEntry {
+    model: DrawingModel,
+    cost_bytes: usize,
+    used: u64,
+}
+
+#[derive(Default)]
+struct UiModelCache {
+    entries: HashMap<UiModelKey, UiModelEntry>,
+    total_bytes: usize,
+    clock: u64,
+    #[cfg(test)]
+    hits: usize,
+    #[cfg(test)]
+    misses: usize,
+}
+
+impl UiModelCache {
+    fn get_or_prepare(&mut self, d: &MermaidDiagram) -> Option<DrawingModel> {
+        let key = UiModelKey::from_diagram(d);
+        if let Some(entry) = self.entries.get_mut(&key) {
+            self.clock = self.clock.wrapping_add(1);
+            entry.used = self.clock;
+            #[cfg(test)]
+            {
+                self.hits += 1;
+            }
+            return Some(entry.model.clone());
+        }
+        #[cfg(test)]
+        {
+            self.misses += 1;
+        }
+        let model = try_prepare_drawing(&d.source, &d.style, Hover::Neighbours, d.accent).ok()?;
+        let cost = d.cost_bytes.max(256);
+        self.clock = self.clock.wrapping_add(1);
+        if let Some(prev) = self.entries.insert(
+            key,
+            UiModelEntry {
+                model: model.clone(),
+                cost_bytes: cost,
+                used: self.clock,
+            },
+        ) {
+            self.total_bytes = self.total_bytes.saturating_sub(prev.cost_bytes);
+        }
+        self.total_bytes = self.total_bytes.saturating_add(cost);
+        self.evict_to(MAX_CACHE_ENTRIES, MAX_MERMAID_CACHE_BYTES);
+        Some(model)
+    }
+
+    fn evict_to(&mut self, max_entries: usize, max_bytes: usize) {
+        while self.entries.len() > max_entries || self.total_bytes > max_bytes {
+            let Some(oldest) = self
+                .entries
+                .iter()
+                .min_by_key(|(_, e)| e.used)
+                .map(|(k, _)| k.clone())
+            else {
+                break;
+            };
+            if let Some(removed) = self.entries.remove(&oldest) {
+                self.total_bytes = self.total_bytes.saturating_sub(removed.cost_bytes);
+            }
+        }
+    }
+
+    fn clear(&mut self) {
+        self.entries.clear();
+        self.total_bytes = 0;
+    }
+}
+
+thread_local! {
+    /// Persistent UI-thread `DrawingModel` LRU cache immune to `rune-mermaid`'s
+    /// 24-entry / 4 MiB / `rest_at()` eviction cliff. Holding `DrawingModel`
+    /// (`Rc<Scene>`) directly lets `drawing()` call `model.draw(...)` in O(1)
+    /// without synchronous parse+layout stalls on scroll-back, >24 diagrams, or
+    /// window rest/wake while preserving native `Hover::Neighbours`.
+    static UI_MODEL_CACHE: RefCell<UiModelCache> = RefCell::new(UiModelCache::default());
+}
+
+/// Drops cached UI-thread `DrawingModel`s when `MermaidStore` clears or changes epoch.
+pub(super) fn clear_ui_model_cache() {
+    let _ = UI_MODEL_CACHE.try_with(|cell| {
+        if let Ok(mut cache) = cell.try_borrow_mut() {
+            cache.clear();
+        }
+    });
+}
+
+/// Evicts oldest UI-thread `DrawingModel`s down to `max_bytes`.
+pub(super) fn trim_ui_model_cache(max_bytes: usize) {
+    let _ = UI_MODEL_CACHE.try_with(|cell| {
+        if let Ok(mut cache) = cell.try_borrow_mut() {
+            cache.evict_to(MAX_CACHE_ENTRIES, max_bytes);
+        }
+    });
+}
+
+#[cfg(test)]
+pub(super) fn ui_model_cache_stats() -> (usize, usize, usize) {
+    UI_MODEL_CACHE.with(|cell| {
+        let c = cell.borrow();
+        (c.entries.len(), c.hits, c.misses)
+    })
+}
+
+#[cfg(test)]
+pub(super) fn reset_ui_model_cache_stats() {
+    UI_MODEL_CACHE.with(|cell| {
+        let mut c = cell.borrow_mut();
+        c.clear();
+        c.hits = 0;
+        c.misses = 0;
+    });
+}
 
 impl MermaidDiagram {
     /// Renders the live native `rune-mermaid` interactive diagram on the UI
-    /// thread (reusing `rune-mermaid`'s built-in thread-local LRU scene cache)
-    /// so `Hover::Neighbours` node/edge/neighbor highlighting works natively.
+    /// thread using our persistent `UI_MODEL_CACHE` (64 entries / 32 MiB,
+    /// immune to `rune-mermaid`'s `rest_at()` eviction) so `Hover::Neighbours`
+    /// works natively without synchronous parse+layout stalls on scroll-back.
     pub(super) fn drawing(&self, w: f32, h: f32) -> El {
         let frame = el().size(w, h);
-        if let Ok(model) =
-            try_prepare_drawing(&self.source, &self.style, Hover::Neighbours, self.accent)
-        {
+        let model = UI_MODEL_CACHE.with(|cell| cell.borrow_mut().get_or_prepare(self));
+        if let Some(model) = model {
             let drawing = model.draw(|_| Vec::new());
             let [width, height] = drawing.size;
             if width > 0.0 && height > 0.0 {

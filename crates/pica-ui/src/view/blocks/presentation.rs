@@ -85,16 +85,24 @@ impl BlockControl {
         change: DisplayChange,
         tx: &mut Tx,
     ) {
-        let is_heading_fold = matches!(change, DisplayChange::HeadingSection { .. });
-        if host.active_doc_id(window) != Some(self.id)
-            || !host.workspace.document(self.id).is_some_and(|doc| {
-                if is_heading_fold {
+        let block_valid = host
+            .workspace
+            .document(self.id)
+            .is_some_and(|doc| match &change {
+                DisplayChange::HeadingSection { .. } => {
                     doc.syntax().top_level_kind(block) == Some(pica_markdown::SyntaxKind::Heading)
-                } else {
-                    doc.revision() == self.revision
                 }
-            })
-        {
+                DisplayChange::Callout(_) => matches!(
+                    doc.syntax().top_level_kind(block),
+                    Some(
+                        pica_markdown::SyntaxKind::Callout | pica_markdown::SyntaxKind::BlockQuote
+                    )
+                ),
+                DisplayChange::CodeWrap(_, _)
+                | DisplayChange::CodeFold(_, _)
+                | DisplayChange::Custom(_) => doc.syntax().top_level_block(block).is_some(),
+            });
+        if host.active_doc_id(window) != Some(self.id) || !block_valid {
             return;
         }
         // When collapsing a heading section whose body currently contains the

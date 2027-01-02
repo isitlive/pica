@@ -12,8 +12,9 @@ use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
 /// Default process-wide memory ceiling across media, math, Mermaid, and PDF
-/// raster caches (160 MiB).
-pub(crate) const DEFAULT_RICH_ISLAND_MEMORY_BUDGET_BYTES: usize = 160 * 1024 * 1024;
+/// raster caches (96 MiB), aligned with Rune's 96 MiB resident GPU budget
+/// (`prepare_desktop_startup`) so CPU caches stay strictly within GPU budget.
+pub(crate) const DEFAULT_RICH_ISLAND_MEMORY_BUDGET_BYTES: usize = 96 * 1024 * 1024;
 
 /// Subsystem bucket tracked by [`RichIslandMemoryBudget`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]

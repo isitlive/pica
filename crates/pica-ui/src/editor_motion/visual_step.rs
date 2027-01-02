@@ -183,7 +183,22 @@ pub(super) fn prepare_visual(
         .map(|g| g.x);
     let trailing_empty_line = crate::document::has_trailing_empty_line(document.text(), policy);
     let reveal = crate::document::effective_reveal_ranges(pane, policy, None);
-    let vp = ViewportProjection::new(document.text(), document.syntax(), policy, &reveal, None);
+    let vp = {
+        let rev_u64 = revision.get();
+        let map = view.window.snapshot_cache.borrow();
+        let cached_entry = map
+            .get(&(id, pane_id))
+            .filter(|c| c.id == id && c.policy == policy);
+        if let Some(entry) = cached_entry
+            && entry.revision == rev_u64
+            && entry.reveal == reveal
+        {
+            entry.viewport.clone()
+        } else {
+            let prev_vp = cached_entry.map(|c| &c.viewport);
+            ViewportProjection::new(document.text(), document.syntax(), policy, &reveal, prev_vp)
+        }
+    };
     let system_dark = view.window.last_system_dark.get();
     let theme = crate::settings_host::applied_theme(view, system_dark);
     let sheet = crate::settings_host::applied_stylesheet(view, system_dark);
@@ -371,11 +386,24 @@ pub(super) fn check_fence_or_abort(state: &mut WorkbenchState, prep: &VisualPrep
 }
 
 /// Queues the rect reads for the caret and every probe candidate. The reads
-/// run in one batch on the next frame; the last one to return resolves the
-/// probe, which runs on the frame after.
+/// run in one batch on the next frame; when `goal` is already known and the
+/// directional neighbour is a text leaf, also speculatively batches
+/// `text_offset_on_edge_line` in the same frame so cross-block Up/Down lands
+/// in 1 frame instead of 2.
 pub(super) fn queue_geometry(tx: &mut Tx, prep: VisualPrep) {
+    let spec_target = prep.goal.and_then(|goal_x| {
+        let nb = if prep.up {
+            prep.previous.as_ref()
+        } else {
+            prep.next.as_ref()
+        }?;
+        (!nb.non_text_island && nb.rendered_len > 0).then(|| (goal_x, nb.key.clone()))
+    });
     let geometry = Rc::new(RefCell::new(Geometry {
-        pending: 2 + usize::from(prep.previous.is_some()) + usize::from(prep.next.is_some()),
+        pending: 2
+            + usize::from(prep.previous.is_some())
+            + usize::from(prep.next.is_some())
+            + usize::from(spec_target.is_some()),
         ..Geometry::default()
     }));
     let read = |key: String, slot: Slot, tx: &mut Tx| {
@@ -405,6 +433,27 @@ pub(super) fn queue_geometry(tx: &mut Tx, prep: VisualPrep) {
     }
     if let Some(next) = &prep.next {
         read(next.key.clone(), Slot::Next, tx);
+    }
+    if let Some((goal_x, nb_key)) = spec_target {
+        let geometry = geometry.clone();
+        let prep_cb = prep.clone();
+        let top = !prep.up;
+        tx.text_offset_on_edge_line(
+            nb_key,
+            top,
+            goal_x,
+            move |state: &mut WorkbenchState, byte, tx| {
+                let done = {
+                    let mut g = geometry.borrow_mut();
+                    g.spec_edge_byte = byte;
+                    g.pending -= 1;
+                    g.pending == 0
+                };
+                if done {
+                    resolve_geometry(state, &prep_cb, &geometry.borrow(), tx);
+                }
+            },
+        );
     }
 }
 
@@ -482,6 +531,40 @@ pub(super) fn resolve_geometry(
             adaptive,
         }
     };
+    // 1-frame fast path: if we are crossing into the directional neighbour and
+    // our speculative `text_offset_on_edge_line` batch already returned a valid
+    // byte (not on a soft-wrap right-edge boundary that needs upstream affinity
+    // verification), land immediately in this frame instead of waiting a 2nd frame.
+    if let Probe::At {
+        ref leaf,
+        leaf_rect,
+        x,
+        adaptive: None,
+        ..
+    } = probe
+        && let Some(spec_byte) = geometry.spec_edge_byte
+        && prep.goal.is_some()
+    {
+        let expected_nb_key = if prep.up {
+            prep.previous.as_ref().map(|n| n.key.as_str())
+        } else {
+            prep.next.as_ref().map(|n| n.key.as_str())
+        };
+        let near_right_wrap_edge = !prep.extend
+            && spec_byte > 0
+            && spec_byte < leaf.rendered_len
+            && x >= leaf_rect[0] + leaf_rect[2] - 4.0;
+        if expected_nb_key == Some(leaf.key.as_str()) && !near_right_wrap_edge {
+            land(
+                state,
+                prep,
+                VisualTarget::Byte(leaf.clone(), spec_byte, None),
+                goal_x,
+                tx,
+            );
+            return;
+        }
+    }
     dispatch_probe(state, prep, probe, goal_x, tx);
 }
 
@@ -596,7 +679,24 @@ pub(super) fn next_seek_neighbour(
     let text = document.text();
     let trailing_empty_line = crate::document::has_trailing_empty_line(text, policy);
     let reveal = crate::document::effective_reveal_ranges(pane, policy, None);
-    let vp = ViewportProjection::new(text, document.syntax(), policy, &reveal, None);
+    let vp = {
+        let rev_u64 = document.revision().get();
+        let map = view.window.snapshot_cache.borrow();
+        let cached_entry = view
+            .window
+            .active_pane_id(prep.fence.document)
+            .and_then(|pid| map.get(&(prep.fence.document, pid)))
+            .filter(|c| c.id == prep.fence.document && c.policy == policy);
+        if let Some(entry) = cached_entry
+            && entry.revision == rev_u64
+            && entry.reveal == reveal
+        {
+            entry.viewport.clone()
+        } else {
+            let prev_vp = cached_entry.map(|c| &c.viewport);
+            ViewportProjection::new(text, document.syntax(), policy, &reveal, prev_vp)
+        }
+    };
     let block_count = document.syntax().top_level_count();
     let math_enabled = true;
     let system_dark = view.window.last_system_dark.get();

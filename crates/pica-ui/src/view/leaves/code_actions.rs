@@ -13,17 +13,15 @@ use crate::theme::WorkbenchTheme;
 use crate::ui_kit::button_base;
 use crate::view::blocks::{BlockControl, DisplayChange};
 
-/// Resolve from the original revision on press. Neither a folded card nor a
-/// memoized header should keep its own copy of the block's source text.
+/// Resolve live code block text on press without pinning the originating
+/// document revision, validating that `idx` and `range` still name the exact
+/// code block in the live CST.
 pub(in crate::view) fn copy_body(
     doc: &pica_editor::DocumentSession,
-    revision: pica_buffer::Revision,
+    _revision: pica_buffer::Revision,
     idx: usize,
     range: &Range<BufferOffset>,
 ) -> Option<String> {
-    if doc.revision() != revision {
-        return None;
-    }
     let source = code_node(doc, idx, range)?;
     let mut text = cst::code_block_text(doc.text(), &source);
     text.truncate(text.trim_end_matches(['\r', '\n']).len());
@@ -96,7 +94,7 @@ pub(in crate::view) fn overlay(
         range: range.clone(),
         copied: window
             .copied_code_block
-            .is_some_and(|(d, rev, start, _)| d == id && rev == revision && start == range.start),
+            .is_some_and(|(d, _rev, start, _)| d == id && start == range.start),
         control: BlockControl {
             id,
             revision,
@@ -244,18 +242,16 @@ pub(super) fn copy_button(
     };
     let key = ov.key(key_prefix, "code-copy-btn", block_index);
     let on_press = move |s: &mut WorkbenchState, tx: &mut rune::Tx| {
-        let Some(body) = s
-            .workspace
-            .document(doc_id)
-            .and_then(|doc| copy_body(doc, revision, block_index, &range))
-        else {
+        let Some((body, live_rev)) = s.workspace.document(doc_id).and_then(|doc| {
+            copy_body(doc, revision, block_index, &range).map(|b| (b, doc.revision()))
+        }) else {
             return;
         };
         tx.copy(body);
         let until = tx.clock() + 1.6;
         let wkey = WorkbenchState::event_key(tx).to_owned();
         if let Some(w) = s.windows.get_mut(&wkey) {
-            w.copied_code_block = Some((doc_id, revision, range.start, until));
+            w.copied_code_block = Some((doc_id, live_rev, range.start, until));
         }
         tx.wake_at(until);
     };

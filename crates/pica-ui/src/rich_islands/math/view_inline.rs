@@ -25,8 +25,43 @@ pub(crate) fn inline_math_box_sized(
     inline_math_box_sized_mode(store, source, false, font_size, color, scale, false)
 }
 
+/// Stale-while-revalidate async inline math box keyed by `slot_key`: while
+/// typing updates a formula, keeps the previous raster visible instead of
+/// blocking the UI thread with synchronous rasterization or flashing empty.
+#[must_use]
+pub(crate) fn inline_math_box_sized_slot(
+    store: &MathStore,
+    slot_key: &str,
+    source: &str,
+    display: bool,
+    font_size: f32,
+    color: Color,
+    scale: f32,
+) -> Option<(f32, f32, f32, El)> {
+    let trimmed = source.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let key = MathKey::new(trimmed, display, font_size, color, scale);
+    match store.lookup_for_slot(slot_key, &key) {
+        Slot::Ready(raster) => {
+            let w = raster.width.max(1.0);
+            let h = raster.height.max(1.0);
+            let baseline = raster.baseline.clamp(0.0, h);
+            let element = el()
+                .role("img")
+                .label(trimmed.to_owned())
+                .w(w)
+                .h(h)
+                .pixels(&raster.pixels);
+            Some((w, h, baseline, element))
+        }
+        Slot::Pending | Slot::Failed(_) => None,
+    }
+}
+
 /// Renders an inline (`$...$`) or inline-display (`$$...$$`) math formula, with optional
-/// synchronous `<1ms` rasterization (`immediate == true`) for active-caret micro-popovers.
+/// synchronous `<1ms` rasterization (`immediate == true`) for test/preview callers.
 #[must_use]
 pub(crate) fn inline_math_box_sized_mode(
     store: &MathStore,

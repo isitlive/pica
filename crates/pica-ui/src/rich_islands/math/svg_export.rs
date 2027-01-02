@@ -14,7 +14,9 @@ use ratex_types::path_command::PathCommand;
 use rune::Color;
 
 use super::extract::MathError;
-use super::raster::{build_direct_font_refs, build_glyph_path, color_to_srgb_bytes, layout_math};
+use super::raster::{
+    build_glyph_path_cached, color_to_srgb_bytes, layout_math, shared_katex_fonts,
+};
 use super::{MAX_SOURCE_BYTES, RASTER_MARGIN_PT};
 
 fn ratex_color_hex(color: &RatexColor) -> (String, f32) {
@@ -73,9 +75,7 @@ pub(crate) fn render_math_svg(
     let pad = (RASTER_MARGIN_PT * 2.0).max(4.0);
     let width = ((list.width as f32) * em + pad * 2.0).max(4.0);
     let height = (((list.height + list.depth) as f32) * em + pad * 2.0).max(4.0);
-    let fonts = ratex_font_loader::load_fonts_for_items_parsed("", &list.items)
-        .map_err(MathError::Raster)?;
-    let font_refs = build_direct_font_refs(&fonts);
+    let katex_fonts = shared_katex_fonts()?;
 
     let mut svg = String::with_capacity(2048);
     let _ = writeln!(
@@ -96,7 +96,8 @@ pub(crate) fn render_math_svg(
                 let gx = pad + (*x as f32) * em;
                 let gy = pad + (*y as f32) * em;
                 let glyph_em = (*scale as f32) * em;
-                if let Some(path) = build_glyph_path(gx, gy, glyph_em, font, *char_code, &font_refs)
+                if let Some(path) =
+                    build_glyph_path_cached(gx, gy, glyph_em, font, *char_code, katex_fonts)
                 {
                     let (hex, alpha) = ratex_color_hex(color);
                     let mut d = String::new();

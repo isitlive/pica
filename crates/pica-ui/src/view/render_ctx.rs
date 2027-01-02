@@ -170,6 +170,45 @@ impl SharedDocMeta {
         let custom_rules_sig = custom_bundle.signature;
         let pane_id_opt = state.window.pane_id_for_slot(pane_slot, id);
         let rev_u64 = document.revision().get();
+        let build_fresh_meta = || {
+            let syntax = document.syntax();
+            let rope = document.text();
+            let footnotes = if syntax.references().footnotes().is_empty() {
+                pica_markdown::FootnoteIndex::default()
+            } else {
+                pica_markdown::FootnoteIndex::extract(syntax, rope)
+            };
+            let math_nums = collect_math_block_numbers(rope, syntax);
+            let mut m_sig = math_nums.len() as u64;
+            for (k, v) in &math_nums {
+                m_sig = m_sig.wrapping_mul(0x0100_0000_01b3).wrapping_add(*k as u64);
+                m_sig ^= fast_hash_bytes(v.as_bytes());
+            }
+            let compiled_custom = std::rc::Rc::clone(&custom_bundle.compiled);
+            let custom_blocks = if compiled_custom.block_rules().is_empty() {
+                Vec::new()
+            } else {
+                compiled_custom.scan_blocks(syntax, rope)
+            };
+            let protected_ranges = if compiled_custom.inline_rules().is_empty() {
+                Vec::new()
+            } else {
+                pica_markdown::collect_protected_ranges(syntax, rope)
+            };
+            let html_details_blocks = scan_html_details_blocks(syntax, rope);
+            let heading_sections = scan_heading_sections(syntax, rope);
+            crate::state::CachedDocMetadata {
+                footnotes: std::rc::Rc::new(footnotes),
+                math_block_numbers: std::rc::Rc::new(math_nums),
+                math_num_sig: m_sig,
+                custom_syntax_sig: custom_rules_sig,
+                compiled_custom_syntax: compiled_custom,
+                custom_blocks: std::rc::Rc::new(custom_blocks),
+                protected_ranges: std::rc::Rc::new(protected_ranges),
+                html_details_blocks: std::rc::Rc::new(html_details_blocks),
+                heading_sections: std::rc::Rc::new(heading_sections),
+            }
+        };
         let cached_meta = pane_id_opt.and_then(|pid| {
             let map = state.window.snapshot_cache.borrow();
             let entry = map
@@ -187,38 +226,7 @@ impl SharedDocMeta {
             if !is_live {
                 return None;
             }
-            let footnotes =
-                pica_markdown::FootnoteIndex::extract(document.syntax(), document.text());
-            let math_nums = collect_math_block_numbers(document.text(), document.syntax());
-            let mut m_sig = math_nums.len() as u64;
-            for (k, v) in &math_nums {
-                m_sig = m_sig.wrapping_mul(0x0100_0000_01b3).wrapping_add(*k as u64);
-                m_sig ^= fast_hash_bytes(v.as_bytes());
-            }
-            let compiled_custom = std::rc::Rc::clone(&custom_bundle.compiled);
-            let custom_blocks = if compiled_custom.block_rules().is_empty() {
-                Vec::new()
-            } else {
-                compiled_custom.scan_blocks(document.syntax(), document.text())
-            };
-            let protected_ranges = if compiled_custom.inline_rules().is_empty() {
-                Vec::new()
-            } else {
-                pica_markdown::collect_protected_ranges(document.syntax(), document.text())
-            };
-            let html_details_blocks = scan_html_details_blocks(document.syntax(), document.text());
-            let heading_sections = scan_heading_sections(document.syntax(), document.text());
-            let built = crate::state::CachedDocMetadata {
-                footnotes: std::rc::Rc::new(footnotes),
-                math_block_numbers: std::rc::Rc::new(math_nums),
-                math_num_sig: m_sig,
-                custom_syntax_sig: custom_rules_sig,
-                compiled_custom_syntax: compiled_custom,
-                custom_blocks: std::rc::Rc::new(custom_blocks),
-                protected_ranges: std::rc::Rc::new(protected_ranges),
-                html_details_blocks: std::rc::Rc::new(html_details_blocks),
-                heading_sections: std::rc::Rc::new(heading_sections),
-            };
+            let built = build_fresh_meta();
             *entry.doc_meta.borrow_mut() = Some(built.clone());
             Some(built)
         });
@@ -234,57 +242,20 @@ impl SharedDocMeta {
             heading_sections,
             custom_syntax_sig,
         ) = if is_live {
-            if let Some(m) = cached_meta {
-                let f_sig = compute_footnotes_signature(&m.footnotes);
-                let (mb, ms) = (m.math_block_numbers, m.math_num_sig);
-                (
-                    m.footnotes,
-                    f_sig,
-                    mb,
-                    ms,
-                    m.compiled_custom_syntax,
-                    m.custom_blocks,
-                    m.protected_ranges,
-                    m.html_details_blocks,
-                    m.heading_sections,
-                    m.custom_syntax_sig,
-                )
-            } else {
-                let f = pica_markdown::FootnoteIndex::extract(document.syntax(), document.text());
-                let f_sig = compute_footnotes_signature(&f);
-                let mb = collect_math_block_numbers(document.text(), document.syntax());
-                let mut m_sig = mb.len() as u64;
-                for (k, v) in &mb {
-                    m_sig = m_sig.wrapping_mul(0x0100_0000_01b3).wrapping_add(*k as u64);
-                    m_sig ^= fast_hash_bytes(v.as_bytes());
-                }
-                let compiled_custom = std::rc::Rc::clone(&custom_bundle.compiled);
-                let custom_blocks = if compiled_custom.block_rules().is_empty() {
-                    Vec::new()
-                } else {
-                    compiled_custom.scan_blocks(document.syntax(), document.text())
-                };
-                let protected_ranges = if compiled_custom.inline_rules().is_empty() {
-                    Vec::new()
-                } else {
-                    pica_markdown::collect_protected_ranges(document.syntax(), document.text())
-                };
-                let html_details_blocks =
-                    scan_html_details_blocks(document.syntax(), document.text());
-                let heading_sections = scan_heading_sections(document.syntax(), document.text());
-                (
-                    std::rc::Rc::new(f),
-                    f_sig,
-                    std::rc::Rc::new(mb),
-                    m_sig,
-                    compiled_custom,
-                    std::rc::Rc::new(custom_blocks),
-                    std::rc::Rc::new(protected_ranges),
-                    std::rc::Rc::new(html_details_blocks),
-                    std::rc::Rc::new(heading_sections),
-                    custom_rules_sig,
-                )
-            }
+            let m = cached_meta.unwrap_or_else(build_fresh_meta);
+            let f_sig = compute_footnotes_signature(&m.footnotes);
+            (
+                m.footnotes,
+                f_sig,
+                m.math_block_numbers,
+                m.math_num_sig,
+                m.compiled_custom_syntax,
+                m.custom_blocks,
+                m.protected_ranges,
+                m.html_details_blocks,
+                m.heading_sections,
+                m.custom_syntax_sig,
+            )
         } else {
             (
                 std::rc::Rc::new(pica_markdown::FootnoteIndex::default()),

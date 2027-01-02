@@ -212,7 +212,7 @@ impl SyncPanelState {
     }
 
     /// True while a background backup, sync, restore, test, or GC job is running.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "bench-support"))]
     #[must_use]
     pub(crate) fn is_running(&self) -> bool {
         self.busy.is_some()

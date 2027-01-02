@@ -216,14 +216,35 @@ pub(crate) fn block_math_element_styled_immediate(
     )
 }
 
-/// Immediate (`<1ms`) display-math renderer for the single active `$$ ... $$` block
-/// floating Live Preview overlay (`anchored_fit`) under the caret.
-///
-/// Computes an explicit content-fitted width clamped to `avail_width` so the
-/// formula never collapses to `0px` inside shrink-to-fit overlays, enables
-/// horizontal scrolling only inside a fixed-width lane when the formula genuinely
-/// overflows, and omits duplicate inner box chrome because the outer overlay card
-/// owns the solid surface fill and border.
+/// Stale-while-revalidate async display-math preview for the active `$$ ... $$`
+/// floating editor pane so typing never blocks the UI thread with synchronous
+/// RaTeX rasterization while preserving the last ready raster across keystrokes.
+#[allow(clippy::too_many_arguments)]
+#[must_use]
+pub(crate) fn block_math_preview_slot(
+    store: &MathStore,
+    slot_key: &str,
+    source: &str,
+    theme: WorkbenchTheme,
+    sheet: &crate::layout_engine::DocumentStyleSheet,
+    scale: f32,
+    eq_label: Option<&str>,
+    avail_width: Option<f32>,
+) -> El {
+    let render_source = if eq_label.is_some() {
+        strip_latex_tag(source)
+    } else {
+        std::borrow::Cow::Borrowed(source)
+    };
+    let trimmed = render_source.trim();
+    let mb = sheet.math_block;
+    let key = MathKey::new(trimmed, true, mb.font.size, mb.color, scale);
+    let slot = store.lookup_for_slot(slot_key, &key);
+    block_math_floating_preview_from_slot(slot, trimmed, theme, sheet, eq_label, avail_width)
+}
+
+/// Immediate (`<1ms`) display-math renderer for synchronous preview callers/tests.
+#[cfg(test)]
 #[allow(clippy::too_many_arguments)]
 #[must_use]
 pub(crate) fn block_math_preview_immediate(

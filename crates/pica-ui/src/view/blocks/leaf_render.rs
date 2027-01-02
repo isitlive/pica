@@ -101,8 +101,8 @@ pub(super) fn render_default_leaf(
         let can_delete_code = !ctx.policy.is_read_only();
         let doc_id = ctx.id;
         let pane_id = ctx.pane_id;
-        let doc_rev = ctx.document.revision();
         let del_range = leaf.range.clone();
+        let del_hash = fast_hash_bytes(ctx.document.text().slice(del_range.clone()).as_bytes());
         let bar = super::object_toolbar::rich_object_icon_bar(
             super::object_toolbar::RichObjectBarSpec {
                 key_stem: format!("{}code-b{}-{}", ctx.key_prefix, block.index, leaf.index),
@@ -126,12 +126,12 @@ pub(super) fn render_default_leaf(
                 })),
                 on_delete: can_delete_code.then(|| {
                     wk_delete.on_tx(move |s, k, tx| {
-                        let _ = crate::rich_editor::delete_rich_range_in_window(
+                        let _ = crate::rich_editor::delete_rich_range_verified_in_window(
                             s,
                             k,
                             doc_id,
                             pane_id,
-                            doc_rev,
+                            del_hash,
                             del_range.clone(),
                             true,
                             tx,

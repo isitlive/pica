@@ -1,13 +1,11 @@
 //! Direct RaTeX layout and `tiny-skia` glyph-outline math rasterizer.
 
-use std::cell::OnceCell;
-use std::collections::HashMap;
 use std::fmt;
 use std::sync::{Arc, OnceLock};
 
 use ab_glyph::{Font, FontRef, FontVec, GlyphId, OutlineCurve};
 use pica_export::tiny_skia::{
-    FillRule, LineCap, LineJoin, Paint, PathBuilder, Pixmap, Rect, Stroke, Transform,
+    FillRule, LineCap, LineJoin, Mask, Paint, PathBuilder, Pixmap, Rect, Stroke, Transform,
 };
 use ratex_font::FontId;
 use ratex_font_loader::{OutlineSourceId, ParsedFontSet, SystemFontResolver, outline_cache};
@@ -32,6 +30,149 @@ pub(super) static SHARED_SYSTEM_FONTS: OnceLock<Arc<SystemFontResolver>> = OnceL
 #[must_use]
 pub(super) fn shared_system_fonts() -> &'static Arc<SystemFontResolver> {
     SHARED_SYSTEM_FONTS.get_or_init(|| Arc::new(SystemFontResolver::new()))
+}
+
+const KATEX_FONT_COUNT: usize = 19;
+
+const ALL_KATEX_FONTS: [FontId; KATEX_FONT_COUNT] = [
+    FontId::MainRegular,
+    FontId::MainBold,
+    FontId::MainItalic,
+    FontId::MainBoldItalic,
+    FontId::MathItalic,
+    FontId::MathBoldItalic,
+    FontId::AmsRegular,
+    FontId::CaligraphicRegular,
+    FontId::FrakturRegular,
+    FontId::FrakturBold,
+    FontId::SansSerifRegular,
+    FontId::SansSerifBold,
+    FontId::SansSerifItalic,
+    FontId::ScriptRegular,
+    FontId::TypewriterRegular,
+    FontId::Size1Regular,
+    FontId::Size2Regular,
+    FontId::Size3Regular,
+    FontId::Size4Regular,
+];
+
+#[inline]
+const fn katex_font_slot(font_id: FontId) -> Option<usize> {
+    match font_id {
+        FontId::MainRegular => Some(0),
+        FontId::MainBold => Some(1),
+        FontId::MainItalic => Some(2),
+        FontId::MainBoldItalic => Some(3),
+        FontId::MathItalic => Some(4),
+        FontId::MathBoldItalic => Some(5),
+        FontId::AmsRegular => Some(6),
+        FontId::CaligraphicRegular => Some(7),
+        FontId::FrakturRegular => Some(8),
+        FontId::FrakturBold => Some(9),
+        FontId::SansSerifRegular => Some(10),
+        FontId::SansSerifBold => Some(11),
+        FontId::SansSerifItalic => Some(12),
+        FontId::ScriptRegular => Some(13),
+        FontId::TypewriterRegular => Some(14),
+        FontId::Size1Regular => Some(15),
+        FontId::Size2Regular => Some(16),
+        FontId::Size3Regular => Some(17),
+        FontId::Size4Regular => Some(18),
+        _ => None,
+    }
+}
+
+type CachedOutlineCell = OnceLock<Option<Arc<[OutlineCurve]>>>;
+
+/// Per-slot lock-free glyph outline table for one embedded KaTeX font.
+struct KatexOutlineSlot {
+    source_id: OutlineSourceId,
+    units_per_em: f32,
+    outlines: Box<[CachedOutlineCell]>,
+}
+
+impl KatexOutlineSlot {
+    fn from_font(font: &FontVec, source_id: OutlineSourceId) -> Self {
+        let units_per_em = font.units_per_em().unwrap_or(1000.0);
+        let glyph_count = font.glyph_count().min(2048);
+        let mut outlines = Vec::with_capacity(glyph_count);
+        for _ in 0..glyph_count {
+            outlines.push(OnceLock::new());
+        }
+        Self {
+            source_id,
+            units_per_em,
+            outlines: outlines.into_boxed_slice(),
+        }
+    }
+}
+
+/// Process-lifetime table of all 19 embedded KaTeX fonts and their lock-free
+/// per-glyph `OnceLock` outline caches so concurrent math workers never rebuild
+/// per-formula `HashMap`s or contend on a global `RwLock` for KaTeX glyphs.
+pub(super) struct EmbeddedKatexTable {
+    parsed: ParsedFontSet,
+    slots: [Option<KatexOutlineSlot>; KATEX_FONT_COUNT],
+}
+
+impl EmbeddedKatexTable {
+    fn load() -> Result<Self, String> {
+        let probe_items: Vec<DisplayItem> = ALL_KATEX_FONTS
+            .iter()
+            .map(|id| DisplayItem::GlyphPath {
+                x: 0.0,
+                y: 0.0,
+                scale: 1.0,
+                font: id.as_str().to_owned(),
+                char_code: u32::from(b'x'),
+                color: RatexColor::BLACK,
+            })
+            .collect();
+        let parsed = ratex_font_loader::load_fonts_for_items_parsed("", &probe_items)?;
+        let mut slots: [Option<KatexOutlineSlot>; KATEX_FONT_COUNT] = std::array::from_fn(|_| None);
+        for (id, font, source_id) in parsed.iter_with_source() {
+            if let Some(slot) = katex_font_slot(*id) {
+                slots[slot] = Some(KatexOutlineSlot::from_font(font, source_id));
+            }
+        }
+        Ok(Self { parsed, slots })
+    }
+
+    #[inline]
+    fn get(&self, font_id: FontId) -> Option<(&FontVec, &KatexOutlineSlot)> {
+        let slot = katex_font_slot(font_id).and_then(|idx| self.slots[idx].as_ref())?;
+        let font = self.parsed.get(&font_id)?;
+        Some((font, slot))
+    }
+
+    #[inline]
+    fn cached_outline(
+        &self,
+        font_id: FontId,
+        font: &FontVec,
+        slot: &KatexOutlineSlot,
+        glyph_id: GlyphId,
+    ) -> Option<Arc<[OutlineCurve]>> {
+        let idx = usize::from(glyph_id.0);
+        if let Some(cell) = slot.outlines.get(idx) {
+            return cell
+                .get_or_init(|| {
+                    font.outline(glyph_id)
+                        .map(|o| Arc::<[OutlineCurve]>::from(o.curves))
+                })
+                .clone();
+        }
+        outline_cache::get_or_compute_outline_fontvec(font_id, font, slot.source_id, glyph_id)
+    }
+}
+
+static EMBEDDED_KATEX_FONTS: OnceLock<Result<EmbeddedKatexTable, String>> = OnceLock::new();
+
+pub(super) fn shared_katex_fonts() -> Result<&'static EmbeddedKatexTable, MathError> {
+    EMBEDDED_KATEX_FONTS
+        .get_or_init(EmbeddedKatexTable::load)
+        .as_ref()
+        .map_err(|e| MathError::Raster(e.clone()))
 }
 
 pub(super) fn color_to_srgb_bytes(color: Color) -> [u8; 4] {
@@ -118,6 +259,72 @@ pub(crate) fn rasterize_math_direct(
     .unwrap_or(Err(MathError::Internal))
 }
 
+#[inline]
+fn ratex_color_rgba8(color: &RatexColor) -> [u8; 4] {
+    [
+        (color.r.clamp(0.0, 1.0) * 255.0).round() as u8,
+        (color.g.clamp(0.0, 1.0) * 255.0).round() as u8,
+        (color.b.clamp(0.0, 1.0) * 255.0).round() as u8,
+        (color.a.clamp(0.0, 1.0) * 255.0).round() as u8,
+    ]
+}
+
+/// Checks whether every item in `items` uses the exact same RGBA8 color and
+/// contains no stroked paths, enabling the 1-byte-per-pixel A8 `tiny_skia::Mask`
+/// rasterization fast path (4× smaller working buffer + zero `unpremultiply_rgba`
+/// divisions).
+fn monochrome_fill_color(items: &[DisplayItem]) -> Option<[u8; 4]> {
+    let mut uniform: Option<[u8; 4]> = None;
+    for item in items {
+        let rgba = match item {
+            DisplayItem::GlyphPath { color, .. }
+            | DisplayItem::Line { color, .. }
+            | DisplayItem::Rect { color, .. } => ratex_color_rgba8(color),
+            DisplayItem::Path { fill, color, .. } => {
+                if !*fill {
+                    return None;
+                }
+                ratex_color_rgba8(color)
+            }
+        };
+        match uniform {
+            None => uniform = Some(rgba),
+            Some(prev) if prev != rgba => return None,
+            Some(_) => {}
+        }
+    }
+    uniform
+}
+
+fn fill_mask_rect(mask: &mut Mask, rect: Rect) {
+    let path = PathBuilder::from_rect(rect);
+    mask.fill_path(&path, FillRule::Winding, true, Transform::identity());
+}
+
+fn tint_alpha_mask_to_straight_rgba(mask: &Mask, [r, g, b, base_a]: [u8; 4]) -> Vec<u8> {
+    let alpha = mask.data();
+    let mut rgba = vec![0u8; alpha.len() * 4];
+    let (pixels, _) = rgba.as_chunks_mut::<4>();
+    if base_a == 255 {
+        for (a, dst) in alpha.iter().copied().zip(pixels.iter_mut()) {
+            if a != 0 {
+                *dst = [r, g, b, a];
+            }
+        }
+    } else if base_a > 0 {
+        let ba = u16::from(base_a);
+        for (a, dst) in alpha.iter().copied().zip(pixels.iter_mut()) {
+            if a != 0 {
+                let out_a = ((u16::from(a) * ba + 127) / 255) as u8;
+                if out_a != 0 {
+                    *dst = [r, g, b, out_a];
+                }
+            }
+        }
+    }
+    rgba
+}
+
 pub(super) fn rasterize_math_direct_unguarded(
     source: &str,
     display: bool,
@@ -139,156 +346,134 @@ pub(super) fn rasterize_math_direct_unguarded(
     }
     let px_w = width_px.max(1.0) as u32;
     let px_h = height_px.max(1.0) as u32;
-    let mut pixmap = Pixmap::new(px_w, px_h)
-        .ok_or_else(|| MathError::Raster(format!("failed to allocate {px_w}x{px_h} pixmap")))?;
 
-    let fonts = ratex_font_loader::load_fonts_for_items_parsed("", &list.items)
-        .map_err(MathError::Raster)?;
-    let font_refs = build_direct_font_refs(&fonts);
+    let katex_fonts = shared_katex_fonts()?;
     let em_px = em_pt * scale;
     let margin_px = RASTER_MARGIN_PT * scale;
     let canvas_w = px_w as f32;
     let canvas_h = px_h as f32;
 
-    for item in &list.items {
-        match item {
-            DisplayItem::GlyphPath {
-                x,
-                y,
-                scale: g_scale,
-                font,
-                char_code,
-                color,
-            } => {
-                let gx = margin_px + (*x as f32) * em_px;
-                let gy = margin_px + (*y as f32) * em_px;
-                let glyph_em = (*g_scale as f32) * em_px;
-                if let Some(path) = build_glyph_path(gx, gy, glyph_em, font, *char_code, &font_refs)
-                {
-                    let paint = ratex_paint(color);
-                    pixmap.fill_path(
-                        &path,
-                        &paint,
-                        FillRule::Winding,
-                        Transform::identity(),
-                        None,
-                    );
-                }
-            }
-            DisplayItem::Line {
-                x,
-                y,
-                width,
-                thickness,
-                color,
-                dashed,
-            } => {
-                let lx = margin_px + (*x as f32) * em_px;
-                let lw = (*width as f32) * em_px;
-                let lh = ((*thickness as f32) * em_px).max(1.0);
-                let ly = margin_px + (*y as f32) * em_px - lh * 0.5;
-                let x0 = lx.max(0.0);
-                let x1 = (lx + lw).min(canvas_w);
-                let y0 = ly.max(0.0);
-                let y1 = (ly + lh).min(canvas_h);
-                if x1 <= x0 || y1 <= y0 {
-                    continue;
-                }
-                let paint = ratex_paint(color);
-                if *dashed {
-                    let dash = (lh * 3.0).max(2.0);
-                    let period = dash * 2.0;
-                    let start_k = ((x0 - lx) / period).floor().max(0.0);
-                    let mut cx = lx + start_k * period;
-                    for _ in 0..MAX_DASHES {
-                        if cx >= x1 {
-                            break;
-                        }
-                        let seg0 = cx.max(x0);
-                        let seg1 = (cx + dash).min(x1);
-                        if seg1 > seg0
-                            && let Some(rect) = Rect::from_xywh(seg0, y0, seg1 - seg0, y1 - y0)
-                        {
-                            pixmap.fill_rect(rect, &paint, Transform::identity(), None);
-                        }
-                        cx += period;
-                    }
-                } else if let Some(rect) = Rect::from_xywh(x0, y0, x1 - x0, y1 - y0) {
-                    pixmap.fill_rect(rect, &paint, Transform::identity(), None);
-                }
-            }
-            DisplayItem::Rect {
-                x,
-                y,
-                width,
-                height,
-                color,
-            } => {
-                let rx = margin_px + (*x as f32) * em_px;
-                let ry = margin_px + (*y as f32) * em_px;
-                let rw = (*width as f32) * em_px;
-                let rh = (*height as f32) * em_px;
-                let x0 = rx.max(0.0);
-                let y0 = ry.max(0.0);
-                let x1 = (rx + rw).min(canvas_w);
-                let y1 = (ry + rh).min(canvas_h);
-                if x1 > x0
-                    && y1 > y0
-                    && let Some(rect) = Rect::from_xywh(x0, y0, x1 - x0, y1 - y0)
-                {
-                    let paint = ratex_paint(color);
-                    pixmap.fill_rect(rect, &paint, Transform::identity(), None);
-                }
-            }
-            DisplayItem::Path {
-                x,
-                y,
-                commands,
-                fill,
-                color,
-            } => {
-                let ox = margin_px + (*x as f32) * em_px;
-                let oy = margin_px + (*y as f32) * em_px;
-                let mut pb = PathBuilder::new();
-                for cmd in commands {
-                    match *cmd {
-                        PathCommand::MoveTo { x, y } => {
-                            pb.move_to(ox + (x as f32) * em_px, oy + (y as f32) * em_px);
-                        }
-                        PathCommand::LineTo { x, y } => {
-                            pb.line_to(ox + (x as f32) * em_px, oy + (y as f32) * em_px);
-                        }
-                        PathCommand::QuadTo { x1, y1, x, y } => {
-                            pb.quad_to(
-                                ox + (x1 as f32) * em_px,
-                                oy + (y1 as f32) * em_px,
-                                ox + (x as f32) * em_px,
-                                oy + (y as f32) * em_px,
-                            );
-                        }
-                        PathCommand::CubicTo {
-                            x1,
-                            y1,
-                            x2,
-                            y2,
-                            x,
-                            y,
-                        } => {
-                            pb.cubic_to(
-                                ox + (x1 as f32) * em_px,
-                                oy + (y1 as f32) * em_px,
-                                ox + (x2 as f32) * em_px,
-                                oy + (y2 as f32) * em_px,
-                                ox + (x as f32) * em_px,
-                                oy + (y as f32) * em_px,
-                            );
-                        }
-                        PathCommand::Close => pb.close(),
+    let straight = if let Some(mono_rgba) = monochrome_fill_color(&list.items) {
+        // Monochrome fast path: rasterize into an A8 mask (1 byte/pixel) and tint
+        // directly to straight-alpha RGBA8 without premultiplication or division.
+        let mut mask = Mask::new(px_w, px_h).ok_or_else(|| {
+            MathError::Raster(format!("failed to allocate {px_w}x{px_h} alpha mask"))
+        })?;
+        for item in &list.items {
+            match item {
+                DisplayItem::GlyphPath {
+                    x,
+                    y,
+                    scale: g_scale,
+                    font,
+                    char_code,
+                    ..
+                } => {
+                    let gx = margin_px + (*x as f32) * em_px;
+                    let gy = margin_px + (*y as f32) * em_px;
+                    let glyph_em = (*g_scale as f32) * em_px;
+                    if let Some(path) =
+                        build_glyph_path_cached(gx, gy, glyph_em, font, *char_code, katex_fonts)
+                    {
+                        mask.fill_path(&path, FillRule::Winding, true, Transform::identity());
                     }
                 }
-                if let Some(path) = pb.finish() {
-                    let paint = ratex_paint(color);
-                    if *fill {
+                DisplayItem::Line {
+                    x,
+                    y,
+                    width,
+                    thickness,
+                    dashed,
+                    ..
+                } => {
+                    let lx = margin_px + (*x as f32) * em_px;
+                    let lw = (*width as f32) * em_px;
+                    let lh = ((*thickness as f32) * em_px).max(1.0);
+                    let ly = margin_px + (*y as f32) * em_px - lh * 0.5;
+                    let x0 = lx.max(0.0);
+                    let x1 = (lx + lw).min(canvas_w);
+                    let y0 = ly.max(0.0);
+                    let y1 = (ly + lh).min(canvas_h);
+                    if x1 <= x0 || y1 <= y0 {
+                        continue;
+                    }
+                    if *dashed {
+                        let dash = (lh * 3.0).max(2.0);
+                        let period = dash * 2.0;
+                        let start_k = ((x0 - lx) / period).floor().max(0.0);
+                        let mut cx = lx + start_k * period;
+                        for _ in 0..MAX_DASHES {
+                            if cx >= x1 {
+                                break;
+                            }
+                            let seg0 = cx.max(x0);
+                            let seg1 = (cx + dash).min(x1);
+                            if seg1 > seg0
+                                && let Some(rect) = Rect::from_xywh(seg0, y0, seg1 - seg0, y1 - y0)
+                            {
+                                fill_mask_rect(&mut mask, rect);
+                            }
+                            cx += period;
+                        }
+                    } else if let Some(rect) = Rect::from_xywh(x0, y0, x1 - x0, y1 - y0) {
+                        fill_mask_rect(&mut mask, rect);
+                    }
+                }
+                DisplayItem::Rect {
+                    x,
+                    y,
+                    width,
+                    height,
+                    ..
+                } => {
+                    let rx = margin_px + (*x as f32) * em_px;
+                    let ry = margin_px + (*y as f32) * em_px;
+                    let rw = (*width as f32) * em_px;
+                    let rh = (*height as f32) * em_px;
+                    let x0 = rx.max(0.0);
+                    let y0 = ry.max(0.0);
+                    let x1 = (rx + rw).min(canvas_w);
+                    let y1 = (ry + rh).min(canvas_h);
+                    if x1 > x0
+                        && y1 > y0
+                        && let Some(rect) = Rect::from_xywh(x0, y0, x1 - x0, y1 - y0)
+                    {
+                        fill_mask_rect(&mut mask, rect);
+                    }
+                }
+                DisplayItem::Path { x, y, commands, .. } => {
+                    if let Some(path) = build_display_path(
+                        margin_px + (*x as f32) * em_px,
+                        margin_px + (*y as f32) * em_px,
+                        em_px,
+                        commands,
+                    ) {
+                        mask.fill_path(&path, FillRule::Winding, true, Transform::identity());
+                    }
+                }
+            }
+        }
+        tint_alpha_mask_to_straight_rgba(&mask, mono_rgba)
+    } else {
+        let mut pixmap = Pixmap::new(px_w, px_h)
+            .ok_or_else(|| MathError::Raster(format!("failed to allocate {px_w}x{px_h} pixmap")))?;
+        for item in &list.items {
+            match item {
+                DisplayItem::GlyphPath {
+                    x,
+                    y,
+                    scale: g_scale,
+                    font,
+                    char_code,
+                    color,
+                } => {
+                    let gx = margin_px + (*x as f32) * em_px;
+                    let gy = margin_px + (*y as f32) * em_px;
+                    let glyph_em = (*g_scale as f32) * em_px;
+                    if let Some(path) =
+                        build_glyph_path_cached(gx, gy, glyph_em, font, *char_code, katex_fonts)
+                    {
+                        let paint = ratex_paint(color);
                         pixmap.fill_path(
                             &path,
                             &paint,
@@ -296,25 +481,112 @@ pub(super) fn rasterize_math_direct_unguarded(
                             Transform::identity(),
                             None,
                         );
-                    } else {
-                        let stroke = Stroke {
-                            width: (1.5 * scale).max(1.0),
-                            line_cap: LineCap::Butt,
-                            line_join: LineJoin::Miter,
-                            ..Stroke::default()
-                        };
-                        pixmap.stroke_path(&path, &paint, &stroke, Transform::identity(), None);
+                    }
+                }
+                DisplayItem::Line {
+                    x,
+                    y,
+                    width,
+                    thickness,
+                    color,
+                    dashed,
+                } => {
+                    let lx = margin_px + (*x as f32) * em_px;
+                    let lw = (*width as f32) * em_px;
+                    let lh = ((*thickness as f32) * em_px).max(1.0);
+                    let ly = margin_px + (*y as f32) * em_px - lh * 0.5;
+                    let x0 = lx.max(0.0);
+                    let x1 = (lx + lw).min(canvas_w);
+                    let y0 = ly.max(0.0);
+                    let y1 = (ly + lh).min(canvas_h);
+                    if x1 <= x0 || y1 <= y0 {
+                        continue;
+                    }
+                    let paint = ratex_paint(color);
+                    if *dashed {
+                        let dash = (lh * 3.0).max(2.0);
+                        let period = dash * 2.0;
+                        let start_k = ((x0 - lx) / period).floor().max(0.0);
+                        let mut cx = lx + start_k * period;
+                        for _ in 0..MAX_DASHES {
+                            if cx >= x1 {
+                                break;
+                            }
+                            let seg0 = cx.max(x0);
+                            let seg1 = (cx + dash).min(x1);
+                            if seg1 > seg0
+                                && let Some(rect) = Rect::from_xywh(seg0, y0, seg1 - seg0, y1 - y0)
+                            {
+                                pixmap.fill_rect(rect, &paint, Transform::identity(), None);
+                            }
+                            cx += period;
+                        }
+                    } else if let Some(rect) = Rect::from_xywh(x0, y0, x1 - x0, y1 - y0) {
+                        pixmap.fill_rect(rect, &paint, Transform::identity(), None);
+                    }
+                }
+                DisplayItem::Rect {
+                    x,
+                    y,
+                    width,
+                    height,
+                    color,
+                } => {
+                    let rx = margin_px + (*x as f32) * em_px;
+                    let ry = margin_px + (*y as f32) * em_px;
+                    let rw = (*width as f32) * em_px;
+                    let rh = (*height as f32) * em_px;
+                    let x0 = rx.max(0.0);
+                    let y0 = ry.max(0.0);
+                    let x1 = (rx + rw).min(canvas_w);
+                    let y1 = (ry + rh).min(canvas_h);
+                    if x1 > x0
+                        && y1 > y0
+                        && let Some(rect) = Rect::from_xywh(x0, y0, x1 - x0, y1 - y0)
+                    {
+                        let paint = ratex_paint(color);
+                        pixmap.fill_rect(rect, &paint, Transform::identity(), None);
+                    }
+                }
+                DisplayItem::Path {
+                    x,
+                    y,
+                    commands,
+                    fill,
+                    color,
+                } => {
+                    if let Some(path) = build_display_path(
+                        margin_px + (*x as f32) * em_px,
+                        margin_px + (*y as f32) * em_px,
+                        em_px,
+                        commands,
+                    ) {
+                        let paint = ratex_paint(color);
+                        if *fill {
+                            pixmap.fill_path(
+                                &path,
+                                &paint,
+                                FillRule::Winding,
+                                Transform::identity(),
+                                None,
+                            );
+                        } else {
+                            let stroke = Stroke {
+                                width: (1.5 * scale).max(1.0),
+                                line_cap: LineCap::Butt,
+                                line_join: LineJoin::Miter,
+                                ..Stroke::default()
+                            };
+                            pixmap.stroke_path(&path, &paint, &stroke, Transform::identity(), None);
+                        }
                     }
                 }
             }
         }
-    }
+        unpremultiply_rgba(pixmap.take())
+    };
 
-    // Unpremultiply tiny-skia's premultiplied RGBA8 into straight RGBA8 expected by `rune::Pixels`.
-    let src = pixmap.take();
-    let cost = src.len();
-    let straight = unpremultiply_rgba(src);
-
+    let cost = straight.len();
     let pixels = Pixels::from_rgba(px_w, px_h, straight);
     Ok(MathRaster {
         pixels,
@@ -325,165 +597,92 @@ pub(super) fn rasterize_math_direct_unguarded(
     })
 }
 
+fn build_display_path(
+    ox: f32,
+    oy: f32,
+    em_px: f32,
+    commands: &[PathCommand],
+) -> Option<pica_export::tiny_skia::Path> {
+    let mut pb = PathBuilder::new();
+    for cmd in commands {
+        match *cmd {
+            PathCommand::MoveTo { x, y } => {
+                pb.move_to(ox + (x as f32) * em_px, oy + (y as f32) * em_px);
+            }
+            PathCommand::LineTo { x, y } => {
+                pb.line_to(ox + (x as f32) * em_px, oy + (y as f32) * em_px);
+            }
+            PathCommand::QuadTo { x1, y1, x, y } => {
+                pb.quad_to(
+                    ox + (x1 as f32) * em_px,
+                    oy + (y1 as f32) * em_px,
+                    ox + (x as f32) * em_px,
+                    oy + (y as f32) * em_px,
+                );
+            }
+            PathCommand::CubicTo {
+                x1,
+                y1,
+                x2,
+                y2,
+                x,
+                y,
+            } => {
+                pb.cubic_to(
+                    ox + (x1 as f32) * em_px,
+                    oy + (y1 as f32) * em_px,
+                    ox + (x2 as f32) * em_px,
+                    oy + (y2 as f32) * em_px,
+                    ox + (x as f32) * em_px,
+                    oy + (y as f32) * em_px,
+                );
+            }
+            PathCommand::Close => pb.close(),
+        }
+    }
+    pb.finish()
+}
+
 pub(super) fn ratex_paint(color: &RatexColor) -> Paint<'static> {
     let mut paint = Paint {
         anti_alias: true,
         ..Paint::default()
     };
-    let r = (color.r.clamp(0.0, 1.0) * 255.0).round() as u8;
-    let g = (color.g.clamp(0.0, 1.0) * 255.0).round() as u8;
-    let b = (color.b.clamp(0.0, 1.0) * 255.0).round() as u8;
-    let a = (color.a.clamp(0.0, 1.0) * 255.0).round() as u8;
+    let [r, g, b, a] = ratex_color_rgba8(color);
     paint.set_color_rgba8(r, g, b, a);
     paint
 }
 
-pub(super) enum DirectFont<'a> {
-    Parsed(&'a FontVec),
-    Raw(Box<LazyRawFont<'a>>),
-    System(&'a FontRef<'static>),
-}
-
-pub(super) struct LazyRawFont<'a> {
-    bytes: &'a [u8],
-    face_index: u32,
-    parsed: OnceCell<Result<FontRef<'a>, ab_glyph::InvalidFont>>,
-}
-
-impl<'a> LazyRawFont<'a> {
-    fn get(&self) -> Option<&FontRef<'a>> {
-        self.parsed
-            .get_or_init(|| FontRef::try_from_slice_and_index(self.bytes, self.face_index))
-            .as_ref()
-            .ok()
-    }
-}
-
-impl DirectFont<'_> {
-    fn glyph_id(&self, ch: char) -> GlyphId {
-        match self {
-            Self::Parsed(font) => font.glyph_id(ch),
-            Self::Raw(raw) => raw.get().map_or(GlyphId(0), |font| font.glyph_id(ch)),
-            Self::System(font) => font.glyph_id(ch),
-        }
-    }
-
-    fn units_per_em(&self) -> Option<f32> {
-        match self {
-            Self::Parsed(font) => font.units_per_em(),
-            Self::Raw(raw) => raw.get().and_then(Font::units_per_em),
-            Self::System(font) => font.units_per_em(),
-        }
-    }
-
-    fn h_advance_unscaled(&self, glyph_id: GlyphId) -> f32 {
-        match self {
-            Self::Parsed(font) => font.h_advance_unscaled(glyph_id),
-            Self::Raw(raw) => raw
-                .get()
-                .map_or(0.0, |font| font.h_advance_unscaled(glyph_id)),
-            Self::System(font) => font.h_advance_unscaled(glyph_id),
-        }
-    }
-
-    fn cached_outline(
-        &self,
-        font_id: FontId,
-        source_id: OutlineSourceId,
-        glyph_id: GlyphId,
-    ) -> Option<Arc<[OutlineCurve]>> {
-        match self {
-            Self::Parsed(font) => {
-                outline_cache::get_or_compute_outline_fontvec(font_id, font, source_id, glyph_id)
-            }
-            Self::Raw(raw) => raw.get().and_then(|font| {
-                outline_cache::get_or_compute_outline_with_source_id(
-                    font_id, font, source_id, glyph_id,
-                )
-            }),
-            Self::System(font) => outline_cache::get_or_compute_outline_with_source_id(
-                font_id, font, source_id, glyph_id,
-            ),
-        }
-    }
-}
-
-pub(super) struct DirectFontRef<'a> {
-    font: DirectFont<'a>,
-    source_id: OutlineSourceId,
-}
-
-pub(super) fn build_direct_font_refs(data: &ParsedFontSet) -> HashMap<FontId, DirectFontRef<'_>> {
-    let mut refs = HashMap::new();
-    for (id, font, source_id) in data.iter_with_source() {
-        refs.insert(
-            *id,
-            DirectFontRef {
-                font: DirectFont::Parsed(font),
-                source_id,
-            },
-        );
-    }
-    for (id, bytes, source_id) in data.iter_raw_with_source() {
-        refs.insert(
-            *id,
-            DirectFontRef {
-                font: DirectFont::Raw(Box::new(LazyRawFont {
-                    bytes,
-                    face_index: ratex_font_loader::font_face_index(*id),
-                    parsed: OnceCell::new(),
-                })),
-                source_id,
-            },
-        );
-    }
-    refs
-}
-
-pub(super) fn build_glyph_path(
+pub(super) fn build_glyph_path_cached(
     px: f32,
     py: f32,
     glyph_em: f32,
     font_name: &str,
     char_code: u32,
-    font_cache: &HashMap<FontId, DirectFontRef<'_>>,
+    katex_fonts: &EmbeddedKatexTable,
 ) -> Option<pica_export::tiny_skia::Path> {
     let font_id = FontId::parse(font_name).unwrap_or(FontId::MainRegular);
-    let font_entry = font_cache
-        .get(&font_id)
-        .or_else(|| font_cache.get(&FontId::MainRegular))?;
     let ch = ratex_font::katex_ttf_glyph_char(font_id, char_code);
-    let glyph_id = font_entry.font.glyph_id(ch);
 
-    if glyph_id.0 != 0
-        && let Some(path) = outline_to_path(
-            px,
-            py,
-            glyph_em,
-            font_id,
-            font_entry.source_id,
-            &font_entry.font,
-            glyph_id,
-        )
-    {
-        return Some(path);
+    if let Some((font, slot)) = katex_fonts.get(font_id) {
+        let glyph_id = font.glyph_id(ch);
+        if glyph_id.0 != 0
+            && let Some(curves) = katex_fonts.cached_outline(font_id, font, slot, glyph_id)
+            && let Some(path) = curves_to_path(px, py, glyph_em, slot.units_per_em, &curves)
+        {
+            return Some(path);
+        }
     }
 
     // Fall back through KaTeX MainRegular → CjkRegular → EmojiFallback → CjkFallback.
     if font_id != FontId::MainRegular
-        && let Some(main) = font_cache.get(&FontId::MainRegular)
+        && let Some((main_font, main_slot)) = katex_fonts.get(FontId::MainRegular)
     {
-        let main_gid = main.font.glyph_id(ch);
+        let main_gid = main_font.glyph_id(ch);
         if main_gid.0 != 0
-            && let Some(path) = outline_to_path(
-                px,
-                py,
-                glyph_em,
-                FontId::MainRegular,
-                main.source_id,
-                &main.font,
-                main_gid,
-            )
+            && let Some(curves) =
+                katex_fonts.cached_outline(FontId::MainRegular, main_font, main_slot, main_gid)
+            && let Some(path) = curves_to_path(px, py, glyph_em, main_slot.units_per_em, &curves)
         {
             return Some(path);
         }
@@ -494,69 +693,49 @@ pub(super) fn build_glyph_path(
         FontId::EmojiFallback,
         FontId::CjkFallback,
     ] {
-        if let Some(entry) = font_cache.get(&fallback_id) {
-            let gid = entry.font.glyph_id(ch);
-            if gid.0 != 0
-                && let Some(path) = outline_to_path(
-                    px,
-                    py,
-                    glyph_em,
-                    fallback_id,
-                    entry.source_id,
-                    &entry.font,
-                    gid,
-                )
-            {
-                return Some(path);
-            }
-            continue;
-        }
         if let Ok(Some(resolved)) = shared_system_fonts().get(fallback_id) {
-            let sys_font = DirectFont::System(resolved.font());
+            let sys_font: &FontRef<'static> = resolved.font();
             let gid = sys_font.glyph_id(ch);
             if gid.0 != 0
-                && let Some(path) = outline_to_path(
-                    px,
-                    py,
-                    glyph_em,
+                && let Some(curves) = outline_cache::get_or_compute_outline_with_source_id(
                     fallback_id,
+                    sys_font,
                     resolved.source_id(),
-                    &sys_font,
                     gid,
                 )
             {
-                return Some(path);
+                let units_per_em = sys_font.units_per_em().unwrap_or(1000.0);
+                let mut em = glyph_em;
+                if fallback_id == FontId::EmojiFallback && units_per_em > 0.0 {
+                    let actual_advance_em = sys_font.h_advance_unscaled(gid) / units_per_em;
+                    if actual_advance_em > 1.01 {
+                        em *= 1.0 / actual_advance_em;
+                    }
+                }
+                if let Some(path) = curves_to_path(px, py, em, units_per_em, &curves) {
+                    return Some(path);
+                }
             }
         }
     }
     None
 }
 
-pub(super) fn outline_to_path(
+fn curves_to_path(
     px: f32,
     py: f32,
     em: f32,
-    font_id: FontId,
-    source_id: OutlineSourceId,
-    font: &DirectFont<'_>,
-    glyph_id: GlyphId,
+    units_per_em: f32,
+    curves: &[OutlineCurve],
 ) -> Option<pica_export::tiny_skia::Path> {
-    let curves = font.cached_outline(font_id, source_id, glyph_id)?;
-    let units_per_em = font.units_per_em().unwrap_or(1000.0);
     if !units_per_em.is_finite() || units_per_em <= 0.0 {
         return None;
     }
-    let mut scale = em / units_per_em;
-    if font_id == FontId::EmojiFallback {
-        let actual_advance_em = font.h_advance_unscaled(glyph_id) / units_per_em;
-        if actual_advance_em > 1.01 {
-            scale *= 1.0 / actual_advance_em;
-        }
-    }
+    let scale = em / units_per_em;
 
     let mut pb = PathBuilder::new();
     let mut last_end: Option<(f32, f32)> = None;
-    for curve in curves.iter() {
+    for curve in curves {
         let (start, end) = match curve {
             OutlineCurve::Line(p0, p1) => (
                 (px + p0.x * scale, py - p0.y * scale),

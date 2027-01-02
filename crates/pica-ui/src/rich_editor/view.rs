@@ -11,7 +11,7 @@ use rune_kit::{
 };
 
 use crate::i18n::tr;
-use crate::rich_islands::math::block_math_preview_immediate;
+use crate::rich_islands::math::block_math_preview_slot;
 use crate::state::{WinKey, WindowView, WorkbenchState};
 use crate::theme::WorkbenchTheme;
 use crate::view::blocks::object_toolbar::{ICON_DELETE_TRASH, ICON_EDIT_PEN, ICON_EXPORT_FILE};
@@ -399,8 +399,9 @@ fn build_body(
                 .round()
                 .clamp(min_preview_h, max_preview_h);
             let editor_h = (usable_h - preview_h).max(min_editor_h).floor();
-            let preview_inner = block_math_preview_immediate(
+            let preview_inner = block_math_preview_slot(
                 &state.app.islands.math,
+                "rich-editor-preview-slot",
                 preview_source,
                 theme,
                 &sheet,

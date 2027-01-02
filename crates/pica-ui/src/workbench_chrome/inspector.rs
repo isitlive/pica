@@ -75,94 +75,112 @@ pub(crate) fn outline_inspector_view(
         .unwrap_or(0);
     let english = crate::i18n::current_locale() == crate::i18n::ENGLISH;
     let compact = width < 310.;
-    let padding = if width < 220. {
+    let padding: f32 = if width < 220. {
         4.
     } else if compact {
         6.
     } else {
         8.
     };
-    let make_tab = |key: &'static str, label: String, tab: Tab| {
-        let selected = active_tab == tab;
-        let k_tab = wk.clone();
-        let accessible = if tab == Tab::Outline && selected {
-            format!("{label} ({headings})")
-        } else if tab == Tab::Bookmarks && bookmark_count > 0 {
-            format!("{label} ({bookmark_count})")
-        } else {
-            label.clone()
-        };
-        row()
-            .min_w(0.)
-            .grow(1.)
-            .h(26.)
-            .px(padding)
-            .gap(5.)
-            .center()
-            .radius(6.)
-            .key(key)
-            .role("tab")
-            .label(accessible)
-            .a11y_selected(selected)
-            .focusable(true)
-            .preserve_focus_on_press(true)
-            .cursor(Cursor::Pointer)
-            .fill(if selected {
-                theme.active_tab
-            } else {
-                Color::TRANSPARENT
-            })
-            .hover(theme.hover)
-            .focus_ring(1.5, 1., crate::theme::focus_color(theme))
-            .on_press(move |s: &mut WorkbenchState| {
-                s.with_window_mut(&k_tab, |w| {
-                    if w.right_inspector_tab != tab {
-                        actions::show(w, tab);
-                    }
-                });
-            })
-            .child(
-                text(label)
+    let tab_bar_sig = (
+        window_key,
+        host.app.locale.epoch(),
+        theme.cache_signature(),
+        active_tab,
+        headings,
+        bookmark_count,
+        english,
+        padding.to_bits(),
+        width >= 204.,
+    );
+    let tab_bar = rune::region_with(
+        format!("inspector-tab-bar-region-{window_key}"),
+        tab_bar_sig,
+        || {
+            let make_tab = |key: &'static str, label: String, tab: Tab| {
+                let selected = active_tab == tab;
+                let k_tab = wk.clone();
+                let accessible = if tab == Tab::Outline && selected {
+                    format!("{label} ({headings})")
+                } else if tab == Tab::Bookmarks && bookmark_count > 0 {
+                    format!("{label} ({bookmark_count})")
+                } else {
+                    label.clone()
+                };
+                row()
                     .min_w(0.)
-                    .truncate()
-                    .font(theme.ui)
-                    .color(if selected { theme.ink } else { theme.muted })
-                    .a11y_hidden(),
-            )
-            .children((tab == Tab::Outline && selected).then(|| {
-                crate::workspace_search::outline_count(headings, theme)
-                    .transition(rune::Transition::none())
-                    .motion_intent(rune::MotionIntent::CUT)
-            }))
-            .children(
-                (tab == Tab::Bookmarks && bookmark_count > 0 && (!english || width >= 204.)).then(
-                    || {
-                        el().key("inspector-bookmarks-dot")
-                            .size(5., 5.)
-                            .radius(3.)
-                            .fill(theme.accent)
+                    .grow(1.)
+                    .h(26.)
+                    .px(padding)
+                    .gap(5.)
+                    .center()
+                    .radius(6.)
+                    .key(key)
+                    .role("tab")
+                    .label(accessible)
+                    .a11y_selected(selected)
+                    .focusable(true)
+                    .preserve_focus_on_press(true)
+                    .cursor(Cursor::Pointer)
+                    .fill(if selected {
+                        theme.active_tab
+                    } else {
+                        Color::TRANSPARENT
+                    })
+                    .hover(theme.hover)
+                    .focus_ring(1.5, 1., crate::theme::focus_color(theme))
+                    .on_press(move |s: &mut WorkbenchState| {
+                        s.with_window_mut(&k_tab, |w| {
+                            if w.right_inspector_tab != tab {
+                                actions::show(w, tab);
+                            }
+                        });
+                    })
+                    .child(
+                        text(label)
+                            .min_w(0.)
+                            .truncate()
+                            .font(theme.ui)
+                            .color(if selected { theme.ink } else { theme.muted })
+                            .a11y_hidden(),
+                    )
+                    .children((tab == Tab::Outline && selected).then(|| {
+                        crate::workspace_search::outline_count(headings, theme)
                             .transition(rune::Transition::none())
                             .motion_intent(rune::MotionIntent::CUT)
-                    },
-                ),
-            )
-    };
-    let tab_bar = row()
-        .key("inspector-tab-bar")
-        .role("tablist")
-        .w_full()
-        .min_w(0.)
-        .h(38.0)
-        .px(8.)
-        .gap(4.)
-        .items_center()
-        .border_sides([0.0, 0.0, 1.0, 0.0], theme.rule.alpha(0.48))
-        .child(make_tab("desk-outline", tr("panels.outline"), Tab::Outline))
-        .child(make_tab(
-            "inspector-tab-bookmarks",
-            tr("panels.bookmarks"),
-            Tab::Bookmarks,
-        ));
+                    }))
+                    .children(
+                        (tab == Tab::Bookmarks
+                            && bookmark_count > 0
+                            && (!english || width >= 204.))
+                            .then(|| {
+                                el().key("inspector-bookmarks-dot")
+                                    .size(5., 5.)
+                                    .radius(3.)
+                                    .fill(theme.accent)
+                                    .transition(rune::Transition::none())
+                                    .motion_intent(rune::MotionIntent::CUT)
+                            }),
+                    )
+            };
+            row()
+                .key("inspector-tab-bar")
+                .role("tablist")
+                .w_full()
+                .min_w(0.)
+                .h(38.0)
+                .px(8.)
+                .gap(4.)
+                .items_center()
+                .border_sides([0.0, 0.0, 1.0, 0.0], theme.rule.alpha(0.48))
+                .child(make_tab("desk-outline", tr("panels.outline"), Tab::Outline))
+                .child(make_tab(
+                    "inspector-tab-bookmarks",
+                    tr("panels.bookmarks"),
+                    Tab::Bookmarks,
+                ))
+        },
+    );
 
     let body = match active_tab {
         crate::state::RightInspectorTab::Outline => {
@@ -185,15 +203,41 @@ pub(crate) fn outline_inspector_view(
                     Some((list, line, last))
                 })
                 .unwrap_or_else(|| (Vec::new(), 1, None));
-            let k_bm = wk.clone();
-            crate::bookmarks::view::bookmarks_inspector_panel::<WorkbenchState>(
-                &bookmarks,
-                caret_line,
-                last_id.as_deref(),
-                active_doc.is_some(),
-                theme,
-                move |s, action, tx| {
-                    crate::workbench_host::dispatch_bookmark_ui_action(s, &k_bm, action, tx);
+            let bm_sig = {
+                use std::hash::{Hash as _, Hasher as _};
+                let mut h = std::collections::hash_map::DefaultHasher::new();
+                window_key.hash(&mut h);
+                host.app.locale.epoch().hash(&mut h);
+                theme.cache_signature().hash(&mut h);
+                active_doc.is_some().hash(&mut h);
+                caret_line.hash(&mut h);
+                last_id.hash(&mut h);
+                bookmarks.len().hash(&mut h);
+                for bm in &bookmarks {
+                    bm.record.id.hash(&mut h);
+                    bm.line.hash(&mut h);
+                    bm.byte_offset.hash(&mut h);
+                    bm.record.label.hash(&mut h);
+                }
+                h.finish()
+            };
+            rune::region_with(
+                format!("inspector-bookmarks-region-{window_key}"),
+                bm_sig,
+                || {
+                    let k_bm = wk.clone();
+                    crate::bookmarks::view::bookmarks_inspector_panel::<WorkbenchState>(
+                        &bookmarks,
+                        caret_line,
+                        last_id.as_deref(),
+                        active_doc.is_some(),
+                        theme,
+                        move |s, action, tx| {
+                            crate::workbench_host::dispatch_bookmark_ui_action(
+                                s, &k_bm, action, tx,
+                            );
+                        },
+                    )
                 },
             )
         }

@@ -72,8 +72,8 @@ pub(super) fn render_math_block_leaf(
     let wk_delete = ctx.wk.clone();
     let doc_id = ctx.id;
     let pane_id = ctx.pane_id;
-    let doc_rev = ctx.document.revision();
     let del_range = leaf.range.clone();
+    let del_hash = fast_hash_bytes(ctx.document.text().slice(del_range.clone()).as_bytes());
     let copy_src = body_owned.clone();
     let export_src = body_owned;
     let export_name = format!("formula-{}.svg", block.index + 1);
@@ -120,12 +120,12 @@ pub(super) fn render_math_block_leaf(
             })),
             on_delete: can_edit.then(|| {
                 wk_delete.on_tx(move |s, k, tx| {
-                    let _ = crate::rich_editor::delete_rich_range_in_window(
+                    let _ = crate::rich_editor::delete_rich_range_verified_in_window(
                         s,
                         k,
                         doc_id,
                         pane_id,
-                        doc_rev,
+                        del_hash,
                         del_range.clone(),
                         true,
                         tx,
@@ -224,8 +224,8 @@ pub(super) fn render_mermaid_leaf(
     let wk_copy = ctx.wk.clone();
     let wk_export = ctx.wk.clone();
     let wk_delete = ctx.wk.clone();
-    let doc_rev = ctx.document.revision();
     let del_range = leaf.range.clone();
+    let del_hash = fast_hash_bytes(ctx.document.text().slice(del_range.clone()).as_bytes());
     let copy_src = code.clone();
     let export_src = code.clone();
     let preview_src = code.clone();
@@ -272,12 +272,12 @@ pub(super) fn render_mermaid_leaf(
             })),
             on_delete: can_edit.then(|| {
                 wk_delete.on_tx(move |s, k, tx| {
-                    let _ = crate::rich_editor::delete_rich_range_in_window(
+                    let _ = crate::rich_editor::delete_rich_range_verified_in_window(
                         s,
                         k,
                         doc_id,
                         pane_id,
-                        doc_rev,
+                        del_hash,
                         del_range.clone(),
                         true,
                         tx,

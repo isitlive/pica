@@ -469,14 +469,9 @@ pub(crate) fn status_bar_section(
         ActiveSurface::Document => active.and_then(|id| {
             let (doc, pane) = window_view.document_and_pane(id)?;
             let primary = pane.selections().primary();
-            let caret = primary.head;
-            let status = ActiveTargetStatus::from_editor_rope(doc.text(), caret);
-            Some(
-                match window.sub.doc_word_stats.status(id, doc, primary.range()) {
-                    Some(count) => status.with_word_count(count),
-                    None => status,
-                },
-            )
+            Some(ActiveTargetStatus::editor(
+                window.sub.doc_word_stats.status(id, doc, primary.range()),
+            ))
         }),
         ActiveSurface::Pdf(path) => window
             .sub
@@ -625,13 +620,8 @@ pub(crate) fn status_bar_section(
         }
         match props.target {
             None => 0u8.hash(&mut h),
-            Some(ActiveTargetStatus::Editor {
-                position,
-                word_count,
-            }) => {
+            Some(ActiveTargetStatus::Editor { word_count, .. }) => {
                 1u8.hash(&mut h);
-                position.line.hash(&mut h);
-                position.column.hash(&mut h);
                 word_count
                     .map(|w| {
                         (

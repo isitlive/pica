@@ -48,42 +48,80 @@ pub(crate) fn sidebar_view(
                 && effective_surface(window) == ActiveSurface::FolderBrowser
                 && window.sub.folder_browser.mode == crate::folders::FolderViewMode::Gallery)
                 .then(|| window.sub.folder_browser.folder.clone());
+            let feishu_linked_paths = window.sub.feishu.linked_paths();
+            let panel_memo_sig = window.sub.files_panel.view_memo_signature().map(|panel_h| {
+                use std::hash::{Hash as _, Hasher as _};
+                let mut h = std::collections::hash_map::DefaultHasher::new();
+                window_key.hash(&mut h);
+                _state.app.locale.epoch().hash(&mut h);
+                theme.cache_signature().hash(&mut h);
+                panel_h.hash(&mut h);
+                for id in [
+                    pica_workbench::plugins::ids::BACKUP_SYNC,
+                    pica_workbench::plugins::ids::GITHUB,
+                    pica_workbench::plugins::ids::SITE_PUBLISHING,
+                    pica_workbench::plugins::ids::FEISHU,
+                ] {
+                    applied.plugins.enabled(id).hash(&mut h);
+                }
+                std::mem::discriminant(&applied.files.open_gesture).hash(&mut h);
+                gallery_active_folder.hash(&mut h);
+                feishu_linked_paths.len().hash(&mut h);
+                let mut fl_acc = 0u64;
+                for p in &feishu_linked_paths {
+                    let mut ph = std::collections::hash_map::DefaultHasher::new();
+                    p.hash(&mut ph);
+                    fl_acc = fl_acc.wrapping_add(ph.finish());
+                }
+                fl_acc.hash(&mut h);
+                h.finish()
+            });
             let files_cfg = FilesViewConfig {
                 theme,
                 plugins: applied.plugins.clone(),
                 open_gesture: applied.files.open_gesture,
                 gallery_active_folder,
-                feishu_linked_paths: window.sub.feishu.linked_paths(),
+                feishu_linked_paths,
             };
-            let k_read = wk.clone();
-            let k_edit = wk.clone();
-            let files_el = crate::files_panel::view::<WorkbenchState>(
-                &window.sub.files_panel,
-                files_cfg,
-                overlays,
-                move |s| s.windows.get(k_read.as_str()).map(|w| &w.sub.files_panel),
-                move |s| {
-                    let panel = &mut s
-                        .windows
-                        .get_mut(k_edit.as_str())
-                        .unwrap_or_else(|| unreachable!("window exists"))
-                        .sub
-                        .files_panel;
-                    (panel, &mut s.workspace)
-                },
-                wk.on_action_tx(dispatch_files_action),
-            );
-            // Dedicated full-height Files panel — Outline lives cleanly in its own
-            // resizable right-side Inspector rail.
-            col()
-                .key("navigation-section")
-                .transition(rune::Transition::none())
-                .mount_whole()
-                .motion_intent(rune::MotionIntent::CUT)
-                .w_full()
-                .h_full()
-                .min_h(0.0)
-                .child(files_el)
+            let build_files = |overlays: &mut Vec<El>| {
+                let k_read = wk.clone();
+                let k_edit = wk.clone();
+                let files_el = crate::files_panel::view::<WorkbenchState>(
+                    &window.sub.files_panel,
+                    files_cfg,
+                    overlays,
+                    move |s| s.windows.get(k_read.as_str()).map(|w| &w.sub.files_panel),
+                    move |s| {
+                        let panel = &mut s
+                            .windows
+                            .get_mut(k_edit.as_str())
+                            .unwrap_or_else(|| unreachable!("window exists"))
+                            .sub
+                            .files_panel;
+                        (panel, &mut s.workspace)
+                    },
+                    wk.on_action_tx(dispatch_files_action),
+                );
+                // Dedicated full-height Files panel — Outline lives cleanly in its own
+                // resizable right-side Inspector rail.
+                col()
+                    .key("navigation-section")
+                    .transition(rune::Transition::none())
+                    .mount_whole()
+                    .motion_intent(rune::MotionIntent::CUT)
+                    .w_full()
+                    .h_full()
+                    .min_h(0.0)
+                    .child(files_el)
+            };
+            if let Some(sig) = panel_memo_sig {
+                rune::region_with(format!("sidebar-files-region-{window_key}"), sig, || {
+                    let mut empty_overlays = Vec::new();
+                    build_files(&mut empty_overlays)
+                })
+            } else {
+                build_files(overlays)
+            }
         }
         SidebarTab::Search => knowledge::view(window_view, cx, &wk, theme)
             .transition(rune::Transition::none())
