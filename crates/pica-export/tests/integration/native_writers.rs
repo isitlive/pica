@@ -528,3 +528,290 @@ fn native_50_page_static_site_is_fast() {
         "50-page native site should finish well under 5s, took {elapsed:?}"
     );
 }
+
+#[test]
+fn native_typst_writer_translates_fixture_math_without_multi_letter_identifiers() {
+    let md = "# Math\n\n\
+              Inline $E = mc^2$, $x^\\infty$, $x_\\alpha$, $e^{-x^2}$, \
+              $\\mathbb{R}$, $\\mathcal{L}$, $\\mathbf{v}$, $\\vec{v}$, \
+              $\\hat{x}$, $\\bar{x}$, $\\tilde{x}$, $\\dot{x}$, $\\ddot{x}$.\n\n\
+              $$\\int_0^1 x^2\\,dx = \\frac{1}{3} \\quad \\dots \\cdots \\ldots$$\n\n\
+              $$\n\\int_0^\\infty e^{-x^2}\\,dx = \\frac{\\sqrt{\\pi}}{2}\n$$\n";
+    let tree = SyntaxTree::parse(md, DialectFlags::pica());
+    let doc = to_pandoc(&tree, md, &AstOptions::default());
+    let out = TempDir::new().unwrap();
+    let typ_out = out.path().join("math.typ");
+
+    run_export(
+        &ReadyRuntime::native(),
+        &ExportRequest {
+            document: &doc,
+            format: ExportFormat::Typst,
+            output: &typ_out,
+            standalone: true,
+            resource_paths: &[],
+            stylesheets: &[],
+            embed_resources: false,
+            staging_root: None,
+            metadata: &[],
+            timeout: Duration::from_secs(30),
+            cancel: None,
+        },
+    )
+    .unwrap();
+
+    let typ = fs::read_to_string(&typ_out).unwrap();
+    assert!(typ.contains("$E = m c^2$"), "{typ}");
+    assert!(typ.contains("$x^(infinity)$"), "{typ}");
+    assert!(typ.contains("$x_(alpha)$"), "{typ}");
+    assert!(typ.contains("$e^(-x^2)$"), "{typ}");
+    assert!(typ.contains("$bb(R)$"), "{typ}");
+    assert!(typ.contains("$cal(L)$"), "{typ}");
+    assert!(typ.contains("$bold(v)$"), "{typ}");
+    assert!(typ.contains("$arrow(v)$"), "{typ}");
+    assert!(typ.contains("$hat(x)$"), "{typ}");
+    assert!(typ.contains("$macron(x)$"), "{typ}");
+    assert!(typ.contains("$tilde(x)$"), "{typ}");
+    assert!(typ.contains("$dot(x)$"), "{typ}");
+    assert!(typ.contains("$dot.double(x)$"), "{typ}");
+    assert!(
+        typ.contains("integral_0^1 x^2 d x = (1)/(3) quad dots.h dots.c dots.h"),
+        "{typ}"
+    );
+    assert!(
+        typ.contains("$ integral_0^(infinity) e^(-x^2) d x = (sqrt(pi))/(2) $"),
+        "{typ}"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn hybrid_math_routing_uses_pandoc_for_math_pdf_and_typst_and_enforces_verify_pandoc() {
+    use pica_export::ExportError;
+    use pica_export::testing::{FakeRuntime, RECORDER, TYPST_RECORDER};
+
+    let math_md = "# Math Doc\n\nEnergy $E = mc^2$ and $$\\int_0^1 x^2\\,dx = \\frac{1}{3}$$.\n";
+    let math_tree = SyntaxTree::parse(math_md, DialectFlags::pica());
+    let math_doc = to_pandoc(&math_tree, math_md, &AstOptions::default());
+
+    let plain_md = "# Plain Doc\n\nNo equations here.\n";
+    let plain_tree = SyntaxTree::parse(plain_md, DialectFlags::pica());
+    let plain_doc = to_pandoc(&plain_tree, plain_md, &AstOptions::default());
+
+    // 1. Intact runtime with lazy Typst-only status_for_format(Pdf):
+    //    - HTML/Markdown/Plain with math NEVER spawn Pandoc.
+    //    - Non-math PDF NEVER spawns Pandoc.
+    //    - Math PDF lazily verifies Pandoc and routes Stage-1 through Pandoc -> Typst.
+    let fake = FakeRuntime::new_native_mode(RECORDER, TYPST_RECORDER).unwrap();
+    let tools = fake.bin();
+    let out = TempDir::new().unwrap();
+    let rt = fake.runtime();
+
+    for (fmt, ext) in [
+        (ExportFormat::Html, "html"),
+        (ExportFormat::Markdown, "md"),
+        (ExportFormat::Plain, "txt"),
+    ] {
+        let ready = rt.status_for_format(fmt).ready().cloned().unwrap();
+        let target = out.path().join(format!("math.{ext}"));
+        run_export(
+            &ready,
+            &ExportRequest {
+                document: &math_doc,
+                format: fmt,
+                output: &target,
+                standalone: true,
+                resource_paths: &[],
+                stylesheets: &[],
+                embed_resources: false,
+                staging_root: None,
+                metadata: &[],
+                timeout: Duration::from_secs(30),
+                cancel: None,
+            },
+        )
+        .unwrap();
+    }
+    assert!(
+        !tools.join("args.txt").exists(),
+        "HTML/Markdown/Plain with math must remain 100% native (0 Pandoc spawns)"
+    );
+
+    // Non-math Typst stays native (0 Pandoc spawns).
+    let typst_ready = rt
+        .status_for_format(ExportFormat::Typst)
+        .ready()
+        .cloned()
+        .unwrap();
+    let plain_typ = out.path().join("plain.typ");
+    run_export(
+        &typst_ready,
+        &ExportRequest {
+            document: &plain_doc,
+            format: ExportFormat::Typst,
+            output: &plain_typ,
+            standalone: true,
+            resource_paths: &[],
+            stylesheets: &[],
+            embed_resources: false,
+            staging_root: None,
+            metadata: &[],
+            timeout: Duration::from_secs(30),
+            cancel: None,
+        },
+    )
+    .unwrap();
+    assert!(
+        !tools.join("args.txt").exists(),
+        "non-math Typst must stay native (0 Pandoc spawns)"
+    );
+
+    // Math Typst routes through bundled Pandoc (`--to=typst`).
+    let math_typ = out.path().join("math.typ");
+    run_export(
+        &typst_ready,
+        &ExportRequest {
+            document: &math_doc,
+            format: ExportFormat::Typst,
+            output: &math_typ,
+            standalone: true,
+            resource_paths: &[],
+            stylesheets: &[],
+            embed_resources: false,
+            staging_root: None,
+            metadata: &[],
+            timeout: Duration::from_secs(30),
+            cancel: None,
+        },
+    )
+    .unwrap();
+    let typst_pandoc_args = fs::read_to_string(tools.join("args.txt")).unwrap();
+    assert!(
+        typst_pandoc_args.contains("--to=typst"),
+        "math Typst must route through bundled Pandoc: {typst_pandoc_args}"
+    );
+    fs::remove_file(tools.join("args.txt")).unwrap();
+
+    // Math PDF via lazy Typst-only status_for_format(Pdf) verifies Pandoc and runs both tools.
+    let pdf_fake = FakeRuntime::new_native_mode(RECORDER, TYPST_RECORDER).unwrap();
+    let pdf_tools = pdf_fake.bin();
+    let pdf_rt = pdf_fake.runtime();
+    let pdf_ready = pdf_rt
+        .status_for_format(ExportFormat::Pdf)
+        .ready()
+        .cloned()
+        .unwrap();
+    let staging = TempDir::new().unwrap();
+    let math_pdf = out.path().join("math.pdf");
+    run_export(
+        &pdf_ready,
+        &ExportRequest {
+            document: &math_doc,
+            format: ExportFormat::Pdf,
+            output: &math_pdf,
+            standalone: true,
+            resource_paths: &[],
+            stylesheets: &[],
+            embed_resources: false,
+            staging_root: Some(staging.path()),
+            metadata: &[],
+            timeout: Duration::from_secs(30),
+            cancel: None,
+        },
+    )
+    .unwrap();
+    let pdf_pandoc_args = fs::read_to_string(pdf_tools.join("args.txt")).unwrap();
+    assert!(
+        pdf_pandoc_args.contains("--to=typst"),
+        "math PDF stage 1 must route through bundled Pandoc: {pdf_pandoc_args}"
+    );
+    assert!(
+        pdf_tools.join("typst-args.txt").exists(),
+        "math PDF stage 2 must run bundled Typst"
+    );
+    assert_eq!(fs::read(&math_pdf).unwrap(), b"%PDF-fake");
+
+    // 2. Corrupting bin/pandoc:
+    //    - status_for_format(Pdf) still succeeds (Typst-only check)
+    //    - non-math PDF still succeeds (0 Pandoc spawns)
+    //    - math PDF and math Typst FAIL CLOSED with RuntimeUnavailable via verify_pandoc!
+    let corrupt_fake = FakeRuntime::new_native_mode(RECORDER, TYPST_RECORDER).unwrap();
+    fs::write(corrupt_fake.root.join("bin/pandoc"), b"corrupt-pandoc").unwrap();
+    let corrupt_rt = corrupt_fake.runtime();
+    let corrupt_pdf_ready = corrupt_rt
+        .status_for_format(ExportFormat::Pdf)
+        .ready()
+        .cloned()
+        .expect("Typst-only verification must skip corrupt Pandoc");
+
+    let staging_plain = TempDir::new().unwrap();
+    let plain_pdf = out.path().join("plain-corrupt-pandoc.pdf");
+    run_export(
+        &corrupt_pdf_ready,
+        &ExportRequest {
+            document: &plain_doc,
+            format: ExportFormat::Pdf,
+            output: &plain_pdf,
+            standalone: true,
+            resource_paths: &[],
+            stylesheets: &[],
+            embed_resources: false,
+            staging_root: Some(staging_plain.path()),
+            metadata: &[],
+            timeout: Duration::from_secs(30),
+            cancel: None,
+        },
+    )
+    .unwrap();
+    assert_eq!(fs::read(&plain_pdf).unwrap(), b"%PDF-fake");
+
+    let staging_math = TempDir::new().unwrap();
+    let err = run_export(
+        &corrupt_pdf_ready,
+        &ExportRequest {
+            document: &math_doc,
+            format: ExportFormat::Pdf,
+            output: &out.path().join("fail-math.pdf"),
+            standalone: true,
+            resource_paths: &[],
+            stylesheets: &[],
+            embed_resources: false,
+            staging_root: Some(staging_math.path()),
+            metadata: &[],
+            timeout: Duration::from_secs(30),
+            cancel: None,
+        },
+    )
+    .unwrap_err();
+    assert!(
+        matches!(err, ExportError::RuntimeUnavailable { .. }),
+        "math PDF must fail closed when Pandoc fails verify_pandoc: {err:?}"
+    );
+
+    let corrupt_typst_ready = corrupt_rt
+        .status_for_format(ExportFormat::Typst)
+        .ready()
+        .cloned()
+        .unwrap();
+    let typ_err = run_export(
+        &corrupt_typst_ready,
+        &ExportRequest {
+            document: &math_doc,
+            format: ExportFormat::Typst,
+            output: &out.path().join("fail-math.typ"),
+            standalone: true,
+            resource_paths: &[],
+            stylesheets: &[],
+            embed_resources: false,
+            staging_root: None,
+            metadata: &[],
+            timeout: Duration::from_secs(30),
+            cancel: None,
+        },
+    )
+    .unwrap_err();
+    assert!(
+        matches!(typ_err, ExportError::RuntimeUnavailable { .. }),
+        "math Typst must fail closed when Pandoc fails verify_pandoc: {typ_err:?}"
+    );
+}

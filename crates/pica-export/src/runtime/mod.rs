@@ -16,6 +16,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 
 use sha2::{Digest, Sha256};
 
+use crate::error::ExportError;
 use crate::pandoc::ExportFormat;
 pub(crate) use manifest::{DATA_DIR, FONTS_DIR, RUNTIME_DIR};
 pub use manifest::{PANDOC_VERSION, TYPST_VERSION};
@@ -30,31 +31,69 @@ pub struct ToolInfo {
     pub version: String,
 }
 
+/// Whether the bundled Pandoc binary has been verified for this runtime handle.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum PandocVerifyState {
+    /// Pandoc passed manifest, digest, and version verification (or is a
+    /// `ReadyRuntime::for_tests` handle).
+    Verified,
+    /// Constructed from a Typst-only check or native-capable `ExportRuntime`;
+    /// Pandoc must be verified lazily via `source` before spawning.
+    Deferred,
+    /// Pure in-process `ReadyRuntime::native()` with no bundled runtime on disk.
+    NativeOnly,
+}
+
 /// A runtime that passed every check.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ReadyRuntime(Arc<ReadyRuntimeData>);
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug)]
 struct ReadyRuntimeData {
     root: PathBuf,
     pandoc: ToolInfo,
     typst: ToolInfo,
     fingerprint: [u8; 32],
+    pandoc_verify: PandocVerifyState,
+    source: Option<ExportRuntime>,
     #[cfg(all(unix, feature = "test-support"))]
     force_pandoc_subprocess: bool,
 }
+
+impl PartialEq for ReadyRuntimeData {
+    fn eq(&self, other: &Self) -> bool {
+        self.root == other.root
+            && self.pandoc == other.pandoc
+            && self.typst == other.typst
+            && self.fingerprint == other.fingerprint
+    }
+}
+
+impl Eq for ReadyRuntimeData {}
 
 impl ReadyRuntime {
     /// A pure-Rust runtime handle for native formats (`Html`, `Markdown`,
     /// `Plain`, `Typst`) that require zero external binaries or disk hashing.
     #[must_use]
     pub fn native() -> Self {
+        Self::native_inner(PandocVerifyState::NativeOnly, None)
+    }
+
+    fn native_with_runtime(source: ExportRuntime) -> Self {
+        Self::native_inner(PandocVerifyState::Deferred, Some(source))
+    }
+
+    fn native_inner(pandoc_verify: PandocVerifyState, source: Option<ExportRuntime>) -> Self {
         let mut hasher = Sha256::new();
         hasher.update(b"pica-native-export-v1\0");
         hasher.update(env!("CARGO_PKG_VERSION").as_bytes());
         let fingerprint: [u8; 32] = hasher.finalize().into();
+        let root = source
+            .as_ref()
+            .and_then(|rt| rt.root.clone())
+            .unwrap_or_default();
         Self(Arc::new(ReadyRuntimeData {
-            root: PathBuf::new(),
+            root,
             pandoc: ToolInfo {
                 path: PathBuf::new(),
                 version: PANDOC_VERSION.to_owned(),
@@ -64,6 +103,8 @@ impl ReadyRuntime {
                 version: TYPST_VERSION.to_owned(),
             },
             fingerprint,
+            pandoc_verify,
+            source,
             #[cfg(all(unix, feature = "test-support"))]
             force_pandoc_subprocess: false,
         }))
@@ -84,9 +125,38 @@ impl ReadyRuntime {
             typst: tool("typst", TYPST_VERSION),
             root,
             fingerprint: [0; 32],
+            pandoc_verify: PandocVerifyState::Verified,
+            source: None,
             #[cfg(all(unix, feature = "test-support"))]
             force_pandoc_subprocess: false,
         }))
+    }
+
+    /// Ensures the bundled Pandoc executable has passed manifest, digest, and
+    /// version verification before spawning it.
+    ///
+    /// Returns `Ok(Some(verified))` when bundled Pandoc is verified and ready,
+    /// `Ok(None)` when this handle is a pure-Rust [`ReadyRuntime::native()`]
+    /// with no bundled runtime installed, or [`ExportError::RuntimeUnavailable`]
+    /// if the bundled runtime fails verification.
+    pub(crate) fn ensure_pandoc_verified(&self) -> Result<Option<Self>, ExportError> {
+        match self.0.pandoc_verify {
+            PandocVerifyState::Verified => Ok(Some(self.clone())),
+            PandocVerifyState::NativeOnly => Ok(None),
+            PandocVerifyState::Deferred => {
+                let Some(source) = &self.0.source else {
+                    return Err(ExportError::RuntimeUnavailable {
+                        detail: "bundled Pandoc has not been verified".to_owned(),
+                    });
+                };
+                match source.verify_pandoc() {
+                    RuntimeStatus::Ready(ready) => Ok(Some(ready)),
+                    other => Err(ExportError::RuntimeUnavailable {
+                        detail: other.problem().unwrap_or("unknown").to_owned(),
+                    }),
+                }
+            }
+        }
     }
 
     #[inline]
@@ -313,7 +383,13 @@ impl ExportRuntime {
         {
             return self.status();
         }
-        if format.is_native() {
+        if format == ExportFormat::Typst {
+            if self.root.as_deref().is_some_and(Path::is_dir) {
+                RuntimeStatus::Ready(ReadyRuntime::native_with_runtime(self.clone()))
+            } else {
+                RuntimeStatus::Ready(ReadyRuntime::native())
+            }
+        } else if format.is_native() {
             RuntimeStatus::Ready(ReadyRuntime::native())
         } else if format.needs_typst() {
             self.verify_typst()
@@ -336,7 +412,7 @@ impl ExportRuntime {
 
     fn verify_scope(&self, scope: VerifyScope) -> RuntimeStatus {
         match &self.root {
-            Some(root) => verify::verify_scoped(root, scope),
+            Some(root) => verify::verify_scoped(root, scope, Some(self.clone())),
             None => RuntimeStatus::Missing {
                 what: RUNTIME_DIR.to_owned(),
             },

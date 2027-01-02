@@ -518,102 +518,17 @@ fn extract_typst_width(attr: &super::AttrRef<'_>) -> Option<String> {
 
 /// Converts common LaTeX math syntax into safe Typst math syntax.
 fn tex_to_typst_math(tex: &str) -> String {
-    let mut out = String::with_capacity(tex.len() + 8);
+    let mut out = String::with_capacity(tex.len() + 16);
     let chars: Vec<char> = tex.chars().collect();
     let mut i = 0;
     while i < chars.len() {
         match chars[i] {
             '\\' => {
-                i += 1;
-                let start = i;
-                while i < chars.len() && chars[i].is_ascii_alphabetic() {
-                    i += 1;
-                }
-                if i == start {
-                    if i < chars.len() {
-                        match chars[i] {
-                            '{' | '}' | '%' | '$' | '_' | '#' => {
-                                out.push('\\');
-                                out.push(chars[i]);
-                            }
-                            '\\' => out.push_str(" \\ "),
-                            ',' | ';' | ':' | '!' | ' ' => out.push(' '),
-                            other => {
-                                out.push('"');
-                                out.push(other);
-                                out.push('"');
-                            }
-                        }
-                        i += 1;
-                    }
-                    continue;
-                }
-                let cmd: String = chars[start..i].iter().collect();
-                match cmd.as_str() {
-                    "frac" | "dfrac" | "tfrac" => {
-                        let num = read_tex_group(&chars, &mut i);
-                        let den = read_tex_group(&chars, &mut i);
-                        let _ = write!(
-                            &mut out,
-                            "({})/({})",
-                            tex_to_typst_math(&num),
-                            tex_to_typst_math(&den)
-                        );
-                    }
-                    "sqrt" => {
-                        let inner = read_tex_group(&chars, &mut i);
-                        let _ = write!(&mut out, "sqrt({})", tex_to_typst_math(&inner));
-                    }
-                    "text" | "mathrm" | "operatorname" => {
-                        let inner = read_tex_group(&chars, &mut i);
-                        out.push_str(&typst_string(&inner));
-                    }
-                    "left" | "right" => {}
-                    "times" => out.push_str(" times "),
-                    "cdot" => out.push_str(" dot "),
-                    "pm" => out.push_str(" plus.minus "),
-                    "mp" => out.push_str(" minus.plus "),
-                    "le" | "leq" => out.push_str(" <= "),
-                    "ge" | "geq" => out.push_str(" >= "),
-                    "ne" | "neq" => out.push_str(" != "),
-                    "approx" => out.push_str(" approx "),
-                    "equiv" => out.push_str(" equiv "),
-                    "infty" => out.push_str(" infinity "),
-                    "sum" => out.push_str(" sum "),
-                    "prod" => out.push_str(" product "),
-                    "int" => out.push_str(" integral "),
-                    "partial" => out.push_str(" diff "),
-                    "nabla" => out.push_str(" nabla "),
-                    "to" | "rightarrow" => out.push_str(" -> "),
-                    "leftarrow" => out.push_str(" <- "),
-                    "Rightarrow" => out.push_str(" => "),
-                    "iff" | "Leftrightarrow" => out.push_str(" <=> "),
-                    "in" => out.push_str(" in "),
-                    "notin" => out.push_str(" in.not "),
-                    "subset" => out.push_str(" subset "),
-                    "subseteq" => out.push_str(" subset.eq "),
-                    "cup" => out.push_str(" union "),
-                    "cap" => out.push_str(" sect "),
-                    "forall" => out.push_str(" forall "),
-                    "exists" => out.push_str(" exists "),
-                    "alpha" | "beta" | "gamma" | "delta" | "epsilon" | "zeta" | "eta" | "theta"
-                    | "iota" | "kappa" | "lambda" | "mu" | "nu" | "xi" | "pi" | "rho" | "sigma"
-                    | "tau" | "upsilon" | "phi" | "chi" | "psi" | "omega" | "Gamma" | "Delta"
-                    | "Theta" | "Lambda" | "Xi" | "Pi" | "Sigma" | "Phi" | "Psi" | "Omega"
-                    | "sin" | "cos" | "tan" | "log" | "ln" | "exp" | "lim" | "max" | "min"
-                    | "det" | "mod" => {
-                        out.push(' ');
-                        out.push_str(&cmd);
-                        out.push(' ');
-                    }
-                    _ => {
-                        out.push_str(&typst_string(&cmd));
-                    }
-                }
+                convert_tex_command(&chars, &mut i, &mut out);
             }
             '{' => {
                 let inner = read_tex_group(&chars, &mut i);
-                let _ = write!(&mut out, "({})", tex_to_typst_math(&inner));
+                let _ = write!(&mut out, "({})", tex_to_typst_math(&inner).trim());
             }
             '^' | '_' => {
                 out.push(chars[i]);
@@ -621,12 +536,44 @@ fn tex_to_typst_math(tex: &str) -> String {
                 while i < chars.len() && chars[i].is_whitespace() {
                     i += 1;
                 }
-                if i < chars.len() && chars[i] == '{' {
-                    let inner = read_tex_group(&chars, &mut i);
-                    let _ = write!(&mut out, "({})", tex_to_typst_math(&inner));
-                } else if i < chars.len() {
-                    out.push(chars[i]);
-                    i += 1;
+                if i < chars.len() {
+                    match chars[i] {
+                        '{' => {
+                            let inner = read_tex_group(&chars, &mut i);
+                            let _ = write!(&mut out, "({})", tex_to_typst_math(&inner).trim());
+                        }
+                        '\\' => {
+                            let mut cmd_out = String::new();
+                            convert_tex_command(&chars, &mut i, &mut cmd_out);
+                            let trimmed = cmd_out.trim();
+                            if !trimmed.is_empty() {
+                                let _ = write!(&mut out, "({trimmed})");
+                            }
+                        }
+                        ch if ch.is_ascii_alphanumeric() => {
+                            out.push(ch);
+                            i += 1;
+                            if chars.get(i).is_some_and(char::is_ascii_alphabetic) {
+                                out.push(' ');
+                            }
+                        }
+                        '$' => {
+                            out.push_str("(\\$)");
+                            i += 1;
+                        }
+                        '#' => {
+                            out.push_str("(\\#)");
+                            i += 1;
+                        }
+                        '"' => {
+                            out.push_str("(\\\")");
+                            i += 1;
+                        }
+                        ch => {
+                            let _ = write!(&mut out, "({ch})");
+                            i += 1;
+                        }
+                    }
                 }
             }
             '$' => {
@@ -637,6 +584,23 @@ fn tex_to_typst_math(tex: &str) -> String {
                 out.push_str("\\#");
                 i += 1;
             }
+            '"' => {
+                out.push_str("\\\"");
+                i += 1;
+            }
+            ch if ch.is_ascii_alphabetic() => {
+                if out.ends_with(|c: char| c.is_ascii_alphabetic()) {
+                    out.push(' ');
+                }
+                let start = i;
+                while i < chars.len() && chars[i].is_ascii_alphabetic() {
+                    if i > start {
+                        out.push(' ');
+                    }
+                    out.push(chars[i]);
+                    i += 1;
+                }
+            }
             ch => {
                 out.push(ch);
                 i += 1;
@@ -646,12 +610,351 @@ fn tex_to_typst_math(tex: &str) -> String {
     out
 }
 
+fn push_math_symbol(out: &mut String, sym: &str, next: Option<char>) {
+    if !out.is_empty()
+        && !out.ends_with(|c: char| c.is_whitespace() || matches!(c, '(' | '[' | '^' | '_' | '/'))
+    {
+        out.push(' ');
+    }
+    out.push_str(sym);
+    if let Some(ch) = next
+        && !ch.is_whitespace()
+        && !matches!(ch, '^' | '_' | ')' | ']' | '}' | '\'' | ',' | '.' | ';')
+    {
+        out.push(' ');
+    }
+}
+
+fn convert_tex_command(chars: &[char], i: &mut usize, out: &mut String) {
+    debug_assert_eq!(chars[*i], '\\');
+    *i += 1;
+    let start = *i;
+    while *i < chars.len() && chars[*i].is_ascii_alphabetic() {
+        *i += 1;
+    }
+    if *i == start {
+        if *i < chars.len() {
+            match chars[*i] {
+                '{' | '}' | '$' | '_' | '#' => {
+                    out.push('\\');
+                    out.push(chars[*i]);
+                }
+                '%' => out.push('%'),
+                '|' => push_math_symbol(out, "||", chars.get(*i + 1).copied()),
+                '\\' => out.push_str(" \\ "),
+                ',' | ';' | ':' | '!' | ' ' => {
+                    if !out.ends_with(' ') {
+                        out.push(' ');
+                    }
+                }
+                other => {
+                    out.push_str(&typst_string(&other.to_string()));
+                }
+            }
+            *i += 1;
+        }
+        return;
+    }
+    let cmd: String = chars[start..*i].iter().collect();
+    match cmd.as_str() {
+        "frac" | "dfrac" | "tfrac" => {
+            let num = read_tex_group(chars, i);
+            let den = read_tex_group(chars, i);
+            let _ = write!(
+                out,
+                "({})/({})",
+                tex_to_typst_math(&num).trim(),
+                tex_to_typst_math(&den).trim()
+            );
+        }
+        "sqrt" => {
+            let index = read_tex_bracket_opt(chars, i);
+            let inner = read_tex_group(chars, i);
+            if let Some(n) = index {
+                let _ = write!(
+                    out,
+                    "root({}, {})",
+                    tex_to_typst_math(&n).trim(),
+                    tex_to_typst_math(&inner).trim()
+                );
+            } else {
+                let _ = write!(out, "sqrt({})", tex_to_typst_math(&inner).trim());
+            }
+        }
+        "text" | "mathrm" | "operatorname" => {
+            let inner = read_tex_group(chars, i);
+            out.push_str(&typst_string(&inner));
+        }
+        "mathbb" => {
+            let inner = read_tex_group(chars, i);
+            let _ = write!(out, "bb({})", tex_to_typst_math(&inner).trim());
+        }
+        "mathcal" => {
+            let inner = read_tex_group(chars, i);
+            let _ = write!(out, "cal({})", tex_to_typst_math(&inner).trim());
+        }
+        "mathbf" | "boldsymbol" | "bm" => {
+            let inner = read_tex_group(chars, i);
+            let _ = write!(out, "bold({})", tex_to_typst_math(&inner).trim());
+        }
+        "mathit" => {
+            let inner = read_tex_group(chars, i);
+            let _ = write!(out, "italic({})", tex_to_typst_math(&inner).trim());
+        }
+        "mathsf" => {
+            let inner = read_tex_group(chars, i);
+            let _ = write!(out, "sans({})", tex_to_typst_math(&inner).trim());
+        }
+        "mathtt" => {
+            let inner = read_tex_group(chars, i);
+            let _ = write!(out, "mono({})", tex_to_typst_math(&inner).trim());
+        }
+        "mathfrak" => {
+            let inner = read_tex_group(chars, i);
+            let _ = write!(out, "frak({})", tex_to_typst_math(&inner).trim());
+        }
+        "vec" => {
+            let inner = read_tex_group(chars, i);
+            let _ = write!(out, "arrow({})", tex_to_typst_math(&inner).trim());
+        }
+        "hat" | "widehat" => {
+            let inner = read_tex_group(chars, i);
+            let _ = write!(out, "hat({})", tex_to_typst_math(&inner).trim());
+        }
+        "bar" => {
+            let inner = read_tex_group(chars, i);
+            let _ = write!(out, "macron({})", tex_to_typst_math(&inner).trim());
+        }
+        "overline" => {
+            let inner = read_tex_group(chars, i);
+            let _ = write!(out, "overline({})", tex_to_typst_math(&inner).trim());
+        }
+        "underline" => {
+            let inner = read_tex_group(chars, i);
+            let _ = write!(out, "underline({})", tex_to_typst_math(&inner).trim());
+        }
+        "tilde" | "widetilde" => {
+            let inner = read_tex_group(chars, i);
+            let _ = write!(out, "tilde({})", tex_to_typst_math(&inner).trim());
+        }
+        "dot" => {
+            let inner = read_tex_group(chars, i);
+            let _ = write!(out, "dot({})", tex_to_typst_math(&inner).trim());
+        }
+        "ddot" => {
+            let inner = read_tex_group(chars, i);
+            let _ = write!(out, "dot.double({})", tex_to_typst_math(&inner).trim());
+        }
+        "left" | "right" => {
+            let saved = *i;
+            while *i < chars.len() && chars[*i].is_whitespace() {
+                *i += 1;
+            }
+            if *i < chars.len() && chars[*i] == '.' {
+                *i += 1;
+            } else {
+                *i = saved;
+            }
+        }
+        other => {
+            let next = chars.get(*i).copied();
+            if let Some(mapped) = map_tex_symbol(other) {
+                push_math_symbol(out, mapped, next);
+            } else {
+                out.push_str(&typst_string(other));
+            }
+        }
+    }
+}
+
+fn map_tex_symbol(cmd: &str) -> Option<&'static str> {
+    match cmd {
+        "quad" => Some("quad"),
+        "qquad" => Some("wide"),
+        "dots" | "ldots" => Some("dots.h"),
+        "cdots" => Some("dots.c"),
+        "vdots" => Some("dots.v"),
+        "ddots" => Some("dots.down"),
+        "times" => Some("times"),
+        "div" => Some("div"),
+        "cdot" => Some("dot"),
+        "circ" => Some("compose"),
+        "bullet" => Some("bullet"),
+        "star" => Some("star"),
+        "ast" => Some("ast"),
+        "pm" => Some("plus.minus"),
+        "mp" => Some("minus.plus"),
+        "le" | "leq" => Some("<="),
+        "ge" | "geq" => Some(">="),
+        "ne" | "neq" => Some("!="),
+        "approx" => Some("approx"),
+        "equiv" => Some("equiv"),
+        "propto" => Some("prop"),
+        "sim" => Some("tilde.op"),
+        "simeq" => Some("tilde.eq"),
+        "cong" => Some("tilde.equiv"),
+        "perp" => Some("perp"),
+        "parallel" => Some("parallel"),
+        "infty" => Some("infinity"),
+        "sum" => Some("sum"),
+        "prod" => Some("product"),
+        "int" => Some("integral"),
+        "partial" => Some("diff"),
+        "nabla" => Some("nabla"),
+        "to" | "rightarrow" => Some("->"),
+        "leftarrow" => Some("<-"),
+        "mapsto" => Some("|->"),
+        "Rightarrow" | "implies" => Some("=>"),
+        "Leftarrow" | "impliedby" => Some("<="),
+        "iff" | "Leftrightarrow" => Some("<=>"),
+        "in" => Some("in"),
+        "notin" => Some("in.not"),
+        "subset" => Some("subset"),
+        "subseteq" => Some("subset.eq"),
+        "supset" => Some("supset"),
+        "supseteq" => Some("supset.eq"),
+        "cup" => Some("union"),
+        "cap" => Some("sect"),
+        "setminus" => Some("without"),
+        "emptyset" | "varnothing" => Some("emptyset"),
+        "forall" => Some("forall"),
+        "exists" => Some("exists"),
+        "land" | "wedge" => Some("and"),
+        "lor" | "vee" => Some("or"),
+        "neg" | "lnot" => Some("not"),
+        "langle" => Some("chevron.l"),
+        "rangle" => Some("chevron.r"),
+        "lfloor" => Some("floor.l"),
+        "rfloor" => Some("floor.r"),
+        "lceil" => Some("ceil.l"),
+        "rceil" => Some("ceil.r"),
+        "Vert" => Some("||"),
+        "varepsilon" => Some("epsilon"),
+        "varphi" => Some("phi.alt"),
+        "vartheta" => Some("theta.alt"),
+        "varrho" => Some("rho.alt"),
+        "varsigma" => Some("sigma.alt"),
+        "ell" => Some("ell"),
+        "hbar" => Some("planck.reduce"),
+        "Re" => Some("Re"),
+        "Im" => Some("Im"),
+        "alpha" => Some("alpha"),
+        "beta" => Some("beta"),
+        "gamma" => Some("gamma"),
+        "delta" => Some("delta"),
+        "epsilon" => Some("epsilon"),
+        "zeta" => Some("zeta"),
+        "eta" => Some("eta"),
+        "theta" => Some("theta"),
+        "iota" => Some("iota"),
+        "kappa" => Some("kappa"),
+        "lambda" => Some("lambda"),
+        "mu" => Some("mu"),
+        "nu" => Some("nu"),
+        "xi" => Some("xi"),
+        "pi" => Some("pi"),
+        "rho" => Some("rho"),
+        "sigma" => Some("sigma"),
+        "tau" => Some("tau"),
+        "upsilon" => Some("upsilon"),
+        "phi" => Some("phi"),
+        "chi" => Some("chi"),
+        "psi" => Some("psi"),
+        "omega" => Some("omega"),
+        "Gamma" => Some("Gamma"),
+        "Delta" => Some("Delta"),
+        "Theta" => Some("Theta"),
+        "Lambda" => Some("Lambda"),
+        "Xi" => Some("Xi"),
+        "Pi" => Some("Pi"),
+        "Sigma" => Some("Sigma"),
+        "Phi" => Some("Phi"),
+        "Psi" => Some("Psi"),
+        "Omega" => Some("Omega"),
+        "sin" => Some("sin"),
+        "cos" => Some("cos"),
+        "tan" => Some("tan"),
+        "sec" => Some("sec"),
+        "csc" => Some("csc"),
+        "cot" => Some("cot"),
+        "arcsin" => Some("arcsin"),
+        "arccos" => Some("arccos"),
+        "arctan" => Some("arctan"),
+        "sinh" => Some("sinh"),
+        "cosh" => Some("cosh"),
+        "tanh" => Some("tanh"),
+        "log" => Some("log"),
+        "ln" => Some("ln"),
+        "lg" => Some("lg"),
+        "exp" => Some("exp"),
+        "lim" => Some("lim"),
+        "liminf" => Some("liminf"),
+        "limsup" => Some("limsup"),
+        "max" => Some("max"),
+        "min" => Some("min"),
+        "sup" => Some("sup"),
+        "inf" => Some("inf"),
+        "arg" => Some("arg"),
+        "deg" => Some("deg"),
+        "det" => Some("det"),
+        "dim" => Some("dim"),
+        "gcd" => Some("gcd"),
+        "hom" => Some("hom"),
+        "ker" => Some("ker"),
+        "mod" => Some("mod"),
+        "Pr" => Some("Pr"),
+        _ => None,
+    }
+}
+
+fn read_tex_bracket_opt(chars: &[char], i: &mut usize) -> Option<String> {
+    let saved = *i;
+    while *i < chars.len() && chars[*i].is_whitespace() {
+        *i += 1;
+    }
+    if *i >= chars.len() || chars[*i] != '[' {
+        *i = saved;
+        return None;
+    }
+    *i += 1;
+    let start = *i;
+    let mut depth = 1_usize;
+    while *i < chars.len() && depth > 0 {
+        if chars[*i] == '[' {
+            depth += 1;
+        } else if chars[*i] == ']' {
+            depth -= 1;
+            if depth == 0 {
+                break;
+            }
+        }
+        *i += 1;
+    }
+    let out: String = chars[start..*i].iter().collect();
+    if *i < chars.len() && chars[*i] == ']' {
+        *i += 1;
+    }
+    Some(out)
+}
+
 fn read_tex_group(chars: &[char], i: &mut usize) -> String {
     while *i < chars.len() && chars[*i].is_whitespace() {
         *i += 1;
     }
     if *i >= chars.len() {
         return String::new();
+    }
+    if chars[*i] == '\\' {
+        let start = *i;
+        *i += 1;
+        if *i < chars.len() && chars[*i].is_ascii_alphabetic() {
+            while *i < chars.len() && chars[*i].is_ascii_alphabetic() {
+                *i += 1;
+            }
+        } else if *i < chars.len() {
+            *i += 1;
+        }
+        return chars[start..*i].iter().collect();
     }
     if chars[*i] != '{' {
         let ch = chars[*i];
@@ -662,6 +965,10 @@ fn read_tex_group(chars: &[char], i: &mut usize) -> String {
     let start = *i;
     let mut depth = 1_usize;
     while *i < chars.len() && depth > 0 {
+        if chars[*i] == '\\' && *i + 1 < chars.len() {
+            *i += 2;
+            continue;
+        }
         if chars[*i] == '{' {
             depth += 1;
         } else if chars[*i] == '}' {
@@ -677,4 +984,50 @@ fn read_tex_group(chars: &[char], i: &mut usize) -> String {
         *i += 1;
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::tex_to_typst_math;
+
+    #[test]
+    fn splits_consecutive_ascii_letter_runs() {
+        assert_eq!(tex_to_typst_math("E = mc^2"), "E = m c^2");
+        assert_eq!(
+            tex_to_typst_math(r"\int_0^1 x^2\,dx = \frac{1}{3}"),
+            "integral_0^1 x^2 d x = (1)/(3)"
+        );
+        assert_eq!(tex_to_typst_math("xy + abc"), "x y + a b c");
+        assert_eq!(tex_to_typst_math("x_ij"), "x_i j");
+    }
+
+    #[test]
+    fn handles_scripts_followed_by_commands_and_groups() {
+        assert_eq!(tex_to_typst_math(r"x^\infty"), "x^(infinity)");
+        assert_eq!(tex_to_typst_math(r"x_\alpha"), "x_(alpha)");
+        assert_eq!(tex_to_typst_math(r"e^{-x^2}"), "e^(-x^2)");
+        assert_eq!(
+            tex_to_typst_math(r"\int_0^\infty e^{-x^2}\,dx"),
+            "integral_0^(infinity) e^(-x^2) d x"
+        );
+    }
+
+    #[test]
+    fn translates_common_styles_accents_and_spacing() {
+        assert_eq!(tex_to_typst_math(r"\mathbb{R}"), "bb(R)");
+        assert_eq!(tex_to_typst_math(r"\mathcal{L}"), "cal(L)");
+        assert_eq!(tex_to_typst_math(r"\mathbf{Ax}"), "bold(A x)");
+        assert_eq!(tex_to_typst_math(r"\vec{v}"), "arrow(v)");
+        assert_eq!(tex_to_typst_math(r"\hat{x}"), "hat(x)");
+        assert_eq!(tex_to_typst_math(r"\bar{x}"), "macron(x)");
+        assert_eq!(tex_to_typst_math(r"\tilde{x}"), "tilde(x)");
+        assert_eq!(tex_to_typst_math(r"\dot{x}"), "dot(x)");
+        assert_eq!(tex_to_typst_math(r"\ddot{x}"), "dot.double(x)");
+        assert_eq!(tex_to_typst_math(r"a \quad b \qquad c"), "a quad b wide c");
+        assert_eq!(
+            tex_to_typst_math(r"1, \dots, n \cdots m \ldots"),
+            "1, dots.h, n dots.c m dots.h"
+        );
+        assert_eq!(tex_to_typst_math(r"\sqrt[3]{x}"), "root(3, x)");
+    }
 }

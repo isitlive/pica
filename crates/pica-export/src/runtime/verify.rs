@@ -22,7 +22,9 @@ use super::manifest::{
     TYPST_VERSION, executable_path, is_contained, target_matches,
 };
 use super::sandbox::PrivateWorld;
-use super::{ReadyRuntime, ReadyRuntimeData, RuntimeStatus, ToolInfo};
+use super::{
+    ExportRuntime, PandocVerifyState, ReadyRuntime, ReadyRuntimeData, RuntimeStatus, ToolInfo,
+};
 use crate::process::{Job, run};
 
 /// The most bytes of `runtime.toml` that are read.
@@ -57,14 +59,22 @@ pub(crate) enum VerifyScope {
 }
 
 /// Checks only the runtime subset needed for `scope`.
-pub(crate) fn verify_scoped(root: &Path, scope: VerifyScope) -> RuntimeStatus {
-    match verify_inner(root, scope) {
+pub(crate) fn verify_scoped(
+    root: &Path,
+    scope: VerifyScope,
+    source: Option<ExportRuntime>,
+) -> RuntimeStatus {
+    match verify_inner(root, scope, source) {
         Ok(ready) => RuntimeStatus::Ready(ready),
         Err(status) => status,
     }
 }
 
-fn verify_inner(root: &Path, scope: VerifyScope) -> Result<ReadyRuntime, RuntimeStatus> {
+fn verify_inner(
+    root: &Path,
+    scope: VerifyScope,
+    source: Option<ExportRuntime>,
+) -> Result<ReadyRuntime, RuntimeStatus> {
     let (manifest, fingerprint) = read_manifest(root)?;
     check_pins(&manifest)?;
     check_layout(&manifest)?;
@@ -96,6 +106,10 @@ fn verify_inner(root: &Path, scope: VerifyScope) -> Result<ReadyRuntime, Runtime
             check_version(&typst, "typst", TYPST_VERSION)?;
         }
     }
+    let pandoc_verify = match scope {
+        VerifyScope::All | VerifyScope::PandocOnly => PandocVerifyState::Verified,
+        VerifyScope::TypstOnly => PandocVerifyState::Deferred,
+    };
     #[cfg(all(unix, feature = "test-support"))]
     let force_pandoc_subprocess = crate::testing::is_registered_fake_runtime(root);
     Ok(ReadyRuntime(Arc::new(ReadyRuntimeData {
@@ -109,6 +123,10 @@ fn verify_inner(root: &Path, scope: VerifyScope) -> Result<ReadyRuntime, Runtime
             path: typst,
             version: manifest.typst.version,
         },
+        pandoc_verify,
+        source: (pandoc_verify == PandocVerifyState::Deferred)
+            .then_some(source)
+            .flatten(),
         #[cfg(all(unix, feature = "test-support"))]
         force_pandoc_subprocess,
     })))
