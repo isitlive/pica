@@ -1894,7 +1894,7 @@ dependencies = [
  "regex",
  "serde",
  "serde_json",
- "thiserror 2.0.21",
+ "thiserror 2.0.32",
  "ttf-parser",
 ]
 
@@ -2294,7 +2294,7 @@ dependencies = [
  "serde_json",
  "sha2 0.11.3",
  "tempfile",
- "thiserror 2.0.21",
+ "thiserror 2.0.32",
 ]
 
 [[package]]
@@ -2304,7 +2304,7 @@ dependencies = [
  "criterion",
  "proptest",
  "serde",
- "thiserror 2.0.21",
+ "thiserror 2.0.32",
  "unicode-segmentation",
 ]
 
@@ -2328,7 +2328,7 @@ dependencies = [
  "serde",
  "serde_json",
  "tempfile",
- "thiserror 2.0.21",
+ "thiserror 2.0.32",
 ]
 
 [[package]]
@@ -2355,7 +2355,7 @@ dependencies = [
  "regex",
  "regex-automata",
  "serde_json",
- "thiserror 2.0.21",
+ "thiserror 2.0.32",
  "toml",
  "toml_edit",
  "unicode-width",
@@ -2381,7 +2381,7 @@ dependencies = [
  "sha2 0.11.3",
  "temp-env",
  "tempfile",
- "thiserror 2.0.21",
+ "thiserror 2.0.32",
  "toml",
 ]
 
@@ -2393,7 +2393,7 @@ dependencies = [
  "rustix",
  "secrecy",
  "tempfile",
- "thiserror 2.0.21",
+ "thiserror 2.0.32",
 ]
 
 [[package]]
@@ -2410,7 +2410,7 @@ dependencies = [
  "serde_json",
  "sha2 0.11.3",
  "tempfile",
- "thiserror 2.0.21",
+ "thiserror 2.0.32",
  "ureq",
 ]
 
@@ -2423,7 +2423,7 @@ dependencies = [
  "serde",
  "serde_json",
  "tempfile",
- "thiserror 2.0.21",
+ "thiserror 2.0.32",
 ]
 
 [[package]]
@@ -2441,7 +2441,7 @@ dependencies = [
  "sha2 0.11.3",
  "similar",
  "tempfile",
- "thiserror 2.0.21",
+ "thiserror 2.0.32",
 ]
 
 [[package]]
@@ -2470,7 +2470,7 @@ dependencies = [
  "imagesize 0.15.0",
  "sha2 0.11.3",
  "tempfile",
- "thiserror 2.0.21",
+ "thiserror 2.0.32",
 ]
 
 [[package]]
@@ -2479,7 +2479,7 @@ version = "2.0.0"
 dependencies = [
  "hayro",
  "tempfile",
- "thiserror 2.0.21",
+ "thiserror 2.0.32",
 ]
 
 [[package]]
@@ -2494,7 +2494,7 @@ dependencies = [
  "serde_json",
  "temp-env",
  "tempfile",
- "thiserror 2.0.21",
+ "thiserror 2.0.32",
  "url",
 ]
 
@@ -2505,7 +2505,7 @@ dependencies = [
  "pica-markdown",
  "serde",
  "tempfile",
- "thiserror 2.0.21",
+ "thiserror 2.0.32",
  "toml",
  "toml_edit",
 ]
@@ -2528,7 +2528,7 @@ dependencies = [
  "serde_json",
  "sha2 0.11.3",
  "tempfile",
- "thiserror 2.0.21",
+ "thiserror 2.0.32",
  "toml",
  "ureq",
  "url",
@@ -2574,7 +2574,7 @@ dependencies = [
  "similar",
  "temp-env",
  "tempfile",
- "thiserror 2.0.21",
+ "thiserror 2.0.32",
  "unicode-segmentation",
  "url",
 ]
@@ -2594,7 +2594,7 @@ dependencies = [
  "serde_json",
  "sys-locale",
  "tempfile",
- "thiserror 2.0.21",
+ "thiserror 2.0.32",
  "yaml-rust2",
 ]
 
@@ -2620,7 +2620,7 @@ dependencies = [
  "sha2 0.11.3",
  "temp-env",
  "tempfile",
- "thiserror 2.0.21",
+ "thiserror 2.0.32",
  "toml",
  "toml_edit",
  "trash",
@@ -4376,11 +4376,11 @@ dependencies = [
 
 [[package]]
 name = "thiserror"
-version = "2.0.21"
+version = "2.0.32"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "09e52cb86a36cede5cb101bf8908837b3e4c6e5e59fe7fd85c23fb56200d189e"
+checksum = "9e8694ddce8283bcba300341399ee0ec1700ca7765170f9b03f85e5ec829a35c"
 dependencies = [
- "thiserror-impl 2.0.21",
+ "thiserror-impl 2.0.32",
 ]
 
 [[package]]
@@ -4396,13 +4396,14 @@ dependencies = [
 
 [[package]]
 name = "thiserror-impl"
-version = "2.0.21"
+version = "2.0.32"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "fe5197923287db20a58125f0bc85c062f7f2c892de97b18c356f9efb14b28524"
+checksum = "dfb610aeb9fc84e5366be6490386efb0ea1525a3a194ddb143c6b2bfe6478a79"
 dependencies = [
  "proc-macro2",
  "quote",
  "syn 3.0.10",
+ "unicode-ident",
 ]
 
 [[package]]
@@ -4779,7 +4780,7 @@ dependencies = [
  "peniko",
  "png 0.18.1",
  "smallvec",
- "thiserror 2.0.21",
+ "thiserror 2.0.32",
 ]
 
 [[package]]
