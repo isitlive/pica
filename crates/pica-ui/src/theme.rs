@@ -115,40 +115,40 @@ pub struct SyntaxColors {
 }
 
 impl SyntaxColors {
-    /// Builds monochrome-ink + single-slate-accent syntax colors for dark or light surfaces.
+    /// Builds a clearly distinguishable, WCAG AA-calibrated multi-color OKLCH
+    /// syntax palette for fenced code blocks while keeping Markdown prose
+    /// headings, links, and inline code editorial and restrained.
     #[must_use]
     pub fn new(dark: bool) -> Self {
         if dark {
-            let accent = oklch(0.760, 0.036, 248.0);
             Self {
-                syntax_delimiter: oklch(0.645, 0.006, 255.0),
+                syntax_delimiter: oklch(0.665, 0.012, 255.0),
                 heading: oklch(0.955, 0.004, 250.0),
-                link: accent,
+                link: oklch(0.760, 0.036, 248.0),
                 code: oklch(0.865, 0.008, 250.0),
-                comment: oklch(0.655, 0.006, 255.0),
-                keyword: oklch(0.940, 0.006, 250.0),
-                string: accent,
-                number: accent,
-                ty: oklch(0.840, 0.010, 250.0),
-                function: oklch(0.935, 0.006, 250.0),
-                property: oklch(0.855, 0.008, 250.0),
-                operator: oklch(0.745, 0.008, 255.0),
+                comment: oklch(0.655, 0.014, 252.0),
+                keyword: oklch(0.755, 0.145, 305.0),
+                string: oklch(0.790, 0.135, 148.0),
+                number: oklch(0.800, 0.135, 62.0),
+                ty: oklch(0.795, 0.115, 200.0),
+                function: oklch(0.765, 0.122, 252.0),
+                property: oklch(0.760, 0.135, 18.0),
+                operator: oklch(0.780, 0.070, 222.0),
             }
         } else {
-            let accent = oklch(0.415, 0.046, 250.0);
             Self {
-                syntax_delimiter: oklch(0.505, 0.006, 255.0),
+                syntax_delimiter: oklch(0.505, 0.010, 255.0),
                 heading: oklch(0.170, 0.006, 255.0),
-                link: accent,
+                link: oklch(0.415, 0.046, 250.0),
                 code: oklch(0.285, 0.008, 255.0),
-                comment: oklch(0.500, 0.006, 255.0),
-                keyword: oklch(0.215, 0.008, 255.0),
-                string: accent,
-                number: accent,
-                ty: oklch(0.325, 0.012, 250.0),
-                function: oklch(0.195, 0.008, 255.0),
-                property: oklch(0.335, 0.008, 255.0),
-                operator: oklch(0.460, 0.008, 255.0),
+                comment: oklch(0.500, 0.014, 252.0),
+                keyword: oklch(0.455, 0.175, 302.0),
+                string: oklch(0.465, 0.122, 150.0),
+                number: oklch(0.495, 0.125, 52.0),
+                ty: oklch(0.470, 0.080, 205.0),
+                function: oklch(0.460, 0.155, 256.0),
+                property: oklch(0.485, 0.160, 20.0),
+                operator: oklch(0.465, 0.072, 225.0),
             }
         }
     }
@@ -160,13 +160,13 @@ impl SyntaxColors {
             CodeScope::Comment => self.comment,
             CodeScope::Keyword => self.keyword,
             CodeScope::String => self.string,
-            CodeScope::Number | CodeScope::Constant => self.number,
-            CodeScope::Type => self.ty,
+            CodeScope::Number | CodeScope::Constant | CodeScope::Attribute => self.number,
+            CodeScope::Type | CodeScope::Escape => self.ty,
             CodeScope::Function => self.function,
-            CodeScope::Property | CodeScope::Attribute => self.property,
-            CodeScope::Operator | CodeScope::Tag => self.operator,
+            CodeScope::Property | CodeScope::Tag => self.property,
+            CodeScope::Operator => self.operator,
             CodeScope::Punctuation => self.syntax_delimiter,
-            CodeScope::Escape | CodeScope::Embedded => self.code,
+            CodeScope::Embedded => self.code,
             CodeScope::Variable => ink,
         }
     }

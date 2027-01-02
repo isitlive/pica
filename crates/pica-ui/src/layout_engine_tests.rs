@@ -246,7 +246,7 @@ fn calm_default_syntax_palette_preserves_contrast_hierarchy_and_neutral_prose() 
             assert!(lum(theme.strong) < lum(theme.ink));
         }
 
-        // Bold, headings, inline code, keywords, and quote bar stay neutral (Issue #583).
+        // Bold, headings, inline code, and quote bar stay neutral (Issue #583).
         assert!(srgb_spread(theme.strong) < 0.04, "strong must stay neutral");
         assert!(
             srgb_spread(theme.syntax.heading) < 0.04,
@@ -257,16 +257,33 @@ fn calm_default_syntax_palette_preserves_contrast_hierarchy_and_neutral_prose() 
             "inline code must stay neutral"
         );
         assert!(
-            srgb_spread(theme.syntax.keyword) < 0.04,
-            "keyword must stay neutral"
-        );
-        assert!(
             srgb_spread(sheet.quote.accent_color) < 0.04,
             "quote rule must stay neutral"
         );
-        // Single restrained accent shared across links and code literals.
-        assert_eq!(theme.syntax.string, theme.syntax.link);
-        assert_eq!(theme.syntax.number, theme.syntax.link);
+        // Fenced code syntax tokens use clearly distinguishable chromatic hues.
+        let code_tokens = [
+            ("keyword", theme.syntax.keyword),
+            ("string", theme.syntax.string),
+            ("number", theme.syntax.number),
+            ("type", theme.syntax.ty),
+            ("function", theme.syntax.function),
+            ("property", theme.syntax.property),
+        ];
+        for (name, color) in code_tokens {
+            assert!(
+                srgb_spread(color) >= 0.20,
+                "code syntax token {name} (dark={dark}) must be clearly chromatic, got spread {:.3}",
+                srgb_spread(color)
+            );
+        }
+        for (i, (na, ca)) in code_tokens.iter().enumerate() {
+            for (nb, cb) in &code_tokens[i + 1..] {
+                assert_ne!(
+                    ca, cb,
+                    "code syntax tokens {na} and {nb} (dark={dark}) must be distinct"
+                );
+            }
+        }
         // Open editorial defaults: no side-accent callout bar, no outer code card border,
         // and opaque calibrated washes avoiding dark linear-light glare.
         assert_eq!(sheet.callout.border_left, 0.0);

@@ -386,16 +386,35 @@ fn code_sample(sheet: &DocumentStyleSheet, theme: WorkbenchTheme) -> El {
                     .min_w(0.0)
                     .px(cb.padding_x)
                     .py(cb.padding_y)
-                    .child(
-                        text(
-                            "fn greet(name: &str) -> String {\n    format!(\"Hello, {name}!\")\n}",
-                        )
-                        .w_full()
-                        .min_w(0.0)
-                        .font(cb.font)
-                        .color(cb.color)
-                        .wrap_anywhere(),
-                    ),
+                    .child({
+                        let sample =
+                            "fn greet(name: &str) -> String {\n    format!(\"Hello, {name}!\")\n}";
+                        let syn = theme.syntax;
+                        let spans = vec![
+                            Span::new(0, 2).color(syn.keyword).mono(),
+                            Span::new(3, 8).color(syn.function).mono(),
+                            Span::new(8, 9).color(syn.syntax_delimiter).mono(),
+                            Span::new(13, 14).color(syn.syntax_delimiter).mono(),
+                            Span::new(15, 16).color(syn.operator).mono(),
+                            Span::new(16, 19).color(syn.ty).mono(),
+                            Span::new(19, 20).color(syn.syntax_delimiter).mono(),
+                            Span::new(21, 23).color(syn.operator).mono(),
+                            Span::new(24, 30).color(syn.ty).mono(),
+                            Span::new(31, 32).color(syn.syntax_delimiter).mono(),
+                            Span::new(37, 44).color(syn.function).mono(),
+                            Span::new(44, 45).color(syn.syntax_delimiter).mono(),
+                            Span::new(45, 61).color(syn.string).mono(),
+                            Span::new(61, 62).color(syn.syntax_delimiter).mono(),
+                            Span::new(63, 64).color(syn.syntax_delimiter).mono(),
+                        ];
+                        text(sample)
+                            .w_full()
+                            .min_w(0.0)
+                            .font(cb.font)
+                            .color(cb.color)
+                            .spans(spans)
+                            .wrap_anywhere()
+                    }),
             ),
     )
 }
