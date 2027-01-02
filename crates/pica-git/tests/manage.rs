@@ -838,3 +838,41 @@ fn head_tree_files(sandbox: &Sandbox, repo: &Path) -> Vec<String> {
     names.sort();
     names
 }
+
+#[test]
+fn status_uses_single_git_spawn_on_warm_config_cache_and_invalidates_on_config_change() {
+    let sandbox = Sandbox::new();
+    let root = sandbox.seeded_clone("status-cache");
+    let cancel = never_cancelled();
+    let cfg = send_pack_logging_config(&sandbox);
+    let repo = Repo::discover(&cfg, &root, &cancel).unwrap().unwrap();
+
+    let before_cold = sandbox.calls().len();
+    let s1 = repo.status(&cancel).unwrap();
+    let after_cold = sandbox.calls().len();
+    let cold_spawns = after_cold - before_cold;
+    assert_eq!(s1.remote_name.as_deref(), Some("origin"));
+    assert!(s1.remote_url.is_some());
+    assert_eq!(
+        cold_spawns, 2,
+        "cold Repo::status() should spawn only git config + git status, got {cold_spawns}"
+    );
+
+    let before_warm = sandbox.calls().len();
+    let s2 = repo.status(&cancel).unwrap();
+    let after_warm = sandbox.calls().len();
+    let warm_spawns = after_warm - before_warm;
+    assert_eq!(s1, s2);
+    assert_eq!(
+        warm_spawns, 1,
+        "warm Repo::status() must spawn exactly 1 git process (git status), got {warm_spawns}"
+    );
+
+    // Mutating .git/config must invalidate the cache immediately.
+    sandbox.raw(&root, &["config", "--local", "core.sshCommand", "evil"]);
+    let err = repo.status(&cancel).unwrap_err();
+    assert!(
+        matches!(err, GitError::UnsafeRepoConfig { .. }),
+        "expected UnsafeRepoConfig after config mutation, got {err:?}"
+    );
+}

@@ -19,11 +19,13 @@ pica-markdown.workspace = true
 pica-agent.workspace = true
 pica-settings.workspace = true
 pica-workspace.workspace = true
-rust-i18n.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sys-locale.workspace = true
 thiserror.workspace = true
+
+[build-dependencies]
+yaml-rust2.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true

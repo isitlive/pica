@@ -8,7 +8,7 @@
 use std::path::PathBuf;
 
 use crate::error::ExportError;
-use crate::pandoc::{ExportRequest, run_export};
+use crate::pandoc::{ExportFormat, ExportRequest, run_export};
 use crate::runtime::{ExportRuntime, ReadyRuntime, RuntimeStatus};
 
 /// Everything an export needs from the machine.
@@ -16,6 +16,15 @@ pub trait ExportEnvironment: Send + Sync {
     /// The health of the bundled runtime. The digests are computed once and
     /// cached, so call this from a background task.
     fn status(&self) -> RuntimeStatus;
+
+    /// The health of only the runtime components required by `format`.
+    /// Native Rust formats (`Html`, `Markdown`, `Plain`, `Typst`) need zero
+    /// external binaries; `Pdf` needs only Typst; container formats need only
+    /// Pandoc.
+    fn status_for_format(&self, format: ExportFormat) -> RuntimeStatus {
+        let _ = format;
+        self.status()
+    }
 
     /// Verifies the runtime again, replacing the cached result (Retry).
     fn recheck(&self) -> RuntimeStatus;
@@ -64,6 +73,10 @@ impl BundledEnvironment {
 impl ExportEnvironment for BundledEnvironment {
     fn status(&self) -> RuntimeStatus {
         self.runtime.status()
+    }
+
+    fn status_for_format(&self, format: ExportFormat) -> RuntimeStatus {
+        self.runtime.status_for_format(format)
     }
 
     fn recheck(&self) -> RuntimeStatus {

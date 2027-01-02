@@ -52,6 +52,15 @@ thiserror.workspace = true
 unicode-segmentation.workspace = true
 url.workspace = true
 
+[target.'cfg(target_os = "linux")'.dependencies]
+rune = { workspace = true, features = ["dbus", "x11"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+rune = { workspace = true, features = ["macos-media", "macos-standard-menus", "metal-backend"] }
+
+[target.'cfg(target_os = "windows")'.dependencies]
+rune = { workspace = true, features = ["dx12-backend", "windows-media"] }
+
 [dev-dependencies]
 criterion.workspace = true
 pica-git = { workspace = true, features = ["test-support"] }

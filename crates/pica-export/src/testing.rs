@@ -3,15 +3,26 @@
 //! digests. Compiled only with the `test-support` feature on Unix, never into
 //! a product build. No network and no real converter are involved.
 
+use std::collections::HashSet;
 use std::fs;
 use std::io;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 
 use sha2::{Digest, Sha256};
 use tempfile::TempDir;
 
 use crate::runtime::{ExportRuntime, PANDOC_VERSION, ReadyRuntime, RuntimeStatus, TYPST_VERSION};
+
+static FAKE_RUNTIME_ROOTS: Mutex<Option<HashSet<PathBuf>>> = Mutex::new(None);
+
+pub(crate) fn is_registered_fake_runtime(root: &Path) -> bool {
+    let guard = FAKE_RUNTIME_ROOTS
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    guard.as_ref().is_some_and(|set| set.contains(root))
+}
 
 /// What the fake `pandoc` does for anything but `--version`: records its
 /// arguments (one per line) in `args.txt`, then copies stdin to `--output=`.
@@ -69,6 +80,20 @@ pub struct FakeRuntime {
     _dir: TempDir,
     /// The `export-runtime` directory.
     pub root: PathBuf,
+    registered_fake: bool,
+}
+
+impl Drop for FakeRuntime {
+    fn drop(&mut self) {
+        if self.registered_fake {
+            let mut guard = FAKE_RUNTIME_ROOTS
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            if let Some(set) = guard.as_mut() {
+                set.remove(&self.root);
+            }
+        }
+    }
 }
 
 fn write(path: &Path, text: &str) -> io::Result<()> {
@@ -116,9 +141,34 @@ impl FakeRuntime {
     ///
     /// Any failure to build the tree.
     pub fn new(pandoc_body: &str, typst_body: &str) -> io::Result<Self> {
+        Self::build(pandoc_body, typst_body, true)
+    }
+
+    /// A sealed runtime that runs in production native-writer mode (0 Pandoc
+    /// spawns for HTML/Markdown/Plain/Typst/PDF stage 1, only fake Typst for
+    /// PDF stage 2 and fake Pandoc for DOCX/EPUB/ODT/RTF/LaTeX/PPTX).
+    ///
+    /// # Errors
+    ///
+    /// Any failure to build the tree.
+    pub fn new_native_mode(pandoc_body: &str, typst_body: &str) -> io::Result<Self> {
+        Self::build(pandoc_body, typst_body, false)
+    }
+
+    fn build(pandoc_body: &str, typst_body: &str, register_fake: bool) -> io::Result<Self> {
         let dir = TempDir::new()?;
         let root = dir.path().join("export-runtime");
-        let fake = Self { _dir: dir, root };
+        if register_fake {
+            let mut guard = FAKE_RUNTIME_ROOTS
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            guard.get_or_insert_with(HashSet::new).insert(root.clone());
+        }
+        let fake = Self {
+            _dir: dir,
+            root,
+            registered_fake: register_fake,
+        };
         write_executable(
             &fake.root.join("bin/pandoc"),
             &tool_script(&format!("pandoc {PANDOC_VERSION}"), pandoc_body),

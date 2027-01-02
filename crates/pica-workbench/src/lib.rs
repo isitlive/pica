@@ -4,8 +4,6 @@
 //! This crate owns product rules that must behave identically in every host.
 //! It deliberately contains no window, text-rendering or UI executor types.
 
-rust_i18n::i18n!("locales", fallback = "en");
-
 /// Closed product-action metadata registry.
 pub mod actions;
 /// Single-document export state, options, and path checks.

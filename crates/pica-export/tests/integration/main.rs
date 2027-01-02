@@ -18,6 +18,7 @@ mod decoys;
 mod differential;
 mod environment_job;
 mod media_embeds;
+mod native_writers;
 mod portable;
 mod real_pandoc;
 #[cfg(unix)]

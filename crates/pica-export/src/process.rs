@@ -10,8 +10,9 @@
 //! The child inherits nothing: its environment is exactly `Job::env`.
 //!
 //! On Unix the child leads its own process group and a timeout or
-//! cancellation kills the whole group, so helpers the child started cannot outlive the export. On other platforms only the
-//! child itself is killed; its descendants may keep running.
+//! cancellation kills the whole group, so helpers the child started cannot
+//! outlive the export. On other platforms only the child itself is killed;
+//! its descendants may keep running.
 
 use std::ffi::OsString;
 use std::io::{self, Read, Write};
@@ -26,8 +27,10 @@ use crate::pandoc::CancelToken;
 
 /// At most this many bytes of each output stream are kept.
 pub(crate) const OUTPUT_LIMIT: usize = 64 * 1024;
-/// How often the child is polled.
-const POLL_INTERVAL: Duration = Duration::from_millis(5);
+#[cfg(unix)]
+const REAP_STEP: Duration = Duration::from_millis(5);
+#[cfg(not(unix))]
+const FALLBACK_POLL_STEP: Duration = Duration::from_millis(5);
 /// How long to wait for the output readers after the child has exited. A
 /// grandchild that inherited the pipes could otherwise block forever.
 const DRAIN_WAIT: Duration = Duration::from_millis(500);
@@ -54,6 +57,13 @@ pub(crate) struct Captured {
     pub status: ExitStatus,
     pub stdout: Vec<u8>,
     pub stderr: Vec<u8>,
+}
+
+enum WaitEvent {
+    #[cfg(unix)]
+    ChildExited,
+    Cancelled,
+    FeedDone(io::Result<()>),
 }
 
 /// Reads a stream to its end, keeping the first [`OUTPUT_LIMIT`] bytes.
@@ -112,7 +122,7 @@ fn terminate(child: &mut Child) {
     if let Some(group) = group {
         let deadline = Instant::now() + GROUP_REAP_WAIT;
         while rustix::process::test_kill_process_group(group).is_ok() && Instant::now() < deadline {
-            thread::sleep(POLL_INTERVAL);
+            thread::sleep(REAP_STEP);
         }
     }
 }
@@ -122,8 +132,9 @@ fn terminate(child: &mut Child) {
 /// # Errors
 ///
 /// [`ExportError::Timeout`] and [`ExportError::Cancelled`] after the child
-/// (and on Unix its process group) was killed and reaped, [`ExportError::RuntimeUnavailable`] when the program
-/// does not exist, [`ExportError::Io`] for other failures.
+/// (and on Unix its process group) was killed and reaped,
+/// [`ExportError::RuntimeUnavailable`] when the program does not exist,
+/// [`ExportError::Io`] for other failures.
 pub(crate) fn run(job: &Job<'_>) -> Result<Captured, ExportError> {
     let mut command = Command::new(job.program);
     command
@@ -180,15 +191,50 @@ fn is_executable_file_busy(error: &io::Error) -> bool {
     }
 }
 
+#[cfg(unix)]
+fn spawn_unix_exit_watcher(child: &Child, event_tx: mpsc::Sender<WaitEvent>) {
+    if let Some(pid) = i32::try_from(child.id())
+        .ok()
+        .and_then(rustix::process::Pid::from_raw)
+    {
+        let _ = thread::Builder::new()
+            .name("pica-export-wait".into())
+            .spawn(move || {
+                use rustix::process::{WaitId, WaitIdOptions, waitid};
+                loop {
+                    match waitid(
+                        WaitId::Pid(pid),
+                        WaitIdOptions::EXITED | WaitIdOptions::NOWAIT,
+                    ) {
+                        Err(err) if err == rustix::io::Errno::INTR => continue,
+                        _ => break,
+                    }
+                }
+                let _ = event_tx.send(WaitEvent::ChildExited);
+            });
+    } else {
+        let _ = event_tx.send(WaitEvent::ChildExited);
+    }
+}
+
 /// Feeds the child, collects its output and waits for it, within the job's
-/// timeout and cancellation.
+/// timeout and cancellation — waking immediately on child exit, feed completion,
+/// cancellation, or deadline without busy-polling.
 fn supervise<'scope, 'env>(
     scope: &'scope thread::Scope<'scope, 'env>,
     child: &mut Child,
     job: &'env Job<'env>,
 ) -> Result<Captured, ExportError> {
+    let (event_tx, event_rx) = mpsc::channel::<WaitEvent>();
+    let _cancel_sub = job.cancel.map(|cancel| {
+        let cancel_tx = event_tx.clone();
+        cancel.subscribe(move || {
+            let _ = cancel_tx.send(WaitEvent::Cancelled);
+        })
+    });
+
     let stdin = child.stdin.take();
-    let (fed, feed_result) = mpsc::channel();
+    let feed_tx = event_tx.clone();
     scope.spawn(move || {
         let result = match (job.stdin, stdin) {
             (Some(feed), Some(mut stdin)) => feed(&mut stdin),
@@ -196,14 +242,16 @@ fn supervise<'scope, 'env>(
         };
         // The pipe is closed here, and only here: dropping it earlier would
         // truncate the input.
-        let _ = fed.send(result);
+        let _ = feed_tx.send(WaitEvent::FeedDone(result));
     });
     let stdout = spawn_reader(child.stdout.take());
     let stderr = spawn_reader(child.stderr.take());
 
-    let started = Instant::now();
-    // The feed's outcome, once it has reported it (the channel yields it once).
-    let mut fed = None;
+    #[cfg(unix)]
+    spawn_unix_exit_watcher(child, event_tx);
+
+    let deadline = Instant::now().checked_add(job.timeout);
+    let mut fed: Option<io::Result<()>> = None;
     let status = loop {
         match child.try_wait() {
             Ok(Some(status)) => break status,
@@ -217,22 +265,70 @@ fn supervise<'scope, 'env>(
             terminate(child);
             return Err(ExportError::Cancelled);
         }
-        if started.elapsed() >= job.timeout {
-            terminate(child);
-            return Err(ExportError::Timeout);
-        }
-        fed = fed.or_else(|| feed_result.try_recv().ok());
+        let remaining = match deadline {
+            Some(limit) => {
+                let rem = limit.saturating_duration_since(Instant::now());
+                if rem.is_zero() {
+                    terminate(child);
+                    return Err(ExportError::Timeout);
+                }
+                rem
+            }
+            None => Duration::from_secs(3600),
+        };
         if let Some(Err(error)) = fed.take_if(is_feed_failure) {
             terminate(child);
             return Err(feed_failure(error));
         }
-        thread::sleep(POLL_INTERVAL);
+
+        #[cfg(unix)]
+        let wait_for = remaining;
+        #[cfg(not(unix))]
+        let wait_for = FALLBACK_POLL_STEP.min(remaining);
+
+        match event_rx.recv_timeout(wait_for) {
+            Ok(WaitEvent::FeedDone(result)) => {
+                fed = Some(result);
+                if let Some(Err(error)) = fed.take_if(is_feed_failure) {
+                    terminate(child);
+                    return Err(feed_failure(error));
+                }
+            }
+            Ok(WaitEvent::Cancelled) => {
+                terminate(child);
+                return Err(ExportError::Cancelled);
+            }
+            #[cfg(unix)]
+            Ok(WaitEvent::ChildExited) => continue,
+            Err(mpsc::RecvTimeoutError::Timeout) => continue,
+            Err(mpsc::RecvTimeoutError::Disconnected) => {
+                break child.wait().map_err(|error| {
+                    terminate(child);
+                    ExportError::io("waiting for the process", error)
+                })?;
+            }
+        }
     };
+
     // An exit status is reported as such; only a feed that really failed
     // (not a closed pipe) takes precedence, because the child then saw
     // truncated input.
     if fed.is_none() {
-        fed = feed_result.recv_timeout(DRAIN_WAIT).ok();
+        let drain_deadline = Instant::now() + DRAIN_WAIT;
+        loop {
+            let remaining = drain_deadline.saturating_duration_since(Instant::now());
+            if remaining.is_zero() {
+                break;
+            }
+            match event_rx.recv_timeout(remaining) {
+                Ok(WaitEvent::FeedDone(result)) => {
+                    fed = Some(result);
+                    break;
+                }
+                Ok(_) => continue,
+                Err(_) => break,
+            }
+        }
         if fed.is_none() {
             // A grandchild that inherited the pipe keeps the feed blocked;
             // killing the group lets the scope end.

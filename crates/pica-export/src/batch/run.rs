@@ -59,7 +59,10 @@ pub fn run_batch_export(
     }
 
     let runtime_status = if req.format.needs_runtime() {
-        let status = environment.status();
+        let status = match req.format.as_export_format() {
+            Some(fmt) => environment.status_for_format(fmt),
+            None => environment.status(),
+        };
         require_ready(&status)?;
         Some(status)
     } else {

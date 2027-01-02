@@ -1,13 +1,19 @@
 //! Shared interface localization over the single language pack
 //! (`crates/pica-workbench/locales/ui.yml`, see `docs/architecture.zh-CN.md` §6).
 //!
-//! `rust-i18n` stores the active locale process-globally, so setting it here
-//! keeps every UI host in sync. Core crates emit [`DiagnosticCode`] and
-//! structured arguments; this module formats them for display.
+//! `build.rs` compiles `locales/ui.yml` into a static `match` table, and an
+//! atomic process-global locale keeps every UI host in sync with zero lock
+//! contention. Core crates emit [`DiagnosticCode`] and structured arguments;
+//! this module formats them for display.
+
+use std::sync::atomic::{AtomicU8, Ordering};
 
 use pica_markdown::{CodeAction, Diagnostic, DiagnosticCode};
 use pica_settings::Language;
-use rust_i18n::t;
+
+mod generated {
+    include!(concat!(env!("OUT_DIR"), "/i18n_generated.rs"));
+}
 
 /// English, the fallback for every missing key.
 pub const ENGLISH: &str = "en";
@@ -15,6 +21,10 @@ pub const ENGLISH: &str = "en";
 pub const SIMPLIFIED_CHINESE: &str = "zh-CN";
 /// Every locale the interface ships.
 pub const LOCALES: [&str; 2] = [ENGLISH, SIMPLIFIED_CHINESE];
+
+const LOCALE_EN: u8 = 0;
+const LOCALE_ZH_CN: u8 = 1;
+static ACTIVE_LOCALE: AtomicU8 = AtomicU8::new(LOCALE_EN);
 
 /// Platform primary modifier name used to expand `%{mod}` placeholders.
 pub const PRIMARY_MODIFIER_LABEL: &str = if cfg!(target_os = "macos") {
@@ -63,28 +73,44 @@ pub fn install_with(language: Language, preferred: &[String]) -> &'static str {
     set_locale(resolve(language, preferred))
 }
 
-/// Switches the process-global `rust-i18n` locale to `tag`.
+/// Switches the process-global active locale to `tag`.
 pub fn set_locale(tag: &'static str) -> &'static str {
-    rust_i18n::set_locale(tag);
+    let code = if tag == SIMPLIFIED_CHINESE {
+        LOCALE_ZH_CN
+    } else {
+        LOCALE_EN
+    };
+    ACTIVE_LOCALE.store(code, Ordering::Release);
     tag
 }
 
-/// Returns the currently active `rust-i18n` locale tag.
+/// Returns the currently active process-global locale tag.
 #[must_use]
 pub fn current_locale() -> &'static str {
-    match rust_i18n::locale().as_ref() {
-        SIMPLIFIED_CHINESE => SIMPLIFIED_CHINESE,
+    match ACTIVE_LOCALE.load(Ordering::Acquire) {
+        LOCALE_ZH_CN => SIMPLIFIED_CHINESE,
         _ => ENGLISH,
     }
+}
+
+fn lookup_active(key: &str) -> Option<&'static str> {
+    let active = current_locale();
+    generated::lookup(active, key).or_else(|| {
+        if active == ENGLISH {
+            None
+        } else {
+            generated::lookup(ENGLISH, key)
+        }
+    })
 }
 
 /// The label of a [`Language`] option, written in its own language.
 #[must_use]
 pub fn language_label(language: Language) -> String {
     match language {
-        Language::System => t!("settings.language_system").to_string(),
-        Language::English => t!("settings.language_english").to_string(),
-        Language::SimplifiedChinese => t!("settings.language_chinese").to_string(),
+        Language::System => tr("settings.language_system"),
+        Language::English => tr("settings.language_english"),
+        Language::SimplifiedChinese => tr("settings.language_chinese"),
     }
 }
 
@@ -112,28 +138,54 @@ pub fn language_from_value(value: &str) -> Option<Language> {
 /// Localized text for `key` with `%{name}` substitution and `%{mod}` expansion.
 #[must_use]
 pub fn text(key: &str, args: &[(String, String)], fallback: &str) -> String {
-    let template = t!(key).to_string();
-    if template == key {
+    let Some(template) = lookup_active(key) else {
         return fallback.to_owned();
-    }
-    fill(&template, args)
+    };
+    fill(template, args)
 }
 
 /// Localized text for a fixed key with `%{mod}` expansion.
 #[must_use]
 pub fn tr(key: &str) -> String {
-    t!(key)
-        .to_string()
-        .replace("%{mod}", PRIMARY_MODIFIER_LABEL)
+    let template = lookup_active(key).unwrap_or(key);
+    if template.contains("%{mod}") {
+        template.replace("%{mod}", PRIMARY_MODIFIER_LABEL)
+    } else {
+        template.to_owned()
+    }
 }
 
 /// Substitutes `%{name}` arguments and `%{mod}` into `template`.
 #[must_use]
 pub fn fill(template: &str, args: &[(String, String)]) -> String {
-    let patterns: Vec<&str> = args.iter().map(|(name, _)| name.as_str()).collect();
-    let values: Vec<String> = args.iter().map(|(_, value)| value.clone()).collect();
-    rust_i18n::replace_patterns(template, &patterns, &values)
-        .replace("%{mod}", PRIMARY_MODIFIER_LABEL)
+    if !template.contains("%{") {
+        return template.to_owned();
+    }
+    let mut out = String::with_capacity(template.len());
+    let mut rest = template;
+    while let Some(open) = rest.find("%{") {
+        out.push_str(&rest[..open]);
+        let after_open = &rest[open + 2..];
+        let Some(close) = after_open.find('}') else {
+            out.push_str(&rest[open..]);
+            return out;
+        };
+        let name = &after_open[..close];
+        if let Some(value) = arg(args, name) {
+            if value.contains("%{mod}") {
+                out.push_str(&value.replace("%{mod}", PRIMARY_MODIFIER_LABEL));
+            } else {
+                out.push_str(value);
+            }
+        } else if name == "mod" {
+            out.push_str(PRIMARY_MODIFIER_LABEL);
+        } else {
+            out.push_str(&rest[open..open + 2 + close + 1]);
+        }
+        rest = &after_open[close + 1..];
+    }
+    out.push_str(rest);
+    out
 }
 
 fn arg<'a>(args: &'a [(String, String)], name: &str) -> Option<&'a str> {
@@ -175,17 +227,15 @@ pub fn fix_title(diagnostic: &Diagnostic, action: &CodeAction) -> String {
 /// Looks up a translation for `locale` and `key` directly from the embedded pack.
 #[must_use]
 pub fn try_translate(locale: &str, key: &str) -> Option<String> {
-    crate::_rust_i18n_try_translate(locale, key).map(|value| value.into_owned())
+    generated::lookup(locale, key).map(str::to_owned)
 }
 
 /// Lists every translation key available for `locale`.
 #[must_use]
 pub fn keys_for_locale(locale: &str) -> Vec<String> {
-    crate::_rust_i18n_backend()
-        .messages_for_locale(locale)
-        .unwrap_or_default()
-        .into_iter()
-        .map(|(key, _)| key.into_owned())
+    generated::locale_keys(locale)
+        .iter()
+        .map(|key| (*key).to_owned())
         .collect()
 }
 
@@ -246,5 +296,11 @@ mod tests {
             ),
             "周记 🙂.md — 笔记"
         );
+        assert_eq!(
+            fill("Press %{mod}+S", &[]),
+            format!("Press {PRIMARY_MODIFIER_LABEL}+S")
+        );
+        assert_eq!(fill("Keep %{unknown}", &[]), "Keep %{unknown}");
+        assert_eq!(text("no.such.key", &[], "fallback text"), "fallback text");
     }
 }

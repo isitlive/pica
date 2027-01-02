@@ -26,6 +26,7 @@ permissions:
 
 env:
   CARGO_TERM_COLOR: always
+  CARGO_PROFILE_TEST_DEBUG: 0
 
 jobs:
   check-linux:
@@ -49,12 +50,15 @@ jobs:
             libfontconfig1-dev libfreetype6-dev libx11-dev libx11-xcb-dev \
             libxcb1-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev \
             libxcb-xkb-dev libxi-dev libxkbcommon-dev libxkbcommon-x11-dev \
-            libxrandr-dev libwayland-dev libdbus-1-dev pkg-config
+            libxrandr-dev libwayland-dev libdbus-1-dev pkg-config mold clang
       - name: Run full verification gate and script tests
         shell: bash
+        env:
+          RUSTFLAGS: "-C link-arg=-fuse-ld=mold"
         run: |
           set -euo pipefail
           RUST_TEST_THREADS=4 ./scripts/check.sh
+          cargo check --locked --benches --features bench-support -p pica-ui
           python3 -I -m unittest discover -s scripts -p 'test_*.py' -v
           bash scripts/test_install_macos.sh
 

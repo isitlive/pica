@@ -17,7 +17,7 @@ use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
 // Bump when the HTML invocation changes in a way the input does not capture.
-const FORMAT: &[u8] = b"pica-site-html-v1\0";
+const FORMAT: &[u8] = b"pica-site-html-v2\0";
 const ENTRY_BYTES: u64 = 2 * 1024 * 1024;
 const TOTAL_BYTES: u64 = 256 * 1024 * 1024;
 const TOTAL_ENTRIES: usize = 8192;

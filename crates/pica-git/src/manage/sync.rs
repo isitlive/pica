@@ -38,7 +38,10 @@ impl Repo {
     /// [`GitError::UnsafeRepoConfig`], [`GitError::UnexpectedOutput`], and any
     /// [`GitError`] from running git.
     pub fn status(&self, cancel: &CancelToken) -> Result<WorkspaceGitStatus, GitError> {
-        self.ensure_safe_config(cancel)?;
+        let local_cfg = self.local_config(cancel)?;
+        if let Some(key) = &local_cfg.unsafe_key {
+            return Err(GitError::UnsafeRepoConfig { key: key.clone() });
+        }
         let call = self.call(
             Kind::Read,
             [
@@ -53,11 +56,11 @@ impl Repo {
         let mut status = parse_porcelain_v2(&output.stdout)?;
         status.is_merging = self.git_dir.join("MERGE_HEAD").exists();
 
-        let remotes = self.remotes(cancel)?;
-        let tracked_remote = match &status.branch {
-            Some(branch) => self.branch_remote(branch, cancel)?,
-            None => None,
-        };
+        let remotes = &local_cfg.remotes;
+        let tracked_remote = status
+            .branch
+            .as_deref()
+            .and_then(|branch| local_cfg.branch_remotes.get(branch).cloned());
         let remote_name = tracked_remote
             .or_else(|| {
                 status.upstream.as_deref().and_then(|upstream| {

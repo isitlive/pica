@@ -120,7 +120,10 @@ pub fn plan_single_export(
     let source_rel = path_to_slash_rel(&canonical_input, &workspace_root)?;
 
     let (runtime_check, mut warnings) = if req.format.needs_runtime() {
-        let status = environment.status();
+        let status = match req.format.as_export_format() {
+            Some(fmt) => environment.status_for_format(fmt),
+            None => environment.status(),
+        };
         let check = BatchRuntimeCheck::from_status(&status);
         let mut w = Vec::new();
         if !check.ready {

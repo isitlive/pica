@@ -13,8 +13,8 @@ use serde_json::Value;
 use std::ffi::{OsStr, OsString};
 use std::io::{self, BufWriter, Write};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tempfile::TempPath;
 
@@ -240,6 +240,31 @@ export_formats! {
 }
 
 impl ExportFormat {
+    /// Whether this format is rendered natively in pure Rust with zero Pandoc
+    /// or Typst process spawns.
+    #[must_use]
+    pub const fn is_native(self) -> bool {
+        matches!(
+            self,
+            Self::Html | Self::Markdown | Self::Plain | Self::Typst
+        )
+    }
+
+    /// Whether this format requires the bundled Pandoc binary.
+    #[must_use]
+    pub const fn needs_pandoc(self) -> bool {
+        matches!(
+            self,
+            Self::Docx | Self::Epub | Self::Odt | Self::Rtf | Self::Latex | Self::Pptx
+        )
+    }
+
+    /// Whether this format requires the bundled Typst binary.
+    #[must_use]
+    pub const fn needs_typst(self) -> bool {
+        matches!(self, Self::Pdf)
+    }
+
     /// Parses a case-insensitive tool name, file extension, or the legacy `ppt` alias.
     #[must_use]
     pub fn from_name(name: &str) -> Option<Self> {
@@ -265,12 +290,46 @@ const TYPST_SOURCE: &str = "pica-document.typ";
 
 /// Distinguishes temporary files of exports started in the same process.
 static TEMP_COUNTER: AtomicU64 = AtomicU64::new(0);
+static NEXT_CANCEL_WAITER: AtomicU64 = AtomicU64::new(1);
+
+type CancelCallback = Box<dyn FnOnce() + Send>;
+
+#[derive(Default)]
+struct CancelInner {
+    flag: AtomicBool,
+    waiters: Mutex<Vec<(u64, CancelCallback)>>,
+}
+
+impl std::fmt::Debug for CancelInner {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("CancelInner")
+            .field("cancelled", &self.flag.load(Ordering::Relaxed))
+            .finish()
+    }
+}
+
+/// Removes a registered cancellation wakeup callback on drop.
+pub(crate) struct CancelSubscription {
+    inner: Arc<CancelInner>,
+    id: u64,
+}
+
+impl Drop for CancelSubscription {
+    fn drop(&mut self) {
+        let mut waiters = self
+            .inner
+            .waiters
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        waiters.retain(|(id, _)| *id != self.id);
+    }
+}
 
 /// A shared flag that cancels a running export. Cloning is cheap; all clones
 /// refer to the same flag.
 #[derive(Clone, Debug, Default)]
 pub struct CancelToken {
-    flag: Arc<AtomicBool>,
+    inner: Arc<CancelInner>,
 }
 
 impl CancelToken {
@@ -282,13 +341,43 @@ impl CancelToken {
 
     /// Cancels every export that watches this token.
     pub fn cancel(&self) {
-        self.flag.store(true, Ordering::Release);
+        self.inner.flag.store(true, Ordering::Release);
+        let waiters = {
+            let mut guard = self
+                .inner
+                .waiters
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            std::mem::take(&mut *guard)
+        };
+        for (_, wake) in waiters {
+            wake();
+        }
     }
 
     /// Returns `true` once [`cancel`](Self::cancel) was called.
     #[must_use]
     pub fn is_cancelled(&self) -> bool {
-        self.flag.load(Ordering::Acquire)
+        self.inner.flag.load(Ordering::Acquire)
+    }
+
+    pub(crate) fn subscribe(&self, wake: impl FnOnce() + Send + 'static) -> CancelSubscription {
+        let id = NEXT_CANCEL_WAITER.fetch_add(1, Ordering::Relaxed);
+        let mut waiters = self
+            .inner
+            .waiters
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if self.inner.flag.load(Ordering::Acquire) {
+            drop(waiters);
+            wake();
+        } else {
+            waiters.push((id, Box::new(wake)));
+        }
+        CancelSubscription {
+            inner: Arc::clone(&self.inner),
+            id,
+        }
     }
 }
 
@@ -483,7 +572,7 @@ fn run_pandoc(
 /// shows Typst is an ordinary `CodeBlock` and is not affected. The dead proxy
 /// and the empty package directories in the child's environment remain the
 /// barrier against any package download.
-fn refuse_raw_typst(node: &serde_json::Value) -> Result<(), ExportError> {
+pub(crate) fn refuse_raw_typst(node: &serde_json::Value) -> Result<(), ExportError> {
     if has_raw_typst(node) {
         return Err(ExportError::invalid_argument(
             "the document contains a raw Typst element, which is never compiled",
@@ -510,8 +599,9 @@ fn has_raw_typst(node: &serde_json::Value) -> bool {
     }
 }
 
-/// PDF in two stages: Pandoc writes Typst source into the compile root, then
-/// the bundled Typst compiles it with the bundled fonts only.
+/// PDF in two stages: native Rust writes Typst source into the compile root
+/// (or fake Pandoc in `test-support` mock harnesses), then the bundled Typst
+/// compiles it with the bundled fonts only.
 fn run_pdf(
     runtime: &ReadyRuntime,
     world: &PrivateWorld,
@@ -523,7 +613,17 @@ fn run_pdf(
     let root = request.staging_root.unwrap_or(&empty_root);
     let input = root.join(TYPST_SOURCE);
     refuse_raw_typst(request.document.as_value())?;
-    run_pandoc(runtime, world, request, &input, started)?;
+    if runtime.force_pandoc_subprocess() {
+        run_pandoc(runtime, world, request, &input, started)?;
+    } else {
+        let typst_source = crate::native::typst::render(runtime, request, true)?;
+        std::fs::write(&input, typst_source.as_bytes()).map_err(|error| {
+            ExportError::io(
+                format!("writing generated Typst source {}", input.display()),
+                error,
+            )
+        })?;
+    }
     let args = typst_args(
         runtime,
         &TypstPaths {
@@ -545,14 +645,17 @@ fn run_pdf(
     )
 }
 
-/// Runs the bundled converters on the document and stages the result next to
-/// `request.output` without publishing it.
+/// Runs the native Rust writer or bundled converters on the document and stages
+/// the result next to `request.output` without publishing it.
 ///
-/// Pandoc (and for PDF, Typst) is started from an argument array with an empty
-/// environment, a private home and an empty working directory; no shell is
+/// HTML, Static Site pages, Markdown, Plain text, and Typst `.typ` render
+/// directly in pure Rust with zero Pandoc spawns. PDF generates `.typ` in pure
+/// Rust and compiles it with the bundled Typst. DOCX, EPUB, ODT, RTF, LaTeX,
+/// and PPTX run the bundled Pandoc from an argument array with an empty
+/// environment, a private home, and an empty working directory; no shell is
 /// involved. The result is written to a temporary file next to the output;
 /// after a failure, timeout or cancellation the output is untouched and no
-/// temporary file is left. `request.timeout` bounds both PDF stages together.
+/// temporary file is left.
 ///
 /// # Errors
 ///
@@ -568,12 +671,29 @@ pub fn stage_export(
         return Err(ExportError::Cancelled);
     }
     let started = Instant::now();
-    let world = PrivateWorld::new()?;
     let temp = temp_file(request.output)?;
-    if request.format == ExportFormat::Pdf {
-        run_pdf(runtime, &world, request, &temp, started)?;
+    if request.format.is_native() && !runtime.force_pandoc_subprocess() {
+        if let Some(rendered) = crate::native::render_native(runtime, request)? {
+            if request.cancel.is_some_and(CancelToken::is_cancelled) {
+                return Err(ExportError::Cancelled);
+            }
+            if started.elapsed() >= request.timeout {
+                return Err(ExportError::Timeout);
+            }
+            std::fs::write(&temp, rendered.as_bytes()).map_err(|error| {
+                ExportError::io(
+                    format!("writing native {} output", request.format.name()),
+                    error,
+                )
+            })?;
+        }
     } else {
-        run_pandoc(runtime, &world, request, &temp, started)?;
+        let world = PrivateWorld::new()?;
+        if request.format == ExportFormat::Pdf {
+            run_pdf(runtime, &world, request, &temp, started)?;
+        } else {
+            run_pandoc(runtime, &world, request, &temp, started)?;
+        }
     }
     let metadata = std::fs::metadata(&temp).map_err(|error| {
         ExportError::io("the converter did not create its temporary output", error)

@@ -19,6 +19,7 @@ mod markdown_bundle;
 mod materialize;
 mod media;
 mod mermaid;
+mod native;
 mod pandoc;
 mod portable;
 mod portable_fs;

@@ -161,22 +161,6 @@ impl Repo {
         Ok(())
     }
 
-    fn branch_remote(
-        &self,
-        branch: &str,
-        cancel: &CancelToken,
-    ) -> Result<Option<String>, GitError> {
-        let key = format!("branch.{branch}.remote");
-        let call = self.call(Kind::Read, ["config", "--get", &key]);
-        let output = self.config.run(&call, cancel)?;
-        if output.success() {
-            let value = output.text().trim().to_owned();
-            Ok((!value.is_empty()).then_some(value))
-        } else {
-            Ok(None)
-        }
-    }
-
     fn current_branch_name(&self, cancel: &CancelToken) -> Result<Option<String>, GitError> {
         let call = self.call(Kind::Read, ["symbolic-ref", "--short", "--quiet", "HEAD"]);
         let output = self.config.run(&call, cancel)?;

@@ -14,8 +14,12 @@ mod verify;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
 
+use sha2::{Digest, Sha256};
+
+use crate::pandoc::ExportFormat;
 pub(crate) use manifest::{DATA_DIR, FONTS_DIR, RUNTIME_DIR};
 pub use manifest::{PANDOC_VERSION, TYPST_VERSION};
+use verify::VerifyScope;
 
 /// An installed executable and the version it was verified to report.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -36,9 +40,35 @@ struct ReadyRuntimeData {
     pandoc: ToolInfo,
     typst: ToolInfo,
     fingerprint: [u8; 32],
+    #[cfg(all(unix, feature = "test-support"))]
+    force_pandoc_subprocess: bool,
 }
 
 impl ReadyRuntime {
+    /// A pure-Rust runtime handle for native formats (`Html`, `Markdown`,
+    /// `Plain`, `Typst`) that require zero external binaries or disk hashing.
+    #[must_use]
+    pub fn native() -> Self {
+        let mut hasher = Sha256::new();
+        hasher.update(b"pica-native-export-v1\0");
+        hasher.update(env!("CARGO_PKG_VERSION").as_bytes());
+        let fingerprint: [u8; 32] = hasher.finalize().into();
+        Self(Arc::new(ReadyRuntimeData {
+            root: PathBuf::new(),
+            pandoc: ToolInfo {
+                path: PathBuf::new(),
+                version: PANDOC_VERSION.to_owned(),
+            },
+            typst: ToolInfo {
+                path: PathBuf::new(),
+                version: TYPST_VERSION.to_owned(),
+            },
+            fingerprint,
+            #[cfg(all(unix, feature = "test-support"))]
+            force_pandoc_subprocess: false,
+        }))
+    }
+
     /// A runtime that was never verified, for fake environments in tests.
     /// Nothing here starts a process; real runs use [`ExportRuntime`].
     #[doc(hidden)]
@@ -54,7 +84,21 @@ impl ReadyRuntime {
             typst: tool("typst", TYPST_VERSION),
             root,
             fingerprint: [0; 32],
+            #[cfg(all(unix, feature = "test-support"))]
+            force_pandoc_subprocess: false,
         }))
+    }
+
+    #[inline]
+    pub(crate) fn force_pandoc_subprocess(&self) -> bool {
+        #[cfg(all(unix, feature = "test-support"))]
+        {
+            self.0.force_pandoc_subprocess
+        }
+        #[cfg(not(all(unix, feature = "test-support")))]
+        {
+            false
+        }
     }
 
     /// The bundled Pandoc.
@@ -161,14 +205,23 @@ fn locate(exe: &Path) -> Option<PathBuf> {
         .cloned()
 }
 
-/// The bundled export runtime of this installation, verified once and cached.
+#[derive(Default, Debug)]
+struct RuntimeCache {
+    full: Option<RuntimeStatus>,
+    pandoc: Option<RuntimeStatus>,
+    typst: Option<RuntimeStatus>,
+}
+
+/// The bundled export runtime of this installation, verified lazily per tool
+/// and cached.
 ///
-/// Cloning shares the cache. Verification hashes every installed file, so it
-/// belongs on a background thread.
+/// Cloning shares the cache. Full verification hashes every installed file, so
+/// call [`Self::status_for_format`], [`Self::verify_pandoc`], or
+/// [`Self::verify_typst`] when only one converter is needed.
 #[derive(Clone, Debug)]
 pub struct ExportRuntime {
     root: Option<PathBuf>,
-    cache: Arc<Mutex<Option<RuntimeStatus>>>,
+    cache: Arc<Mutex<RuntimeCache>>,
 }
 
 impl ExportRuntime {
@@ -200,28 +253,90 @@ impl ExportRuntime {
         }
     }
 
-    /// The cached status, verifying on first use.
+    /// The cached full-runtime status, verifying every bundled file and tool on
+    /// first use.
     #[must_use]
     pub fn status(&self) -> RuntimeStatus {
         let Ok(mut cache) = self.cache.lock() else {
-            return self.verify();
+            return self.verify_scope(VerifyScope::All);
         };
-        cache.get_or_insert_with(|| self.verify()).clone()
+        cache
+            .full
+            .get_or_insert_with(|| self.verify_scope(VerifyScope::All))
+            .clone()
+    }
+
+    /// Lazily verifies only the bundled Pandoc binary (skipping Typst and
+    /// bundled font hashing and `typst --version`).
+    #[must_use]
+    pub fn verify_pandoc(&self) -> RuntimeStatus {
+        let Ok(mut cache) = self.cache.lock() else {
+            return self.verify_scope(VerifyScope::PandocOnly);
+        };
+        if let Some(full) = &cache.full {
+            return full.clone();
+        }
+        cache
+            .pandoc
+            .get_or_insert_with(|| self.verify_scope(VerifyScope::PandocOnly))
+            .clone()
+    }
+
+    /// Lazily verifies only the bundled Typst binary, fonts, and template
+    /// (skipping the 170 MB Pandoc hash and `pandoc --version`).
+    #[must_use]
+    pub fn verify_typst(&self) -> RuntimeStatus {
+        let Ok(mut cache) = self.cache.lock() else {
+            return self.verify_scope(VerifyScope::TypstOnly);
+        };
+        if let Some(full) = &cache.full {
+            return full.clone();
+        }
+        cache
+            .typst
+            .get_or_insert_with(|| self.verify_scope(VerifyScope::TypstOnly))
+            .clone()
+    }
+
+    /// Lazily verifies only the runtime components actually required by
+    /// `format`: zero disk I/O and zero subprocess spawns for native Rust
+    /// formats (`Html`, `Markdown`, `Plain`, `Typst`), Typst-only for `Pdf`,
+    /// and Pandoc-only for container formats (`Docx`, `Epub`, `Odt`, `Rtf`,
+    /// `Latex`, `Pptx`).
+    #[must_use]
+    pub fn status_for_format(&self, format: ExportFormat) -> RuntimeStatus {
+        #[cfg(all(unix, feature = "test-support"))]
+        if self
+            .root
+            .as_deref()
+            .is_some_and(crate::testing::is_registered_fake_runtime)
+        {
+            return self.status();
+        }
+        if format.is_native() {
+            RuntimeStatus::Ready(ReadyRuntime::native())
+        } else if format.needs_typst() {
+            self.verify_typst()
+        } else {
+            self.verify_pandoc()
+        }
     }
 
     /// Verifies again and replaces the cached status (the Retry action).
     #[must_use]
     pub fn recheck(&self) -> RuntimeStatus {
-        let status = self.verify();
+        let status = self.verify_scope(VerifyScope::All);
         if let Ok(mut cache) = self.cache.lock() {
-            *cache = Some(status.clone());
+            cache.full = Some(status.clone());
+            cache.pandoc = None;
+            cache.typst = None;
         }
         status
     }
 
-    fn verify(&self) -> RuntimeStatus {
+    fn verify_scope(&self, scope: VerifyScope) -> RuntimeStatus {
         match &self.root {
-            Some(root) => verify::verify(root),
+            Some(root) => verify::verify_scoped(root, scope),
             None => RuntimeStatus::Missing {
                 what: RUNTIME_DIR.to_owned(),
             },

@@ -42,27 +42,62 @@ fn incompatible(what: impl Into<String>) -> RuntimeStatus {
     RuntimeStatus::Incompatible { what: what.into() }
 }
 
-/// Checks the runtime under `root`.
-pub(crate) fn verify(root: &Path) -> RuntimeStatus {
-    match verify_inner(root) {
+/// Which subset of bundled tools to verify.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum VerifyScope {
+    /// Verify every bundled file, Pandoc, and Typst.
+    All,
+    /// Verify manifest, layout, unlisted files, and Pandoc only (skips hashing
+    /// Typst + fonts and skips `typst --version`).
+    PandocOnly,
+    /// Verify manifest, layout, unlisted files, Typst, bundled fonts, and
+    /// `template.typst` only (skips hashing 170 MB Pandoc and skips
+    /// `pandoc --version`).
+    TypstOnly,
+}
+
+/// Checks only the runtime subset needed for `scope`.
+pub(crate) fn verify_scoped(root: &Path, scope: VerifyScope) -> RuntimeStatus {
+    match verify_inner(root, scope) {
         Ok(ready) => RuntimeStatus::Ready(ready),
         Err(status) => status,
     }
 }
 
-fn verify_inner(root: &Path) -> Result<ReadyRuntime, RuntimeStatus> {
+fn verify_inner(root: &Path, scope: VerifyScope) -> Result<ReadyRuntime, RuntimeStatus> {
     let (manifest, fingerprint) = read_manifest(root)?;
     check_pins(&manifest)?;
     check_layout(&manifest)?;
     let listed: BTreeSet<&str> = manifest.entries().map(|(path, _)| path).collect();
     check_unlisted_files(root, &listed)?;
+    let pandoc_rel = manifest.pandoc.path.as_str();
+    let typst_rel = manifest.typst.path.as_str();
     for (path, sha256) in manifest.entries() {
-        check_file(root, path, sha256)?;
+        let should_hash = match scope {
+            VerifyScope::All => true,
+            VerifyScope::PandocOnly => path == pandoc_rel,
+            VerifyScope::TypstOnly => path != pandoc_rel,
+        };
+        if should_hash {
+            check_file(root, path, sha256)?;
+        }
     }
-    let pandoc = root.join(&manifest.pandoc.path);
-    let typst = root.join(&manifest.typst.path);
-    check_version(&pandoc, "pandoc", PANDOC_VERSION)?;
-    check_version(&typst, "typst", TYPST_VERSION)?;
+    let pandoc = root.join(pandoc_rel);
+    let typst = root.join(typst_rel);
+    match scope {
+        VerifyScope::All => {
+            check_version(&pandoc, "pandoc", PANDOC_VERSION)?;
+            check_version(&typst, "typst", TYPST_VERSION)?;
+        }
+        VerifyScope::PandocOnly => {
+            check_version(&pandoc, "pandoc", PANDOC_VERSION)?;
+        }
+        VerifyScope::TypstOnly => {
+            check_version(&typst, "typst", TYPST_VERSION)?;
+        }
+    }
+    #[cfg(all(unix, feature = "test-support"))]
+    let force_pandoc_subprocess = crate::testing::is_registered_fake_runtime(root);
     Ok(ReadyRuntime(Arc::new(ReadyRuntimeData {
         root: root.to_path_buf(),
         fingerprint,
@@ -74,6 +109,8 @@ fn verify_inner(root: &Path) -> Result<ReadyRuntime, RuntimeStatus> {
             path: typst,
             version: manifest.typst.version,
         },
+        #[cfg(all(unix, feature = "test-support"))]
+        force_pandoc_subprocess,
     })))
 }
 

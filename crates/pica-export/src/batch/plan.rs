@@ -365,7 +365,10 @@ fn check_runtime(
             Vec::new(),
         );
     }
-    let status = environment.status();
+    let status = match req.format.as_export_format() {
+        Some(fmt) => environment.status_for_format(fmt),
+        None => environment.status(),
+    };
     let check = BatchRuntimeCheck::from_status(&status);
     let mut warnings = Vec::new();
     let fingerprint = match &status {

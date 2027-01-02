@@ -5,7 +5,7 @@
 use std::ffi::OsString;
 use std::io::{ErrorKind, Read};
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
+use std::process::{Child, Command, ExitStatus, Stdio};
 use std::sync::mpsc;
 use std::thread;
 use std::time::{Duration, Instant};
@@ -181,7 +181,7 @@ const STDERR_LIMIT: usize = 64 * 1024;
 // The operating system can briefly hold an executable open for writing.
 // Retry only a failed spawn, before the child could run any Git command.
 const EXEC_BUSY_RETRY_WINDOW: Duration = Duration::from_millis(250);
-const POLL_INTERVAL: Duration = Duration::from_millis(5);
+const RETRY_INTERVAL: Duration = Duration::from_millis(5);
 
 /// A hooks directory that holds no hooks.
 #[cfg(unix)]
@@ -267,7 +267,7 @@ impl GitConfig {
                     if remaining.is_zero() {
                         return Err(GitError::Io(error));
                     }
-                    thread::sleep(POLL_INTERVAL.min(remaining));
+                    thread::sleep(RETRY_INTERVAL.min(remaining));
                     if cancel.is_cancelled() {
                         return Err(GitError::Cancelled);
                     }
@@ -297,20 +297,7 @@ impl GitConfig {
             .take()
             .map(|pipe| drain(pipe, call.stdout_limit));
         let stderr = child.stderr.take().map(|pipe| drain(pipe, STDERR_LIMIT));
-        let status = loop {
-            if let Some(status) = child.try_wait()? {
-                break status;
-            }
-            if cancel.is_cancelled() {
-                kill(&mut child);
-                return Err(GitError::Cancelled);
-            }
-            if deadline.is_some_and(|limit| Instant::now() >= limit) {
-                kill(&mut child);
-                return Err(GitError::Timeout(budget));
-            }
-            thread::sleep(POLL_INTERVAL);
-        };
+        let status = wait_child(&mut child, deadline, budget, cancel)?;
         let (stdout, truncated) = collect(stdout);
         let (stderr, _) = collect(stderr);
         Ok(Output {
@@ -380,6 +367,115 @@ fn collect(drained: Option<Drained>) -> (Vec<u8>, bool) {
     drained
         .and_then(|receiver| receiver.recv_timeout(PIPE_GRACE).ok())
         .unwrap_or_default()
+}
+
+/// Waits for `child` to exit, waking immediately on exit, cancellation, or
+/// deadline expiry without busy-polling.
+#[cfg(unix)]
+fn wait_child(
+    child: &mut Child,
+    deadline: Option<Instant>,
+    budget: Duration,
+    cancel: &CancelToken,
+) -> Result<ExitStatus, GitError> {
+    if let Some(status) = child.try_wait()? {
+        return Ok(status);
+    }
+    let (event_tx, event_rx) = mpsc::channel::<()>();
+    let _cancel_sub = cancel.subscribe(event_tx.clone());
+    if let Some(pid) = i32::try_from(child.id())
+        .ok()
+        .and_then(rustix::process::Pid::from_raw)
+    {
+        let exit_tx = event_tx;
+        let _ = thread::Builder::new()
+            .name("pica-git-wait".into())
+            .spawn(move || {
+                use rustix::process::{WaitId, WaitIdOptions, waitid};
+                loop {
+                    match waitid(
+                        WaitId::Pid(pid),
+                        WaitIdOptions::EXITED | WaitIdOptions::NOWAIT,
+                    ) {
+                        Err(err) if err == rustix::io::Errno::INTR => continue,
+                        _ => break,
+                    }
+                }
+                let _ = exit_tx.send(());
+            });
+    } else {
+        let _ = event_tx.send(());
+    }
+
+    loop {
+        if let Some(status) = child.try_wait()? {
+            return Ok(status);
+        }
+        if cancel.is_cancelled() {
+            kill(child);
+            return Err(GitError::Cancelled);
+        }
+        let wait = match deadline {
+            Some(limit) => {
+                let remaining = limit.saturating_duration_since(Instant::now());
+                if remaining.is_zero() {
+                    kill(child);
+                    return Err(GitError::Timeout(budget));
+                }
+                remaining
+            }
+            None => Duration::from_secs(3600),
+        };
+        match event_rx.recv_timeout(wait) {
+            Ok(()) => continue,
+            Err(mpsc::RecvTimeoutError::Timeout) => {
+                if let Some(status) = child.try_wait()? {
+                    return Ok(status);
+                }
+                if cancel.is_cancelled() {
+                    kill(child);
+                    return Err(GitError::Cancelled);
+                }
+                if deadline.is_some_and(|limit| Instant::now() >= limit) {
+                    kill(child);
+                    return Err(GitError::Timeout(budget));
+                }
+            }
+            Err(mpsc::RecvTimeoutError::Disconnected) => return Ok(child.wait()?),
+        }
+    }
+}
+
+#[cfg(not(unix))]
+fn wait_child(
+    child: &mut Child,
+    deadline: Option<Instant>,
+    budget: Duration,
+    cancel: &CancelToken,
+) -> Result<ExitStatus, GitError> {
+    let (cancel_tx, cancel_rx) = mpsc::channel::<()>();
+    let _cancel_sub = cancel.subscribe(cancel_tx);
+    loop {
+        if let Some(status) = child.try_wait()? {
+            return Ok(status);
+        }
+        if cancel.is_cancelled() {
+            kill(child);
+            return Err(GitError::Cancelled);
+        }
+        let remaining = match deadline {
+            Some(limit) => {
+                let rem = limit.saturating_duration_since(Instant::now());
+                if rem.is_zero() {
+                    kill(child);
+                    return Err(GitError::Timeout(budget));
+                }
+                rem
+            }
+            None => RETRY_INTERVAL,
+        };
+        let _ = cancel_rx.recv_timeout(RETRY_INTERVAL.min(remaining));
+    }
 }
 
 #[cfg(unix)]

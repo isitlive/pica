@@ -5,23 +5,50 @@ use std::ffi::OsString;
 use std::io::{self, Read, Write};
 use std::path::Path;
 use std::process::{Child, Command, ExitStatus, Stdio};
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, mpsc};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, mpsc};
 use std::thread;
 use std::time::{Duration, Instant};
 
 use crate::env::LarkEnv;
 use crate::error::LarkError;
 
-const POLL_INTERVAL: Duration = Duration::from_millis(5);
 const DRAIN_WAIT: Duration = Duration::from_millis(750);
 #[cfg(unix)]
 const GROUP_REAP_WAIT: Duration = Duration::from_secs(2);
+#[cfg(unix)]
+const REAP_STEP: Duration = Duration::from_millis(5);
+#[cfg(not(unix))]
+const FALLBACK_POLL_STEP: Duration = Duration::from_millis(5);
 pub(crate) const STDERR_LIMIT: usize = 64 * 1024;
+
+static NEXT_WAITER_ID: AtomicU64 = AtomicU64::new(1);
+
+#[derive(Debug, Default)]
+struct CancelInner {
+    cancelled: AtomicBool,
+    waiters: Mutex<Vec<(u64, mpsc::Sender<WaitEvent>)>>,
+}
 
 /// Cooperative cancellation for one process or sync task.
 #[derive(Clone, Debug, Default)]
-pub struct CancelToken(Arc<AtomicBool>);
+pub struct CancelToken(Arc<CancelInner>);
+
+struct CancelSubscription {
+    inner: Arc<CancelInner>,
+    id: u64,
+}
+
+impl Drop for CancelSubscription {
+    fn drop(&mut self) {
+        let mut waiters = self
+            .inner
+            .waiters
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        waiters.retain(|(id, _)| *id != self.id);
+    }
+}
 
 impl CancelToken {
     /// Creates an unset token.
@@ -32,14 +59,50 @@ impl CancelToken {
 
     /// Requests cancellation. Clones observe the same state.
     pub fn cancel(&self) {
-        self.0.store(true, Ordering::Release);
+        self.0.cancelled.store(true, Ordering::Release);
+        let waiters = {
+            let mut guard = self
+                .0
+                .waiters
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            std::mem::take(&mut *guard)
+        };
+        for (_, sender) in waiters {
+            let _ = sender.send(WaitEvent::Cancelled);
+        }
     }
 
     /// Returns whether cancellation was requested.
     #[must_use]
     pub fn is_cancelled(&self) -> bool {
-        self.0.load(Ordering::Acquire)
+        self.0.cancelled.load(Ordering::Acquire)
     }
+
+    fn subscribe(&self, sender: mpsc::Sender<WaitEvent>) -> CancelSubscription {
+        let id = NEXT_WAITER_ID.fetch_add(1, Ordering::Relaxed);
+        let mut waiters = self
+            .0
+            .waiters
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if self.0.cancelled.load(Ordering::Acquire) {
+            let _ = sender.send(WaitEvent::Cancelled);
+        } else {
+            waiters.push((id, sender));
+        }
+        CancelSubscription {
+            inner: Arc::clone(&self.0),
+            id,
+        }
+    }
+}
+
+enum WaitEvent {
+    #[cfg(unix)]
+    ChildExited,
+    Cancelled,
+    FeedDone(io::Result<()>),
 }
 
 /// Writes a frozen body to stdin without joining rope chunks first.
@@ -137,9 +200,12 @@ pub(crate) fn run_in(job: &Job<'_>, directory: &Path) -> Result<Captured, LarkEr
     // `run` blocked after a timeout merely because a non-Unix descendant
     // inherited a pipe. Such descendants are outside the direct-child kill
     // contract, but the caller still returns within its drain bound.
-    let (feed_sender, feed_receiver) = mpsc::channel();
+    let (event_tx, event_rx) = mpsc::channel::<WaitEvent>();
+    let _cancel_sub = job.cancel.subscribe(event_tx.clone());
+
     let mut stdin = child.stdin.take();
     let feed = job.stdin.clone();
+    let feed_tx = event_tx.clone();
     thread::spawn(move || {
         let result = match (feed, stdin.as_mut()) {
             (Some(feed), Some(stdin)) => feed(stdin),
@@ -147,40 +213,41 @@ pub(crate) fn run_in(job: &Job<'_>, directory: &Path) -> Result<Captured, LarkEr
         };
         // Closing stdin here, exactly once, signals the complete body.
         drop(stdin);
-        let _ = feed_sender.send(result);
+        let _ = feed_tx.send(WaitEvent::FeedDone(result));
     });
     let stdout = spawn_reader(child.stdout.take(), job.stdout_limit);
     let stderr = spawn_reader(child.stderr.take(), STDERR_LIMIT);
 
-    let started = Instant::now();
-    let mut feed_result = None;
-    let status = loop {
-        match child.try_wait() {
-            Ok(Some(status)) => break status,
-            Ok(None) => {}
-            Err(error) => {
-                terminate(&mut child);
-                return Err(LarkError::io("waiting for lark-cli", error));
-            }
-        }
-        if job.cancel.is_cancelled() {
-            terminate(&mut child);
-            return Err(LarkError::Cancelled);
-        }
-        if started.elapsed() >= job.timeout {
-            terminate(&mut child);
-            return Err(LarkError::Timeout(job.timeout));
-        }
-        feed_result = feed_result.or_else(|| feed_receiver.try_recv().ok());
-        if let Some(Err(error)) = feed_result.take_if(is_feed_failure) {
-            terminate(&mut child);
-            return Err(LarkError::io("streaming Markdown to lark-cli", error));
-        }
-        thread::sleep(POLL_INTERVAL);
-    };
+    #[cfg(unix)]
+    spawn_unix_exit_watcher(&child, event_tx);
+
+    let deadline = Instant::now().checked_add(job.timeout);
+    let mut feed_result: Option<io::Result<()>> = None;
+    let status = wait_for_exit(
+        &mut child,
+        &event_rx,
+        deadline,
+        job.timeout,
+        job.cancel,
+        &mut feed_result,
+    )?;
 
     if feed_result.is_none() {
-        feed_result = feed_receiver.recv_timeout(DRAIN_WAIT).ok();
+        let drain_deadline = Instant::now() + DRAIN_WAIT;
+        loop {
+            let remaining = drain_deadline.saturating_duration_since(Instant::now());
+            if remaining.is_zero() {
+                break;
+            }
+            match event_rx.recv_timeout(remaining) {
+                Ok(WaitEvent::FeedDone(res)) => {
+                    feed_result = Some(res);
+                    break;
+                }
+                Ok(_) => continue,
+                Err(_) => break,
+            }
+        }
         if feed_result.is_none() {
             terminate(&mut child);
         }
@@ -197,6 +264,99 @@ pub(crate) fn run_in(job: &Job<'_>, directory: &Path) -> Result<Captured, LarkEr
         stdout_truncated: stdout.truncated,
         stderr_truncated: stderr.truncated,
     })
+}
+
+#[cfg(unix)]
+fn spawn_unix_exit_watcher(child: &Child, event_tx: mpsc::Sender<WaitEvent>) {
+    if let Some(pid) = i32::try_from(child.id())
+        .ok()
+        .and_then(rustix::process::Pid::from_raw)
+    {
+        let _ = thread::Builder::new()
+            .name("pica-lark-wait".into())
+            .spawn(move || {
+                use rustix::process::{WaitId, WaitIdOptions, waitid};
+                loop {
+                    match waitid(
+                        WaitId::Pid(pid),
+                        WaitIdOptions::EXITED | WaitIdOptions::NOWAIT,
+                    ) {
+                        Err(err) if err == rustix::io::Errno::INTR => continue,
+                        _ => break,
+                    }
+                }
+                let _ = event_tx.send(WaitEvent::ChildExited);
+            });
+    } else {
+        let _ = event_tx.send(WaitEvent::ChildExited);
+    }
+}
+
+fn wait_for_exit(
+    child: &mut Child,
+    event_rx: &mpsc::Receiver<WaitEvent>,
+    deadline: Option<Instant>,
+    timeout: Duration,
+    cancel: &CancelToken,
+    feed_result: &mut Option<io::Result<()>>,
+) -> Result<ExitStatus, LarkError> {
+    loop {
+        match child.try_wait() {
+            Ok(Some(status)) => return Ok(status),
+            Ok(None) => {}
+            Err(error) => {
+                terminate(child);
+                return Err(LarkError::io("waiting for lark-cli", error));
+            }
+        }
+        if cancel.is_cancelled() {
+            terminate(child);
+            return Err(LarkError::Cancelled);
+        }
+        let remaining = match deadline {
+            Some(limit) => {
+                let rem = limit.saturating_duration_since(Instant::now());
+                if rem.is_zero() {
+                    terminate(child);
+                    return Err(LarkError::Timeout(timeout));
+                }
+                rem
+            }
+            None => Duration::from_secs(3600),
+        };
+        if let Some(Err(error)) = feed_result.take_if(is_feed_failure) {
+            terminate(child);
+            return Err(LarkError::io("streaming Markdown to lark-cli", error));
+        }
+
+        #[cfg(unix)]
+        let wait_for = remaining;
+        #[cfg(not(unix))]
+        let wait_for = FALLBACK_POLL_STEP.min(remaining);
+
+        match event_rx.recv_timeout(wait_for) {
+            Ok(WaitEvent::FeedDone(res)) => {
+                *feed_result = Some(res);
+                if let Some(Err(error)) = feed_result.take_if(is_feed_failure) {
+                    terminate(child);
+                    return Err(LarkError::io("streaming Markdown to lark-cli", error));
+                }
+            }
+            Ok(WaitEvent::Cancelled) => {
+                terminate(child);
+                return Err(LarkError::Cancelled);
+            }
+            #[cfg(unix)]
+            Ok(WaitEvent::ChildExited) => continue,
+            Err(mpsc::RecvTimeoutError::Timeout) => continue,
+            Err(mpsc::RecvTimeoutError::Disconnected) => {
+                return child.wait().map_err(|error| {
+                    terminate(child);
+                    LarkError::io("waiting for lark-cli", error)
+                });
+            }
+        }
+    }
 }
 
 fn is_feed_failure(result: &mut io::Result<()>) -> bool {
@@ -279,7 +439,7 @@ fn terminate(child: &mut Child) {
     if let Some(group) = group {
         let deadline = Instant::now() + GROUP_REAP_WAIT;
         while test_kill_process_group(group).is_ok() && Instant::now() < deadline {
-            thread::sleep(POLL_INTERVAL);
+            thread::sleep(REAP_STEP);
         }
     }
 }
