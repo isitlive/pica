@@ -12,6 +12,7 @@ use super::schema::{
     CUSTOM_BLOCK_RADIUS_MAX, CustomBlockKind, CustomBlockMatch, CustomBlockRule, CustomInlineRule,
     CustomSyntaxRuleSet, InlineRuleMatch, is_valid_color_token,
 };
+use crate::green::NodeFlags;
 use crate::syntax_kind::SyntaxKind;
 use crate::tree::SyntaxTree;
 
@@ -150,14 +151,16 @@ impl CompiledSyntaxRules {
         tree: &SyntaxTree,
         source: &(impl TextSource + ?Sized),
     ) -> Vec<CustomBlockMatch> {
-        if self.block.is_empty() || source.find_literal(":::").is_none() {
+        if self.block.is_empty() || !tree.has_custom_fence() {
             return Vec::new();
         }
         let mut matches = Vec::new();
-        let mut blocks = tree.top_level_spans_from(0).enumerate();
+        let mut blocks = tree.top_level_meta_from(0).enumerate();
         let mut no_more_closes = false;
-        while let Some((i, (kind, range))) = blocks.next() {
-            if !matches!(kind, SyntaxKind::Paragraph | SyntaxKind::Heading) {
+        while let Some((i, (kind, flags, range))) = blocks.next() {
+            if !flags.contains(NodeFlags::HAS_CUSTOM_FENCE)
+                || !matches!(kind, SyntaxKind::Paragraph | SyntaxKind::Heading)
+            {
                 continue;
             }
             let raw = source.slice(range.clone());
@@ -203,11 +206,12 @@ impl CompiledSyntaxRules {
             if no_more_closes {
                 continue;
             }
-            let Some((offset, (_, close))) =
-                tree.top_level_spans_from(i + 1)
+            let Some((offset, (_, _, close))) =
+                tree.top_level_meta_from(i + 1)
                     .enumerate()
-                    .find(|(_, (kind, span))| {
-                        *kind == SyntaxKind::Paragraph
+                    .find(|(_, (kind, flags, span))| {
+                        flags.contains(NodeFlags::HAS_CUSTOM_FENCE)
+                            && *kind == SyntaxKind::Paragraph
                             && is_closing_fence_paragraph(&source.slice(span.clone()))
                     })
             else {
@@ -216,7 +220,7 @@ impl CompiledSyntaxRules {
             };
             let end_idx = i + 1 + offset;
             let mut body = rest_after_first.trim().to_owned();
-            for (j, (kind, span)) in blocks.by_ref().take(offset + 1) {
+            for (j, (kind, _, span)) in blocks.by_ref().take(offset + 1) {
                 if kind == SyntaxKind::BlankLines {
                     continue;
                 }

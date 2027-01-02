@@ -11,19 +11,15 @@ pub(crate) fn push_tokens(out: &mut Vec<GreenChild>, text: &str) {
     out.extend(tokenize(text).map(GreenChild::Token));
 }
 
-/// Returns the lexer tokens of `text`.
-pub(crate) fn tokens(text: &str) -> Vec<GreenChild> {
-    tokenize(text).map(GreenChild::Token).collect()
-}
-
 /// Builds a node without flags.
 pub(crate) fn node(kind: SyntaxKind, children: Vec<GreenChild>) -> Arc<GreenNode> {
     GreenNode::new(kind, NodeFlags::empty(), children)
 }
 
-/// Builds a role node wrapping the tokens of `text`.
+/// Builds a role node wrapping the tokens of `text`, streaming directly into
+/// compact storage without an intermediate `Vec<GreenChild>`.
 pub(crate) fn role(kind: SyntaxKind, text: &str) -> GreenChild {
-    GreenChild::Node(node(kind, tokens(text)))
+    GreenChild::Node(GreenNode::new_from_tokens(kind, NodeFlags::empty(), text))
 }
 
 /// Appends a role node wrapping `text` unless `text` is empty.

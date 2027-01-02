@@ -259,10 +259,8 @@ impl Rope {
     /// a chunk boundary: `Right` returns the chunk starting at `offset`,
     /// `Left` the one ending there.
     fn locate(&self, offset: BufferOffset, bias: Bias) -> Option<(TextSummary, &str)> {
-        let mut cursor = self.tree.cursor();
-        cursor.seek(&offset, bias);
-        let chunk = cursor.item()?;
-        Some((*cursor.start(), chunk.as_str()))
+        let (before, chunk) = self.tree.seek_item(&offset, bias)?;
+        Some((before, chunk.as_str()))
     }
 
     /// Like [`Rope::locate`], returning the chunk's start offset.
@@ -349,25 +347,58 @@ impl TextSource for Rope {
     }
 
     fn slice(&self, range: Range<BufferOffset>) -> Cow<'_, str> {
-        // One descent finds the chunk and most ranges end inside it; a range
-        // with an end off a character boundary falls through to the clipping
-        // path below.
-        let end = range.end.max(range.start);
-        if let Some((chunk_start, chunk)) = self.chunk_at_offset(range.start, Bias::Right)
-            && let Some(inside) =
-                chunk.get(range.start.bytes_since(chunk_start)..end.bytes_since(chunk_start))
-        {
-            return Cow::Borrowed(inside);
+        let rope_len = self.len();
+        let start_raw = range.start.get().min(rope_len);
+        let end_raw = range.end.get().min(rope_len).max(start_raw);
+        if start_raw == end_raw {
+            return Cow::Borrowed("");
         }
-        let start = self.clip_offset(range.start, Bias::Left);
-        let end = self.clip_offset(end, Bias::Left).max(start);
-        let mut chunks = self.chunks_in_range(start..end);
-        let Some(first) = chunks.next() else {
+        // Fast single-descent path (zero heap allocation) when the range lies
+        // inside one chunk, including mid-char boundary clipping.
+        let start_offset = BufferOffset::new(start_raw);
+        if let Some((chunk_start, chunk)) = self.chunk_at_offset(start_offset, Bias::Right) {
+            let chunk_start = chunk_start.get();
+            let chunk_end = chunk_start + chunk.len();
+            if end_raw <= chunk_end {
+                let lo = start_raw - chunk_start;
+                let hi = end_raw - chunk_start;
+                if let Some(inside) = chunk.get(lo..hi) {
+                    return Cow::Borrowed(inside);
+                }
+                let lo = chunk.floor_char_boundary(lo);
+                let hi = chunk.floor_char_boundary(hi).max(lo);
+                return Cow::Borrowed(&chunk[lo..hi]);
+            }
+        }
+        // Multi-chunk path: single cursor descent, clipping boundaries in-place
+        // on the first and last chunks without extra `clip_offset` descents.
+        let mut cursor = self.tree.cursor_at(&start_offset, Bias::Right);
+        let Some(first_chunk) = cursor.item() else {
             return Cow::Borrowed("");
         };
-        let mut text = String::with_capacity(BufferOffset::range_len(&(start..end)));
-        text.push_str(first);
-        text.extend(chunks);
+        let first_str = first_chunk.as_str();
+        let first_start = cursor.start().len_utf8;
+        let lo = first_str.floor_char_boundary(start_raw - first_start);
+        let mut text = String::with_capacity(end_raw.saturating_sub(first_start + lo));
+        text.push_str(&first_str[lo..]);
+        loop {
+            cursor.next();
+            let Some(chunk) = cursor.item() else {
+                break;
+            };
+            let chunk_str = chunk.as_str();
+            let chunk_start = cursor.start().len_utf8;
+            if chunk_start >= end_raw {
+                break;
+            }
+            let chunk_end = chunk_start + chunk_str.len();
+            if end_raw <= chunk_end {
+                let hi = chunk_str.floor_char_boundary(end_raw - chunk_start);
+                text.push_str(&chunk_str[..hi]);
+                break;
+            }
+            text.push_str(chunk_str);
+        }
         Cow::Owned(text)
     }
 }

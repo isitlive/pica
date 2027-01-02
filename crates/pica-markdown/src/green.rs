@@ -17,7 +17,9 @@ use std::mem::size_of;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError, Weak};
 
-const NO_LINE_ENDING: u32 = u32::MAX;
+const HAS_CUSTOM_FENCE_BIT: u32 = 1 << 31;
+const LINE_ENDING_MASK: u32 = !HAS_CUSTOM_FENCE_BIT;
+const NO_LINE_ENDING: u32 = LINE_ENDING_MASK;
 
 bitflags! {
     /// Structural facts recorded on a [`GreenNode`] while parsing.
@@ -30,6 +32,8 @@ bitflags! {
         const HAS_REFERENCES = 1 << 1;
         /// The list is tight (no blank lines between its items).
         const TIGHT_LIST = 1 << 2;
+        /// The block may contain a custom block fence (`:::`).
+        const HAS_CUSTOM_FENCE = 1 << 3;
     }
 }
 
@@ -134,12 +138,17 @@ impl<'a> From<&'a GreenChild> for ChildRef<'a> {
 }
 
 /// Summary used by the persistent top-level child sequence.
+///
+/// Bit 31 of `first_line_ending_and_flags` stores `HAS_CUSTOM_FENCE_BIT` and
+/// bits 0..31 store the relative offset of the first line ending (or
+/// `NO_LINE_ENDING`), keeping the summary compact at 16 bytes.
 #[doc(hidden)]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct GreenChildSummary {
     pub(crate) text_len: u32,
     pub(crate) count: u32,
-    first_line_ending: u32,
+    pub(crate) addressable_count: u32,
+    first_line_ending_and_flags: u32,
 }
 
 impl Default for GreenChildSummary {
@@ -147,27 +156,44 @@ impl Default for GreenChildSummary {
         Self {
             text_len: 0,
             count: 0,
-            first_line_ending: NO_LINE_ENDING,
+            addressable_count: 0,
+            first_line_ending_and_flags: NO_LINE_ENDING,
         }
     }
 }
 
 impl GreenChildSummary {
+    #[inline]
     pub(crate) fn first_line_ending(&self) -> Option<u32> {
-        (self.first_line_ending != NO_LINE_ENDING).then_some(self.first_line_ending)
+        let offset = self.first_line_ending_and_flags & LINE_ENDING_MASK;
+        (offset != NO_LINE_ENDING).then_some(offset)
+    }
+
+    #[inline]
+    pub(crate) fn has_custom_fence(&self) -> bool {
+        (self.first_line_ending_and_flags & HAS_CUSTOM_FENCE_BIT) != 0
     }
 }
 
 impl Summary for GreenChildSummary {
     fn add_summary(&mut self, other: &Self) {
-        if self.first_line_ending == NO_LINE_ENDING && other.first_line_ending != NO_LINE_ENDING {
-            self.first_line_ending = self
-                .text_len
-                .saturating_add(other.first_line_ending)
-                .min(NO_LINE_ENDING - 1);
-        }
+        let self_eol = self.first_line_ending_and_flags & LINE_ENDING_MASK;
+        let other_eol = other.first_line_ending_and_flags & LINE_ENDING_MASK;
+        let eol = if self_eol == NO_LINE_ENDING && other_eol != NO_LINE_ENDING {
+            self.text_len
+                .saturating_add(other_eol)
+                .min(NO_LINE_ENDING - 1)
+        } else {
+            self_eol
+        };
+        let flags = (self.first_line_ending_and_flags | other.first_line_ending_and_flags)
+            & HAS_CUSTOM_FENCE_BIT;
+        self.first_line_ending_and_flags = eol | flags;
         self.text_len = self.text_len.saturating_add(other.text_len);
         self.count = self.count.saturating_add(other.count);
+        self.addressable_count = self
+            .addressable_count
+            .saturating_add(other.addressable_count);
     }
 }
 
@@ -175,16 +201,27 @@ impl Item for GreenChild {
     type Summary = GreenChildSummary;
 
     fn summary(&self) -> Self::Summary {
-        let first_line_ending = match self {
-            GreenChild::Node(node) => node.first_line_ending(),
-            GreenChild::Token(token) if token.kind == TokenKind::LineEnding => Some(0),
-            GreenChild::Token(_) => None,
+        let (first_line_ending, addressable_count, has_custom_fence) = match self {
+            GreenChild::Node(node) => (
+                node.first_line_ending(),
+                u32::from(crate::block_ref::is_addressable_block(node.kind())),
+                node.flags().contains(NodeFlags::HAS_CUSTOM_FENCE),
+            ),
+            GreenChild::Token(token) if token.kind == TokenKind::LineEnding => (Some(0), 0, false),
+            GreenChild::Token(_) => (None, 0, false),
+        };
+        let eol = first_line_ending
+            .map_or(NO_LINE_ENDING, |offset| offset.min(NO_LINE_ENDING - 1));
+        let flags = if has_custom_fence {
+            HAS_CUSTOM_FENCE_BIT
+        } else {
+            0
         };
         GreenChildSummary {
             text_len: self.text_len(),
             count: 1,
-            first_line_ending: first_line_ending
-                .map_or(NO_LINE_ENDING, |offset| offset.min(NO_LINE_ENDING - 1)),
+            addressable_count,
+            first_line_ending_and_flags: eol | flags,
         }
     }
 }
@@ -201,6 +238,21 @@ impl Dimension<GreenChildSummary> for GreenChildIndex {
 
     fn from_summary(summary: &GreenChildSummary) -> Self {
         Self(summary.count as usize)
+    }
+}
+
+/// An addressable-block ordinal in the persistent document sequence (skipping
+/// non-addressable blocks such as `BlankLines`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) struct AddressableBlockIndex(pub usize);
+
+impl Dimension<GreenChildSummary> for AddressableBlockIndex {
+    fn accumulate(&mut self, summary: &GreenChildSummary) {
+        self.0 = self.0.saturating_add(summary.addressable_count as usize);
+    }
+
+    fn from_summary(summary: &GreenChildSummary) -> Self {
+        Self(summary.addressable_count as usize)
     }
 }
 
@@ -386,6 +438,75 @@ impl GreenNode {
         })
     }
 
+    /// Streams lexer tokens of `text` directly into a compact `GreenNode`
+    /// without allocating an intermediate `Vec<GreenChild>`.
+    #[must_use]
+    pub(crate) fn new_from_tokens(kind: SyntaxKind, flags: NodeFlags, text: &str) -> Arc<Self> {
+        let mut iter = crate::lexer::tokenize(text);
+        let Some(t0) = iter.next() else {
+            return Arc::new(Self {
+                kind,
+                text_len: 0,
+                flags,
+                children: Children::Empty,
+            });
+        };
+        let Some(t1) = iter.next() else {
+            return Arc::new(Self {
+                kind,
+                text_len: t0.len,
+                flags,
+                children: Children::One(GreenChild::Token(t0)),
+            });
+        };
+        let Some(t2) = iter.next() else {
+            return Arc::new(Self {
+                kind,
+                text_len: t0.len.saturating_add(t1.len),
+                flags,
+                children: Children::Many(Box::new([
+                    GreenChild::Token(t0),
+                    GreenChild::Token(t1),
+                ])),
+            });
+        };
+        let Some(t3) = iter.next() else {
+            return Arc::new(Self {
+                kind,
+                text_len: t0.len.saturating_add(t1.len).saturating_add(t2.len),
+                flags,
+                children: Children::Many(Box::new([
+                    GreenChild::Token(t0),
+                    GreenChild::Token(t1),
+                    GreenChild::Token(t2),
+                ])),
+            });
+        };
+        let mut bytes = Vec::with_capacity((text.len() / 2).max(16));
+        let mut text_len = t0
+            .len
+            .saturating_add(t1.len)
+            .saturating_add(t2.len)
+            .saturating_add(t3.len);
+        write_token(&mut bytes, t0);
+        write_token(&mut bytes, t1);
+        write_token(&mut bytes, t2);
+        write_token(&mut bytes, t3);
+        for token in iter {
+            text_len = text_len.saturating_add(token.len);
+            write_token(&mut bytes, token);
+        }
+        Arc::new(Self {
+            kind,
+            text_len,
+            flags,
+            children: Children::Tokens(Box::new(TokenRun {
+                bytes: bytes.into_boxed_slice(),
+                flat: OnceLock::new(),
+            })),
+        })
+    }
+
     /// Builds the document root over the same block index used for seeks.
     pub(crate) fn new_document(tree: SumTree<BlockMeta>) -> Arc<Self> {
         let text_len = tree.summary().text_len;
@@ -400,9 +521,9 @@ impl GreenNode {
         })
     }
 
-    pub(crate) fn pack_block(node: &mut Arc<Self>) {
+    pub(crate) fn pack_block_with_buf(node: &mut Arc<Self>, buf: &mut Vec<u8>) {
         if let Some(node) = Arc::get_mut(node)
-            && let Some(packed) = PackedBlock::pack(node)
+            && let Some(packed) = PackedBlock::pack_with_buf(node, buf)
         {
             node.children = Children::Block(packed);
         }
@@ -468,10 +589,45 @@ impl GreenNode {
     }
 
     pub(crate) fn last_token(&self) -> Option<GreenToken> {
+        if let Children::Block(block) = &self.children {
+            return block.last_token();
+        }
         self.with_elements(|children| match children.last()? {
             ChildRef::Node(node) => node.last_token(),
             ChildRef::Token(token) => Some(token),
         })
+    }
+
+    /// Fast, allocation-free conservative heap-byte estimate for LRU caches
+    /// (avoids allocating a `HashSet<usize>` per insert).
+    pub(crate) fn weight_bytes(&self) -> usize {
+        let mut bytes = 2 * size_of::<usize>() + size_of::<Self>();
+        match &self.children {
+            Children::Empty => {}
+            Children::One(GreenChild::Token(_)) => {}
+            Children::One(GreenChild::Node(node)) => {
+                bytes += node.weight_bytes();
+            }
+            Children::Many(children) => {
+                bytes += size_of_val(&**children);
+                for child in children {
+                    if let GreenChild::Node(node) = child {
+                        bytes += node.weight_bytes();
+                    }
+                }
+            }
+            Children::Tokens(tokens) => {
+                bytes += tokens.retained_bytes();
+            }
+            Children::Block(block) => {
+                bytes += block.weight_bytes();
+            }
+            Children::Document(document) => {
+                bytes += 2 * size_of::<usize>() + size_of::<DocumentChildren>();
+                bytes += document.tree.retained_bytes();
+            }
+        }
+        bytes
     }
 
     /// Heap bytes retained by this green tree and its persistent root index.
@@ -572,9 +728,10 @@ impl GreenNode {
     #[must_use]
     pub fn child(&self, index: usize) -> Option<&GreenChild> {
         if let Some(document) = self.document() {
-            let mut cursor = document.tree.cursor();
-            cursor.seek(&GreenChildIndex(index), Bias::Right);
-            cursor.item().map(|block| &block.child)
+            document
+                .tree
+                .seek_item(&GreenChildIndex(index), Bias::Right)
+                .map(|(_, block)| &block.child)
         } else {
             self.children.local().get(index)
         }
@@ -795,7 +952,7 @@ impl Clone for PackedBlock {
 }
 
 impl PackedBlock {
-    fn pack(node: &GreenNode) -> Option<Box<Self>> {
+    fn pack_with_buf(node: &GreenNode, bytes: &mut Vec<u8>) -> Option<Box<Self>> {
         // Small leaves and giant blocks already have efficient layouts. In
         // particular, seeking within a giant block must not expand it first.
         if !(8..=64 * 1024).contains(&node.text_len)
@@ -806,9 +963,9 @@ impl PackedBlock {
         {
             return None;
         }
-        let mut bytes = Vec::with_capacity(32);
+        bytes.clear();
         let mut expanded_bytes = 0;
-        write_children(node, &mut bytes, 0, &mut expanded_bytes)?;
+        write_children(node, bytes, 0, &mut expanded_bytes)?;
         let packed_bytes = size_of::<Self>() + bytes.len();
         if packed_bytes >= expanded_bytes {
             return None;
@@ -816,7 +973,7 @@ impl PackedBlock {
         let id = NEXT_PACKED_BLOCK_ID.fetch_add(1, Ordering::Relaxed);
         Some(Box::new(Self {
             id,
-            bytes: bytes.into_boxed_slice(),
+            bytes: Box::from(bytes.as_slice()),
             flat: OnceLock::new(),
         }))
     }
@@ -824,6 +981,23 @@ impl PackedBlock {
     fn first_line_ending(&self) -> Option<u32> {
         let mut offset = 0_u32;
         scan_first_line_ending(&self.bytes, &mut offset)
+    }
+
+    fn last_token(&self) -> Option<GreenToken> {
+        scan_last_token(&self.bytes)
+    }
+
+    fn weight_bytes(&self) -> usize {
+        let mut bytes = size_of::<Self>() + size_of_val(&*self.bytes);
+        if let Some(flat) = self.flat.get() {
+            bytes += size_of::<Expansion>() + 2 * size_of::<usize>() + size_of_val(&*flat.children);
+            for child in &flat.children {
+                if let GreenChild::Node(node) = child {
+                    bytes += node.weight_bytes();
+                }
+            }
+        }
+        bytes
     }
 
     fn same_records(&self, other: &Self) -> bool {
@@ -862,6 +1036,34 @@ impl PackedBlock {
             }
         }
         bytes
+    }
+}
+
+fn scan_last_token(mut bytes: &[u8]) -> Option<GreenToken> {
+    loop {
+        let mut cursor = bytes.iter();
+        let mut last_node: Option<&[u8]> = None;
+        let mut last_token: Option<GreenToken> = None;
+        while let Some(&head) = cursor.as_slice().first() {
+            if head & NODE_BIT != 0 {
+                cursor.next()?;
+                if head & EXTRA_META_BIT != 0 {
+                    cursor.next()?;
+                }
+                let length = read_varint(&mut cursor)? as usize;
+                let (body, rest) = cursor.as_slice().split_at_checked(length)?;
+                last_node = Some(body);
+                last_token = None;
+                cursor = rest.iter();
+            } else {
+                last_token = Some(read_token(&mut cursor)?);
+                last_node = None;
+            }
+        }
+        if let Some(tok) = last_token {
+            return Some(tok);
+        }
+        bytes = last_node?;
     }
 }
 
@@ -939,9 +1141,27 @@ fn write_children(
                 if body_len < 128 {
                     out[length_at] = body_len as u8;
                 } else {
-                    let mut len_buf = Vec::with_capacity(5);
-                    write_varint(&mut len_buf, body_len);
-                    out.splice(length_at..=length_at, len_buf);
+                    let mut len_buf = [0_u8; 5];
+                    let mut len_count = 0;
+                    let mut value = body_len;
+                    loop {
+                        let mut byte = (value & 0x7F) as u8;
+                        value >>= 7;
+                        if value != 0 {
+                            byte |= 0x80;
+                            len_buf[len_count] = byte;
+                            len_count += 1;
+                        } else {
+                            len_buf[len_count] = byte;
+                            len_count += 1;
+                            break;
+                        }
+                    }
+                    let extra = len_count - 1;
+                    let old_end = out.len();
+                    out.resize(old_end + extra, 0);
+                    out.copy_within((length_at + 1)..old_end, length_at + len_count);
+                    out[length_at..length_at + len_count].copy_from_slice(&len_buf[..len_count]);
                 }
             }
         }

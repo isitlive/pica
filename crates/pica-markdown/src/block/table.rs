@@ -35,39 +35,103 @@ fn is_escaped_pipe(bytes: &[u8], index: usize) -> bool {
 /// line ending) into cell byte ranges. Returns `None` when it has no cell.
 pub(super) fn parse_row(row: &str) -> Option<Vec<Range<usize>>> {
     let bytes = row.as_bytes();
-    let pipes: Vec<usize> = bytes
-        .iter()
-        .enumerate()
-        .filter(|&(index, &byte)| byte == b'|' && !is_escaped_pipe(bytes, index))
-        .map(|(index, _)| index)
-        .collect();
-    let (Some(&first), Some(&last)) = (pipes.first(), pipes.last()) else {
+    let mut cells = Vec::new();
+    let mut prev_pipe: Option<usize> = None;
+    for (index, &byte) in bytes.iter().enumerate() {
+        if byte == b'|' && !is_escaped_pipe(bytes, index) {
+            match prev_pipe {
+                None => {
+                    if index != 0 {
+                        cells.push(0..index);
+                    }
+                }
+                Some(start) => {
+                    cells.push(start + 1..index);
+                }
+            }
+            prev_pipe = Some(index);
+        }
+    }
+    let Some(last) = prev_pipe else {
         return (!is_blank(row)).then(|| std::iter::once(0..row.len()).collect());
     };
-    let mut cells = Vec::with_capacity(pipes.len() + 1);
-    if first != 0 {
-        cells.push(0..first);
-    }
-    cells.extend(pipes.windows(2).filter_map(|pair| match pair {
-        [start, end] => Some(start + 1..*end),
-        _ => None,
-    }));
     if !is_blank(sub(row, last + 1, row.len())) {
         cells.push(last + 1..row.len());
     }
     (!cells.is_empty()).then_some(cells)
 }
 
+/// Counts cells in a row without allocating `Vec<Range<usize>>`.
+fn count_row_cells(row: &str) -> Option<usize> {
+    let bytes = row.as_bytes();
+    let mut count = 0_usize;
+    let mut prev_pipe: Option<usize> = None;
+    for (index, &byte) in bytes.iter().enumerate() {
+        if byte == b'|' && !is_escaped_pipe(bytes, index) {
+            if prev_pipe.is_some() || index != 0 {
+                count += 1;
+            }
+            prev_pipe = Some(index);
+        }
+    }
+    let Some(last) = prev_pipe else {
+        return (!is_blank(row)).then_some(1);
+    };
+    if !is_blank(sub(row, last + 1, row.len())) {
+        count += 1;
+    }
+    (count > 0).then_some(count)
+}
+
+/// Returns `true` when `cell` (trimmed of spaces/tabs) matches `:?-+?:?`.
+#[inline]
+fn is_valid_delimiter_cell(bytes: &[u8]) -> bool {
+    let mut start = 0;
+    let mut end = bytes.len();
+    while start < end && matches!(bytes[start], b' ' | b'\t') {
+        start += 1;
+    }
+    while end > start && matches!(bytes[end - 1], b' ' | b'\t') {
+        end -= 1;
+    }
+    if start < end && bytes[start] == b':' {
+        start += 1;
+    }
+    if end > start && bytes[end - 1] == b':' {
+        end -= 1;
+    }
+    start < end && bytes[start..end].iter().all(|&b| b == b'-')
+}
+
 /// Returns the number of cells of a delimiter row, if `row` is one.
+/// Zero-allocation fast path rejects non-table lines immediately.
 fn delimiter_cells(row: &str) -> Option<usize> {
-    let cells = parse_row(row)?;
-    let valid = cells.iter().all(|cell| {
-        let text = sub(row, cell.start, cell.end).trim_matches([' ', '\t']);
-        let text = text.strip_prefix(':').unwrap_or(text);
-        let text = text.strip_suffix(':').unwrap_or(text);
-        !text.is_empty() && text.bytes().all(|b| b == b'-')
-    });
-    valid.then_some(cells.len())
+    let bytes = row.as_bytes();
+    if !matches!(bytes.first(), Some(b'|' | b'-' | b':')) {
+        return None;
+    }
+    let mut end = bytes.len();
+    while end > 0 && matches!(bytes[end - 1], b' ' | b'\t') {
+        end -= 1;
+    }
+    let mut slice = &bytes[..end];
+    if slice.first() == Some(&b'|') {
+        slice = &slice[1..];
+    }
+    if slice.is_empty() {
+        return None;
+    }
+    if slice.last() == Some(&b'|') {
+        slice = &slice[..slice.len() - 1];
+    }
+    let mut count = 0_usize;
+    for cell in slice.split(|&b| b == b'|') {
+        if !is_valid_delimiter_cell(cell) {
+            return None;
+        }
+        count += 1;
+    }
+    (count > 0).then_some(count)
 }
 
 /// Builds a row node from the line text after the container prefix.
@@ -124,7 +188,7 @@ impl<S: TextSource + ?Sized> Parser<'_, S> {
             skip_spaces(&header_text, 0),
             header_text.len(),
         );
-        if parse_row(header_row).map(|cells| cells.len()) != Some(columns) {
+        if count_row_cells(header_row) != Some(columns) {
             return Step::No;
         }
 

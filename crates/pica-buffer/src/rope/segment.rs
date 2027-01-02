@@ -63,15 +63,32 @@ impl Rope {
     /// inside a character are not.
     #[must_use]
     pub fn is_grapheme_boundary(&self, offset: BufferOffset) -> bool {
-        if !self.is_char_boundary(offset) {
+        let len = self.len();
+        let at = offset.get();
+        if at == 0 || at == len {
+            return true;
+        }
+        if at > len {
             return false;
         }
-        let mut cursor = GraphemeCursor::new(offset.get(), self.len(), true);
-        // At the end of the text there is no chunk after `offset`; it is a
-        // boundary by definition.
         let Some((chunk_start, chunk)) = self.chunk_at_offset(offset, Bias::Right) else {
             return true;
         };
+        let local = offset.bytes_since(chunk_start);
+        if !chunk.is_char_boundary(local) {
+            return false;
+        }
+        // O(1) printable-ASCII fast path: under UAX #29 every byte in
+        // `0x20..=0x7E` (excludes `\r` and `\n`) has Grapheme_Cluster_Break =
+        // Other, and `Other ÷ Other` is unconditionally a boundary (GB999).
+        let bytes = chunk.as_bytes();
+        if local > 0
+            && (0x20..=0x7E).contains(&bytes[local - 1])
+            && (0x20..=0x7E).contains(&bytes[local])
+        {
+            return true;
+        }
+        let mut cursor = GraphemeCursor::new(at, len, true);
         loop {
             match cursor.is_boundary(chunk, chunk_start.get()) {
                 Ok(is_boundary) => return is_boundary,

@@ -141,6 +141,8 @@ pub(crate) struct Parser<'s, S: TextSource + ?Sized> {
     pub top: Vec<TopBlock>,
     /// Large documents retain the compact representation of finished blocks.
     pack_blocks: bool,
+    /// Reusable scratch buffer for `GreenNode::pack_block_with_buf`.
+    pack_buf: Vec<u8>,
     /// The number of the current line, starting at 1.
     pub line_no: u64,
     /// Whether only the document was open at the start of the current line.
@@ -167,6 +169,7 @@ impl<'s, S: TextSource + ?Sized> Parser<'s, S> {
             stack: Vec::new(),
             top: Vec::new(),
             pack_blocks: allow_pack && source.len() >= 16 * 1024,
+            pack_buf: Vec::new(),
             line_no: 0,
             line_clean: true,
             at_doc_start: resume.position == 0,
@@ -339,7 +342,7 @@ impl<'s, S: TextSource + ?Sized> Parser<'s, S> {
         self.flush_blank();
         if self.stack.len() == 1 {
             if self.pack_blocks {
-                GreenNode::pack_block(&mut green);
+                GreenNode::pack_block_with_buf(&mut green, &mut self.pack_buf);
             }
             self.top.push(TopBlock {
                 green,

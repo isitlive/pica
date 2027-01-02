@@ -20,8 +20,7 @@ pub struct Chunks<'a> {
 impl<'a> Chunks<'a> {
     /// `range` must already be clamped and clipped to character boundaries.
     pub(super) fn new(rope: &'a Rope, range: Range<BufferOffset>) -> Self {
-        let mut cursor = rope.tree.cursor();
-        cursor.seek(&range.start, Bias::Right);
+        let cursor = rope.tree.cursor_at(&range.start, Bias::Right);
         Self { cursor, range }
     }
 }

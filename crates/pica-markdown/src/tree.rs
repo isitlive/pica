@@ -10,8 +10,8 @@ use crate::block::{Resume, SyncProbe, TopBlock, parse_blocks};
 use crate::diagnostics::{DiagnosticCache, DiagnosticCacheStats};
 use crate::dialect::DialectFlags;
 use crate::green::{
-    BlockCache, BlockMeta, GreenChild, GreenChildIndex as BlockIndex, GreenChildSummary, GreenNode,
-    NodeFlags,
+    AddressableBlockIndex, BlockCache, BlockMeta, GreenChild, GreenChildIndex as BlockIndex,
+    GreenChildSummary, GreenNode, NodeFlags,
 };
 use crate::inline::{InlineCache, InlineCacheStats, parse_inline_snapshot};
 use crate::red::RedNode;
@@ -87,6 +87,55 @@ struct LineageStep {
     edit: Option<InputEdit>,
 }
 
+/// Persistent O(1)-push link node for edit lineage.
+#[derive(Debug)]
+struct LineageLink {
+    step: LineageStep,
+    prev: Option<Arc<LineageLink>>,
+    /// Number of links in this chunk (`1..=LINEAGE_DEPTH`).
+    len: usize,
+}
+
+/// Two-chunk bounded persistent lineage: every edit pushes a single `Arc` link
+/// in O(1) instead of cloning up to `LINEAGE_DEPTH` steps, while retaining at
+/// most `2 * LINEAGE_DEPTH` links so old edits never leak memory.
+#[derive(Clone, Debug, Default)]
+struct Lineage {
+    current: Option<Arc<LineageLink>>,
+    previous: Option<Arc<LineageLink>>,
+}
+
+impl Lineage {
+    fn push(&self, step: LineageStep) -> Self {
+        let cur_len = self.current.as_ref().map_or(0, |link| link.len);
+        if cur_len >= LINEAGE_DEPTH {
+            Self {
+                current: Some(Arc::new(LineageLink {
+                    step,
+                    prev: None,
+                    len: 1,
+                })),
+                previous: self.current.clone(),
+            }
+        } else {
+            Self {
+                current: Some(Arc::new(LineageLink {
+                    step,
+                    prev: self.current.clone(),
+                    len: cur_len + 1,
+                })),
+                previous: self.previous.clone(),
+            }
+        }
+    }
+
+    fn iter(&self) -> impl Iterator<Item = &LineageStep> {
+        let first = std::iter::successors(self.current.as_deref(), |link| link.prev.as_deref());
+        let second = std::iter::successors(self.previous.as_deref(), |link| link.prev.as_deref());
+        first.chain(second).take(LINEAGE_DEPTH).map(|link| &link.step)
+    }
+}
+
 impl From<TopBlock> for BlockMeta {
     fn from(block: TopBlock) -> Self {
         Self {
@@ -118,7 +167,7 @@ pub struct SyntaxTree {
     dialect: DialectFlags,
     id: SyntaxId,
     /// The latest reparses that led here, newest first.
-    lineage: Arc<[LineageStep]>,
+    lineage: Lineage,
     block_cache: Arc<BlockCache>,
     /// Resolved inline content, shared with the trees derived by `reparse`.
     inline_cache: Arc<InlineCache>,
@@ -338,11 +387,8 @@ impl SyntaxTree {
         block_cache: Arc<BlockCache>,
     ) -> Self {
         let lineage = match (previous, change) {
-            (Some(previous), Some(change)) => std::iter::once(change)
-                .chain(previous.lineage.iter().cloned())
-                .take(LINEAGE_DEPTH)
-                .collect(),
-            _ => Arc::default(),
+            (Some(previous), Some(change)) => previous.lineage.push(change),
+            _ => Lineage::default(),
         };
         let (references, reference_epoch) = match previous {
             Some(previous) if same_references => {
@@ -521,6 +567,91 @@ impl SyntaxTree {
         self.blocks.summary().count as usize
     }
 
+    /// Returns `true` when any top-level block may contain a custom block
+    /// fence (`:::`). O(1) via the persistent block summary.
+    #[must_use]
+    pub fn has_custom_fence(&self) -> bool {
+        self.blocks.summary().has_custom_fence()
+    }
+
+    /// Looks up the 1-based `ordinal`-th addressable top-level block in
+    /// O(log N) via the persistent `AddressableBlockIndex` summary, returning
+    /// its `(top_level_index, start_offset, green_node)`.
+    pub(crate) fn top_level_addressable(
+        &self,
+        ordinal: usize,
+    ) -> Option<(usize, BufferOffset, &Arc<GreenNode>)> {
+        let zero_based = ordinal.checked_sub(1)?;
+        if zero_based >= self.blocks.summary().addressable_count as usize {
+            return None;
+        }
+        let (before, meta) = self
+            .blocks
+            .seek_item(&AddressableBlockIndex(zero_based), Bias::Right)?;
+        let node = meta.child.as_node()?;
+        Some((
+            before.count as usize,
+            BufferOffset::new(before.text_len as usize),
+            node,
+        ))
+    }
+
+    /// Iterates top-level blocks starting at `index` yielding
+    /// `(kind, flags, range)` in a single cursor sweep without allocating red
+    /// nodes.
+    pub(crate) fn top_level_meta_from(
+        &self,
+        index: usize,
+    ) -> impl Iterator<Item = (SyntaxKind, NodeFlags, Range<BufferOffset>)> + '_ {
+        let mut cursor = self.blocks.cursor_at(&BlockIndex(index), Bias::Right);
+        std::iter::from_fn(move || {
+            let child = &cursor.item()?.child;
+            let start = BufferOffset::new(cursor.start().text_len as usize);
+            let span = start..start + child.text_len() as usize;
+            let node = child.as_node()?;
+            let kind = node.kind();
+            let flags = node.flags();
+            cursor.next();
+            Some((kind, flags, span))
+        })
+    }
+
+    /// Iterates top-level blocks starting at `index` yielding
+    /// `(top_level_index, start_offset, &Arc<GreenNode>)` in a single cursor
+    /// sweep without constructing red nodes.
+    pub(crate) fn top_level_greens_from(
+        &self,
+        index: usize,
+    ) -> impl Iterator<Item = (usize, BufferOffset, &Arc<GreenNode>)> + '_ {
+        let mut cursor = self.blocks.cursor_at(&BlockIndex(index), Bias::Right);
+        std::iter::from_fn(move || {
+            let meta = cursor.item()?;
+            let before = cursor.start();
+            let idx = before.count as usize;
+            let start = BufferOffset::new(before.text_len as usize);
+            let node = meta.child.as_node()?;
+            cursor.next();
+            Some((idx, start, node))
+        })
+    }
+
+    /// Constructs a `RedNode` for a top-level block whose green node, offset,
+    /// and index are already known (avoiding a redundant `SumTree` seek).
+    pub(crate) fn top_level_red_from_green(
+        &self,
+        green: Arc<GreenNode>,
+        start: BufferOffset,
+        index: usize,
+        cache_blocks: bool,
+    ) -> RedNode {
+        let root = RedNode::root_with_cache(
+            Arc::clone(&self.green),
+            Some(Arc::clone(&self.block_cache)),
+            cache_blocks,
+        );
+        root.child_node(green, start, index, None)
+    }
+
     /// Returns `true` when the top-level block at `index` ends with a lone
     /// `\r`. Its text is unchanged in `source`, which is read only at the
     /// byte before the block end, a character boundary because the last token
@@ -541,26 +672,22 @@ impl SyntaxTree {
     }
 
     fn blocks_item(&self, index: usize) -> Option<&BlockMeta> {
-        let mut cursor = self.blocks.cursor();
-        cursor.seek(&BlockIndex(index), Bias::Right);
-        cursor.item()
+        self.blocks
+            .seek_item(&BlockIndex(index), Bias::Right)
+            .map(|(_, item)| item)
     }
 
     fn block_start(&self, index: usize) -> Option<usize> {
         if index >= self.top_level_count() {
             return None;
         }
-        let mut cursor = self.blocks.cursor();
-        cursor.seek(&BlockIndex(index), Bias::Right);
-        cursor.item()?;
-        Some(cursor.start().text_len as usize)
+        let (before, _) = self.blocks.seek_item(&BlockIndex(index), Bias::Right)?;
+        Some(before.text_len as usize)
     }
 
     fn index_at(&self, offset: usize) -> Option<usize> {
-        let mut cursor = self.blocks.cursor();
-        cursor.seek(&BlockOffset(offset), Bias::Right);
-        cursor.item()?;
-        Some(cursor.start().count as usize)
+        let (before, _) = self.blocks.seek_item(&BlockOffset(offset), Bias::Right)?;
+        Some(before.count as usize)
     }
 
     /// Returns the green node of the top-level block at `index`.
@@ -581,9 +708,8 @@ impl SyntaxTree {
     /// Returns the red node of the top-level block at `index`.
     #[must_use]
     pub fn top_level_block(&self, index: usize) -> Option<RedNode> {
-        let mut cursor = self.blocks.cursor();
-        cursor.seek(&BlockIndex(index), Bias::Right);
-        let green = Arc::clone(cursor.item()?.child.as_node()?);
+        let (before, meta) = self.blocks.seek_item(&BlockIndex(index), Bias::Right)?;
+        let green = Arc::clone(meta.child.as_node()?);
         let root = RedNode::root_with_cache(
             Arc::clone(&self.green),
             Some(Arc::clone(&self.block_cache)),
@@ -591,7 +717,7 @@ impl SyntaxTree {
         );
         Some(root.child_node(
             green,
-            BufferOffset::new(cursor.start().text_len as usize),
+            BufferOffset::new(before.text_len as usize),
             index,
             None,
         ))
@@ -652,21 +778,23 @@ fn splice_block_refs(
         return Arc::clone(existing);
     }
     let new_len = parsed.len();
-    let mut out = Vec::with_capacity(existing.len() + usize::from(has_new));
-    for (index, refs) in existing.iter() {
-        if *index < keep {
-            out.push((*index, Arc::clone(refs)));
-        }
+    let prefix_end = existing.partition_point(|(index, _)| *index < keep);
+    let suffix_start = existing[prefix_end..].partition_point(|(index, _)| *index < resume_at)
+        + prefix_end;
+    if old_len == new_len && !has_new && prefix_end == suffix_start {
+        return Arc::clone(existing);
+    }
+    let mut out = Vec::with_capacity(prefix_end + (existing.len() - suffix_start) + usize::from(has_new));
+    for (index, refs) in &existing[..prefix_end] {
+        out.push((*index, Arc::clone(refs)));
     }
     for (offset, block) in parsed.iter().enumerate() {
         if let Some(refs) = &block.refs {
             out.push((keep + offset, Arc::clone(refs)));
         }
     }
-    for (index, refs) in existing.iter() {
-        if *index >= resume_at {
-            out.push((*index - old_len + new_len, Arc::clone(refs)));
-        }
+    for (index, refs) in &existing[suffix_start..] {
+        out.push((*index - old_len + new_len, Arc::clone(refs)));
     }
     Arc::from(out)
 }
@@ -683,21 +811,21 @@ fn splice_unclean_blocks(
         return Arc::clone(existing);
     }
     let new_len = parsed.len();
-    let mut out = Vec::with_capacity(existing.len() + usize::from(has_new));
-    for &index in existing.iter() {
-        if index < keep {
-            out.push(index);
-        }
+    let prefix_end = existing.partition_point(|&index| index < keep);
+    let suffix_start = existing[prefix_end..].partition_point(|&index| index < resume_at)
+        + prefix_end;
+    if old_len == new_len && !has_new && prefix_end == suffix_start {
+        return Arc::clone(existing);
     }
+    let mut out = Vec::with_capacity(prefix_end + (existing.len() - suffix_start) + usize::from(has_new));
+    out.extend_from_slice(&existing[..prefix_end]);
     for (offset, block) in parsed.iter().enumerate() {
         if !block.clean {
             out.push(keep + offset);
         }
     }
-    for &index in existing.iter() {
-        if index >= resume_at {
-            out.push(index - old_len + new_len);
-        }
+    for &index in &existing[suffix_start..] {
+        out.push(index - old_len + new_len);
     }
     Arc::from(out)
 }
@@ -774,10 +902,9 @@ impl SyntaxTree {
     /// Returns the byte range of the top-level block at `index`.
     #[must_use]
     pub fn top_level_range(&self, index: usize) -> Option<Range<BufferOffset>> {
-        let mut cursor = self.blocks.cursor();
-        cursor.seek(&BlockIndex(index), Bias::Right);
-        let len = cursor.item()?.child.text_len() as usize;
-        let start = cursor.start().text_len as usize;
+        let (before, meta) = self.blocks.seek_item(&BlockIndex(index), Bias::Right)?;
+        let len = meta.child.text_len() as usize;
+        let start = before.text_len as usize;
         Some(BufferOffset::new(start)..BufferOffset::new(start + len))
     }
 
@@ -808,8 +935,7 @@ impl SyntaxTree {
         &self,
         index: usize,
     ) -> impl Iterator<Item = (SyntaxKind, Range<BufferOffset>)> + '_ {
-        let mut cursor = self.blocks.cursor();
-        cursor.seek(&BlockIndex(index), Bias::Right);
+        let mut cursor = self.blocks.cursor_at(&BlockIndex(index), Bias::Right);
         std::iter::from_fn(move || {
             let child = &cursor.item()?.child;
             let start = BufferOffset::new(cursor.start().text_len as usize);

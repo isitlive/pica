@@ -53,6 +53,7 @@ impl<K: Copy + Eq + Hash, V> ByteLru<K, V> {
     }
 
     /// Returns a mutable hit and makes it the most recently used entry.
+    #[cfg(test)]
     pub fn get_mut(&mut self, key: K) -> Option<&mut V> {
         let node = self.take(key)?;
         self.push_front(key, node);

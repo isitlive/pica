@@ -106,38 +106,42 @@ fn ends_with_blank(children: &[GreenChild], index: usize) -> bool {
     followed_by_blank || children.get(index).is_some_and(trailing_blank)
 }
 
-/// Decides whether a list with these children is tight.
+/// Decides whether a list with these children is tight without heap allocations.
 ///
 /// A list is loose when two of its items are separated by a blank line, or
 /// when an item directly contains two blocks with a blank line between them.
 pub(super) fn is_tight(children: &[GreenChild]) -> bool {
-    let items: Vec<usize> = children
+    let last_item = children
         .iter()
-        .enumerate()
-        .filter(|(_, child)| node_kind(child) == Some(SyntaxKind::ListItem))
-        .map(|(index, _)| index)
-        .collect();
-    for (position, &index) in items.iter().enumerate() {
-        let has_next_item = position + 1 < items.len();
+        .rposition(|child| node_kind(child) == Some(SyntaxKind::ListItem));
+    let Some(last_item) = last_item else {
+        return true;
+    };
+    for (index, child) in children.iter().enumerate() {
+        if node_kind(child) != Some(SyntaxKind::ListItem) {
+            continue;
+        }
+        let has_next_item = index < last_item;
         if has_next_item && ends_with_blank(children, index) {
             return false;
         }
-        let Some(item) = children.get(index).and_then(GreenChild::as_node) else {
+        let Some(item) = child.as_node() else {
             continue;
         };
         let item_children = item.children();
-        let blocks: Vec<usize> = item_children
-            .iter()
-            .enumerate()
-            .filter(|(_, child)| {
-                node_kind(child)
-                    .is_some_and(|kind| !is_role(kind) && kind != SyntaxKind::BlankLines)
-            })
-            .map(|(index, _)| index)
-            .collect();
-        for (block_position, &block) in blocks.iter().enumerate() {
-            let has_next_block = block_position + 1 < blocks.len();
-            if ends_with_blank(item_children, block) && (has_next_item || has_next_block) {
+        let last_block = item_children.iter().rposition(|sub| {
+            node_kind(sub).is_some_and(|kind| !is_role(kind) && kind != SyntaxKind::BlankLines)
+        });
+        let Some(last_block) = last_block else {
+            continue;
+        };
+        for (block_idx, sub) in item_children.iter().enumerate() {
+            if !node_kind(sub).is_some_and(|kind| !is_role(kind) && kind != SyntaxKind::BlankLines)
+            {
+                continue;
+            }
+            let has_next_block = block_idx < last_block;
+            if ends_with_blank(item_children, block_idx) && (has_next_item || has_next_block) {
                 return false;
             }
         }

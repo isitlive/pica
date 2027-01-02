@@ -82,41 +82,137 @@ pub struct Tokens<'a> {
     rest: &'a str,
 }
 
+/// Fast ASCII classification table (bytes `0..128`).
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum AsciiClass {
+    LineEnding,
+    Text,
+    Whitespace,
+    /// Consecutive identical ASCII bytes merge into one token.
+    SameByteRun(TokenKind),
+    /// Each ASCII byte is a single-byte token.
+    Single(TokenKind),
+}
+
+const ASCII_LUT: [AsciiClass; 128] = {
+    let mut table = [AsciiClass::Text; 128];
+    let mut b = 0_usize;
+    while b < 128 {
+        let byte = b as u8;
+        table[b] = match byte {
+            b'\n' | b'\r' => AsciiClass::LineEnding,
+            b'#' => AsciiClass::SameByteRun(TokenKind::HashRun),
+            b'*' => AsciiClass::SameByteRun(TokenKind::AsteriskRun),
+            b'_' => AsciiClass::SameByteRun(TokenKind::UnderscoreRun),
+            b'`' => AsciiClass::SameByteRun(TokenKind::BacktickRun),
+            b'~' => AsciiClass::SameByteRun(TokenKind::TildeRun),
+            b'$' => AsciiClass::SameByteRun(TokenKind::DollarRun),
+            b'-' => AsciiClass::SameByteRun(TokenKind::HyphenRun),
+            b'=' => AsciiClass::SameByteRun(TokenKind::EqualsRun),
+            b'\\' => AsciiClass::Single(TokenKind::Backslash),
+            b'^' => AsciiClass::Single(TokenKind::Caret),
+            b'>' => AsciiClass::Single(TokenKind::GreaterThan),
+            b'<' => AsciiClass::Single(TokenKind::LessThan),
+            b'[' => AsciiClass::Single(TokenKind::OpenBracket),
+            b']' => AsciiClass::Single(TokenKind::CloseBracket),
+            b'(' => AsciiClass::Single(TokenKind::OpenParen),
+            b')' => AsciiClass::Single(TokenKind::CloseParen),
+            b'!' => AsciiClass::Single(TokenKind::Bang),
+            b'|' => AsciiClass::Single(TokenKind::Pipe),
+            b'+' => AsciiClass::Single(TokenKind::Plus),
+            b'.' => AsciiClass::Single(TokenKind::Period),
+            b':' => AsciiClass::Single(TokenKind::Colon),
+            b'"' | b'\'' => AsciiClass::Single(TokenKind::Quote),
+            b'&' => AsciiClass::Single(TokenKind::Ampersand),
+            b';' => AsciiClass::Single(TokenKind::Semicolon),
+            // Remaining ASCII punctuation (matches `char::is_ascii_punctuation`).
+            b'%' | b',' | b'/' | b'?' | b'@' | b'{' | b'}' => {
+                AsciiClass::Single(TokenKind::OtherPunct)
+            }
+            // Remaining ASCII whitespace (matches `char::is_whitespace` excluding `\n`/`\r`).
+            b' ' | b'\t' | b'\x0b' | b'\x0c' => AsciiClass::Whitespace,
+            _ => AsciiClass::Text,
+        };
+        b += 1;
+    }
+    table
+};
+
+/// Scans a `Text` or `Whitespace` run starting at `start` (already known to
+/// belong to `want_ws`). Uses the 128-byte ASCII LUT for ASCII bytes and only
+/// decodes UTF-8 when encountering a byte `>= 0x80`.
+#[inline]
+fn scan_text_or_ws(rest: &str, mut end: usize, want_ws: bool) -> usize {
+    let bytes = rest.as_bytes();
+    let max_len = bytes.len().min(u32::MAX as usize);
+    let target = if want_ws {
+        AsciiClass::Whitespace
+    } else {
+        AsciiClass::Text
+    };
+    while end < max_len {
+        let byte = bytes[end];
+        if byte < 128 {
+            if ASCII_LUT[byte as usize] != target {
+                break;
+            }
+            end += 1;
+        } else {
+            let Some(c) = rest[end..].chars().next() else {
+                break;
+            };
+            if c.is_whitespace() != want_ws {
+                break;
+            }
+            let next_end = end + c.len_utf8();
+            if next_end > u32::MAX as usize {
+                break;
+            }
+            end = next_end;
+        }
+    }
+    end
+}
+
 impl Iterator for Tokens<'_> {
     type Item = GreenToken;
 
     fn next(&mut self) -> Option<GreenToken> {
-        let mut chars = self.rest.char_indices();
-        let (_, first) = chars.next()?;
-        let (kind, len) = match first {
-            '\n' => (TokenKind::LineEnding, 1),
-            '\r' => {
-                let len = if self.rest.as_bytes().get(1) == Some(&b'\n') {
-                    2
-                } else {
-                    1
-                };
-                (TokenKind::LineEnding, len)
-            }
-            _ => match classify(first) {
-                Class::Single(kind) => (kind, first.len_utf8()),
-                Class::Run(kind) => {
-                    let same_char = run_char(kind);
-                    let mut end = self.rest.len();
-                    for (index, c) in chars {
-                        let continues = match same_char {
-                            Some(expected) => c == expected,
-                            None => c != '\n' && c != '\r' && classify(c) == Class::Run(kind),
-                        };
-                        // A token length is a `u32`; split pathological runs.
-                        if !continues || index + c.len_utf8() > u32::MAX as usize {
-                            end = index;
-                            break;
-                        }
+        let bytes = self.rest.as_bytes();
+        let &first = bytes.first()?;
+        let (kind, len) = if first < 128 {
+            match ASCII_LUT[first as usize] {
+                AsciiClass::LineEnding => {
+                    let len = if first == b'\r' && bytes.get(1) == Some(&b'\n') {
+                        2
+                    } else {
+                        1
+                    };
+                    (TokenKind::LineEnding, len)
+                }
+                AsciiClass::Single(kind) => (kind, 1),
+                AsciiClass::SameByteRun(kind) => {
+                    let max_len = bytes.len().min(u32::MAX as usize);
+                    let mut end = 1;
+                    while end < max_len && bytes[end] == first {
+                        end += 1;
                     }
                     (kind, end)
                 }
-            },
+                AsciiClass::Text => (TokenKind::Text, scan_text_or_ws(self.rest, 1, false)),
+                AsciiClass::Whitespace => {
+                    (TokenKind::Whitespace, scan_text_or_ws(self.rest, 1, true))
+                }
+            }
+        } else {
+            let c = self.rest.chars().next()?;
+            let want_ws = c.is_whitespace();
+            let kind = if want_ws {
+                TokenKind::Whitespace
+            } else {
+                TokenKind::Text
+            };
+            (kind, scan_text_or_ws(self.rest, c.len_utf8(), want_ws))
         };
         let (_, rest) = self.rest.split_at_checked(len)?;
         self.rest = rest;
@@ -239,6 +335,32 @@ mod tests {
         );
         for (kind, piece) in lex("中文🙂e\u{301}\u{3000}\t x\r\n") {
             assert!(token_text_matches(kind, piece), "{kind:?} {piece:?}");
+        }
+    }
+
+    #[test]
+    fn ascii_lut_matches_classify_for_all_ascii_bytes() {
+        for byte in 0_u8..128 {
+            let c = char::from(byte);
+            let lut = ASCII_LUT[byte as usize];
+            match byte {
+                b'\n' | b'\r' => assert!(matches!(lut, AsciiClass::LineEnding)),
+                _ => match classify(c) {
+                    Class::Single(kind) => {
+                        assert!(matches!(lut, AsciiClass::Single(k) if k == kind), "byte {byte:#x}")
+                    }
+                    Class::Run(TokenKind::Text) => {
+                        assert!(matches!(lut, AsciiClass::Text), "byte {byte:#x}")
+                    }
+                    Class::Run(TokenKind::Whitespace) => {
+                        assert!(matches!(lut, AsciiClass::Whitespace), "byte {byte:#x}")
+                    }
+                    Class::Run(kind) => assert!(
+                        matches!(lut, AsciiClass::SameByteRun(k) if k == kind),
+                        "byte {byte:#x}"
+                    ),
+                },
+            }
         }
     }
 

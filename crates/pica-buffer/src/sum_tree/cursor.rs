@@ -32,10 +32,25 @@ impl<'a, T: Item> Cursor<'a, T> {
     pub(super) fn new(tree: &'a SumTree<T>) -> Self {
         let mut cursor = Self {
             root: &tree.root,
-            stack: Vec::new(),
+            stack: Vec::with_capacity(tree.root.height() + 1),
             position: T::Summary::default(),
         };
         cursor.descend_first(cursor.root);
+        cursor
+    }
+
+    /// Creates a cursor positioned directly at `target` with `bias`, skipping
+    /// the initial descent to the first item.
+    pub(super) fn new_at<D>(tree: &'a SumTree<T>, target: &D, bias: Bias) -> Self
+    where
+        D: Dimension<T::Summary> + Ord,
+    {
+        let mut cursor = Self {
+            root: &tree.root,
+            stack: Vec::with_capacity(tree.root.height() + 1),
+            position: T::Summary::default(),
+        };
+        cursor.seek(target, bias);
         cursor
     }
 

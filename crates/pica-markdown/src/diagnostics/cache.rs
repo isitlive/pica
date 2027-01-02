@@ -1,8 +1,13 @@
-//! Byte-bounded, identity-keyed cache of per-top-level-block diagnostics.
+//! Persistent `SumTree`-backed incremental cache of per-top-level-block
+//! structural diagnostics and built-in style lints.
 //!
-//! Cached coordinates belong to the block start captured with them. Reused
-//! green nodes can move after an edit, so every hit rebases diagnostics,
-//! QuickFix edits and reference facts before exposing them.
+//! Each block stores its findings and document facts in **block-relative**
+//! coordinates (starting at `0`), so untouched blocks survive edits at any
+//! document size — including `> 65,536` blocks — without O(N) rebasing,
+//! without LRU eviction cliffs, and without per-insert `HashSet` walks.
+//! On every edit, `SyntaxTree::changed_blocks_since()` identifies the `M`
+//! replaced blocks and splices them into the persistent `SumTree` in
+//! `O(M + log N)`.
 
 use std::mem::size_of;
 use std::ops::Range;
@@ -10,16 +15,17 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError, Weak};
 
 use pica_buffer::BufferOffset;
+use pica_buffer::sum_tree::{Dimension, Item, SumTree, Summary};
 
-use super::config::LintConfig;
+use super::config::{LintConfig, LintOptions, LintRules};
 use super::facts::{Definition, Facts, FenceFact, FoldMarkerFact, HeadingFact};
 use super::{CodeAction, Diagnostic};
 use crate::green::GreenNode;
-use crate::lru::ByteLru;
+use crate::tree::{BlockChange, SyntaxId, SyntaxTree};
 
 const BLOCK_BYTE_BUDGET: usize = 64 * 1024 * 1024;
+const LINT_BYTE_BUDGET: usize = 32 * 1024 * 1024;
 const DOCUMENT_BYTE_BUDGET: usize = 16 * 1024 * 1024;
-const ENTRY_BUDGET: usize = 65_536;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(super) enum NewlineStyle {
@@ -40,8 +46,6 @@ impl NewlineStyle {
     }
 }
 
-type Key = (usize, u64, NewlineStyle);
-
 #[derive(Clone, Debug, Default)]
 pub(super) struct BlockAnalysis {
     pub(super) diagnostics: Vec<Diagnostic>,
@@ -49,29 +53,277 @@ pub(super) struct BlockAnalysis {
 }
 
 impl BlockAnalysis {
-    fn rebase(&mut self, from: BufferOffset, to: BufferOffset) {
-        let delta = to.get() as isize - from.get() as isize;
+    fn rebase(&mut self, delta: isize) {
         if delta == 0 {
             return;
         }
         for diagnostic in &mut self.diagnostics {
-            diagnostic.span = shift_range(&diagnostic.span, delta);
-            diagnostic.owning_block = shift_range(&diagnostic.owning_block, delta);
-            for action in &mut diagnostic.fixes {
-                for edit in &mut action.edits {
-                    edit.range = shift_range(&edit.range, delta);
-                }
-            }
+            rebase_diagnostic_in_place(diagnostic, delta);
         }
         self.facts.rebase(delta);
     }
 }
 
+/// Non-empty per-block structural analysis stored in block-relative coordinates.
 #[derive(Debug)]
-struct Entry {
-    key_node: Arc<GreenNode>,
-    base: BufferOffset,
-    analysis: BlockAnalysis,
+pub(super) struct BlockDiagPayload {
+    pub(super) diagnostics: Vec<Diagnostic>,
+    pub(super) facts: Facts,
+    pub(super) fact_mask: u8,
+    pub(super) weight: usize,
+}
+
+/// Compact `SumTree` item (16 bytes when `payload` is `None`) for one
+/// top-level block's structural diagnostics and facts.
+#[derive(Clone, Debug)]
+pub(super) struct BlockDiagEntry {
+    pub(super) text_len: u32,
+    pub(super) payload: Option<Arc<BlockDiagPayload>>,
+}
+
+impl BlockDiagEntry {
+    #[inline]
+    pub(super) fn empty(text_len: u32) -> Self {
+        Self {
+            text_len,
+            payload: None,
+        }
+    }
+
+    pub(super) fn from_analysis(
+        text_len: u32,
+        owning_start: BufferOffset,
+        mut analysis: BlockAnalysis,
+    ) -> Self {
+        let fact_mask = analysis.facts.mask();
+        if analysis.diagnostics.is_empty() && fact_mask == 0 {
+            return Self::empty(text_len);
+        }
+        analysis.rebase(-(owning_start.get() as isize));
+        let weight =
+            size_of::<BlockDiagPayload>() + 2 * size_of::<usize>() + analysis_weight(&analysis);
+        Self {
+            text_len,
+            payload: Some(Arc::new(BlockDiagPayload {
+                diagnostics: analysis.diagnostics,
+                facts: analysis.facts,
+                fact_mask,
+                weight,
+            })),
+        }
+    }
+}
+
+/// Monoidal summary cached on every `SumTree<BlockDiagEntry>` node.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) struct BlockDiagSummary {
+    pub(super) text_len: u32,
+    pub(super) block_count: u32,
+    pub(super) diag_count: u32,
+    pub(super) payload_bytes: usize,
+    pub(super) fact_mask: u8,
+}
+
+impl Summary for BlockDiagSummary {
+    fn add_summary(&mut self, other: &Self) {
+        self.text_len = self.text_len.saturating_add(other.text_len);
+        self.block_count = self.block_count.saturating_add(other.block_count);
+        self.diag_count = self.diag_count.saturating_add(other.diag_count);
+        self.payload_bytes = self.payload_bytes.saturating_add(other.payload_bytes);
+        self.fact_mask |= other.fact_mask;
+    }
+}
+
+impl Item for BlockDiagEntry {
+    type Summary = BlockDiagSummary;
+
+    fn summary(&self) -> Self::Summary {
+        match &self.payload {
+            None => BlockDiagSummary {
+                text_len: self.text_len,
+                block_count: 1,
+                diag_count: 0,
+                payload_bytes: 0,
+                fact_mask: 0,
+            },
+            Some(payload) => BlockDiagSummary {
+                text_len: self.text_len,
+                block_count: 1,
+                diag_count: u32::try_from(payload.diagnostics.len()).unwrap_or(u32::MAX),
+                payload_bytes: payload.weight,
+                fact_mask: payload.fact_mask,
+            },
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
+pub(super) struct DiagBlockIndex(pub usize);
+
+impl Dimension<BlockDiagSummary> for DiagBlockIndex {
+    fn accumulate(&mut self, summary: &BlockDiagSummary) {
+        self.0 = self.0.saturating_add(summary.block_count as usize);
+    }
+
+    fn from_summary(summary: &BlockDiagSummary) -> Self {
+        Self(summary.block_count as usize)
+    }
+}
+
+/// Non-empty per-block built-in lint payload stored in block-relative
+/// coordinates.
+#[derive(Debug)]
+pub(super) struct BlockLintPayload {
+    /// Block-local `VML001`, nested `VML002`, and `VML003` diagnostics.
+    pub(super) diagnostics: Vec<Diagnostic>,
+    /// When this top-level block is an unordered `SyntaxKind::List` and
+    /// `mixed_list_markers != Off`, its direct bullet markers as
+    /// `(rel_start, rel_end, marker_byte)`.
+    pub(super) top_ul_markers: Vec<(u32, u32, u8)>,
+    pub(super) weight: usize,
+}
+
+/// Compact `SumTree` item (16 bytes when `payload` is `None`) for one
+/// top-level block's built-in lint findings.
+#[derive(Clone, Debug)]
+pub(super) struct BlockLintEntry {
+    pub(super) text_len: u32,
+    pub(super) payload: Option<Arc<BlockLintPayload>>,
+}
+
+impl BlockLintEntry {
+    #[inline]
+    pub(super) fn empty(text_len: u32) -> Self {
+        Self {
+            text_len,
+            payload: None,
+        }
+    }
+
+    pub(super) fn from_results(
+        text_len: u32,
+        owning_start: BufferOffset,
+        mut diagnostics: Vec<Diagnostic>,
+        top_ul_markers: Vec<(u32, u32, u8)>,
+    ) -> Self {
+        if diagnostics.is_empty() && top_ul_markers.is_empty() {
+            return Self::empty(text_len);
+        }
+        let delta = -(owning_start.get() as isize);
+        if delta != 0 {
+            for diag in &mut diagnostics {
+                rebase_diagnostic_in_place(diag, delta);
+            }
+        }
+        let weight = size_of::<BlockLintPayload>()
+            + 2 * size_of::<usize>()
+            + diagnostics_weight(&diagnostics, diagnostics.capacity())
+            + top_ul_markers.capacity() * size_of::<(u32, u32, u8)>();
+        Self {
+            text_len,
+            payload: Some(Arc::new(BlockLintPayload {
+                diagnostics,
+                top_ul_markers,
+                weight,
+            })),
+        }
+    }
+}
+
+/// Monoidal summary cached on every `SumTree<BlockLintEntry>` node.
+/// Tracks whether any two adjacent top-level blocks in the subtree are both
+/// unordered lists (`has_adjacent_ul`) so clean documents skip cross-block
+/// `VML002` checks in O(1).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) struct BlockLintSummary {
+    pub(super) text_len: u32,
+    pub(super) block_count: u32,
+    pub(super) diag_count: u32,
+    pub(super) payload_bytes: usize,
+    pub(super) starts_with_ul: bool,
+    pub(super) ends_with_ul: bool,
+    pub(super) has_adjacent_ul: bool,
+}
+
+impl Summary for BlockLintSummary {
+    fn add_summary(&mut self, other: &Self) {
+        if other.block_count == 0 {
+            return;
+        }
+        if self.block_count == 0 {
+            *self = *other;
+            return;
+        }
+        self.has_adjacent_ul |=
+            other.has_adjacent_ul || (self.ends_with_ul && other.starts_with_ul);
+        self.ends_with_ul = other.ends_with_ul;
+        self.text_len = self.text_len.saturating_add(other.text_len);
+        self.block_count = self.block_count.saturating_add(other.block_count);
+        self.diag_count = self.diag_count.saturating_add(other.diag_count);
+        self.payload_bytes = self.payload_bytes.saturating_add(other.payload_bytes);
+    }
+}
+
+impl Item for BlockLintEntry {
+    type Summary = BlockLintSummary;
+
+    fn summary(&self) -> Self::Summary {
+        match &self.payload {
+            None => BlockLintSummary {
+                text_len: self.text_len,
+                block_count: 1,
+                diag_count: 0,
+                payload_bytes: 0,
+                starts_with_ul: false,
+                ends_with_ul: false,
+                has_adjacent_ul: false,
+            },
+            Some(payload) => {
+                let is_ul = !payload.top_ul_markers.is_empty();
+                BlockLintSummary {
+                    text_len: self.text_len,
+                    block_count: 1,
+                    diag_count: u32::try_from(payload.diagnostics.len()).unwrap_or(u32::MAX),
+                    payload_bytes: payload.weight,
+                    starts_with_ul: is_ul,
+                    ends_with_ul: is_ul,
+                    has_adjacent_ul: false,
+                }
+            }
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
+pub(super) struct LintBlockIndex(pub usize);
+
+impl Dimension<BlockLintSummary> for LintBlockIndex {
+    fn accumulate(&mut self, summary: &BlockLintSummary) {
+        self.0 = self.0.saturating_add(summary.block_count as usize);
+    }
+
+    fn from_summary(summary: &BlockLintSummary) -> Self {
+        Self(summary.block_count as usize)
+    }
+}
+
+#[derive(Debug)]
+struct StructuralSnapshot {
+    tree_id: SyntaxId,
+    reference_epoch: u64,
+    newline: NewlineStyle,
+    blocks: SumTree<BlockDiagEntry>,
+    weight: usize,
+}
+
+#[derive(Debug)]
+struct LintSnapshot {
+    tree_id: SyntaxId,
+    reference_epoch: u64,
+    rules: LintRules,
+    options: LintOptions,
+    blocks: SumTree<BlockLintEntry>,
+    weight: usize,
 }
 
 /// Cache activity and conservative retained weight, useful for regression
@@ -89,25 +341,14 @@ pub struct DiagnosticCacheStats {
 }
 
 /// Shared with all trees derived by `SyntaxTree::reparse`.
-#[derive(Debug)]
+#[derive(Debug, Default)]
 pub(crate) struct DiagnosticCache {
-    state: Mutex<ByteLru<Key, Entry>>,
+    structural: Mutex<Option<StructuralSnapshot>>,
+    lint: Mutex<Option<LintSnapshot>>,
     document: Mutex<Option<DocumentEntry>>,
     linted_document: Mutex<Option<LintedDocumentEntry>>,
     hits: AtomicU64,
     misses: AtomicU64,
-}
-
-impl Default for DiagnosticCache {
-    fn default() -> Self {
-        Self {
-            state: Mutex::new(ByteLru::new(BLOCK_BYTE_BUDGET, ENTRY_BUDGET)),
-            document: Mutex::new(None),
-            linted_document: Mutex::new(None),
-            hits: AtomicU64::new(0),
-            misses: AtomicU64::new(0),
-        }
-    }
 }
 
 #[derive(Debug)]
@@ -200,70 +441,114 @@ impl DiagnosticCache {
         *state = entry;
     }
 
-    pub(super) fn use_block_entries(&self, block_count: usize) -> bool {
-        if block_count <= ENTRY_BUDGET {
-            return true;
-        }
-        // A full walk would evict the previous walk's tail before reaching it.
-        // Preserve the independent whole-document result for this revision.
-        let old = {
-            let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
-            (state.len() > 0).then(|| {
-                std::mem::replace(&mut *state, ByteLru::new(BLOCK_BYTE_BUDGET, ENTRY_BUDGET))
-            })
-        };
-        drop(old);
-        false
-    }
-
-    pub(super) fn get(
+    /// Returns a cloned O(1) handle to the previous structural block summary
+    /// tree and the `BlockChange` delta when `tree` is an incremental
+    /// descendant with the same reference epoch and newline style.
+    pub(super) fn structural_base(
         &self,
-        node: &Arc<GreenNode>,
-        epoch: u64,
+        tree: &SyntaxTree,
         newline: NewlineStyle,
-        base: BufferOffset,
-    ) -> Option<BlockAnalysis> {
-        let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
-        let key = (Arc::as_ptr(node) as usize, epoch, newline);
-        let Some(entry) = state.get_mut(key) else {
-            self.misses.fetch_add(1, Ordering::Relaxed);
-            return None;
-        };
-        if !Arc::ptr_eq(&entry.key_node, node) {
-            self.misses.fetch_add(1, Ordering::Relaxed);
-            return None;
-        }
-        self.hits.fetch_add(1, Ordering::Relaxed);
-        let previous = entry.base;
-        entry.analysis.rebase(previous, base);
-        entry.base = base;
-        // The cache owns the rebased value; the caller receives the only clone.
-        Some(entry.analysis.clone())
-    }
-
-    pub(super) fn insert(
-        &self,
-        node: &Arc<GreenNode>,
-        epoch: u64,
-        newline: NewlineStyle,
-        base: BufferOffset,
-        analysis: &BlockAnalysis,
-    ) {
-        let payload = node.retained_bytes(&mut Default::default()) + analysis_weight(analysis);
-        let weight = ByteLru::<Key, Entry>::weight_with_payload(payload);
-        let entry = Entry {
-            key_node: Arc::clone(node),
-            base,
-            analysis: analysis.clone(),
-        };
-        self.state
+    ) -> Option<(SumTree<BlockDiagEntry>, BlockChange)> {
+        let guard = self
+            .structural
             .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .insert((Arc::as_ptr(node) as usize, epoch, newline), entry, weight);
+            .unwrap_or_else(PoisonError::into_inner);
+        let snap = guard.as_ref()?;
+        if snap.reference_epoch != tree.reference_epoch() || snap.newline != newline {
+            return None;
+        }
+        let change = tree.changed_blocks_since(snap.tree_id)?;
+        Some((snap.blocks.clone(), change))
+    }
+
+    pub(super) fn store_structural(
+        &self,
+        tree: &SyntaxTree,
+        newline: NewlineStyle,
+        blocks: SumTree<BlockDiagEntry>,
+        hits: u64,
+        misses: u64,
+    ) {
+        if hits > 0 {
+            self.hits.fetch_add(hits, Ordering::Relaxed);
+        }
+        if misses > 0 {
+            self.misses.fetch_add(misses, Ordering::Relaxed);
+        }
+        let summary = blocks.summary();
+        let weight = (summary.block_count as usize)
+            .saturating_mul(size_of::<BlockDiagEntry>() + size_of::<BlockDiagSummary>() + 8)
+            .saturating_add(summary.payload_bytes);
+        let mut guard = self
+            .structural
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        if weight <= BLOCK_BYTE_BUDGET {
+            *guard = Some(StructuralSnapshot {
+                tree_id: tree.id(),
+                reference_epoch: tree.reference_epoch(),
+                newline,
+                blocks,
+                weight,
+            });
+        } else {
+            *guard = None;
+        }
+    }
+
+    /// Returns a cloned O(1) handle to the previous built-in lint summary tree
+    /// and the `BlockChange` delta when `tree` is an incremental descendant
+    /// with the same reference epoch and built-in lint rules/options.
+    pub(super) fn lint_base(
+        &self,
+        tree: &SyntaxTree,
+        rules: LintRules,
+        options: LintOptions,
+    ) -> Option<(SumTree<BlockLintEntry>, BlockChange)> {
+        let guard = self.lint.lock().unwrap_or_else(PoisonError::into_inner);
+        let snap = guard.as_ref()?;
+        if snap.reference_epoch != tree.reference_epoch()
+            || snap.rules != rules
+            || snap.options != options
+        {
+            return None;
+        }
+        let change = tree.changed_blocks_since(snap.tree_id)?;
+        Some((snap.blocks.clone(), change))
+    }
+
+    pub(super) fn store_lint(
+        &self,
+        tree: &SyntaxTree,
+        rules: LintRules,
+        options: LintOptions,
+        blocks: SumTree<BlockLintEntry>,
+    ) {
+        let summary = blocks.summary();
+        let weight = (summary.block_count as usize)
+            .saturating_mul(size_of::<BlockLintEntry>() + size_of::<BlockLintSummary>() + 8)
+            .saturating_add(summary.payload_bytes);
+        let mut guard = self.lint.lock().unwrap_or_else(PoisonError::into_inner);
+        if weight <= LINT_BYTE_BUDGET {
+            *guard = Some(LintSnapshot {
+                tree_id: tree.id(),
+                reference_epoch: tree.reference_epoch(),
+                rules,
+                options,
+                blocks,
+                weight,
+            });
+        } else {
+            *guard = None;
+        }
     }
 
     pub fn stats(&self) -> DiagnosticCacheStats {
-        let state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+        let structural = self
+            .structural
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        let lint = self.lint.lock().unwrap_or_else(PoisonError::into_inner);
         let document = self.document.lock().unwrap_or_else(PoisonError::into_inner);
         let linted = self
             .linted_document
@@ -272,12 +557,33 @@ impl DiagnosticCache {
         DiagnosticCacheStats {
             hits: self.hits.load(Ordering::Relaxed),
             misses: self.misses.load(Ordering::Relaxed),
-            entries: state.len(),
-            bytes: state.bytes()
+            entries: structural
+                .as_ref()
+                .map_or(0, |snap| snap.blocks.summary().block_count as usize),
+            bytes: structural.as_ref().map_or(0, |snap| snap.weight)
+                + lint.as_ref().map_or(0, |snap| snap.weight)
                 + document.as_ref().map_or(0, |document| document.weight)
                 + linted.as_ref().map_or(0, |document| document.weight),
         }
     }
+}
+
+pub(super) fn rebase_diagnostic_in_place(diagnostic: &mut Diagnostic, delta: isize) {
+    diagnostic.span = shift_range(&diagnostic.span, delta);
+    diagnostic.owning_block = shift_range(&diagnostic.owning_block, delta);
+    for action in &mut diagnostic.fixes {
+        for edit in &mut action.edits {
+            edit.range = shift_range(&edit.range, delta);
+        }
+    }
+}
+
+pub(super) fn rebased_diagnostic(diagnostic: &Diagnostic, delta: isize) -> Diagnostic {
+    let mut copy = diagnostic.clone();
+    if delta != 0 {
+        rebase_diagnostic_in_place(&mut copy, delta);
+    }
+    copy
 }
 
 fn analysis_weight(analysis: &BlockAnalysis) -> usize {

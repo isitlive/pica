@@ -149,6 +149,41 @@ fn position(starts: &[usize], flat: usize) -> Pos {
     }
 }
 
+/// Returns `true` when `line` starts (after optional spaces, tabs, and quote
+/// markers) with a custom block fence (`:::`).
+#[inline]
+fn line_has_custom_fence(line: &str) -> bool {
+    let bytes = line.as_bytes();
+    let mut i = 0;
+    while i < bytes.len() && matches!(bytes[i], b' ' | b'\t') {
+        i += 1;
+    }
+    while i < bytes.len() && bytes[i] == b'>' {
+        i += 1;
+        while i < bytes.len() && matches!(bytes[i], b' ' | b'\t') {
+            i += 1;
+        }
+    }
+    bytes.get(i..i + 3) == Some(b":::")
+}
+
+/// Returns `NodeFlags::HAS_CUSTOM_FENCE` if any line from `from` onward
+/// contains a custom block fence opener or closer (`:::`).
+fn custom_fence_flag(lines: &Lines<'_>, from: Pos) -> NodeFlags {
+    for line in from.line..lines.lines.len() {
+        let content = lines.content(line);
+        let text = if line == from.line {
+            sub(content, from.byte, content.len())
+        } else {
+            content
+        };
+        if line_has_custom_fence(text) {
+            return NodeFlags::HAS_CUSTOM_FENCE;
+        }
+    }
+    NodeFlags::empty()
+}
+
 /// Builds the node of one link reference definition.
 fn definition_node(lines: &Lines<'_>, starts: &[usize], definition: &Definition) -> Arc<GreenNode> {
     let at = |flat| position(starts, flat);
@@ -295,8 +330,47 @@ impl<S: TextSource + ?Sized> Parser<'_, S> {
     }
 
     /// Finishes a paragraph that has been popped from the stack.
-    pub(super) fn finalize_paragraph(&mut self, paragraph: Paragraph, clean: bool) {
+    pub(super) fn finalize_paragraph(&mut self, mut paragraph: Paragraph, clean: bool) {
         let source = self.source;
+        // Fast path for the common 1-line plain paragraph: avoids allocating
+        // `Vec<Cow>`, cloning `lead`, or allocating an intermediate
+        // `Vec<GreenChild>` for `InlineContent`.
+        if paragraph.lines.len() == 1 && !paragraph.callout_candidate && !paragraph.task_candidate {
+            let line = paragraph.lines.pop();
+            if let Some(line) = line {
+                let raw = slice(source, line.start..line.eol_end);
+                let content_len = line.end - line.start;
+                let content = sub(&raw, 0, content_len);
+                if !may_start_definition(content) {
+                    let content_start = skip_spaces(content, 0);
+                    let content_end = trim_end_spaces(content, content_start, content_len);
+                    let mut children = line.lead;
+                    if content_start > 0 {
+                        push_tokens(&mut children, sub(content, 0, content_start));
+                    }
+                    children.push(GreenChild::Node(GreenNode::new_from_tokens(
+                        SyntaxKind::InlineContent,
+                        NodeFlags::empty(),
+                        sub(content, content_start, content_end),
+                    )));
+                    if content_end < raw.len() {
+                        push_tokens(&mut children, sub(&raw, content_end, raw.len()));
+                    }
+                    let flags = if line_has_custom_fence(content) {
+                        NodeFlags::HAS_CUSTOM_FENCE
+                    } else {
+                        NodeFlags::empty()
+                    };
+                    self.append(
+                        GreenNode::new(SyntaxKind::Paragraph, flags, children),
+                        BlockReferences::default(),
+                        clean,
+                    );
+                    return;
+                }
+                paragraph.lines.push(line);
+            }
+        }
         let lines = Lines::load(source, &paragraph.lines);
         let mut clean = clean;
         let (definitions, starts) = lines.definitions();
@@ -387,9 +461,10 @@ impl<S: TextSource + ?Sized> Parser<'_, S> {
                 with_lead = false;
             }
         }
+        let flags = custom_fence_flag(&lines, from);
         let children = lines.paragraph_children(from, with_lead);
         self.append(
-            node(SyntaxKind::Paragraph, children),
+            GreenNode::new(SyntaxKind::Paragraph, flags, children),
             BlockReferences::default(),
             clean,
         );
@@ -421,6 +496,7 @@ impl<S: TextSource + ?Sized> Parser<'_, S> {
         }
         let mut clean = block.clean;
         let first = self.append_definitions(&lines, &definitions, &starts, &mut clean);
+        let flags = custom_fence_flag(&lines, Pos { line: first, byte: 0 });
         let mut children = lines.paragraph_children(
             Pos {
                 line: first,
@@ -435,7 +511,7 @@ impl<S: TextSource + ?Sized> Parser<'_, S> {
         push_tokens(&mut children, cur.eol);
         cur.advance_to_end();
         self.append(
-            node(SyntaxKind::Heading, children),
+            GreenNode::new(SyntaxKind::Heading, flags, children),
             BlockReferences::default(),
             clean,
         );

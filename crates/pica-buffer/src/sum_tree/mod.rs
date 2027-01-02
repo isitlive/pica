@@ -160,6 +160,89 @@ impl<T: Item> SumTree<T> {
         Cursor::new(self)
     }
 
+    /// Returns a cursor positioned directly at `target` with `bias`. O(log N).
+    #[must_use]
+    pub fn cursor_at<D>(&self, target: &D, bias: Bias) -> Cursor<'_, T>
+    where
+        D: Dimension<T::Summary> + Ord,
+    {
+        Cursor::new_at(self, target, bias)
+    }
+
+    /// Finds the item that [`Cursor::seek`] with `target` and `bias` would
+    /// stop on, returning the summary of every item before it and a reference
+    /// to the item itself, without allocating a cursor stack. O(log N).
+    #[must_use]
+    pub fn seek_item<D>(&self, target: &D, bias: Bias) -> Option<(T::Summary, &T)>
+    where
+        D: Dimension<T::Summary> + Ord,
+    {
+        let mut position = T::Summary::default();
+        let mut dimension = D::default();
+        let mut node: &Node<T> = &self.root;
+        loop {
+            let mut found = None;
+            for index in 0..node.len() {
+                let summary = node.entry_summary(index)?;
+                let mut end = dimension.clone();
+                end.accumulate(summary);
+                if node::reaches(&end, target, bias) {
+                    found = Some(index);
+                    break;
+                }
+                dimension = end;
+                position.add_summary(summary);
+            }
+            let index = found?;
+            match &node.kind {
+                Kind::Leaf { items, .. } => return items.get(index).map(|item| (position, item)),
+                Kind::Internal { children, .. } => node = children.get(index)?,
+            }
+        }
+    }
+
+    /// Visits every item in document order whose summary (and ancestor node
+    /// summaries) satisfy `predicate`, passing the accumulated summary of all
+    /// preceding items and a reference to the item. Subtrees whose summary
+    /// fails `predicate` are skipped in O(1).
+    pub fn visit_matching(
+        &self,
+        predicate: impl Fn(&T::Summary) -> bool,
+        visitor: &mut impl FnMut(&T::Summary, &T),
+    ) {
+        fn walk<T: Item>(
+            node: &Node<T>,
+            prefix: &mut T::Summary,
+            predicate: &impl Fn(&T::Summary) -> bool,
+            visitor: &mut impl FnMut(&T::Summary, &T),
+        ) {
+            if !predicate(&node.summary) {
+                prefix.add_summary(&node.summary);
+                return;
+            }
+            match &node.kind {
+                Kind::Leaf { items, summaries } => {
+                    for (item, summary) in items.iter().zip(summaries) {
+                        if predicate(summary) {
+                            visitor(prefix, item);
+                        }
+                        prefix.add_summary(summary);
+                    }
+                }
+                Kind::Internal { children, .. } => {
+                    for child in children {
+                        walk(child, prefix, predicate, visitor);
+                    }
+                }
+            }
+        }
+        if !predicate(&self.root.summary) {
+            return;
+        }
+        let mut prefix = T::Summary::default();
+        walk(&self.root, &mut prefix, &predicate, visitor);
+    }
+
     /// Iterates over the items in order.
     #[must_use]
     pub fn iter(&self) -> Iter<'_, T> {
@@ -200,7 +283,13 @@ impl<T: Item> SumTree<T> {
     /// Returns the first item. O(log N).
     #[must_use]
     pub fn first(&self) -> Option<&T> {
-        self.cursor().item()
+        let mut node: &Node<T> = &self.root;
+        loop {
+            match &node.kind {
+                Kind::Leaf { items, .. } => return items.first(),
+                Kind::Internal { children, .. } => node = children.first()?,
+            }
+        }
     }
 
     /// Returns the last item. O(log N).

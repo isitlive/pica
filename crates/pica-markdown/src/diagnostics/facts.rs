@@ -104,17 +104,96 @@ pub(super) struct Facts {
     pub headings: Vec<HeadingFact>,
 }
 
+pub(super) const FACT_LINKS: u8 = 1 << 0;
+pub(super) const FACT_FOOTNOTES: u8 = 1 << 1;
+pub(super) const FACT_REF_FOOTNOTES: u8 = 1 << 2;
+pub(super) const FACT_FENCES: u8 = 1 << 3;
+pub(super) const FACT_FOLD_MARKERS: u8 = 1 << 4;
+pub(super) const FACT_HEADINGS: u8 = 1 << 5;
+
 impl Facts {
-    pub fn extend(&mut self, other: Self) {
-        self.links.extend(other.links);
-        self.footnotes.extend(other.footnotes);
-        self.referenced_footnotes.extend(other.referenced_footnotes);
-        self.fences.extend(other.fences);
-        self.fold_markers.extend(other.fold_markers);
-        self.headings.extend(other.headings);
+    pub fn mask(&self) -> u8 {
+        let mut m = 0_u8;
+        if !self.links.is_empty() {
+            m |= FACT_LINKS;
+        }
+        if !self.footnotes.is_empty() {
+            m |= FACT_FOOTNOTES;
+        }
+        if !self.referenced_footnotes.is_empty() {
+            m |= FACT_REF_FOOTNOTES;
+        }
+        if !self.fences.is_empty() {
+            m |= FACT_FENCES;
+        }
+        if !self.fold_markers.is_empty() {
+            m |= FACT_FOLD_MARKERS;
+        }
+        if !self.headings.is_empty() {
+            m |= FACT_HEADINGS;
+        }
+        m
+    }
+
+    pub fn extend_rebased(&mut self, other: &Self, delta: isize) {
+        for def in &other.links {
+            self.links.push(Definition {
+                key: def.key.clone(),
+                label: def.label.clone(),
+                span: super::cache::shift_range(&def.span, delta),
+                owning: super::cache::shift_range(&def.owning, delta),
+            });
+        }
+        for def in &other.footnotes {
+            self.footnotes.push(Definition {
+                key: def.key.clone(),
+                label: def.label.clone(),
+                span: super::cache::shift_range(&def.span, delta),
+                owning: super::cache::shift_range(&def.owning, delta),
+            });
+        }
+        for label in &other.referenced_footnotes {
+            self.referenced_footnotes.insert(label.clone());
+        }
+        for fence in &other.fences {
+            self.fences.push(FenceFact {
+                fence_char: fence.fence_char,
+                open_len: fence.open_len,
+                open_range: super::cache::shift_range(&fence.open_range, delta),
+                close_range: fence
+                    .close_range
+                    .as_ref()
+                    .map(|r| super::cache::shift_range(r, delta)),
+                owning: super::cache::shift_range(&fence.owning, delta),
+                has_info_string: fence.has_info_string,
+                missing_close: fence.missing_close,
+                max_inner_fence_len: fence.max_inner_fence_len,
+                continuation_prefix: fence.continuation_prefix.clone(),
+            });
+        }
+        for marker in &other.fold_markers {
+            self.fold_markers.push(FoldMarkerFact {
+                kind: marker.kind,
+                span: super::cache::shift_range(&marker.span, delta),
+                owning: super::cache::shift_range(&marker.owning, delta),
+            });
+        }
+        for heading in &other.headings {
+            self.headings.push(HeadingFact {
+                level: heading.level,
+                is_atx: heading.is_atx,
+                marker_span: super::cache::shift_range(&heading.marker_span, delta),
+                title_span: super::cache::shift_range(&heading.title_span, delta),
+                owning: super::cache::shift_range(&heading.owning, delta),
+                slug: heading.slug.clone(),
+            });
+        }
     }
 
     pub fn rebase(&mut self, delta: isize) {
+        if delta == 0 {
+            return;
+        }
         for definition in self.links.iter_mut().chain(self.footnotes.iter_mut()) {
             definition.span = super::cache::shift_range(&definition.span, delta);
             definition.owning = super::cache::shift_range(&definition.owning, delta);

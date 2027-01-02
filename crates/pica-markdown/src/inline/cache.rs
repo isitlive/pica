@@ -91,9 +91,7 @@ impl InlineCache {
         resolved: &Arc<GreenNode>,
         references: ReferenceSnapshot,
     ) {
-        let payload = node.retained_bytes(&mut Default::default())
-            + resolved.retained_bytes(&mut Default::default())
-            + references.retained_bytes();
+        let payload = node.weight_bytes() + resolved.weight_bytes() + references.retained_bytes();
         let weight = ByteLru::<usize, Entry>::weight_with_payload(payload);
         self.insert_with_weight(node, resolved, references, weight);
     }

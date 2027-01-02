@@ -39,12 +39,18 @@ pub(super) fn record_fence<S: TextSource + ?Sized>(
     if open_len < 3 {
         return;
     }
-    let close_range = child_of_kind(block, SyntaxKind::CloseFence).map(|node| node.range());
+    let missing_close = block.flags().contains(NodeFlags::MISSING_CLOSE);
     let has_info_string = child_of_kind(block, SyntaxKind::InfoString)
         .is_some_and(|info| !text_without_prefixes(ctx.source, &info).trim().is_empty());
-    let missing_close = block.flags().contains(NodeFlags::MISSING_CLOSE);
     let max_inner_fence_len = child_of_kind(block, SyntaxKind::CodeBody)
         .map_or(0, |body| max_inner_fence_run(ctx.source, &body, fence_char));
+    // A fence can participate in VMD007 only if it contains an inner fence of
+    // length >= `open_len`, OR it is an unclosed fence with no info string
+    // (which can serve as the dangling closing partner of an earlier fence).
+    if max_inner_fence_len < open_len && (has_info_string || !missing_close) {
+        return;
+    }
+    let close_range = child_of_kind(block, SyntaxKind::CloseFence).map(|node| node.range());
 
     facts.fences.push(FenceFact {
         fence_char,
@@ -130,6 +136,9 @@ pub(super) fn record_directive_fold_markers<S: TextSource + ?Sized>(
     node: &RedNode,
     facts: &mut Facts,
 ) {
+    if !node.flags().contains(NodeFlags::HAS_CUSTOM_FENCE) {
+        return;
+    }
     let range = node.range();
     let raw = ctx.source.slice(range.clone());
     let base = range.start.get();

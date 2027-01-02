@@ -277,17 +277,27 @@ impl BlockIndex {
         self.blocks.iter().filter(|block| block.depth == 0)
     }
 
-    /// Looks up a block by its exact 1-based structural path.
+    /// Looks up a block by its exact 1-based structural path in O(log N).
     #[must_use]
     pub fn by_path(&self, path: &[usize]) -> Option<&IndexedBlock> {
-        self.blocks.iter().find(|block| block.path == path)
+        self.blocks
+            .binary_search_by(|block| block.path.as_slice().cmp(path))
+            .ok()
+            .and_then(|idx| self.blocks.get(idx))
     }
 
     /// Looks up the first block matching an exact byte range (for example a
-    /// heading returned by [`crate::outline`]).
+    /// heading returned by [`crate::outline`]) in O(log N).
     #[must_use]
     pub fn by_range(&self, range: &Range<BufferOffset>) -> Option<&IndexedBlock> {
-        self.blocks.iter().find(|block| block.range == *range)
+        let idx = self
+            .blocks
+            .partition_point(|block| block.range.start < range.start);
+        self.blocks
+            .get(idx..)?
+            .iter()
+            .take_while(|block| block.range.start == range.start)
+            .find(|block| block.range == *range)
     }
 
     /// Returns all indexed blocks whose byte range overlaps `range`.

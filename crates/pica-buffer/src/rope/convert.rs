@@ -131,14 +131,12 @@ impl Rope {
         if usize::try_from(row).map_or(true, |row| row > self.summary().lines) {
             return None;
         }
-        // With `Bias::Left` the cursor stops on the chunk whose end first
+        // With `Bias::Left` the seek stops on the chunk whose end first
         // reaches `(row, 0)`, i.e. the chunk holding the `\n` that ends row
         // `row - 1`; every earlier chunk ends on an earlier row.
-        let mut cursor = self.tree.cursor();
-        cursor.seek(&Point::new(row, 0), Bias::Left);
-        let chunk = cursor.item()?;
-        let chunk_start = BufferOffset::from_summary(cursor.start());
-        let newlines_needed = row.saturating_sub(Point::from_summary(cursor.start()).row);
+        let (before, chunk) = self.tree.seek_item(&Point::new(row, 0), Bias::Left)?;
+        let chunk_start = BufferOffset::from_summary(&before);
+        let newlines_needed = row.saturating_sub(Point::from_summary(&before).row);
         let index = chunk
             .as_str()
             .bytes()

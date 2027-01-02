@@ -22,33 +22,54 @@ use crate::text::{Cursor, is_space_or_tab, sub};
 /// so incremental reparsing stays equivalent to a full parse.
 const MAX_OPEN_BLOCKS: usize = 96;
 
-/// A block-start check.
-type StartFn<'s, S> = fn(&mut Parser<'s, S>, usize, &mut Cursor<'_>) -> Step;
-
 impl<'s, S: TextSource + ?Sized> Parser<'s, S> {
-    /// Tries every block start in order against the line at the cursor.
+    /// Tries every block start in CommonMark/GFM/Pica order against the line
+    /// at the cursor, dispatching on indentation and the first non-space byte
+    /// so plain prose lines reject in a single table lookup.
     /// `container` is the index of the deepest matched or opened block.
     pub(super) fn try_start(&mut self, container: usize, cur: &mut Cursor<'_>) -> Step {
-        let starts: [StartFn<'s, S>; 11] = [
-            Self::start_block_quote,
-            Self::start_atx_heading,
-            Self::start_fenced_code,
-            Self::start_math_block,
-            Self::start_html_block,
-            Self::start_setext_heading,
-            Self::start_thematic_break,
-            Self::start_footnote_definition,
-            Self::start_list_item,
-            Self::start_indented_code,
-            Self::start_table,
-        ];
-        for start in starts {
-            let step = start(self, container, cur);
-            if step != Step::No {
-                return step;
-            }
+        if cur.indented {
+            return self.start_indented_code(container, cur);
         }
-        Step::No
+        let Some(first) = cur.byte(cur.next_nonspace) else {
+            return Step::No;
+        };
+        match first {
+            b'>' => self.start_block_quote(container, cur),
+            b'#' => self.start_atx_heading(container, cur),
+            b'`' | b'~' => self.start_fenced_code(container, cur),
+            b'$' | b'\\' => self.start_math_block(container, cur),
+            b'<' => self.start_html_block(container, cur),
+            b'=' => self.start_setext_heading(container, cur),
+            b'_' => self.start_thematic_break(container, cur),
+            b'[' => self.start_footnote_definition(container, cur),
+            b'+' | b'0'..=b'9' => self.start_list_item(container, cur),
+            b'*' => {
+                let step = self.start_thematic_break(container, cur);
+                if step != Step::No {
+                    step
+                } else {
+                    self.start_list_item(container, cur)
+                }
+            }
+            b'-' => {
+                let step = self.start_setext_heading(container, cur);
+                if step != Step::No {
+                    return step;
+                }
+                let step = self.start_thematic_break(container, cur);
+                if step != Step::No {
+                    return step;
+                }
+                let step = self.start_list_item(container, cur);
+                if step != Step::No {
+                    return step;
+                }
+                self.start_table(container, cur)
+            }
+            b'|' | b':' => self.start_table(container, cur),
+            _ => Step::No,
+        }
     }
 
     /// Returns the open-block kind at `index`.
