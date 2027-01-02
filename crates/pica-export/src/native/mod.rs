@@ -1,15 +1,13 @@
-//! Native pure-Rust writers for HTML5, Markdown, Plain text, and Typst `.typ`
-//! directly from Pica's Pandoc JSON AST (built from the `pica-markdown` CST).
+//! Native pure-Rust writers for HTML5, Markdown, and Plain text directly from
+//! Pica's Pandoc JSON AST (built from the `pica-markdown` CST).
 //!
 //! These eliminate Pandoc subprocess spawns completely for HTML, Static Sites,
-//! Markdown, Plain text, Typst, and Stage-1 of PDF generation while keeping
-//! the offline bundled Pandoc path intact for DOCX, EPUB, ODT, RTF, LaTeX,
-//! and PPTX.
+//! Markdown, and Plain text while keeping the offline bundled Pandoc/Typst path
+//! intact for PDF, Typst, DOCX, EPUB, ODT, RTF, LaTeX, and PPTX.
 
 pub(crate) mod html;
 pub(crate) mod markdown;
 pub(crate) mod plain;
-pub(crate) mod typst;
 
 use std::fmt::Write as _;
 
@@ -18,21 +16,17 @@ use serde_json::Value;
 use crate::ast::node::tag_of;
 use crate::error::ExportError;
 use crate::pandoc::{ExportFormat, ExportRequest};
-use crate::runtime::ReadyRuntime;
 
 /// Renders `request` into a UTF-8 output string using the native Rust writer
 /// for `request.format`, or returns `Ok(None)` for formats handled by Pandoc.
-pub(crate) fn render_native(
-    runtime: &ReadyRuntime,
-    request: &ExportRequest<'_>,
-) -> Result<Option<String>, ExportError> {
+pub(crate) fn render_native(request: &ExportRequest<'_>) -> Result<Option<String>, ExportError> {
     match request.format {
         ExportFormat::Html => Ok(Some(html::render(request)?)),
         ExportFormat::Markdown => Ok(Some(markdown::render(request))),
         ExportFormat::Plain => Ok(Some(plain::render(request))),
-        ExportFormat::Typst => Ok(Some(typst::render(runtime, request, request.standalone)?)),
-        ExportFormat::Pdf => Ok(Some(typst::render(runtime, request, true)?)),
-        ExportFormat::Docx
+        ExportFormat::Pdf
+        | ExportFormat::Typst
+        | ExportFormat::Docx
         | ExportFormat::Epub
         | ExportFormat::Odt
         | ExportFormat::Rtf

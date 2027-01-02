@@ -145,8 +145,8 @@ impl FakeRuntime {
     }
 
     /// A sealed runtime that runs in production native-writer mode (0 Pandoc
-    /// spawns for HTML/Markdown/Plain/Typst/PDF stage 1, only fake Typst for
-    /// PDF stage 2 and fake Pandoc for DOCX/EPUB/ODT/RTF/LaTeX/PPTX).
+    /// spawns for HTML/Markdown/Plain; bundled Pandoc + Typst for PDF; bundled
+    /// Pandoc for Typst/DOCX/EPUB/ODT/RTF/LaTeX/PPTX).
     ///
     /// # Errors
     ///

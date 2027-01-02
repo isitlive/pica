@@ -643,9 +643,8 @@ fn a_static_site_through_real_pandoc() {
 
 #[test]
 #[ignore = "requires the packaged export runtime (PICA_TEST_EXPORT_RUNTIME)"]
-fn acceptance_fixture_compiles_via_both_hybrid_pdf_and_pure_native_typst() {
+fn acceptance_fixture_compiles_to_pdf_and_typst_via_bundled_runtime() {
     use std::path::Path;
-    use std::process::Command;
 
     let repo_root = Path::new(env!("CARGO_MANIFEST_DIR"))
         .parent()
@@ -656,7 +655,7 @@ fn acceptance_fixture_compiles_via_both_hybrid_pdf_and_pure_native_typst() {
     let fixture_md = std::fs::read_to_string(acceptance_dir.join("fixture.md")).unwrap();
     let tree = SyntaxTree::parse(&fixture_md, DialectFlags::pica());
 
-    // 1. Full hybrid PDF path (Pandoc texmath -> bundled Typst) on fixture.md
+    // 1. Full bundled PDF path (Pandoc `--to=typst` -> bundled Typst) on fixture.md
     let ready = runtime();
     let dir = tempfile::tempdir().unwrap();
     let prepared = prepare_export(
@@ -691,23 +690,24 @@ fn acceptance_fixture_compiles_via_both_hybrid_pdf_and_pure_native_typst() {
     assert!(parsed.page_count() >= 1);
     parsed.render_page(0, 1.0).unwrap();
 
-    // 2. Pure-Rust native::typst::render output on fixture.md compiled directly by real Typst!
-    let native_dir = tempfile::tempdir().unwrap();
-    std::fs::copy(
-        acceptance_dir.join("pic.png"),
-        native_dir.path().join("pic.png"),
+    // 2. Bundled Pandoc Typst export (`--to=typst`) on fixture.md
+    let prepared_typ = prepare_export(
+        &tree,
+        &fixture_md,
+        &acceptance_dir,
+        ExportFormat::Typst,
+        ExportTheme::Light,
     )
     .unwrap();
-    let native_typ = native_dir.path().join("native-fixture.typ");
-    let doc = to_pandoc(&tree, &fixture_md, &AstOptions::default());
+    let typ_out = dir.path().join("fixture.typ");
     run_export(
-        &ReadyRuntime::native(),
+        &ready,
         &ExportRequest {
-            document: &doc,
+            document: prepared_typ.document(),
             format: ExportFormat::Typst,
-            output: &native_typ,
+            output: &typ_out,
             standalone: true,
-            resource_paths: &[],
+            resource_paths: prepared_typ.resource_paths(),
             stylesheets: &[],
             embed_resources: false,
             staging_root: None,
@@ -717,32 +717,12 @@ fn acceptance_fixture_compiles_via_both_hybrid_pdf_and_pure_native_typst() {
         },
     )
     .unwrap();
-    let native_pdf = native_dir.path().join("native-fixture.pdf");
-    let empty_pkg = native_dir.path().join("pkg");
-    let empty_cache = native_dir.path().join("cache");
-    std::fs::create_dir_all(&empty_pkg).unwrap();
-    std::fs::create_dir_all(&empty_cache).unwrap();
-    let output = Command::new(&ready.typst().path)
-        .args(["compile", "--format=pdf", "--ignore-system-fonts"])
-        .arg(format!("--root={}", native_dir.path().display()))
-        .arg(format!(
-            "--font-path={}",
-            ready.root().join("fonts").display()
-        ))
-        .arg(format!("--package-path={}", empty_pkg.display()))
-        .arg(format!("--package-cache-path={}", empty_cache.display()))
-        .arg(&native_typ)
-        .arg(&native_pdf)
-        .output()
-        .unwrap();
+    let typ_source = std::fs::read_to_string(&typ_out).unwrap();
+    assert!(typ_source.contains("#show: doc => conf("), "{typ_source}");
     assert!(
-        output.status.success(),
-        "real typst failed on native::typst::render output:\n{}",
-        String::from_utf8_lossy(&output.stderr)
+        !typ_source
+            .lines()
+            .any(|l| l.trim_start().starts_with("#import")),
+        "{typ_source}"
     );
-    let native_pdf_bytes = std::fs::read(&native_pdf).unwrap();
-    assert!(native_pdf_bytes.starts_with(b"%PDF-"));
-    let parsed_native = pica_pdf::parse(std::sync::Arc::new(native_pdf_bytes)).unwrap();
-    assert!(parsed_native.page_count() >= 1);
-    parsed_native.render_page(0, 1.0).unwrap();
 }

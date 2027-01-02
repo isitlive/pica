@@ -22,9 +22,7 @@ use super::manifest::{
     TYPST_VERSION, executable_path, is_contained, target_matches,
 };
 use super::sandbox::PrivateWorld;
-use super::{
-    ExportRuntime, PandocVerifyState, ReadyRuntime, ReadyRuntimeData, RuntimeStatus, ToolInfo,
-};
+use super::{ReadyRuntime, ReadyRuntimeData, RuntimeStatus, ToolInfo};
 use crate::process::{Job, run};
 
 /// The most bytes of `runtime.toml` that are read.
@@ -49,32 +47,20 @@ fn incompatible(what: impl Into<String>) -> RuntimeStatus {
 pub(crate) enum VerifyScope {
     /// Verify every bundled file, Pandoc, and Typst.
     All,
-    /// Verify manifest, layout, unlisted files, and Pandoc only (skips hashing
-    /// Typst + fonts and skips `typst --version`).
+    /// Verify manifest, layout, unlisted files, Pandoc, and its template only
+    /// (skips hashing Typst + bundled fonts and skips `typst --version`).
     PandocOnly,
-    /// Verify manifest, layout, unlisted files, Typst, bundled fonts, and
-    /// `template.typst` only (skips hashing 170 MB Pandoc and skips
-    /// `pandoc --version`).
-    TypstOnly,
 }
 
 /// Checks only the runtime subset needed for `scope`.
-pub(crate) fn verify_scoped(
-    root: &Path,
-    scope: VerifyScope,
-    source: Option<ExportRuntime>,
-) -> RuntimeStatus {
-    match verify_inner(root, scope, source) {
+pub(crate) fn verify_scoped(root: &Path, scope: VerifyScope) -> RuntimeStatus {
+    match verify_inner(root, scope) {
         Ok(ready) => RuntimeStatus::Ready(ready),
         Err(status) => status,
     }
 }
 
-fn verify_inner(
-    root: &Path,
-    scope: VerifyScope,
-    source: Option<ExportRuntime>,
-) -> Result<ReadyRuntime, RuntimeStatus> {
+fn verify_inner(root: &Path, scope: VerifyScope) -> Result<ReadyRuntime, RuntimeStatus> {
     let (manifest, fingerprint) = read_manifest(root)?;
     check_pins(&manifest)?;
     check_layout(&manifest)?;
@@ -85,8 +71,7 @@ fn verify_inner(
     for (path, sha256) in manifest.entries() {
         let should_hash = match scope {
             VerifyScope::All => true,
-            VerifyScope::PandocOnly => path == pandoc_rel,
-            VerifyScope::TypstOnly => path != pandoc_rel,
+            VerifyScope::PandocOnly => path == pandoc_rel || path == TYPST_PARTIAL,
         };
         if should_hash {
             check_file(root, path, sha256)?;
@@ -102,14 +87,7 @@ fn verify_inner(
         VerifyScope::PandocOnly => {
             check_version(&pandoc, "pandoc", PANDOC_VERSION)?;
         }
-        VerifyScope::TypstOnly => {
-            check_version(&typst, "typst", TYPST_VERSION)?;
-        }
     }
-    let pandoc_verify = match scope {
-        VerifyScope::All | VerifyScope::PandocOnly => PandocVerifyState::Verified,
-        VerifyScope::TypstOnly => PandocVerifyState::Deferred,
-    };
     #[cfg(all(unix, feature = "test-support"))]
     let force_pandoc_subprocess = crate::testing::is_registered_fake_runtime(root);
     Ok(ReadyRuntime(Arc::new(ReadyRuntimeData {
@@ -123,10 +101,6 @@ fn verify_inner(
             path: typst,
             version: manifest.typst.version,
         },
-        pandoc_verify,
-        source: (pandoc_verify == PandocVerifyState::Deferred)
-            .then_some(source)
-            .flatten(),
         #[cfg(all(unix, feature = "test-support"))]
         force_pandoc_subprocess,
     })))

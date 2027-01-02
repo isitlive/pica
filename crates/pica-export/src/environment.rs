@@ -18,9 +18,10 @@ pub trait ExportEnvironment: Send + Sync {
     fn status(&self) -> RuntimeStatus;
 
     /// The health of only the runtime components required by `format`.
-    /// Native Rust formats (`Html`, `Markdown`, `Plain`, `Typst`) need zero
-    /// external binaries; `Pdf` needs only Typst; container formats need only
-    /// Pandoc.
+    /// Native Rust formats (`Html`, `Markdown`, `Plain`) need zero external
+    /// binaries; `Pdf` verifies the full Pandoc + Typst runtime; Pandoc-only
+    /// formats (`Typst`, `Docx`, `Epub`, `Odt`, `Rtf`, `Latex`, `Pptx`) verify
+    /// only Pandoc.
     fn status_for_format(&self, format: ExportFormat) -> RuntimeStatus {
         let _ = format;
         self.status()

@@ -116,12 +116,8 @@ fn pdf_runs_the_bundled_pandoc_and_typst_and_no_other_engine() {
         .unwrap();
     assert_eq!(result.status.code(), Some(0), "{result:?}");
     assert_eq!(fs::read(&output).unwrap(), b"%PDF-fake");
-    // Stage 1 generates Typst source natively in Rust without spawning Pandoc;
-    // Stage 2 compiles with the bundled Typst only.
-    assert!(
-        !installed.bin().join("args.txt").exists(),
-        "PDF export should render Typst natively without invoking pandoc"
-    );
+    let pandoc = fs::read_to_string(installed.bin().join("args.txt")).unwrap();
+    assert!(pandoc.lines().any(|a| a == "--to=typst"), "{pandoc}");
     let typst = fs::read_to_string(installed.bin().join("typst-args.txt")).unwrap();
     assert!(
         typst.lines().any(|a| a == "--ignore-system-fonts"),

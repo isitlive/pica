@@ -16,7 +16,6 @@ use std::sync::{Arc, Mutex, OnceLock};
 
 use sha2::{Digest, Sha256};
 
-use crate::error::ExportError;
 use crate::pandoc::ExportFormat;
 pub(crate) use manifest::{DATA_DIR, FONTS_DIR, RUNTIME_DIR};
 pub use manifest::{PANDOC_VERSION, TYPST_VERSION};
@@ -31,19 +30,6 @@ pub struct ToolInfo {
     pub version: String,
 }
 
-/// Whether the bundled Pandoc binary has been verified for this runtime handle.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum PandocVerifyState {
-    /// Pandoc passed manifest, digest, and version verification (or is a
-    /// `ReadyRuntime::for_tests` handle).
-    Verified,
-    /// Constructed from a Typst-only check or native-capable `ExportRuntime`;
-    /// Pandoc must be verified lazily via `source` before spawning.
-    Deferred,
-    /// Pure in-process `ReadyRuntime::native()` with no bundled runtime on disk.
-    NativeOnly,
-}
-
 /// A runtime that passed every check.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ReadyRuntime(Arc<ReadyRuntimeData>);
@@ -54,8 +40,6 @@ struct ReadyRuntimeData {
     pandoc: ToolInfo,
     typst: ToolInfo,
     fingerprint: [u8; 32],
-    pandoc_verify: PandocVerifyState,
-    source: Option<ExportRuntime>,
     #[cfg(all(unix, feature = "test-support"))]
     force_pandoc_subprocess: bool,
 }
@@ -73,27 +57,15 @@ impl Eq for ReadyRuntimeData {}
 
 impl ReadyRuntime {
     /// A pure-Rust runtime handle for native formats (`Html`, `Markdown`,
-    /// `Plain`, `Typst`) that require zero external binaries or disk hashing.
+    /// `Plain`) that require zero external binaries or disk hashing.
     #[must_use]
     pub fn native() -> Self {
-        Self::native_inner(PandocVerifyState::NativeOnly, None)
-    }
-
-    fn native_with_runtime(source: ExportRuntime) -> Self {
-        Self::native_inner(PandocVerifyState::Deferred, Some(source))
-    }
-
-    fn native_inner(pandoc_verify: PandocVerifyState, source: Option<ExportRuntime>) -> Self {
         let mut hasher = Sha256::new();
         hasher.update(b"pica-native-export-v1\0");
         hasher.update(env!("CARGO_PKG_VERSION").as_bytes());
         let fingerprint: [u8; 32] = hasher.finalize().into();
-        let root = source
-            .as_ref()
-            .and_then(|rt| rt.root.clone())
-            .unwrap_or_default();
         Self(Arc::new(ReadyRuntimeData {
-            root,
+            root: PathBuf::new(),
             pandoc: ToolInfo {
                 path: PathBuf::new(),
                 version: PANDOC_VERSION.to_owned(),
@@ -103,8 +75,6 @@ impl ReadyRuntime {
                 version: TYPST_VERSION.to_owned(),
             },
             fingerprint,
-            pandoc_verify,
-            source,
             #[cfg(all(unix, feature = "test-support"))]
             force_pandoc_subprocess: false,
         }))
@@ -125,38 +95,9 @@ impl ReadyRuntime {
             typst: tool("typst", TYPST_VERSION),
             root,
             fingerprint: [0; 32],
-            pandoc_verify: PandocVerifyState::Verified,
-            source: None,
             #[cfg(all(unix, feature = "test-support"))]
             force_pandoc_subprocess: false,
         }))
-    }
-
-    /// Ensures the bundled Pandoc executable has passed manifest, digest, and
-    /// version verification before spawning it.
-    ///
-    /// Returns `Ok(Some(verified))` when bundled Pandoc is verified and ready,
-    /// `Ok(None)` when this handle is a pure-Rust [`ReadyRuntime::native()`]
-    /// with no bundled runtime installed, or [`ExportError::RuntimeUnavailable`]
-    /// if the bundled runtime fails verification.
-    pub(crate) fn ensure_pandoc_verified(&self) -> Result<Option<Self>, ExportError> {
-        match self.0.pandoc_verify {
-            PandocVerifyState::Verified => Ok(Some(self.clone())),
-            PandocVerifyState::NativeOnly => Ok(None),
-            PandocVerifyState::Deferred => {
-                let Some(source) = &self.0.source else {
-                    return Err(ExportError::RuntimeUnavailable {
-                        detail: "bundled Pandoc has not been verified".to_owned(),
-                    });
-                };
-                match source.verify_pandoc() {
-                    RuntimeStatus::Ready(ready) => Ok(Some(ready)),
-                    other => Err(ExportError::RuntimeUnavailable {
-                        detail: other.problem().unwrap_or("unknown").to_owned(),
-                    }),
-                }
-            }
-        }
     }
 
     #[inline]
@@ -279,15 +220,14 @@ fn locate(exe: &Path) -> Option<PathBuf> {
 struct RuntimeCache {
     full: Option<RuntimeStatus>,
     pandoc: Option<RuntimeStatus>,
-    typst: Option<RuntimeStatus>,
 }
 
 /// The bundled export runtime of this installation, verified lazily per tool
 /// and cached.
 ///
 /// Cloning shares the cache. Full verification hashes every installed file, so
-/// call [`Self::status_for_format`], [`Self::verify_pandoc`], or
-/// [`Self::verify_typst`] when only one converter is needed.
+/// call [`Self::status_for_format`] or [`Self::verify_pandoc`] when only
+/// Pandoc (or a pure-Rust native format) is needed.
 #[derive(Clone, Debug)]
 pub struct ExportRuntime {
     root: Option<PathBuf>,
@@ -336,8 +276,8 @@ impl ExportRuntime {
             .clone()
     }
 
-    /// Lazily verifies only the bundled Pandoc binary (skipping Typst and
-    /// bundled font hashing and `typst --version`).
+    /// Lazily verifies only the bundled Pandoc binary and its template
+    /// (skipping Typst and bundled font hashing and `typst --version`).
     #[must_use]
     pub fn verify_pandoc(&self) -> RuntimeStatus {
         let Ok(mut cache) = self.cache.lock() else {
@@ -352,27 +292,11 @@ impl ExportRuntime {
             .clone()
     }
 
-    /// Lazily verifies only the bundled Typst binary, fonts, and template
-    /// (skipping the 170 MB Pandoc hash and `pandoc --version`).
-    #[must_use]
-    pub fn verify_typst(&self) -> RuntimeStatus {
-        let Ok(mut cache) = self.cache.lock() else {
-            return self.verify_scope(VerifyScope::TypstOnly);
-        };
-        if let Some(full) = &cache.full {
-            return full.clone();
-        }
-        cache
-            .typst
-            .get_or_insert_with(|| self.verify_scope(VerifyScope::TypstOnly))
-            .clone()
-    }
-
     /// Lazily verifies only the runtime components actually required by
     /// `format`: zero disk I/O and zero subprocess spawns for native Rust
-    /// formats (`Html`, `Markdown`, `Plain`, `Typst`), Typst-only for `Pdf`,
-    /// and Pandoc-only for container formats (`Docx`, `Epub`, `Odt`, `Rtf`,
-    /// `Latex`, `Pptx`).
+    /// formats (`Html`, `Markdown`, `Plain`), full verification (Pandoc +
+    /// Typst + fonts) for `Pdf`, and Pandoc-only verification for
+    /// `Typst`, `Docx`, `Epub`, `Odt`, `Rtf`, `Latex`, and `Pptx`.
     #[must_use]
     pub fn status_for_format(&self, format: ExportFormat) -> RuntimeStatus {
         #[cfg(all(unix, feature = "test-support"))]
@@ -383,16 +307,10 @@ impl ExportRuntime {
         {
             return self.status();
         }
-        if format == ExportFormat::Typst {
-            if self.root.as_deref().is_some_and(Path::is_dir) {
-                RuntimeStatus::Ready(ReadyRuntime::native_with_runtime(self.clone()))
-            } else {
-                RuntimeStatus::Ready(ReadyRuntime::native())
-            }
-        } else if format.is_native() {
+        if format.is_native() {
             RuntimeStatus::Ready(ReadyRuntime::native())
         } else if format.needs_typst() {
-            self.verify_typst()
+            self.status()
         } else {
             self.verify_pandoc()
         }
@@ -405,14 +323,13 @@ impl ExportRuntime {
         if let Ok(mut cache) = self.cache.lock() {
             cache.full = Some(status.clone());
             cache.pandoc = None;
-            cache.typst = None;
         }
         status
     }
 
     fn verify_scope(&self, scope: VerifyScope) -> RuntimeStatus {
         match &self.root {
-            Some(root) => verify::verify_scoped(root, scope, Some(self.clone())),
+            Some(root) => verify::verify_scoped(root, scope),
             None => RuntimeStatus::Missing {
                 what: RUNTIME_DIR.to_owned(),
             },

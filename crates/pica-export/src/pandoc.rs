@@ -244,19 +244,13 @@ impl ExportFormat {
     /// or Typst process spawns.
     #[must_use]
     pub const fn is_native(self) -> bool {
-        matches!(
-            self,
-            Self::Html | Self::Markdown | Self::Plain | Self::Typst
-        )
+        matches!(self, Self::Html | Self::Markdown | Self::Plain)
     }
 
     /// Whether this format requires the bundled Pandoc binary.
     #[must_use]
     pub const fn needs_pandoc(self) -> bool {
-        matches!(
-            self,
-            Self::Docx | Self::Epub | Self::Odt | Self::Rtf | Self::Latex | Self::Pptx
-        )
+        !self.is_native()
     }
 
     /// Whether this format requires the bundled Typst binary.
@@ -599,27 +593,8 @@ fn has_raw_typst(node: &serde_json::Value) -> bool {
     }
 }
 
-/// Returns `true` if the Pandoc JSON AST contains any `Math` inline node.
-///
-/// Used to route math-bearing PDF/Typst exports through bundled Pandoc's
-/// Haskell `texmath` translator for 100% LaTeX fidelity while keeping
-/// non-math PDF/Typst exports on the zero-Pandoc native Rust path.
-pub(crate) fn doc_has_math(node: &serde_json::Value) -> bool {
-    use serde_json::Value;
-    match node {
-        Value::Object(map) => {
-            map.get("t").and_then(Value::as_str) == Some("Math") || map.values().any(doc_has_math)
-        }
-        Value::Array(items) => items.iter().any(doc_has_math),
-        _ => false,
-    }
-}
-
-/// PDF in two stages: native Rust writes Typst source into the compile root
-/// when the document contains no `Math` nodes, or bundled Pandoc translates
-/// Stage-1 `.typ` when `Math` nodes are present (ensuring Pandoc verification)
-/// or in `test-support` mock harnesses; then the bundled Typst compiles it
-/// with the bundled fonts only.
+/// PDF in two stages: the bundled Pandoc writes Typst source into the compile
+/// root, then the bundled Typst compiles it with the bundled fonts only.
 fn run_pdf(
     runtime: &ReadyRuntime,
     world: &PrivateWorld,
@@ -631,24 +606,7 @@ fn run_pdf(
     let root = request.staging_root.unwrap_or(&empty_root);
     let input = root.join(TYPST_SOURCE);
     refuse_raw_typst(request.document.as_value())?;
-    let use_pandoc = runtime.force_pandoc_subprocess() || doc_has_math(request.document.as_value());
-    if use_pandoc {
-        let pandoc_runtime =
-            runtime
-                .ensure_pandoc_verified()?
-                .ok_or_else(|| ExportError::RuntimeUnavailable {
-                    detail: "bundled Pandoc is required to render math in PDF export".to_owned(),
-                })?;
-        run_pandoc(&pandoc_runtime, world, request, &input, started)?;
-    } else {
-        let typst_source = crate::native::typst::render(runtime, request, true)?;
-        std::fs::write(&input, typst_source.as_bytes()).map_err(|error| {
-            ExportError::io(
-                format!("writing generated Typst source {}", input.display()),
-                error,
-            )
-        })?;
-    }
+    run_pandoc(runtime, world, request, &input, started)?;
     let args = typst_args(
         runtime,
         &TypstPaths {
@@ -673,16 +631,14 @@ fn run_pdf(
 /// Runs the native Rust writer or bundled converters on the document and stages
 /// the result next to `request.output` without publishing it.
 ///
-/// HTML, Static Site pages, Markdown, and Plain text always render directly in
-/// pure Rust with zero Pandoc spawns. Typst `.typ` and Stage-1 of PDF render
-/// directly in pure Rust when the document contains no `Math` nodes, and route
-/// through bundled Pandoc (`pandoc --from=json --to=typst`) when `Math` nodes
-/// are present for full LaTeX fidelity. DOCX, EPUB, ODT, RTF, LaTeX, and PPTX
-/// run the bundled Pandoc from an argument array with an empty environment, a
-/// private home, and an empty working directory; no shell is involved. The
-/// result is written to a temporary file next to the output; after a failure,
-/// timeout or cancellation the output is untouched and no temporary file is
-/// left.
+/// HTML, Static Site pages, Markdown, and Plain text render directly in pure
+/// Rust with zero Pandoc spawns. PDF, Typst, DOCX, EPUB, ODT, RTF, LaTeX, and
+/// PPTX run the bundled Pandoc (and, for PDF, bundled Typst) from an argument
+/// array with an empty environment, a private home, and an empty working
+/// directory; no shell is involved. The result is written to a temporary file
+/// next to the output; after a failure, timeout or cancellation the output is
+/// untouched and no temporary file is left. `request.timeout` bounds both PDF
+/// stages together.
 ///
 /// # Errors
 ///
@@ -699,20 +655,8 @@ pub fn stage_export(
     }
     let started = Instant::now();
     let temp = temp_file(request.output)?;
-    let typst_math_pandoc = request.format == ExportFormat::Typst
-        && !runtime.force_pandoc_subprocess()
-        && doc_has_math(request.document.as_value());
-    let verified_typst_pandoc = if typst_math_pandoc {
-        runtime.ensure_pandoc_verified()?
-    } else {
-        None
-    };
-    if let Some(pandoc_runtime) = verified_typst_pandoc {
-        refuse_raw_typst(request.document.as_value())?;
-        let world = PrivateWorld::new()?;
-        run_pandoc(&pandoc_runtime, &world, request, &temp, started)?;
-    } else if request.format.is_native() && !runtime.force_pandoc_subprocess() {
-        if let Some(rendered) = crate::native::render_native(runtime, request)? {
+    if request.format.is_native() && !runtime.force_pandoc_subprocess() {
+        if let Some(rendered) = crate::native::render_native(request)? {
             if request.cancel.is_some_and(CancelToken::is_cancelled) {
                 return Err(ExportError::Cancelled);
             }
@@ -850,7 +794,7 @@ mod tests {
         }
         assert_eq!(ExportFormat::from_name("html5"), None);
     }
-    use super::{doc_has_math, has_raw_typst, refuse_raw_typst};
+    use super::{has_raw_typst, refuse_raw_typst};
 
     #[test]
     fn only_raw_typst_elements_are_found() {
@@ -867,25 +811,5 @@ mod tests {
         ]);
         assert!(!has_raw_typst(&shown));
         assert!(refuse_raw_typst(&shown).is_ok());
-    }
-
-    #[test]
-    fn doc_has_math_detects_inline_and_display_math_only() {
-        let plain = json!({
-            "blocks": [{"t": "Para", "c": [{"t": "Str", "c": "Math: E = mc^2"}]}]
-        });
-        assert!(!doc_has_math(&plain));
-        let inline_math = json!({
-            "blocks": [{"t": "Para", "c": [
-                {"t": "Math", "c": [{"t": "InlineMath"}, "E = mc^2"]}
-            ]}]
-        });
-        assert!(doc_has_math(&inline_math));
-        let display_math = json!({
-            "blocks": [{"t": "Para", "c": [
-                {"t": "Math", "c": [{"t": "DisplayMath"}, "\\int_0^1 x^2\\,dx"]}
-            ]}]
-        });
-        assert!(doc_has_math(&display_math));
     }
 }
