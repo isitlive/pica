@@ -3,9 +3,7 @@
 //! single-instance + CLI control-plane IPC host (`pica-ipc`).
 
 use pica_agent::{AgentServer, ServerConfig, WriteMode};
-use pica_ipc::{
-    ClientKind, Endpoint, IpcClient, Request, Response, SingleInstance, redact_sensitive_json,
-};
+use pica_ipc::{ClientKind, Endpoint, IpcClient, Request, Response, SingleInstance};
 use pica_settings::AgentWriteMode;
 use pica_workspace::{WorkspaceConfig, WorkspaceError, WorkspaceSession};
 use std::collections::VecDeque;
@@ -515,9 +513,7 @@ impl CoalescedIpcQueue {
                 );
                 any_mutated |= ui_mutated;
                 let response = match result {
-                    Ok(data) => Response::CommandResult {
-                        data: redact_sensitive_json(&data),
-                    },
+                    Ok(data) => Response::CommandResult { data },
                     Err((code, message)) => Response::error(code, message),
                 };
                 let _ = item.reply_tx.send(response);
@@ -564,8 +560,8 @@ impl DesktopRpcBridge {
         mode: Option<String>,
     ) -> Response {
         if let Some(handle) = self.cloned_app_handle() {
-            let (reply_tx, reply_rx) = mpsc::sync_channel::<Response>(1);
             if crate::workbench_host::is_zero_redraw_probe_command(&command) {
+                let (reply_tx, reply_rx) = mpsc::sync_channel::<Response>(1);
                 handle.update_if(move |state, _tx| {
                     let target_key = state.focused_or_main_window_key();
                     let result = crate::workbench_host::handle_zero_redraw_probe(
@@ -576,28 +572,38 @@ impl DesktopRpcBridge {
                         &args,
                     );
                     let response = match result {
-                        Ok(data) => Response::CommandResult {
-                            data: redact_sensitive_json(&data),
-                        },
+                        Ok(data) => Response::CommandResult { data },
                         Err((code, message)) => Response::error(code, message),
                     };
                     let _ = reply_tx.send(response);
                     // Read-only probe: strictly zero view rebuilds and zero extra draws.
                     false
                 });
-            } else {
-                self.coalesced.enqueue_and_schedule(
-                    &handle,
-                    PendingMutatingCmd {
-                        workspace,
-                        command,
-                        args,
-                        client,
-                        mode,
-                        reply_tx,
-                    },
-                );
+                return recv_with_shutdown(&reply_rx, &self.shutdown, Duration::from_secs(180))
+                    .unwrap_or_else(|| {
+                        Response::error(
+                            "timeout",
+                            "desktop UI timed out processing control-plane request",
+                        )
+                    });
             }
+
+            if crate::workbench_host::is_off_thread_read_command(&command) {
+                return self.dispatch_off_thread_read(&handle, workspace, command, args, mode);
+            }
+
+            let (reply_tx, reply_rx) = mpsc::sync_channel::<Response>(1);
+            self.coalesced.enqueue_and_schedule(
+                &handle,
+                PendingMutatingCmd {
+                    workspace,
+                    command,
+                    args,
+                    client,
+                    mode,
+                    reply_tx,
+                },
+            );
             return recv_with_shutdown(&reply_rx, &self.shutdown, Duration::from_secs(180))
                 .unwrap_or_else(|| {
                     Response::error(
@@ -615,6 +621,162 @@ impl DesktopRpcBridge {
             mode,
             Duration::from_secs(180),
         )
+    }
+
+    /// Executes a read-only semantic command by capturing an `O(1)` CoW snapshot
+    /// on the Rune UI thread (`return false`, zero redraws) and running all disk
+    /// I/O, CST traversal, diagnostics, and JSON serialization here on the IPC
+    /// peer worker thread (#31, fixes `C-9`).
+    fn dispatch_off_thread_read(
+        &self,
+        handle: &rune::AppHandle<crate::state::WorkbenchState>,
+        workspace: Option<PathBuf>,
+        command: String,
+        args: serde_json::Value,
+        mode: Option<String>,
+    ) -> Response {
+        use crate::workbench_host::OffThreadReadTask;
+
+        let (cap_tx, cap_rx) = mpsc::sync_channel::<Result<OffThreadReadTask, (String, String)>>(1);
+        handle.update_if(move |state, _tx| {
+            let target_key = state.focused_or_main_window_key();
+            let res = crate::workbench_host::capture_off_thread_read(
+                state,
+                &target_key,
+                workspace.as_deref(),
+                &command,
+                args,
+                mode.as_deref(),
+            );
+            let _ = cap_tx.send(res);
+            // Strictly read-only CoW snapshot capture: zero view rebuilds, zero redraws.
+            false
+        });
+        let captured = match recv_with_shutdown(&cap_rx, &self.shutdown, Duration::from_secs(30)) {
+            Some(Ok(task)) => task,
+            Some(Err((code, message))) => return Response::error(code, message),
+            None => {
+                return Response::error(
+                    "timeout",
+                    "desktop UI timed out capturing read-only workspace snapshot",
+                );
+            }
+        };
+
+        match captured {
+            OffThreadReadTask::DocReady {
+                command,
+                snap,
+                ws_snapshot,
+                args,
+            } => run_off_thread_doc_command(&command, &snap, ws_snapshot.as_ref(), args),
+            OffThreadReadTask::DocNeedsLoad {
+                command,
+                staged,
+                ws_snapshot,
+                args,
+            } => {
+                let loaded = match staged.load() {
+                    Ok(doc) => doc,
+                    Err(err) => {
+                        let failure = pica_agent::ToolFailure::from(err);
+                        return failure_to_response(failure);
+                    }
+                };
+                let (fin_tx, fin_rx) = mpsc::sync_channel::<
+                    Result<pica_agent::snapshot_read::DocReadSnapshot, (String, String)>,
+                >(1);
+                handle.update_if(move |state, _tx| {
+                    let res = crate::workbench_host::finish_staged_off_thread_doc(state, loaded);
+                    let _ = fin_tx.send(res);
+                    false
+                });
+                let snap =
+                    match recv_with_shutdown(&fin_rx, &self.shutdown, Duration::from_secs(30)) {
+                        Some(Ok(snap)) => snap,
+                        Some(Err((code, message))) => return Response::error(code, message),
+                        None => {
+                            return Response::error(
+                                "timeout",
+                                "desktop UI timed out registering staged document",
+                            );
+                        }
+                    };
+                run_off_thread_doc_command(&command, &snap, ws_snapshot.as_ref(), args)
+            }
+            OffThreadReadTask::WorkspaceSearch {
+                ws_snapshot,
+                root,
+                args,
+            } => match pica_agent::snapshot_read::exec_workspace_search_structured(
+                &ws_snapshot,
+                &root,
+                args,
+            ) {
+                Ok(data) => Response::CommandResult { data },
+                Err(failure) => failure_to_response(failure),
+            },
+            OffThreadReadTask::WorkspaceTags {
+                ws_snapshot,
+                root,
+                args,
+            } => match pica_agent::snapshot_read::exec_workspace_tags(&ws_snapshot, &root, args) {
+                Ok(data) => Response::CommandResult { data },
+                Err(failure) => failure_to_response(failure),
+            },
+            OffThreadReadTask::DocVerify {
+                diag_snap,
+                ws_snapshot,
+                root,
+                lint,
+                config,
+                resolved_targets,
+                args,
+            } => match pica_agent::snapshot_read::exec_doc_verify(
+                &diag_snap,
+                &ws_snapshot,
+                &root,
+                &lint,
+                config,
+                resolved_targets,
+                args,
+            ) {
+                Ok(data) => Response::CommandResult { data },
+                Err(failure) => failure_to_response(failure),
+            },
+            OffThreadReadTask::WorkspaceDiagnostics {
+                diag_snap,
+                ws_snapshot,
+                args,
+            } => {
+                let prebuilt =
+                    match pica_agent::snapshot_read::scan_workspace_diagnostics_off_thread(
+                        &diag_snap,
+                        &ws_snapshot,
+                        args,
+                    ) {
+                        Ok(pre) => pre,
+                        Err(failure) => return failure_to_response(failure),
+                    };
+                let (fin_tx, fin_rx) =
+                    mpsc::sync_channel::<Result<serde_json::Value, (String, String)>>(1);
+                handle.update_if(move |state, _tx| {
+                    let res = crate::workbench_host::finalize_off_thread_workspace_diagnostics(
+                        state, prebuilt,
+                    );
+                    let _ = fin_tx.send(res);
+                    false
+                });
+                match recv_with_shutdown(&fin_rx, &self.shutdown, Duration::from_secs(30)) {
+                    Some(Ok(data)) => Response::CommandResult { data },
+                    Some(Err((code, message))) => Response::error(code, message),
+                    None => Response::error(
+                        "timeout",
+                        "desktop UI timed out finalizing workspace diagnostics",
+                    ),
+                }
+            }
+        }
     }
 
     fn dispatch_via_poll_channel(
@@ -646,6 +808,50 @@ impl DesktopRpcBridge {
         recv_with_shutdown(&reply_rx, &self.shutdown, timeout).unwrap_or_else(|| {
             Response::error("timeout", "desktop UI timed out processing IPC request")
         })
+    }
+}
+
+fn run_off_thread_doc_command(
+    command: &str,
+    snap: &pica_agent::snapshot_read::DocReadSnapshot,
+    ws_snapshot: Option<&pica_workspace::WorkspaceSnapshot>,
+    args: serde_json::Value,
+) -> Response {
+    let outcome = match command {
+        "doc_read" => pica_agent::snapshot_read::exec_doc_read(snap, args),
+        "doc_outline" => pica_agent::snapshot_read::exec_doc_outline(snap, args),
+        "doc_ast" => pica_agent::snapshot_read::exec_doc_ast(snap, args),
+        "doc_diagnostics" => pica_agent::snapshot_read::exec_doc_diagnostics(snap, args),
+        "doc_backlinks" => match ws_snapshot {
+            Some(ws) => pica_agent::snapshot_read::exec_doc_backlinks(snap, ws, args),
+            None => Err(pica_agent::ToolFailure::new(
+                pica_agent::ErrorCode::Internal,
+                "missing workspace snapshot for doc_backlinks",
+            )),
+        },
+        other => Err(pica_agent::ToolFailure::new(
+            pica_agent::ErrorCode::InvalidArgument,
+            format!("unsupported off-thread doc command: {other}"),
+        )),
+    };
+    match outcome {
+        Ok(data) => Response::CommandResult { data },
+        Err(failure) => failure_to_response(failure),
+    }
+}
+
+fn failure_to_response(failure: pica_agent::ToolFailure) -> Response {
+    let code = failure.code.as_str().to_owned();
+    if failure.code == pica_agent::ErrorCode::StaleRef {
+        Response::error_with_hint(
+            code,
+            failure.message.clone(),
+            failure.to_value().to_string(),
+        )
+    } else if failure.code == pica_agent::ErrorCode::VerifyFailed {
+        Response::error(code, failure.to_value().to_string())
+    } else {
+        Response::error(code, failure.message)
     }
 }
 

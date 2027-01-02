@@ -148,6 +148,18 @@ impl Settings {
     /// zero through three stored `theme` at the root; only that section is
     /// rewritten during the version-four migration.
     pub fn from_toml(input: &str) -> Result<Self, SettingsError> {
+        // Single-pass fast path for current-schema v21 files: deserialize
+        // directly into `Settings` without building an intermediate `toml::Value`
+        // DOM tree. Any missing/older/newer version or retired table key falls
+        // through to the DOM migration path below.
+        if crate::versioned::has_explicit_version(input, SETTINGS_VERSION)
+            && let Ok(settings) = toml::from_str::<Self>(input)
+            && settings.version == SETTINGS_VERSION
+        {
+            settings.validate()?;
+            return Ok(settings);
+        }
+
         let mut document: toml::Value = toml::from_str(input)?;
         let version = match document.get("version") {
             None => 0,

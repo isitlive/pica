@@ -13,11 +13,13 @@ use pica_workspace::DocumentId;
 use crate::state::{WindowState, WorkbenchState};
 use crate::workbench_host::ActiveSurface;
 
+pub(crate) use self::cli_router::{
+    OffThreadReadTask, capture_off_thread_read, finalize_off_thread_workspace_diagnostics,
+    finish_staged_off_thread_doc, handle_cli_command_tracked, handle_zero_redraw_probe,
+    is_off_thread_read_command, is_zero_redraw_probe_command,
+};
 #[cfg(test)]
 pub(crate) use self::cli_router::{handle_cli_command, read_only_status_snapshot};
-pub(crate) use self::cli_router::{
-    handle_cli_command_tracked, handle_zero_redraw_probe, is_zero_redraw_probe_command,
-};
 #[cfg(test)]
 pub(crate) use self::inline_review::inline_review_keep_all;
 pub(in crate::workbench_host) use self::inline_review::{

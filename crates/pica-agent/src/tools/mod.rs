@@ -20,7 +20,7 @@ mod doc_ast;
 mod doc_backlinks;
 mod doc_context;
 mod doc_create;
-mod doc_diagnostics;
+pub(crate) mod doc_diagnostics;
 mod doc_edit_section;
 mod doc_edit_table;
 mod doc_export;
@@ -30,18 +30,18 @@ pub(crate) use doc_export::apply_export;
 mod doc_frontmatter;
 mod doc_metadata_suggest;
 mod doc_outline;
-mod doc_read;
+pub(crate) mod doc_read;
 pub(crate) mod doc_read_multimodal;
 mod doc_rename;
 mod doc_update_frontmatter;
-mod doc_verify;
+pub(crate) mod doc_verify;
 mod editor;
 mod workspace_apply_safe_fixes;
-mod workspace_diagnostics;
+pub(crate) mod workspace_diagnostics;
 mod workspace_list;
 mod workspace_search;
 pub(crate) mod workspace_search_structured;
-mod workspace_tags;
+pub(crate) mod workspace_tags;
 
 /// Whether a tool can change the workspace.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -76,7 +76,7 @@ pub(crate) struct ToolContext<'a> {
 }
 
 /// One control-plane semantic command.
-pub(crate) trait Tool {
+pub(crate) trait Tool: Sync {
     /// The command name clients call.
     fn name(&self) -> &'static str;
     /// Whether the tool reads or writes.
@@ -89,38 +89,41 @@ pub(crate) trait Tool {
     fn call(&self, ctx: &mut ToolContext<'_>, args: Value) -> Result<Value, ToolError>;
 }
 
-/// Every tool, in listing order. Adding a tool is one line here.
-pub(crate) fn registry() -> Vec<Box<dyn Tool>> {
-    vec![
-        Box::new(workspace_search::WorkspaceSearch),
-        Box::new(workspace_search_structured::WorkspaceSearchStructured),
-        Box::new(workspace_tags::WorkspaceTags),
-        Box::new(workspace_diagnostics::WorkspaceDiagnostics),
-        Box::new(workspace_apply_safe_fixes::WorkspaceApplySafeFixes),
-        Box::new(workspace_list::WorkspaceList),
-        Box::new(doc_read::DocRead),
-        Box::new(doc_read_multimodal::DocReadMultimodal),
-        Box::new(doc_context::DocContext),
-        Box::new(doc_apply_edits::DocApplyEdits),
-        Box::new(doc_create::DocCreate),
-        Box::new(doc_rename::DocRename),
-        Box::new(doc_ast::DocAst),
-        Box::new(doc_backlinks::DocBacklinks),
-        Box::new(doc_frontmatter::DocFrontmatter),
-        Box::new(doc_metadata_suggest::DocMetadataSuggest),
-        Box::new(doc_export::DocExport),
-        Box::new(doc_update_frontmatter::DocUpdateFrontmatter),
-        Box::new(doc_outline::DocOutline),
-        Box::new(doc_edit_section::DocEditSection),
-        Box::new(doc_diagnostics::DocDiagnostics),
-        Box::new(doc_verify::DocVerify),
-        Box::new(doc_format::DocFormat),
-        Box::new(doc_apply_quickfix::DocApplyQuickfix),
-        Box::new(doc_apply_lint_fixes::DocApplyLintFixes),
-        Box::new(doc_edit_table::DocEditTable),
-        Box::new(editor::EditorGetContext),
-        Box::new(editor::EditorReveal),
-    ]
+/// Static compile-time registry of every tool (zero heap allocation per `AgentServer`).
+static TOOLS: &[&'static dyn Tool] = &[
+    &workspace_search::WorkspaceSearch,
+    &workspace_search_structured::WorkspaceSearchStructured,
+    &workspace_tags::WorkspaceTags,
+    &workspace_diagnostics::WorkspaceDiagnostics,
+    &workspace_apply_safe_fixes::WorkspaceApplySafeFixes,
+    &workspace_list::WorkspaceList,
+    &doc_read::DocRead,
+    &doc_read_multimodal::DocReadMultimodal,
+    &doc_context::DocContext,
+    &doc_apply_edits::DocApplyEdits,
+    &doc_create::DocCreate,
+    &doc_rename::DocRename,
+    &doc_ast::DocAst,
+    &doc_backlinks::DocBacklinks,
+    &doc_frontmatter::DocFrontmatter,
+    &doc_metadata_suggest::DocMetadataSuggest,
+    &doc_export::DocExport,
+    &doc_update_frontmatter::DocUpdateFrontmatter,
+    &doc_outline::DocOutline,
+    &doc_edit_section::DocEditSection,
+    &doc_diagnostics::DocDiagnostics,
+    &doc_verify::DocVerify,
+    &doc_format::DocFormat,
+    &doc_apply_quickfix::DocApplyQuickfix,
+    &doc_apply_lint_fixes::DocApplyLintFixes,
+    &doc_edit_table::DocEditTable,
+    &editor::EditorGetContext,
+    &editor::EditorReveal,
+];
+
+/// Every tool, in listing order. Adding a tool is one line in [`TOOLS`].
+pub(crate) const fn registry() -> &'static [&'static dyn Tool] {
+    TOOLS
 }
 
 /// Runs `tool`, refusing a document `Write` tool in `read_only` mode before its
@@ -262,9 +265,9 @@ mod tests {
         mode: WriteMode,
         parts: &mut Parts,
     ) -> Result<Value, ToolError> {
-        let export = pica_export::BundledEnvironment::installed();
+        let mut export = None;
         let mut ctx = ToolContext {
-            gate: DocGate::new(workspace, &mut parts.ledger, &mut parts.cache, &export),
+            gate: DocGate::new(workspace, &mut parts.ledger, &mut parts.cache, &mut export),
             mode,
             client: "test",
             proposals: &mut parts.proposals,
@@ -281,7 +284,8 @@ mod tests {
     #[test]
     fn artifact_export_has_artifact_write_kind() {
         let export = registry()
-            .into_iter()
+            .iter()
+            .copied()
             .find(|tool| tool.name() == "doc_export")
             .expect("doc_export registration");
         assert_eq!(export.kind(), ToolKind::ArtifactWrite);
@@ -293,9 +297,9 @@ mod tests {
         let mut workspace = workspace(dir.path());
         let mut parts = Parts::new();
         let mut writers = 0;
-        for tool in registry().iter().filter(|t| t.kind() != ToolKind::Read) {
+        for &tool in registry().iter().filter(|t| t.kind() != ToolKind::Read) {
             writers += 1;
-            let outcome = call(&**tool, &mut workspace, WriteMode::ReadOnly, &mut parts);
+            let outcome = call(tool, &mut workspace, WriteMode::ReadOnly, &mut parts);
             assert!(
                 matches!(&outcome, Err(ToolError::Failed(f)) if f.code == crate::error::ErrorCode::WriteForbidden),
                 "{} was not refused: {outcome:?}",
@@ -320,12 +324,12 @@ mod tests {
             .unwrap();
         let revision = workspace.document(id).unwrap().revision();
         let mut readers = 0;
-        for tool in registry()
+        for &tool in registry()
             .iter()
             .filter(|tool| tool.kind() == ToolKind::Read)
         {
             readers += 1;
-            let outcome = call(&**tool, &mut workspace, WriteMode::Review, &mut parts);
+            let outcome = call(tool, &mut workspace, WriteMode::Review, &mut parts);
             assert!(outcome.is_ok(), "{} failed: {outcome:?}", tool.name());
             assert_eq!(
                 parts.proposals.iter().count(),

@@ -148,52 +148,62 @@ impl Tool for WorkspaceSearchStructured {
     }
 
     fn call(&self, ctx: &mut ToolContext<'_>, args: Value) -> Result<Value, ToolError> {
-        let args: Args = parse_args(args)?;
-        let limit = args.limit.unwrap_or(DEFAULT_LIMIT);
-        if !(1..=MAX_LIMIT).contains(&limit) {
-            return Err(ToolError::InvalidParams(format!(
-                "limit must be between 1 and {MAX_LIMIT}"
-            )));
-        }
-        let query = SearchQuery {
-            pattern: args.query,
-            options: FindOptions {
-                case_sensitive: args.case_sensitive,
-                whole_word: args.whole_word,
-                regex: args.regex,
-            },
-            limit: usize::try_from(limit).unwrap_or(usize::MAX),
-        };
-
         let snapshot = ctx.gate.workspace.snapshot();
         let workspace_root = ctx.gate.workspace.root().to_path_buf();
-        let results = snapshot.search(&query)?;
-
-        // Hits are in document order. Keep one enriched document at a time
-        // even if the query matches hundreds of large notes.
-        let mut enriched_hits = Vec::with_capacity(results.hits.len());
-        for group in results.hits.chunk_by(|a, b| a.path == b.path) {
-            let parsed = snapshot
-                .parsed_document(&group[0].path)
-                .map(|(text, syntax)| ParsedSearchDoc::from_parts(text, syntax));
-            let mut section_img_cache = HashMap::new();
-            for hit in group {
-                enriched_hits.push(enrich_structured_hit(
-                    &workspace_root,
-                    parsed.as_ref(),
-                    hit,
-                    &mut section_img_cache,
-                ));
-            }
-        }
-
-        let skipped: Vec<&str> = results.skipped.iter().map(|p| p.as_str()).collect();
-        Ok(json!({
-            "hits": enriched_hits,
-            "truncated": results.truncated,
-            "skipped": skipped,
-        }))
+        run_workspace_search_structured_snapshot(&snapshot, &workspace_root, args)
     }
+}
+
+/// Executes `workspace_search_structured` directly against an immutable
+/// [`pica_workspace::WorkspaceSnapshot`] off the UI thread.
+pub(crate) fn run_workspace_search_structured_snapshot(
+    snapshot: &pica_workspace::WorkspaceSnapshot,
+    workspace_root: &Path,
+    args: Value,
+) -> Result<Value, ToolError> {
+    let args: Args = parse_args(args)?;
+    let limit = args.limit.unwrap_or(DEFAULT_LIMIT);
+    if !(1..=MAX_LIMIT).contains(&limit) {
+        return Err(ToolError::InvalidParams(format!(
+            "limit must be between 1 and {MAX_LIMIT}"
+        )));
+    }
+    let query = SearchQuery {
+        pattern: args.query,
+        options: FindOptions {
+            case_sensitive: args.case_sensitive,
+            whole_word: args.whole_word,
+            regex: args.regex,
+        },
+        limit: usize::try_from(limit).unwrap_or(usize::MAX),
+    };
+
+    let results = snapshot.search(&query)?;
+
+    // Hits are in document order. Keep one enriched document at a time
+    // even if the query matches hundreds of large notes.
+    let mut enriched_hits = Vec::with_capacity(results.hits.len());
+    for group in results.hits.chunk_by(|a, b| a.path == b.path) {
+        let parsed = snapshot
+            .parsed_document(&group[0].path)
+            .map(|(text, syntax)| ParsedSearchDoc::from_parts(text, syntax));
+        let mut section_img_cache = HashMap::new();
+        for hit in group {
+            enriched_hits.push(enrich_structured_hit(
+                workspace_root,
+                parsed.as_ref(),
+                hit,
+                &mut section_img_cache,
+            ));
+        }
+    }
+
+    let skipped: Vec<&str> = results.skipped.iter().map(|p| p.as_str()).collect();
+    Ok(json!({
+        "hits": enriched_hits,
+        "truncated": results.truncated,
+        "skipped": skipped,
+    }))
 }
 
 fn enrich_structured_hit(

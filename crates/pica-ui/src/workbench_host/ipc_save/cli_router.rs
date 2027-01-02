@@ -1,10 +1,16 @@
 //! Top-level CLI/IPC control-plane router, zero-redraw read-only probes, and
 //! desktop-authoritative 3-mode write policy enforcement (#730).
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use pica_agent::WriteMode;
+use pica_agent::snapshot_read::{DocReadSnapshot, PrebuiltWorkspaceDiagnostics, PreparedDocRead};
+use pica_markdown::LintConfig;
 use pica_settings::AgentWriteMode;
+use pica_workspace::{
+    LoadedDocument, StagedOpen, WorkspaceConfig, WorkspaceDiagnosticsSnapshot, WorkspacePath,
+    WorkspaceSnapshot,
+};
 use rune::Tx;
 
 use super::cli_ui::{
@@ -27,6 +33,94 @@ pub(crate) fn is_zero_redraw_probe_command(command: &str) -> bool {
     matches!(command, "ui_status" | "ui_audit" | "ui_changes_list")
 }
 
+/// Returns `true` when `command` is a read-only semantic document/workspace
+/// query that captures an `O(1)` CoW snapshot on the UI thread (`return false`,
+/// zero redraws) and executes CST work + JSON serialization off-thread (#31).
+#[must_use]
+pub(crate) fn is_off_thread_read_command(command: &str) -> bool {
+    matches!(
+        command,
+        "doc_read"
+            | "doc_outline"
+            | "doc_ast"
+            | "doc_diagnostics"
+            | "doc_backlinks"
+            | "workspace_search_structured"
+            | "workspace_tags"
+            | "doc_verify"
+            | "workspace_diagnostics"
+    )
+}
+
+/// Returns `true` for status, audit, config, or UI inspection endpoints whose
+/// JSON payload should undergo in-place secret redaction. Pure document
+/// content, outline, AST, search, diagnostics, and verify payloads are skipped
+/// to avoid wasted recursive scans (#32).
+#[must_use]
+fn needs_json_redaction(command: &str) -> bool {
+    matches!(
+        command,
+        "ui_status"
+            | "ui_audit"
+            | "ui_changes_list"
+            | "ui_reload_settings"
+            | "ui_open"
+            | "ui_focus"
+            | "ui_save"
+            | "ui_close_tab"
+            | "ui_projection"
+            | "pica_guide"
+            | "editor_get_context"
+    )
+}
+
+/// Self-contained `O(1)` CoW snapshot task handed from the UI thread to the IPC
+/// worker thread for off-thread read execution (#31).
+pub(crate) enum OffThreadReadTask {
+    /// Already-open document ready for immediate off-thread execution.
+    DocReady {
+        command: String,
+        snap: Box<DocReadSnapshot>,
+        ws_snapshot: Option<WorkspaceSnapshot>,
+        args: serde_json::Value,
+    },
+    /// Unopened document to be read & parsed off-thread via [`StagedOpen::load`].
+    DocNeedsLoad {
+        command: String,
+        staged: StagedOpen,
+        ws_snapshot: Option<WorkspaceSnapshot>,
+        args: serde_json::Value,
+    },
+    /// `workspace_search_structured` over an immutable workspace snapshot.
+    WorkspaceSearch {
+        ws_snapshot: WorkspaceSnapshot,
+        root: PathBuf,
+        args: serde_json::Value,
+    },
+    /// `workspace_tags` over an immutable workspace snapshot.
+    WorkspaceTags {
+        ws_snapshot: WorkspaceSnapshot,
+        root: PathBuf,
+        args: serde_json::Value,
+    },
+    /// `doc_verify` over immutable diagnostics + workspace snapshots.
+    DocVerify {
+        diag_snap: WorkspaceDiagnosticsSnapshot,
+        ws_snapshot: WorkspaceSnapshot,
+        root: PathBuf,
+        lint: LintConfig,
+        config: WorkspaceConfig,
+        resolved_targets: Option<Vec<WorkspacePath>>,
+        args: serde_json::Value,
+    },
+    /// `workspace_diagnostics` parallel scan + off-thread JSON enrichment.
+    WorkspaceDiagnostics {
+        diag_snap: WorkspaceDiagnosticsSnapshot,
+        ws_snapshot: WorkspaceSnapshot,
+        args: serde_json::Value,
+    },
+}
+
 /// Computes a redacted read-only status snapshot purely from `&WorkbenchState`
 /// without mutating UI state or triggering any redraw.
 #[cfg(test)]
@@ -35,8 +129,9 @@ pub(crate) fn read_only_status_snapshot(
     state: &WorkbenchState,
     window_key: &str,
 ) -> serde_json::Value {
-    let raw = cli_ui_status_value(state, window_key);
-    pica_ipc::redact_sensitive_json(&raw)
+    let mut raw = cli_ui_status_value(state, window_key);
+    pica_ipc::redact_sensitive_json_in_place(&mut raw);
+    raw
 }
 
 /// Executes a strictly read-only probe command from `&WorkbenchState` (zero redraws).
@@ -59,7 +154,173 @@ pub(crate) fn handle_zero_redraw_probe(
             format!("command `{other}` is not a read-only probe"),
         )),
     };
-    result.map(|val| pica_ipc::redact_sensitive_json(&val))
+    result.map(|mut val| {
+        pica_ipc::redact_sensitive_json_in_place(&mut val);
+        val
+    })
+}
+
+fn validate_client_mode(
+    state: &WorkbenchState,
+    window_key: &str,
+    mode: Option<&str>,
+) -> Result<WriteMode, (String, String)> {
+    let desktop_mode = state.applied_settings(window_key).agent.write_mode;
+    let client_read_only = mode.map(str::trim).is_some_and(|raw| {
+        raw.eq_ignore_ascii_case("read-only") || raw.eq_ignore_ascii_case("read_only")
+    });
+    if let Some(raw) = mode.map(str::trim).filter(|s| !s.is_empty())
+        && !client_read_only
+        && !raw.eq_ignore_ascii_case(write_mode_slug(desktop_mode))
+    {
+        return Err(cli_err(
+            "write_forbidden",
+            format!(
+                "desktop controls Agent write mode (currently `{}`); client override `{raw}` is not permitted",
+                write_mode_slug(desktop_mode)
+            ),
+        ));
+    }
+    Ok(if client_read_only {
+        WriteMode::ReadOnly
+    } else {
+        map_write_mode(desktop_mode)
+    })
+}
+
+/// Captures an `O(1)` CoW snapshot on the UI thread (zero redraws, zero disk
+/// reads, zero CST parsing, zero JSON serialization) for one of the 9
+/// off-thread read-only semantic commands (#31).
+pub(crate) fn capture_off_thread_read(
+    state: &mut WorkbenchState,
+    window_key: &str,
+    workspace_hint: Option<&Path>,
+    command: &str,
+    args: serde_json::Value,
+    mode: Option<&str>,
+) -> Result<OffThreadReadTask, (String, String)> {
+    verify_workspace_alignment(state, workspace_hint)?;
+    let _ = validate_client_mode(state, window_key, mode)?;
+
+    match command {
+        "workspace_search_structured" => Ok(OffThreadReadTask::WorkspaceSearch {
+            ws_snapshot: state.workspace.snapshot(),
+            root: state.workspace.root().to_path_buf(),
+            args,
+        }),
+        "workspace_tags" => Ok(OffThreadReadTask::WorkspaceTags {
+            ws_snapshot: state.workspace.snapshot(),
+            root: state.workspace.root().to_path_buf(),
+            args,
+        }),
+        "workspace_diagnostics" => Ok(OffThreadReadTask::WorkspaceDiagnostics {
+            diag_snap: state.workspace.diagnostics_snapshot(),
+            ws_snapshot: state.workspace.snapshot(),
+            args,
+        }),
+        "doc_verify" => {
+            let mut targets = Vec::new();
+            if let Some(single) = args.get("path").and_then(serde_json::Value::as_str) {
+                let resolved = state
+                    .workspace
+                    .resolve(single)
+                    .map_err(|err| cli_err("INVALID_PATH", err.to_string()))?;
+                targets.push(resolved);
+            }
+            if let Some(list) = args.get("paths").and_then(serde_json::Value::as_array) {
+                for item in list {
+                    let Some(raw) = item.as_str() else {
+                        return Err(cli_err(
+                            "INVALID_ARGUMENT",
+                            "paths must contain strings".to_owned(),
+                        ));
+                    };
+                    let resolved = state
+                        .workspace
+                        .resolve(raw)
+                        .map_err(|err| cli_err("INVALID_PATH", err.to_string()))?;
+                    targets.push(resolved);
+                }
+            }
+            let resolved_targets = if targets.is_empty() {
+                None
+            } else {
+                targets.sort();
+                targets.dedup();
+                Some(targets)
+            };
+            Ok(OffThreadReadTask::DocVerify {
+                diag_snap: state.workspace.diagnostics_snapshot(),
+                ws_snapshot: state.workspace.snapshot(),
+                root: state.workspace.root().to_path_buf(),
+                lint: state.workspace.lint_config().clone(),
+                config: *state.workspace.config(),
+                resolved_targets,
+                args,
+            })
+        }
+        "doc_read" | "doc_outline" | "doc_ast" | "doc_diagnostics" | "doc_backlinks" => {
+            let raw_path = args
+                .get("path")
+                .and_then(serde_json::Value::as_str)
+                .ok_or_else(|| {
+                    cli_err(
+                        "INVALID_ARGUMENT",
+                        format!("`{command}` requires a string `path` argument"),
+                    )
+                })?;
+            let ws_snapshot = (command == "doc_backlinks").then(|| state.workspace.snapshot());
+            match state
+                .workspace
+                .agent_mut()
+                .prepare_doc_read_snapshot(raw_path)
+            {
+                Ok(PreparedDocRead::Ready(snap)) => Ok(OffThreadReadTask::DocReady {
+                    command: command.to_owned(),
+                    snap,
+                    ws_snapshot,
+                    args,
+                }),
+                Ok(PreparedDocRead::NeedsLoad(staged)) => Ok(OffThreadReadTask::DocNeedsLoad {
+                    command: command.to_owned(),
+                    staged,
+                    ws_snapshot,
+                    args,
+                }),
+                Err(failure) => Err((failure.code.as_str().to_owned(), failure.message)),
+            }
+        }
+        other => Err(cli_err(
+            "unsupported_command",
+            format!("command `{other}` is not an off-thread read"),
+        )),
+    }
+}
+
+/// Registers an off-thread loaded document into `LiveWorkspace` in `O(1)` and
+/// returns its CoW [`DocReadSnapshot`].
+pub(crate) fn finish_staged_off_thread_doc(
+    state: &mut WorkbenchState,
+    loaded: LoadedDocument,
+) -> Result<DocReadSnapshot, (String, String)> {
+    state
+        .workspace
+        .agent_mut()
+        .finish_staged_doc_snapshot(loaded)
+        .map_err(|failure| (failure.code.as_str().to_owned(), failure.message))
+}
+
+/// Finalizes an off-thread `workspace_diagnostics` scan on the UI thread in
+/// `O(problem_files)` time.
+pub(crate) fn finalize_off_thread_workspace_diagnostics(
+    state: &mut WorkbenchState,
+    prebuilt: PrebuiltWorkspaceDiagnostics,
+) -> CliResult {
+    state
+        .workspace
+        .agent_mut()
+        .finalize_workspace_diagnostics(prebuilt)
+        .map_err(|failure| (failure.code.as_str().to_owned(), failure.message))
 }
 
 fn verify_workspace_alignment(
@@ -159,30 +420,9 @@ pub(crate) fn handle_cli_command_tracked(
 
     // Desktop strictly owns write permissions. Clients cannot escalate mode or
     // invoke removed self-approval/CoW commands.
-    let desktop_mode = state.applied_settings(window_key).agent.write_mode;
-    let client_read_only = mode.map(str::trim).is_some_and(|raw| {
-        raw.eq_ignore_ascii_case("read-only") || raw.eq_ignore_ascii_case("read_only")
-    });
-    if let Some(raw) = mode.map(str::trim).filter(|s| !s.is_empty())
-        && !client_read_only
-        && !raw.eq_ignore_ascii_case(write_mode_slug(desktop_mode))
-    {
-        return (
-            Err(cli_err(
-                "write_forbidden",
-                format!(
-                    "desktop controls Agent write mode (currently `{}`); client override `{raw}` is not permitted",
-                    write_mode_slug(desktop_mode)
-                ),
-            )),
-            false,
-        );
-    }
-
-    let effective_mode = if client_read_only {
-        WriteMode::ReadOnly
-    } else {
-        map_write_mode(desktop_mode)
+    let effective_mode = match validate_client_mode(state, window_key, mode) {
+        Ok(effective) => effective,
+        Err(err) => return (Err(err), false),
     };
 
     if matches!(
@@ -247,10 +487,15 @@ pub(crate) fn handle_cli_command_tracked(
             cli_agent_command_tracked(state, window_key, other, args, client, effective_mode, tx)
         }
     };
-    (
-        result.map(|val| pica_ipc::redact_sensitive_json(&val)),
-        ui_mutated,
-    )
+    let result = if needs_json_redaction(command) {
+        result.map(|mut val| {
+            pica_ipc::redact_sensitive_json_in_place(&mut val);
+            val
+        })
+    } else {
+        result
+    };
+    (result, ui_mutated)
 }
 
 fn command_needs_live_editor_context(command: &str, args: &serde_json::Value) -> bool {

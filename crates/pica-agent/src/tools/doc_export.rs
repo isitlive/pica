@@ -214,8 +214,9 @@ pub(crate) fn apply_export(
     gate: &mut DocGate<'_>,
     action: &ExportAction,
 ) -> Result<ProposalOutcome, ToolFailure> {
+    let environment = gate.export_environment();
     ExportJob::capture(gate, action.clone())?
-        .run(gate.export)?
+        .run(&*environment)?
         .publish(gate)
 }
 

@@ -90,16 +90,15 @@ fn save_and_notify(
     ipc_dir: Option<&Path>,
     dry_run: bool,
 ) -> Result<(Settings, bool), CliError> {
-    let encoded = next
-        .to_toml()
-        .map_err(|err| CliError::Usage(err.to_string()))?;
     if dry_run {
+        next.validate()
+            .map_err(|err| CliError::Usage(err.to_string()))?;
         return Ok((next, false));
     }
     let change = store
         .save(next)
         .map_err(|err| CliError::Usage(err.to_string()))?;
-    let reloaded = notify_settings_reloaded(ipc_dir, &encoded);
+    let reloaded = notify_settings_reloaded(ipc_dir);
     Ok((change.current, reloaded))
 }
 

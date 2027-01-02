@@ -301,6 +301,7 @@ fn run_live(args: &FormatArgs, out: &mut dyn Write) -> Result<Outcome, CliError>
     };
     let ws = super::control::canonical_dir(&args.workspace);
     let check_only = args.check || args.dry_run || !args.write;
+    let mut session = super::control::LiveClientSession::new(&conn, Some(ws.clone()))?;
 
     let mut any_changed = false;
     let mut files = Vec::new();
@@ -323,19 +324,21 @@ fn run_live(args: &FormatArgs, out: &mut dyn Write) -> Result<Outcome, CliError>
             if let Some(ref br) = args.block_ref {
                 obj.insert("block_ref".to_owned(), json!(br));
             } else if !check_only {
-                let read = super::control::dispatch_live_only(
-                    &conn,
+                let read = session.dispatch_live_only(
                     Some(ws.clone()),
                     "doc_read",
-                    json!({ "path": rel }),
+                    json!({
+                        "path": rel,
+                        "line_range": { "start": 1, "end": 1 },
+                        "include_blocks": false,
+                    }),
                 )?;
                 if let Some(rev) = read.get("revision").and_then(Value::as_u64) {
                     obj.insert("expected_revision".to_owned(), json!(rev));
                 }
             }
         }
-        let res =
-            super::control::dispatch_live_only(&conn, Some(ws.clone()), "doc_format", payload)?;
+        let res = session.dispatch_live_only(Some(ws.clone()), "doc_format", payload)?;
         let changed = res.get("changed").and_then(Value::as_bool).unwrap_or(false);
         if changed {
             any_changed = true;

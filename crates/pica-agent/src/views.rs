@@ -1,7 +1,9 @@
 //! JSON representations for Agent document views.
 
+use pica_buffer::Rope;
 use pica_editor::DocumentSession;
 use pica_export::{AstOptions, to_pandoc};
+use pica_markdown::SyntaxTree;
 use pica_workspace::{WorkspaceIndex, WorkspaceLink, WorkspacePath};
 use serde_json::{Value, json};
 
@@ -13,7 +15,17 @@ pub(crate) fn ast_value(
     revision: RevisionToken,
     document: &DocumentSession,
 ) -> Value {
-    let ast = to_pandoc(document.syntax(), document.text(), &AstOptions::default());
+    ast_value_from_parts(path, revision, document.text(), document.syntax())
+}
+
+/// The safe, local-only Pandoc AST computed directly from an immutable `(Rope, SyntaxTree)`.
+pub(crate) fn ast_value_from_parts(
+    path: &WorkspacePath,
+    revision: RevisionToken,
+    text: &Rope,
+    syntax: &SyntaxTree,
+) -> Value {
+    let ast = to_pandoc(syntax, text, &AstOptions::default());
     json!({
         "path": path.as_str(),
         "revision": revision.get(),

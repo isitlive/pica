@@ -7,8 +7,11 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-use crate::store::write_atomic;
-use crate::versioned::{Versioned, read_versioned};
+use crate::store::write_atomic_disposable;
+use crate::versioned::{
+    Versioned, cached_writable, classify_versioned, has_explicit_version, read_versioned,
+    record_file_status,
+};
 use crate::{SettingsError, WindowFrame, user_data_dir};
 
 /// How many recent places are remembered.
@@ -136,21 +139,55 @@ impl AppState {
     /// [`save`]: Self::save
     #[must_use]
     pub fn load(path: &Path) -> Self {
-        let input = match read_versioned(path, STATE_VERSION) {
-            Versioned::Current(input) => input,
-            Versioned::Newer | Versioned::Corrupt => {
+        let input = match std::fs::read_to_string(path) {
+            Ok(text) => text,
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Self::default(),
+            Err(_) => {
+                record_file_status(path, false);
                 return Self {
                     keep_file: true,
                     ..Self::default()
                 };
             }
-            Versioned::Missing | Versioned::Older(_) => return Self::default(),
         };
-        let Ok(mut state) = toml::from_str::<Self>(&input) else {
-            return Self {
-                keep_file: true,
-                ..Self::default()
+        let mut state = if has_explicit_version(&input, STATE_VERSION) {
+            if let Ok(parsed) = toml::from_str::<Self>(&input)
+                && parsed.version == STATE_VERSION
+            {
+                record_file_status(path, true);
+                parsed
+            } else {
+                record_file_status(path, false);
+                return Self {
+                    keep_file: true,
+                    ..Self::default()
+                };
+            }
+        } else {
+            let raw = match classify_versioned(input, STATE_VERSION) {
+                Versioned::Current(input) => input,
+                Versioned::Newer | Versioned::Corrupt => {
+                    record_file_status(path, false);
+                    return Self {
+                        keep_file: true,
+                        ..Self::default()
+                    };
+                }
+                Versioned::Missing => return Self::default(),
+                Versioned::Older(_) => {
+                    record_file_status(path, true);
+                    return Self::default();
+                }
             };
+            let Ok(parsed) = toml::from_str::<Self>(&raw) else {
+                record_file_status(path, false);
+                return Self {
+                    keep_file: true,
+                    ..Self::default()
+                };
+            };
+            record_file_status(path, true);
+            parsed
         };
         state.recents.retain(|entry| entry.path.is_absolute());
         state.recents.truncate(RECENT_LIMIT);
@@ -177,10 +214,23 @@ impl AppState {
     ///
     /// Returns a serialization or I/O error; the old file is untouched.
     pub fn save(&self, path: &Path) -> Result<(), SettingsError> {
-        if self.keep_file || is_protected_state_file(path) {
+        if self.keep_file {
             return Ok(());
         }
-        write_atomic(path, toml::to_string_pretty(self)?.as_bytes())
+        match cached_writable(path) {
+            Some(false) => return Ok(()),
+            Some(true) => {}
+            None => {
+                let protected = is_protected_state_file(path);
+                record_file_status(path, !protected);
+                if protected {
+                    return Ok(());
+                }
+            }
+        }
+        write_atomic_disposable(path, toml::to_string_pretty(self)?.as_bytes())?;
+        record_file_status(path, true);
+        Ok(())
     }
 
     /// The recent places, newest first.

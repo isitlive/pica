@@ -7,8 +7,11 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-use crate::store::write_atomic;
-use crate::versioned::{Versioned, read_versioned};
+use crate::store::write_atomic_disposable;
+use crate::versioned::{
+    Versioned, cached_writable, classify_versioned, has_explicit_version, read_versioned,
+    record_file_status,
+};
 use crate::{MarkdownViewMode, SettingsError};
 
 const SESSION_VERSION: u32 = 2;
@@ -164,10 +167,45 @@ impl SessionState {
     /// [`save`]: Self::save
     #[must_use]
     pub fn load(path: &Path) -> Self {
-        match read_versioned(path, SESSION_VERSION) {
-            Versioned::Current(input) => toml::from_str(&input).unwrap_or_default(),
-            Versioned::Older(input) => migrate_v1(&input).unwrap_or_default(),
-            Versioned::Missing | Versioned::Newer | Versioned::Corrupt => Self::default(),
+        let input = match std::fs::read_to_string(path) {
+            Ok(text) => text,
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Self::default(),
+            Err(_) => {
+                record_file_status(path, false);
+                return Self::default();
+            }
+        };
+        if has_explicit_version(&input, SESSION_VERSION) {
+            if let Ok(state) = toml::from_str::<Self>(&input)
+                && state.version == SESSION_VERSION
+            {
+                record_file_status(path, true);
+                return state;
+            }
+            record_file_status(path, false);
+            return Self::default();
+        }
+        match classify_versioned(input, SESSION_VERSION) {
+            Versioned::Current(input) => match toml::from_str::<Self>(&input) {
+                Ok(state) => {
+                    record_file_status(path, true);
+                    state
+                }
+                Err(_) => {
+                    record_file_status(path, false);
+                    Self::default()
+                }
+            },
+            Versioned::Older(input) => {
+                let migrated = migrate_v1(&input);
+                record_file_status(path, true);
+                migrated.unwrap_or_default()
+            }
+            Versioned::Missing => Self::default(),
+            Versioned::Newer | Versioned::Corrupt => {
+                record_file_status(path, false);
+                Self::default()
+            }
         }
     }
 
@@ -178,12 +216,24 @@ impl SessionState {
     ///
     /// Returns a serialization or I/O error; the old file is untouched.
     pub fn save(&self, path: &Path) -> Result<(), SettingsError> {
-        match read_versioned(path, SESSION_VERSION) {
-            Versioned::Newer | Versioned::Corrupt => return Ok(()),
-            Versioned::Current(raw) if toml::from_str::<Self>(&raw).is_err() => return Ok(()),
-            Versioned::Missing | Versioned::Current(_) | Versioned::Older(_) => {}
+        match cached_writable(path) {
+            Some(false) => return Ok(()),
+            Some(true) => {}
+            None => {
+                let writable = match read_versioned(path, SESSION_VERSION) {
+                    Versioned::Newer | Versioned::Corrupt => false,
+                    Versioned::Current(raw) => toml::from_str::<Self>(&raw).is_ok(),
+                    Versioned::Missing | Versioned::Older(_) => true,
+                };
+                record_file_status(path, writable);
+                if !writable {
+                    return Ok(());
+                }
+            }
         }
-        write_atomic(path, toml::to_string_pretty(self)?.as_bytes())
+        write_atomic_disposable(path, toml::to_string_pretty(self)?.as_bytes())?;
+        record_file_status(path, true);
+        Ok(())
     }
 }
 

@@ -135,16 +135,15 @@ fn set_plugin_toggle(
     let previous_enabled = previous_explicit.unwrap_or_else(|| default_enabled_for_plugin(trimmed));
     let mut next = store.settings().clone();
     next.plugins.set_enabled(trimmed, enabled);
-    let encoded = next
-        .to_toml()
-        .map_err(|err| CliError::Usage(err.to_string()))?;
     let (saved, live_reloaded) = if dry_run {
+        next.validate()
+            .map_err(|err| CliError::Usage(err.to_string()))?;
         (false, false)
     } else {
         let _ = store
             .save(next)
             .map_err(|err| CliError::Usage(err.to_string()))?;
-        (true, notify_settings_reloaded(ipc_dir, &encoded))
+        (true, notify_settings_reloaded(ipc_dir))
     };
     if as_json {
         write_json_pretty(

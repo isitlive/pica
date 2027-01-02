@@ -15,14 +15,32 @@ use crate::transport::{
     FRAME_TIMEOUT, IpcError, MAX_HANDSHAKE_BYTES, MAX_MESSAGE_BYTES, REQUEST_TIMEOUT,
 };
 
+/// Initial stack/heap buffer size for single-write framing and buffered reads.
+const FRAME_BUF_INITIAL: usize = 4096;
+/// Length of the big-endian frame prefix in bytes.
+const PREFIX_LEN: usize = 4;
+
 struct BoundedBuffer {
     bytes: Vec<u8>,
     limit: usize,
 }
 
+impl BoundedBuffer {
+    fn with_prefix_reserved(limit: usize) -> Self {
+        let cap = FRAME_BUF_INITIAL.min(limit.saturating_add(PREFIX_LEN));
+        let mut bytes = Vec::with_capacity(cap.max(PREFIX_LEN));
+        bytes.extend_from_slice(&[0_u8; PREFIX_LEN]);
+        Self { bytes, limit }
+    }
+
+    fn body_len(&self) -> usize {
+        self.bytes.len().saturating_sub(PREFIX_LEN)
+    }
+}
+
 impl Write for BoundedBuffer {
     fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
-        if buf.len() > self.limit - self.bytes.len() {
+        if buf.len() > self.limit.saturating_sub(self.body_len()) {
             return Err(std::io::Error::new(
                 std::io::ErrorKind::OutOfMemory,
                 "IPC frame over the limit",
@@ -43,10 +61,7 @@ pub fn write_json<T: Serialize>(
     value: &T,
     max_bytes: usize,
 ) -> Result<(), IpcError> {
-    let mut buffer = BoundedBuffer {
-        bytes: Vec::new(),
-        limit: max_bytes.min(u32::MAX as usize),
-    };
+    let mut buffer = BoundedBuffer::with_prefix_reserved(max_bytes.min(u32::MAX as usize));
     serde_json::to_writer(&mut buffer, value).map_err(|error| {
         if error.is_io() {
             IpcError::FrameTooLarge { limit: max_bytes }
@@ -54,9 +69,9 @@ pub fn write_json<T: Serialize>(
             IpcError::Protocol(error.to_string())
         }
     })?;
-    let length = u32::try_from(buffer.bytes.len())
+    let length = u32::try_from(buffer.body_len())
         .map_err(|_| IpcError::FrameTooLarge { limit: max_bytes })?;
-    output.write_all(&length.to_be_bytes())?;
+    buffer.bytes[..PREFIX_LEN].copy_from_slice(&length.to_be_bytes());
     output.write_all(&buffer.bytes)?;
     output.flush()?;
     Ok(())
@@ -101,6 +116,12 @@ pub fn read_json<T: DeserializeOwned>(
 pub struct FramedStream<S> {
     stream: S,
     frame_timeout: Duration,
+    /// Last known `SO_RCVTIMEO` applied to `stream` (`None` = unknown,
+    /// `Some(None)` = infinite idle wait, `Some(Some(d))` = finite timeout `d`).
+    known_read_timeout: Option<Option<Duration>>,
+    /// Any trailing bytes read beyond the end of the previous frame (pipelining).
+    pending: Vec<u8>,
+    pending_pos: usize,
 }
 
 impl<S> fmt::Debug for FramedStream<S> {
@@ -118,6 +139,9 @@ impl<S> FramedStream<S> {
         Self {
             stream,
             frame_timeout: FRAME_TIMEOUT,
+            known_read_timeout: None,
+            pending: Vec::new(),
+            pending_pos: 0,
         }
     }
 
@@ -136,6 +160,18 @@ impl<S> FramedStream<S> {
     #[must_use]
     pub fn into_inner(self) -> S {
         self.stream
+    }
+
+    fn pending_slice(&self) -> &[u8] {
+        &self.pending[self.pending_pos..]
+    }
+
+    fn consume_pending(&mut self, count: usize) {
+        self.pending_pos += count;
+        if self.pending_pos >= self.pending.len() {
+            self.pending.clear();
+            self.pending_pos = 0;
+        }
     }
 }
 
@@ -164,6 +200,7 @@ impl<S: Read + Write + StreamTimeout> FramedStream<S> {
         self.frame_timeout = timeout;
         self.stream.set_stream_read_timeout(Some(timeout))?;
         self.stream.set_stream_write_timeout(Some(timeout))?;
+        self.known_read_timeout = Some(Some(timeout));
         Ok(())
     }
 
@@ -179,6 +216,134 @@ impl<S: Read + Write + StreamTimeout> FramedStream<S> {
         max_bytes: usize,
     ) -> Result<Option<T>, IpcError> {
         read_json(&mut DeadlineReader::new(&self.stream, budget), max_bytes)
+    }
+
+    /// Reads one bounded JSON frame using a single buffered read fast path when
+    /// the entire frame fits within `FRAME_BUF_INITIAL`, falling back to
+    /// `DeadlineReader` for larger or fragmented frames.
+    fn read_frame_buffered<T: DeserializeOwned>(
+        &mut self,
+        budget: Duration,
+        max_bytes: usize,
+        idle_wait: bool,
+    ) -> Result<Option<T>, IpcError> {
+        // Fast path: if pipelined bytes already hold a complete frame, decode directly.
+        if self.pending_slice().len() >= PREFIX_LEN {
+            let prefix = [
+                self.pending[self.pending_pos],
+                self.pending[self.pending_pos + 1],
+                self.pending[self.pending_pos + 2],
+                self.pending[self.pending_pos + 3],
+            ];
+            let length = u32::from_be_bytes(prefix) as usize;
+            if length > max_bytes {
+                return Err(IpcError::FrameTooLarge { limit: max_bytes });
+            }
+            let total = PREFIX_LEN.saturating_add(length);
+            if self.pending_slice().len() >= total {
+                let start = self.pending_pos + PREFIX_LEN;
+                let end = start + length;
+                let value = serde_json::from_slice(&self.pending[start..end])
+                    .map(Some)
+                    .map_err(|error| IpcError::Protocol(error.to_string()));
+                self.consume_pending(total);
+                return value;
+            }
+        }
+
+        // First read: either infinite idle wait (server between requests) or
+        // bounded deadline read (client waiting for response).
+        let mut stack_buf = [0_u8; FRAME_BUF_INITIAL];
+        let initial_bytes: &[u8] = if !self.pending_slice().is_empty() {
+            // Drain any short leftover prefix (< 4 bytes or partial body) first.
+            &[]
+        } else if idle_wait {
+            if self.known_read_timeout != Some(None) {
+                self.stream.set_stream_read_timeout(None)?;
+                self.known_read_timeout = Some(None);
+            }
+            let count = loop {
+                match self.stream.read(&mut stack_buf) {
+                    Ok(count) => break count,
+                    Err(error) if error.kind() == std::io::ErrorKind::Interrupted => {}
+                    Err(error) => return Err(error.into()),
+                }
+            };
+            if count == 0 {
+                return Ok(None);
+            }
+            &stack_buf[..count]
+        } else {
+            let configured = self.known_read_timeout.flatten();
+            let mut reader =
+                DeadlineReader::with_configured_timeout(&self.stream, budget, configured);
+            let count = loop {
+                match reader.read(&mut stack_buf) {
+                    Ok(count) => break count,
+                    Err(error) if error.kind() == std::io::ErrorKind::Interrupted => {}
+                    Err(error) => {
+                        if reader.touched_timeout() {
+                            self.known_read_timeout = None;
+                        }
+                        return Err(error.into());
+                    }
+                }
+            };
+            if reader.touched_timeout() {
+                self.known_read_timeout = None;
+            }
+            if count == 0 {
+                return Ok(None);
+            }
+            &stack_buf[..count]
+        };
+
+        // Single-read fast path: entire frame arrived in `initial_bytes`!
+        if self.pending_slice().is_empty() && initial_bytes.len() >= PREFIX_LEN {
+            let prefix = [
+                initial_bytes[0],
+                initial_bytes[1],
+                initial_bytes[2],
+                initial_bytes[3],
+            ];
+            let length = u32::from_be_bytes(prefix) as usize;
+            if length > max_bytes {
+                return Err(IpcError::FrameTooLarge { limit: max_bytes });
+            }
+            let total = PREFIX_LEN.saturating_add(length);
+            if initial_bytes.len() >= total {
+                if initial_bytes.len() > total {
+                    self.pending.clear();
+                    self.pending_pos = 0;
+                    self.pending.extend_from_slice(&initial_bytes[total..]);
+                }
+                return serde_json::from_slice(&initial_bytes[PREFIX_LEN..total])
+                    .map(Some)
+                    .map_err(|error| IpcError::Protocol(error.to_string()));
+            }
+        }
+
+        // Multi-chunk / fragmented frame: combine any buffered prefix bytes with
+        // a monotonic `DeadlineReader` for the remainder of this frame.
+        let mut head = Vec::with_capacity(self.pending_slice().len() + initial_bytes.len());
+        if !self.pending_slice().is_empty() {
+            head.extend_from_slice(self.pending_slice());
+            self.pending.clear();
+            self.pending_pos = 0;
+        }
+        head.extend_from_slice(initial_bytes);
+
+        let configured = if idle_wait {
+            None
+        } else {
+            self.known_read_timeout.flatten()
+        };
+        let mut reader = DeadlineReader::with_configured_timeout(&self.stream, budget, configured);
+        let result = read_json(&mut head.as_slice().chain(&mut reader), max_bytes);
+        if reader.touched_timeout() {
+            self.known_read_timeout = None;
+        }
+        result
     }
 
     /// Performs the server-side bounded handshake and optional constant-time token verification.
@@ -268,24 +433,7 @@ impl<S: Read + Write + StreamTimeout> FramedStream<S> {
 
     /// Receives one server-side request (indefinite idle wait, bounded mid-frame).
     pub fn receive_request(&mut self) -> Result<Option<Request>, IpcError> {
-        self.stream.set_stream_read_timeout(None)?;
-        let mut first = [0_u8; 1];
-        let count = loop {
-            match self.stream.read(&mut first) {
-                Ok(count) => break count,
-                Err(error) if error.kind() == std::io::ErrorKind::Interrupted => {}
-                Err(error) => return Err(error.into()),
-            }
-        };
-        if count == 0 {
-            return Ok(None);
-        }
-        read_json(
-            &mut first
-                .as_slice()
-                .chain(DeadlineReader::new(&self.stream, FRAME_TIMEOUT)),
-            MAX_MESSAGE_BYTES,
-        )
+        self.read_frame_buffered(FRAME_TIMEOUT, MAX_MESSAGE_BYTES, true)
     }
 
     /// Sends one server-side response.
@@ -296,7 +444,7 @@ impl<S: Read + Write + StreamTimeout> FramedStream<S> {
     /// Sends one client-side request and waits for its bounded response.
     pub fn request(&mut self, request: &Request) -> Result<Response, IpcError> {
         self.write_frame(request, MAX_MESSAGE_BYTES)?;
-        match self.read_frame_with_deadline::<Response>(self.frame_timeout, MAX_MESSAGE_BYTES)? {
+        match self.read_frame_buffered::<Response>(self.frame_timeout, MAX_MESSAGE_BYTES, false)? {
             Some(Response::Error {
                 code,
                 message,

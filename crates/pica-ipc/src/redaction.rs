@@ -98,15 +98,135 @@ pub fn constant_time_str_eq(a: &str, b: &str) -> bool {
 /// field whose value must be redacted in status and diagnostic outputs.
 #[must_use]
 pub fn is_sensitive_key(key: &str) -> bool {
+    if key.is_ascii() {
+        return is_sensitive_key_ascii(key.as_bytes());
+    }
+    is_sensitive_key_unicode(key)
+}
+
+/// Zero-allocation ASCII fast path for [`is_sensitive_key`].
+///
+/// Splits camelCase / PascalCase / acronyms / kebab-case / snake_case directly
+/// over `&[u8]` without allocating `Vec<char>`, `String`, `Vec<&str>`, or joined
+/// buffers.
+fn is_sensitive_key_ascii(bytes: &[u8]) -> bool {
+    let len = bytes.len();
+    let mut prev_word: Option<&[u8]> = None;
+    let mut word_count = 0usize;
+    let mut has_hard_secret = false;
+    let mut has_soft_secret = false;
+    let mut has_count_modifier = false;
+
+    let mut i = 0;
+    while i < len {
+        // Skip separators.
+        while i < len && matches!(bytes[i], b'-' | b'_' | b'.' | b' ') {
+            i += 1;
+        }
+        if i >= len {
+            break;
+        }
+        let start = i;
+        i += 1;
+        while i < len {
+            let b = bytes[i];
+            if matches!(b, b'-' | b'_' | b'.' | b' ') {
+                break;
+            }
+            if b.is_ascii_uppercase() {
+                let prev = bytes[i - 1];
+                let prev_is_lower_or_digit = prev.is_ascii_lowercase() || prev.is_ascii_digit();
+                let ends_acronym = prev.is_ascii_uppercase()
+                    && bytes.get(i + 1).is_some_and(u8::is_ascii_lowercase);
+                if prev_is_lower_or_digit || ends_acronym {
+                    break;
+                }
+            }
+            i += 1;
+        }
+        let word = &bytes[start..i];
+        word_count += 1;
+
+        if let Some(prev) = prev_word
+            && is_compound_secret_ascii(prev, word)
+        {
+            return true;
+        }
+        prev_word = Some(word);
+
+        if is_hard_secret_word_ascii(word) {
+            has_hard_secret = true;
+        } else if is_soft_secret_word_ascii(word) {
+            has_soft_secret = true;
+        } else if is_count_modifier_ascii(word) {
+            has_count_modifier = true;
+        }
+    }
+
+    if word_count == 0 {
+        return false;
+    }
+    if has_hard_secret {
+        return true;
+    }
+    has_soft_secret && !has_count_modifier
+}
+
+fn eq_ci(word: &[u8], lower: &[u8]) -> bool {
+    word.eq_ignore_ascii_case(lower)
+}
+
+fn is_compound_secret_ascii(prev: &[u8], cur: &[u8]) -> bool {
+    if eq_ci(cur, b"key") || eq_ci(cur, b"keys") {
+        return eq_ci(prev, b"api")
+            || eq_ci(prev, b"access")
+            || eq_ci(prev, b"private")
+            || eq_ci(prev, b"signing")
+            || eq_ci(prev, b"session")
+            || eq_ci(prev, b"encryption")
+            || eq_ci(prev, b"master");
+    }
+    if eq_ci(cur, b"header") || eq_ci(cur, b"headers") {
+        return eq_ci(prev, b"auth");
+    }
+    if eq_ci(cur, b"cookie") || eq_ci(cur, b"cookies") {
+        return eq_ci(prev, b"set");
+    }
+    false
+}
+
+fn is_hard_secret_word_ascii(word: &[u8]) -> bool {
+    eq_ci(word, b"secret")
+        || eq_ci(word, b"secrets")
+        || eq_ci(word, b"password")
+        || eq_ci(word, b"passwd")
+        || eq_ci(word, b"credential")
+        || eq_ci(word, b"credentials")
+}
+
+fn is_soft_secret_word_ascii(word: &[u8]) -> bool {
+    eq_ci(word, b"token")
+        || eq_ci(word, b"tokens")
+        || eq_ci(word, b"passwords")
+        || eq_ci(word, b"passphrase")
+        || eq_ci(word, b"apikey")
+        || eq_ci(word, b"authorization")
+        || eq_ci(word, b"bearer")
+        || eq_ci(word, b"cookie")
+        || eq_ci(word, b"cookies")
+}
+
+fn is_count_modifier_ascii(word: &[u8]) -> bool {
+    eq_ci(word, b"count") || eq_ci(word, b"max") || eq_ci(word, b"limit")
+}
+
+fn is_sensitive_key_unicode(key: &str) -> bool {
     let normalized = normalize_key_words(key);
     let words: Vec<&str> = normalized.split('_').filter(|w| !w.is_empty()).collect();
     if words.is_empty() {
         return false;
     }
 
-    // Whole normalized key or compound two-word sensitive matches
-    // (catches prefixed/suffixed forms such as `github_api_key`, `oauthApiKey`,
-    // `ssh_private_key`, `aws_access_key`, `vault_encryption_key`, etc.).
     let joined = words.join("_");
     let has_compound_secret = words.windows(2).any(|pair| {
         matches!(
@@ -144,7 +264,6 @@ pub fn is_sensitive_key(key: &str) -> bool {
         return true;
     }
 
-    // Ignore harmless numeric metadata such as `token_count` or `max_tokens`.
     if words
         .iter()
         .any(|w| matches!(*w, "count" | "max" | "limit"))
@@ -304,5 +423,46 @@ mod tests {
         assert_eq!(clean["nested"]["workspace"], "/tmp/notes");
         assert_eq!(clean["items"][0]["authorization"], "[redacted]");
         assert_eq!(clean["items"][0]["label"], "ok");
+    }
+
+    #[test]
+    fn ascii_fast_path_matches_unicode_classifier_on_edge_cases() {
+        let cases = [
+            "",
+            "___",
+            "apiKey",
+            "github_api_key",
+            "oauthApiKeys",
+            "APIToken",
+            "OAuthToken",
+            "JWTSecret",
+            "token_count",
+            "maxTokens",
+            "tokenLimit",
+            "secret_count",
+            "password_limit",
+            "ssh_private_key",
+            "aws_access_key",
+            "vault_encryption_key",
+            "authHeader",
+            "set-cookie",
+            "SetCookie",
+            "authorization",
+            "authorization_count",
+            "bearer",
+            "workspace",
+            "active_document",
+            "v2Token",
+            "foo.bar-secret",
+        ];
+        for key in cases {
+            assert_eq!(
+                is_sensitive_key_ascii(key.as_bytes()),
+                is_sensitive_key_unicode(key),
+                "mismatch for key {key:?}"
+            );
+        }
+        assert!(is_sensitive_key("用户_token"));
+        assert!(!is_sensitive_key("用户_name"));
     }
 }

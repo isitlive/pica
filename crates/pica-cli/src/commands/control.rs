@@ -11,8 +11,10 @@ use std::io::{BufRead, Write};
 use std::path::{Path, PathBuf};
 
 use pica_agent::{AgentServer, BatchOperation, ErrorCode, ServerConfig, WriteMode};
+use pica_buffer::{BufferMetadata, BufferOffset, TextSource as _};
 use pica_ipc::{Endpoint, IpcClient, IpcError};
 use pica_workspace::{WorkspaceConfig, WorkspaceSession};
+use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
 use crate::cli::{
@@ -159,6 +161,167 @@ fn is_desktop_genuinely_absent(ipc_dir: Option<&Path>, err: &IpcError) -> bool {
     }
 }
 
+/// Reusable persistent live IPC client session that keeps ONE authenticated
+/// socket connection open across multi-file CLI loops (`check --live`,
+/// `format --live`) and persistent NDJSON RPC (`pica call --stdio`).
+pub(crate) struct LiveClientSession {
+    endpoint: Endpoint,
+    default_workspace: Option<PathBuf>,
+    client_name: String,
+    require_live: bool,
+    client: Option<IpcClient>,
+}
+
+impl LiveClientSession {
+    pub(crate) fn new(
+        conn: &ControlConnArgs,
+        default_workspace: Option<PathBuf>,
+    ) -> Result<Self, CliError> {
+        if conn.headless {
+            return Err(CliError::Usage(
+                "live IPC session cannot run with --headless".to_owned(),
+            ));
+        }
+        let endpoint = resolve_endpoint(conn.ipc_dir.as_deref())?;
+        Ok(Self {
+            endpoint,
+            default_workspace,
+            client_name: conn.effective_client(),
+            require_live: conn.live,
+            client: None,
+        })
+    }
+
+    fn is_reconnectable_close(err: &IpcError) -> bool {
+        match err {
+            IpcError::Io(io_err) => matches!(
+                io_err.kind(),
+                std::io::ErrorKind::BrokenPipe
+                    | std::io::ErrorKind::ConnectionReset
+                    | std::io::ErrorKind::ConnectionAborted
+                    | std::io::ErrorKind::UnexpectedEof
+            ),
+            IpcError::Protocol(msg) => msg.contains("host closed"),
+            _ => false,
+        }
+    }
+
+    pub(crate) fn send(
+        &mut self,
+        workspace: Option<PathBuf>,
+        command: &str,
+        args: Value,
+    ) -> Result<Value, LiveDispatchError> {
+        let reused = self.client.is_some();
+        let client = match self.client.as_mut() {
+            Some(existing) => existing,
+            None => match IpcClient::connect_cli(&self.endpoint, self.default_workspace.clone()) {
+                Ok(connected) => self.client.insert(connected),
+                Err(IpcError::Remote {
+                    code,
+                    message,
+                    hint,
+                }) => {
+                    return Err(LiveDispatchError::Remote {
+                        code,
+                        message,
+                        hint,
+                    });
+                }
+                Err(other) => return Err(LiveDispatchError::Offline(other)),
+            },
+        };
+        match client.send_command(
+            workspace.clone(),
+            command,
+            args.clone(),
+            Some(self.client_name.clone()),
+            None,
+        ) {
+            Ok(data) => Ok(data),
+            Err(IpcError::Remote {
+                code,
+                message,
+                hint,
+            }) => Err(LiveDispatchError::Remote {
+                code,
+                message,
+                hint,
+            }),
+            Err(err) if reused && Self::is_reconnectable_close(&err) => {
+                // Reconnect once if a previous peer closed the socket (e.g. legacy
+                // single-request mock or desktop restart).
+                self.client = None;
+                let connected =
+                    match IpcClient::connect_cli(&self.endpoint, self.default_workspace.clone()) {
+                        Ok(c) => self.client.insert(c),
+                        Err(IpcError::Remote {
+                            code,
+                            message,
+                            hint,
+                        }) => {
+                            return Err(LiveDispatchError::Remote {
+                                code,
+                                message,
+                                hint,
+                            });
+                        }
+                        Err(other) => return Err(LiveDispatchError::Offline(other)),
+                    };
+                match connected.send_command(
+                    workspace,
+                    command,
+                    args,
+                    Some(self.client_name.clone()),
+                    None,
+                ) {
+                    Ok(data) => Ok(data),
+                    Err(IpcError::Remote {
+                        code,
+                        message,
+                        hint,
+                    }) => Err(LiveDispatchError::Remote {
+                        code,
+                        message,
+                        hint,
+                    }),
+                    Err(other) => {
+                        self.client = None;
+                        Err(LiveDispatchError::Offline(other))
+                    }
+                }
+            }
+            Err(other) => {
+                self.client = None;
+                Err(LiveDispatchError::Offline(other))
+            }
+        }
+    }
+
+    pub(crate) fn dispatch_live_only(
+        &mut self,
+        workspace: Option<PathBuf>,
+        command: &str,
+        args: Value,
+    ) -> Result<Value, CliError> {
+        match self.send(workspace, command, args) {
+            Ok(data) => Ok(data),
+            Err(LiveDispatchError::Offline(err)) => {
+                if self.require_live {
+                    Err(CliError::Ipc(err))
+                } else {
+                    Err(CliError::Usage(format!(
+                        "Pica desktop is not running ({err}); open Pica desktop to use `{command}`"
+                    )))
+                }
+            }
+            Err(LiveDispatchError::Remote { code, message, .. }) => {
+                Err(CliError::CommandFailed { code, message })
+            }
+        }
+    }
+}
+
 pub(crate) fn send_live_command(
     ipc_dir: Option<&Path>,
     workspace: Option<PathBuf>,
@@ -248,17 +411,16 @@ fn run_headless_command(
     }
 
     // In one-shot headless mode, when a write command omitted `--revision`,
-    // resolve the document's freshly opened revision inside this session.
+    // resolve the document's freshly opened revision directly without running
+    // a wasted full `doc_read` (no BlockIndex / Rope slice / JSON build).
     if let Some(obj) = args.as_object_mut()
         && obj.get("expected_revision").is_some_and(Value::is_null)
         && let Some(path) = obj.get("path").and_then(Value::as_str).map(str::to_owned)
     {
-        let read = server
-            .execute_command(&client, "doc_read", json!({ "path": path }), Some(mode))
+        let rev = server
+            .current_revision_token(&path)
             .map_err(map_tool_failure)?;
-        if let Some(rev) = read.get("revision").and_then(Value::as_u64) {
-            obj.insert("expected_revision".to_owned(), json!(rev));
-        }
+        obj.insert("expected_revision".to_owned(), json!(rev.get()));
     }
     server
         .execute_command(&client, command, args, Some(mode))
@@ -462,13 +624,15 @@ fn read_text_payload(
     )))
 }
 
-/// Best-effort live desktop notification after `pica style` persists `settings.toml`.
-pub(crate) fn notify_settings_reloaded(ipc_dir: Option<&Path>, settings_toml: &str) -> bool {
+/// Best-effort live desktop notification after `pica style` / `pica plugins`
+/// persists `settings.toml`. Sends an empty payload so the desktop reloads the
+/// canonical file from disk without serializing or shipping TOML twice.
+pub(crate) fn notify_settings_reloaded(ipc_dir: Option<&Path>) -> bool {
     send_live_command(
         ipc_dir,
         None,
         "ui_reload_settings",
-        json!({ "settings_toml": settings_toml }),
+        json!({}),
         Some("pica-cli"),
     )
     .is_ok()
@@ -663,6 +827,23 @@ pub fn run_doc(
             multimodal,
             embed_images,
         } => {
+            // Fast path for headless plain-text `pica doc read` without `--section`
+            // or `--block-ref`: skips CST parsing, BlockIndex, AgentServer, and JSON.
+            if !args.conn.json
+                && !*multimodal
+                && !*embed_images
+                && section.is_none()
+                && block_ref.is_none()
+                && (args.conn.headless || (!args.conn.live && !desktop_running_for(&args.conn)))
+            {
+                return run_headless_plain_read(
+                    &args.conn.workspace,
+                    path,
+                    *start_line,
+                    *end_line,
+                    output,
+                );
+            }
             let mut builder = JsonArgs::default()
                 .set("path", path.as_str())
                 .opt_str("section_slug", section.as_ref())
@@ -676,6 +857,9 @@ pub fn run_doc(
                     builder.flag("embed_images", *embed_images).build(),
                 )
             } else {
+                if !args.conn.json {
+                    builder = builder.set("include_blocks", false);
+                }
                 ("doc_read", builder.build())
             }
         }
@@ -1122,8 +1306,387 @@ pub fn run_doc(
     Ok(Outcome::Success)
 }
 
-/// Runs `pica call <COMMAND>`.
-pub fn run_call(args: &CallArgs, output: &mut dyn Write) -> Result<Outcome, CliError> {
+fn desktop_running_for(conn: &ControlConnArgs) -> bool {
+    resolve_endpoint(conn.ipc_dir.as_deref()).is_ok_and(|ep| ep.is_primary_running())
+}
+
+/// Zero-CST, zero-`BlockIndex`, zero-JSON plain-text fast path for headless
+/// `pica doc read <PATH> [--start-line N --end-line M]`.
+fn run_headless_plain_read(
+    workspace: &Path,
+    raw_path: &str,
+    start_line: Option<u64>,
+    end_line: Option<u64>,
+    output: &mut dyn Write,
+) -> Result<Outcome, CliError> {
+    if let (Some(start), Some(end)) = (start_line, end_line) {
+        if start == 0 || end == 0 {
+            return Err(CliError::CommandFailed {
+                code: "INVALID_ARGUMENT".to_owned(),
+                message: "lines are 1-based".to_owned(),
+            });
+        }
+        if start > end {
+            return Err(CliError::CommandFailed {
+                code: "INVALID_ARGUMENT".to_owned(),
+                message: "line_range.start is after line_range.end".to_owned(),
+            });
+        }
+    }
+    let session = WorkspaceSession::open_unwatched(workspace, WorkspaceConfig::default())?;
+    let path = session.resolve(raw_path)?;
+    if !path.is_markdown() {
+        return Err(CliError::CommandFailed {
+            code: "INVALID_PATH".to_owned(),
+            message: format!("not a Markdown file (.md, .markdown): {path}"),
+        });
+    }
+    if !session.is_listed(&path)? {
+        return Err(CliError::CommandFailed {
+            code: "NOT_FOUND".to_owned(),
+            message: format!("not found: {path}"),
+        });
+    }
+    let abs = session.absolute(&path);
+    let raw = fs::read(&abs).map_err(|source| CliError::io(format!("reading {path}"), source))?;
+    let (rope, _meta) =
+        BufferMetadata::decode(&raw).map_err(|source| CliError::Decode { path: abs, source })?;
+    let range = if let (Some(start), Some(end)) = (start_line, end_line) {
+        let row_start = |row: u64| {
+            u32::try_from(row)
+                .ok()
+                .and_then(|r| rope.line_range(r))
+                .map(|r| r.start)
+        };
+        match row_start(start.saturating_sub(1)) {
+            None => rope.end()..rope.end(),
+            Some(s) => {
+                let e = row_start(end).unwrap_or_else(|| rope.end());
+                s..e
+            }
+        }
+    } else {
+        BufferOffset::ZERO..rope.end()
+    };
+    const MAX_READ_BYTES: usize = 1 << 20;
+    let end = if BufferOffset::range_len(&range) <= MAX_READ_BYTES {
+        range.end
+    } else {
+        let mut cut = range.start + MAX_READ_BYTES;
+        while cut > range.start && !rope.is_char_boundary(cut) {
+            cut = cut.saturating_sub(1);
+        }
+        cut
+    };
+    let slice = rope.slice(range.start..end);
+    output
+        .write_all(slice.as_bytes())
+        .map_err(|e| CliError::io("writing output", e))?;
+    if !slice.ends_with('\n') {
+        writeln!(output).map_err(|e| CliError::io("writing output", e))?;
+    }
+    Ok(Outcome::Success)
+}
+
+#[derive(Deserialize)]
+struct StdioRpcRequest {
+    #[serde(default)]
+    id: Option<Value>,
+    command: String,
+    #[serde(default)]
+    args: Value,
+    #[serde(default)]
+    workspace: Option<PathBuf>,
+    #[serde(default)]
+    dry_run: bool,
+    #[serde(default)]
+    atomic: bool,
+}
+
+/// Persistent NDJSON RPC loop (`pica call --stdio`) keeping ONE persistent
+/// `IpcClient` connection (or ONE headless `AgentServer`) across all requests.
+fn run_call_stdio(
+    args: &CallArgs,
+    input: &mut dyn BufRead,
+    output: &mut dyn Write,
+) -> Result<Outcome, CliError> {
+    let default_ws = canonical_dir(&args.conn.workspace);
+    let client_name = args.conn.effective_client();
+    let mut live_session = if args.conn.headless {
+        None
+    } else {
+        LiveClientSession::new(&args.conn, Some(default_ws.clone())).ok()
+    };
+    let mut headless_server: Option<(PathBuf, AgentServer)> = None;
+
+    let mut line = String::new();
+    loop {
+        line.clear();
+        let bytes = input
+            .read_line(&mut line)
+            .map_err(|e| CliError::io("reading stdio RPC request", e))?;
+        if bytes == 0 {
+            break;
+        }
+        let trimmed = line.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        let req: StdioRpcRequest = match serde_json::from_str(trimmed) {
+            Ok(req) => req,
+            Err(err) => {
+                let resp = json!({
+                    "ok": false,
+                    "error": {
+                        "code": "INVALID_JSON",
+                        "message": err.to_string(),
+                    }
+                });
+                write_ndjson_line(output, &resp)?;
+                continue;
+            }
+        };
+
+        let mut payload_map = match req.args {
+            Value::Null => Map::new(),
+            Value::Object(map) => map,
+            _ => {
+                let resp = stdio_error_envelope(
+                    req.id.as_ref(),
+                    "INVALID_ARGUMENT",
+                    "args must be a JSON object",
+                    None,
+                );
+                write_ndjson_line(output, &resp)?;
+                continue;
+            }
+        };
+        if req.dry_run || args.dry_run {
+            payload_map.insert("dry_run".to_owned(), Value::Bool(true));
+        }
+        if req.atomic || args.atomic {
+            payload_map.insert("atomic".to_owned(), Value::Bool(true));
+        }
+        let payload = Value::Object(payload_map);
+        let req_ws = req
+            .workspace
+            .as_deref()
+            .map(canonical_dir)
+            .unwrap_or_else(|| default_ws.clone());
+        let is_live_only = req.command.starts_with("ui_") || req.command.starts_with("editor_");
+        let live_hint = if is_live_only
+            && matches!(
+                req.command.as_str(),
+                "ui_status" | "ui_open" | "ui_focus" | "ui_audit" | "ui_reload_settings"
+            ) {
+            None
+        } else {
+            Some(req_ws.clone())
+        };
+
+        let outcome: Result<Value, ControlDispatchError> = if !args.conn.headless {
+            if let Some(session) = live_session.as_mut() {
+                match session.send(live_hint, &req.command, payload.clone()) {
+                    Ok(data) => Ok(data),
+                    Err(LiveDispatchError::Remote {
+                        code,
+                        message,
+                        hint,
+                    }) => {
+                        if !is_live_only
+                            && !args.conn.live
+                            && matches!(code.as_str(), "workspace_mismatch" | "no_workspace")
+                        {
+                            run_persistent_headless(
+                                &mut headless_server,
+                                &req_ws,
+                                &client_name,
+                                &req.command,
+                                payload,
+                            )
+                        } else {
+                            Err(map_remote_control_error(code, message, hint))
+                        }
+                    }
+                    Err(LiveDispatchError::Offline(err)) => {
+                        if is_live_only
+                            || args.conn.live
+                            || !is_desktop_genuinely_absent(args.conn.ipc_dir.as_deref(), &err)
+                        {
+                            Err(ControlDispatchError::Cli(CliError::Ipc(err)))
+                        } else {
+                            run_persistent_headless(
+                                &mut headless_server,
+                                &req_ws,
+                                &client_name,
+                                &req.command,
+                                payload,
+                            )
+                        }
+                    }
+                }
+            } else if is_live_only || args.conn.live {
+                Err(ControlDispatchError::Cli(CliError::Usage(
+                    "live desktop IPC endpoint unavailable".to_owned(),
+                )))
+            } else {
+                run_persistent_headless(
+                    &mut headless_server,
+                    &req_ws,
+                    &client_name,
+                    &req.command,
+                    payload,
+                )
+            }
+        } else if is_live_only {
+            Err(ControlDispatchError::Cli(CliError::Usage(format!(
+                "`{}` requires a running Pica desktop and cannot run with --headless",
+                req.command
+            ))))
+        } else {
+            run_persistent_headless(
+                &mut headless_server,
+                &req_ws,
+                &client_name,
+                &req.command,
+                payload,
+            )
+        };
+
+        let response = match outcome {
+            Ok(data) => {
+                let mut map = Map::new();
+                if let Some(id) = req.id {
+                    map.insert("id".to_owned(), id);
+                }
+                map.insert("ok".to_owned(), Value::Bool(true));
+                map.insert("data".to_owned(), data);
+                Value::Object(map)
+            }
+            Err(ControlDispatchError::StaleRef(stale)) => {
+                stdio_error_envelope(req.id.as_ref(), "STALE_REF", "stale block_ref", Some(stale))
+            }
+            Err(ControlDispatchError::VerifyFailed(verify)) => stdio_error_envelope(
+                req.id.as_ref(),
+                "VERIFY_FAILED",
+                "verification failed",
+                Some(verify),
+            ),
+            Err(ControlDispatchError::Cli(err)) => {
+                stdio_error_envelope(req.id.as_ref(), err.code(), &err.one_line(), None)
+            }
+        };
+        write_ndjson_line(output, &response)?;
+    }
+    Ok(Outcome::Success)
+}
+
+fn run_persistent_headless(
+    cache: &mut Option<(PathBuf, AgentServer)>,
+    ws: &Path,
+    client: &str,
+    command: &str,
+    mut args: Value,
+) -> Result<Value, ControlDispatchError> {
+    let needs_open = cache.as_ref().is_none_or(|(root, _)| root != ws);
+    if needs_open {
+        let session = WorkspaceSession::open_unwatched(ws, WorkspaceConfig::default())
+            .map_err(CliError::from)?;
+        let server = AgentServer::new(
+            session,
+            ServerConfig {
+                mode: WriteMode::Auto,
+                ..ServerConfig::default()
+            },
+        );
+        *cache = Some((ws.to_path_buf(), server));
+    }
+    let Some((_, server)) = cache.as_mut() else {
+        return Err(ControlDispatchError::Cli(CliError::Usage(
+            "failed to initialize headless server".to_owned(),
+        )));
+    };
+    if command == "pica_guide" {
+        let target = args
+            .get("command")
+            .and_then(Value::as_str)
+            .map(str::to_owned);
+        return server
+            .command_guide(target.as_deref())
+            .map_err(map_tool_failure);
+    }
+    if command == "pica_batch" {
+        let dry_run = args
+            .get("dry_run")
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
+        let atomic = args.get("atomic").and_then(Value::as_bool).unwrap_or(true);
+        let ops_val = args.get("operations").cloned().unwrap_or(Value::Null);
+        let operations: Vec<BatchOperation> = serde_json::from_value(ops_val).map_err(|err| {
+            ControlDispatchError::Cli(CliError::Usage(format!(
+                "invalid pica_batch operations: {err}"
+            )))
+        })?;
+        return server
+            .execute_batch(client, operations, dry_run, atomic, Some(WriteMode::Auto))
+            .map_err(map_tool_failure);
+    }
+    if let Some(obj) = args.as_object_mut()
+        && obj.get("expected_revision").is_some_and(Value::is_null)
+        && let Some(path) = obj.get("path").and_then(Value::as_str).map(str::to_owned)
+    {
+        let rev = server
+            .current_revision_token(&path)
+            .map_err(map_tool_failure)?;
+        obj.insert("expected_revision".to_owned(), json!(rev.get()));
+    }
+    server
+        .execute_command(client, command, args, Some(WriteMode::Auto))
+        .map_err(map_tool_failure)
+}
+
+fn stdio_error_envelope(
+    id: Option<&Value>,
+    code: &str,
+    message: &str,
+    details: Option<Value>,
+) -> Value {
+    let mut err_obj = Map::new();
+    err_obj.insert("code".to_owned(), Value::String(code.to_owned()));
+    err_obj.insert("message".to_owned(), Value::String(message.to_owned()));
+    if let Some(detail) = details {
+        err_obj.insert("details".to_owned(), detail);
+    }
+    let mut map = Map::new();
+    if let Some(id_val) = id {
+        map.insert("id".to_owned(), id_val.clone());
+    }
+    map.insert("ok".to_owned(), Value::Bool(false));
+    map.insert("error".to_owned(), Value::Object(err_obj));
+    Value::Object(map)
+}
+
+fn write_ndjson_line(output: &mut dyn Write, value: &Value) -> Result<(), CliError> {
+    serde_json::to_writer(&mut *output, value)
+        .map_err(|e| CliError::io("serializing NDJSON response", std::io::Error::other(e)))?;
+    output
+        .write_all(b"\n")
+        .and_then(|()| output.flush())
+        .map_err(|e| CliError::io("writing NDJSON response", e))
+}
+
+/// Runs `pica call <COMMAND>` or persistent NDJSON `pica call --stdio`.
+pub fn run_call(
+    args: &CallArgs,
+    input: &mut dyn BufRead,
+    output: &mut dyn Write,
+) -> Result<Outcome, CliError> {
+    if args.stdio {
+        return run_call_stdio(args, input, output);
+    }
+    let command = args.command.as_deref().ok_or_else(|| {
+        CliError::Usage("provide a <COMMAND> name or pass `--stdio` for NDJSON RPC".to_owned())
+    })?;
     let mut obj: Map<String, Value> = match &args.args_json {
         Some(raw) => serde_json::from_str(raw)
             .map_err(|err| CliError::Usage(format!("--args-json must be a JSON object: {err}")))?,
@@ -1136,19 +1699,19 @@ pub fn run_call(args: &CallArgs, output: &mut dyn Write) -> Result<Outcome, CliE
         obj.insert("atomic".to_owned(), Value::Bool(true));
     }
     let payload = Value::Object(obj);
-    let is_live_only = args.command.starts_with("ui_") || args.command.starts_with("editor_");
+    let is_live_only = command.starts_with("ui_") || command.starts_with("editor_");
     let data = if is_live_only {
         let hint = if matches!(
-            args.command.as_str(),
+            command,
             "ui_status" | "ui_open" | "ui_focus" | "ui_audit" | "ui_reload_settings"
         ) {
             None
         } else {
             Some(canonical_dir(&args.conn.workspace))
         };
-        dispatch_live_only(&args.conn, hint, &args.command, payload)?
+        dispatch_live_only(&args.conn, hint, command, payload)?
     } else {
-        match dispatch_live_or_headless_detailed(&args.conn, &args.command, payload) {
+        match dispatch_live_or_headless_detailed(&args.conn, command, payload) {
             Ok((data, _)) => data,
             Err(ControlDispatchError::StaleRef(stale)) => {
                 return emit_stale_ref(&stale, true, output);

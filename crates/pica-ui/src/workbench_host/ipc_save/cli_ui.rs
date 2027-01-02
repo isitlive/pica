@@ -295,15 +295,15 @@ pub(super) fn cli_ui_reload_settings(
 ) -> CliResult {
     {
         let mut session = state.settings_session().borrow_mut();
-        if session.has_disk_path() {
-            session
-                .reload_from_disk()
-                .map_err(|err| cli_err("settings_reload_failed", err.to_string()))?;
-        } else if let Some(raw_toml) = opt_str(args, "settings_toml") {
+        if let Some(raw_toml) = opt_str(args, "settings_toml") {
             let parsed = Settings::from_toml(raw_toml)
                 .map_err(|err| cli_err("invalid_settings", err.to_string()))?;
             session
                 .apply_external_settings(parsed)
+                .map_err(|err| cli_err("settings_reload_failed", err.to_string()))?;
+        } else if session.has_disk_path() {
+            session
+                .reload_from_disk()
                 .map_err(|err| cli_err("settings_reload_failed", err.to_string()))?;
         }
     }

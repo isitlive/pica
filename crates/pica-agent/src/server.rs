@@ -3,16 +3,16 @@
 
 use std::sync::Arc;
 
-use pica_export::{BundledEnvironment, ExportEnvironment};
+use pica_export::ExportEnvironment;
 use pica_workspace::WorkspaceSession;
 use serde_json::Value;
 
 use crate::cache::DocumentCache;
-use crate::error::AgentError;
+use crate::error::{AgentError, ToolFailure};
 use crate::gate::DocGate;
 use crate::proposal::{PendingAgentProposal, ProposalId, ProposalOutcome, ProposalStore};
-use crate::revision::RevisionLedger;
-use crate::tools::{self, Tool};
+use crate::revision::{RevisionLedger, RevisionToken};
+use crate::tools;
 
 /// Whether and how agent writes take effect (#730).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -96,8 +96,9 @@ pub struct AgentServer {
     pub(crate) agent_changes: Vec<crate::AgentChange>,
     pub(crate) ledger: RevisionLedger,
     pub(crate) cache: DocumentCache,
-    pub(crate) export: Arc<dyn ExportEnvironment>,
-    pub(crate) tools: Vec<Box<dyn Tool>>,
+    /// Lazily initialized on first `doc_export` so non-export sessions never
+    /// probe the filesystem for `export-runtime`.
+    pub(crate) export: Option<Arc<dyn ExportEnvironment>>,
 }
 
 impl AgentServer {
@@ -114,15 +115,31 @@ impl AgentServer {
             agent_changes: Vec::new(),
             ledger: RevisionLedger::default(),
             cache: DocumentCache::default(),
-            export: Arc::new(BundledEnvironment::installed()),
-            tools: tools::registry(),
+            export: None,
         }
     }
 
     /// Replaces the machine `doc_export` runs on (test seam).
     #[doc(hidden)]
     pub fn set_export_environment(&mut self, environment: Arc<dyn ExportEnvironment>) {
-        self.export = environment;
+        self.export = Some(environment);
+    }
+
+    /// Opens `path` through the document gate and returns its current
+    /// [`RevisionToken`] without building a `BlockIndex` or serializing text.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ToolFailure`] on sandbox, not-found, decode, or disk-conflict errors.
+    pub fn current_revision_token(&mut self, path: &str) -> Result<RevisionToken, ToolFailure> {
+        let mut gate = DocGate::new(
+            &mut self.workspace,
+            &mut self.ledger,
+            &mut self.cache,
+            &mut self.export,
+        );
+        let opened = gate.open(path)?;
+        Ok(opened.revision)
     }
 
     /// The workspace.
@@ -167,7 +184,7 @@ impl AgentServer {
                 &mut self.workspace,
                 &mut self.ledger,
                 &mut self.cache,
-                &*self.export,
+                &mut self.export,
             ),
             mode: effective_mode,
             client: effective_client,
@@ -179,7 +196,7 @@ impl AgentServer {
             dry_run: dry_run_override,
             defer_auto_apply_save: self.config.defer_auto_apply_save,
         };
-        let res = crate::tools::run(&*self.tools[tool_index], &mut context, arguments);
+        let res = crate::tools::run(tools::registry()[tool_index], &mut context, arguments);
         self.record_agent_changes(agent_changes);
         self.tidy();
         res
@@ -223,7 +240,7 @@ impl AgentServer {
             &mut self.workspace,
             &mut self.ledger,
             &mut self.cache,
-            &*self.export,
+            &mut self.export,
         );
         let mut changes = Vec::new();
         let result = self.proposals.accept(&mut gate, id, &mut changes);

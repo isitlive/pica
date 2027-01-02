@@ -57,7 +57,7 @@ impl AgentServer {
     /// preflight a whole batch before allowing any operation to run.
     #[must_use]
     pub fn command_can_write(&self, name: &str) -> bool {
-        self.tools.iter().any(|tool| {
+        crate::tools::registry().iter().any(|tool| {
             tool.name() == name && (self.live || !tool.live_only()) && tool.kind() != ToolKind::Read
         })
     }
@@ -93,8 +93,7 @@ impl AgentServer {
         mode_override: Option<WriteMode>,
         dry_run_override: bool,
     ) -> Result<Value, ToolFailure> {
-        let tool_index = self
-            .tools
+        let tool_index = crate::tools::registry()
             .iter()
             .position(|tool| tool.name() == name && (self.live || !tool.live_only()))
             .ok_or_else(|| {
@@ -346,7 +345,7 @@ impl AgentServer {
     /// Returns the list of registered command names available in this server's mode.
     #[must_use]
     pub fn available_commands(&self) -> Vec<&'static str> {
-        self.tools
+        crate::tools::registry()
             .iter()
             .filter(|tool| self.live || !tool.live_only())
             .map(|tool| tool.name())

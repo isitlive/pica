@@ -2,16 +2,19 @@
 //! checks, LaTeX, Mermaid, local broken links, custom syntax conflicts, and
 //! CST formatting verification in one command.
 
+use std::collections::HashSet;
 use std::io::{BufRead, Write};
 
 use pica_agent::verify_support::{
     VerifyCategoryCounts, VerifyDocOptions, check_workspace_syntax_conflicts, parse_format_level,
-    resolve_block_ref, verify_one_document,
+    resolve_block_ref, verify_one_document, verify_scanned_files_parallel,
 };
 use pica_buffer::BufferMetadata;
 use pica_editor::DocumentSession;
 use pica_markdown::{DialectFlags, LintConfig, diagnostics_with_lints};
-use pica_workspace::{WorkspaceConfig, WorkspaceSession};
+use pica_workspace::{
+    WorkspaceConfig, WorkspaceDiagnosticsCancel, WorkspacePath, WorkspaceSession,
+};
 use serde_json::{Value, json};
 
 use super::Outcome;
@@ -43,67 +46,124 @@ pub fn run(
 
     let mut session =
         WorkspaceSession::open_unwatched(&args.workspace, WorkspaceConfig::default())?;
-    let mut paths = if args.paths.is_empty() {
-        session.markdown_files()?
-    } else {
-        args.paths
-            .iter()
-            .map(|p| session.resolve(&p.to_string_lossy()))
-            .collect::<Result<Vec<_>, _>>()?
-    };
-    paths.sort();
-    paths.dedup();
-
-    if args.block_ref.is_some() && paths.len() != 1 {
-        return Err(CliError::Usage(
-            "`--block-ref` requires exactly one file path".to_owned(),
-        ));
-    }
-
     let syntax = check_workspace_syntax_conflicts(session.root());
     let mut total_counts = VerifyCategoryCounts::default();
     let mut files_needing_format = 0usize;
-    let mut file_reports: Vec<Value> = Vec::with_capacity(paths.len());
+    let mut file_reports: Vec<Value> = Vec::new();
 
-    for rel in &paths {
-        let id = session.open_document(rel)?;
-        let set = session.diagnostics_with_resources(id);
-        let doc = session
-            .document(id)
-            .ok_or(pica_workspace::WorkspaceError::UnknownDocument(id))?;
-        let (block_span, scoped_ref) = if let Some(raw_ref) = args.block_ref.as_deref() {
-            match resolve_block_ref(doc, raw_ref) {
-                Ok(block) => (Some(block.range), Some(block.block_ref)),
-                Err(failure) if failure.code == pica_agent::ErrorCode::StaleRef => {
-                    session.close_document(id);
-                    return emit_stale_ref_value(&failure.to_value(), args.json, out);
-                }
-                Err(failure) => {
-                    session.close_document(id);
-                    return Err(CliError::Usage(failure.message));
-                }
-            }
+    if args.block_ref.is_none() && (args.paths.is_empty() || args.paths.len() > 1) {
+        let explicit_targets: Option<Vec<WorkspacePath>> = if args.paths.is_empty() {
+            None
         } else {
-            (None, None)
+            let mut resolved: Vec<WorkspacePath> = args
+                .paths
+                .iter()
+                .map(|p| session.resolve(&p.to_string_lossy()))
+                .collect::<Result<Vec<_>, _>>()?;
+            resolved.sort();
+            resolved.dedup();
+            Some(resolved)
         };
-        let report = verify_one_document(
-            rel.as_str(),
+        let scan_report = session
+            .diagnostics_snapshot()
+            .scan(&WorkspaceDiagnosticsCancel::new());
+        let ws_snap = session.snapshot();
+        let selected: Vec<&pica_workspace::WorkspaceDiagnosticFile> =
+            if let Some(ref targets) = explicit_targets {
+                let wanted: HashSet<&WorkspacePath> = targets.iter().collect();
+                let matched: Vec<_> = scan_report
+                    .files
+                    .iter()
+                    .filter(|f| wanted.contains(&f.path))
+                    .collect();
+                if matched.len() < targets.len() {
+                    // Surface exact error for any missing/unreadable explicit target.
+                    for target in targets {
+                        if !matched.iter().any(|f| f.path == *target) {
+                            let id = session.open_document(target)?;
+                            session.close_document(id);
+                        }
+                    }
+                }
+                matched
+            } else {
+                scan_report.files.iter().collect()
+            };
+        let reports = verify_scanned_files_parallel(
+            &ws_snap,
             session.lint_config(),
-            doc,
-            &set,
-            VerifyDocOptions {
-                block_span: block_span.as_ref(),
-                scoped_block_ref: scoped_ref,
-                format_level,
-                check_format,
-            },
+            session.config().dialect,
+            &selected,
+            format_level,
+            check_format,
         );
-        total_counts.add(report.counts);
-        if report.needs_format {
-            files_needing_format += 1;
+        file_reports.reserve(reports.len());
+        for report in reports {
+            total_counts.add(report.counts);
+            if report.needs_format {
+                files_needing_format += 1;
+            }
+            file_reports.push(report.to_json());
         }
-        file_reports.push(report.to_json());
-        session.close_document(id);
+    } else {
+        let mut paths = if args.paths.is_empty() {
+            session.markdown_files()?
+        } else {
+            args.paths
+                .iter()
+                .map(|p| session.resolve(&p.to_string_lossy()))
+                .collect::<Result<Vec<_>, _>>()?
+        };
+        paths.sort();
+        paths.dedup();
+
+        if args.block_ref.is_some() && paths.len() != 1 {
+            return Err(CliError::Usage(
+                "`--block-ref` requires exactly one file path".to_owned(),
+            ));
+        }
+
+        file_reports.reserve(paths.len());
+        for rel in &paths {
+            let id = session.open_document(rel)?;
+            let set = session.diagnostics_with_resources(id);
+            let doc = session
+                .document(id)
+                .ok_or(pica_workspace::WorkspaceError::UnknownDocument(id))?;
+            let (block_span, scoped_ref) = if let Some(raw_ref) = args.block_ref.as_deref() {
+                match resolve_block_ref(doc, raw_ref) {
+                    Ok(block) => (Some(block.range), Some(block.block_ref)),
+                    Err(failure) if failure.code == pica_agent::ErrorCode::StaleRef => {
+                        session.close_document(id);
+                        return emit_stale_ref_value(&failure.to_value(), args.json, out);
+                    }
+                    Err(failure) => {
+                        session.close_document(id);
+                        return Err(CliError::Usage(failure.message));
+                    }
+                }
+            } else {
+                (None, None)
+            };
+            let report = verify_one_document(
+                rel.as_str(),
+                session.lint_config(),
+                doc,
+                &set,
+                VerifyDocOptions {
+                    block_span: block_span.as_ref(),
+                    scoped_block_ref: scoped_ref,
+                    format_level,
+                    check_format,
+                },
+            );
+            total_counts.add(report.counts);
+            if report.needs_format {
+                files_needing_format += 1;
+            }
+            file_reports.push(report.to_json());
+            session.close_document(id);
+        }
     }
 
     let ok = total_counts.blocking_total() == 0

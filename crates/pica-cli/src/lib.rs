@@ -124,7 +124,7 @@ pub fn run(
         Command::Plugins(args) => commands::plugins::run(args, output),
         Command::Doc(args) => commands::control::run_doc(args, input, output),
         Command::Inbox(args) => commands::inbox::run(args, input, output),
-        Command::Call(args) => commands::control::run_call(args, output),
+        Command::Call(args) => commands::control::run_call(args, input, output),
         Command::Check(args) => commands::check::run(args, input, output),
         Command::Format(args) => commands::format::run(args, input, output),
         Command::Verify(args) => commands::verify::run(args, input, output),

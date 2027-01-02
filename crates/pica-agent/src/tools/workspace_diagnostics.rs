@@ -39,7 +39,7 @@ impl Tool for WorkspaceDiagnostics {
 #[serde(deny_unknown_fields)]
 struct EmptyArgs {}
 
-pub(super) fn validate_args(args: Value) -> Result<(), ToolError> {
+pub(crate) fn validate_args(args: Value) -> Result<(), ToolError> {
     super::parse_args::<EmptyArgs>(args).map(|_| ())
 }
 

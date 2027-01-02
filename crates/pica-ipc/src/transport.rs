@@ -489,6 +489,20 @@ impl IpcClient {
         Ok(client)
     }
 
+    /// Sends one structured control-plane command over this existing persistent
+    /// connection and returns its JSON payload.
+    pub fn send_command(
+        &mut self,
+        workspace: Option<PathBuf>,
+        command: impl Into<String>,
+        args: serde_json::Value,
+        client_name: Option<String>,
+        mode: Option<String>,
+    ) -> Result<serde_json::Value, IpcError> {
+        self.framed
+            .command_request(workspace, command, args, client_name, mode)
+    }
+
     /// Sends one structured control-plane command and returns its JSON payload.
     pub fn command(
         endpoint: &Endpoint,
@@ -499,9 +513,7 @@ impl IpcClient {
         mode: Option<String>,
     ) -> Result<serde_json::Value, IpcError> {
         let mut client = Self::connect_cli(endpoint, workspace.clone())?;
-        client
-            .framed
-            .command_request(workspace, command, args, client_name, mode)
+        client.send_command(workspace, command, args, client_name, mode)
     }
 }
 

@@ -3,10 +3,13 @@
 
 use std::ops::Range;
 
-use pica_buffer::BufferOffset;
+use pica_buffer::{BufferOffset, Rope};
 use pica_editor::DocumentSession;
+use pica_markdown::cst::text_without_prefixes;
 use pica_markdown::{
-    BlockIndex, BlockRefResolution, IndexedBlock, OutlineItem, SyntaxKind, format_path, outline,
+    BlockIndex, BlockRefResolution, IndexedBlock, MAX_EXCERPT_CHARS, OutlineItem, RedNode,
+    SyntaxKind, SyntaxTree, block_kind_name, compute_block_fingerprint, format_path, outline,
+    summarize_excerpt,
 };
 use serde_json::{Value, json};
 
@@ -86,8 +89,17 @@ pub fn sections(items: &[OutlineItem], document_end: BufferOffset) -> Vec<Sectio
 ///
 /// Returns [`ErrorCode::SectionNotFound`], listing up to 50 existing slugs.
 pub(crate) fn locate(document: &DocumentSession, slug: &str) -> Result<Section, ToolFailure> {
-    let items = outline(document.syntax(), document.text());
-    let all = sections(&items, document.text().end());
+    locate_in_parts(document.syntax(), document.text(), slug)
+}
+
+/// Finds the section whose heading has `slug` from detached `(syntax, text)`.
+pub(crate) fn locate_in_parts(
+    syntax: &SyntaxTree,
+    text: &Rope,
+    slug: &str,
+) -> Result<Section, ToolFailure> {
+    let items = outline(syntax, text);
+    let all = sections(&items, text.end());
     items
         .iter()
         .zip(all)
@@ -112,9 +124,9 @@ pub(crate) fn range_json(range: &Range<BufferOffset>) -> Value {
     json!({ "start": range.start.get(), "end": range.end.get() })
 }
 
-/// The 1-based line of `offset`.
-pub(crate) fn line_of(document: &DocumentSession, offset: BufferOffset) -> u64 {
-    u64::from(document.text().offset_to_point(offset).row).saturating_add(1)
+/// The 1-based line of `offset` in `text`.
+pub(crate) fn line_of_rope(text: &Rope, offset: BufferOffset) -> u64 {
+    u64::from(text.offset_to_point(offset).row).saturating_add(1)
 }
 
 /// Locates a heading section by self-verifying `block_ref`.
@@ -170,30 +182,148 @@ pub(crate) fn locate_by_block_ref(
     Ok((section, tracked))
 }
 
+pub(crate) const fn is_addressable_block(kind: SyntaxKind) -> bool {
+    matches!(
+        kind,
+        SyntaxKind::Frontmatter
+            | SyntaxKind::Heading
+            | SyntaxKind::Paragraph
+            | SyntaxKind::ThematicBreak
+            | SyntaxKind::FencedCodeBlock
+            | SyntaxKind::IndentedCodeBlock
+            | SyntaxKind::MathBlock
+            | SyntaxKind::HtmlBlock
+            | SyntaxKind::LinkReferenceDefinition
+            | SyntaxKind::Table
+            | SyntaxKind::BlockQuote
+            | SyntaxKind::Callout
+            | SyntaxKind::List
+            | SyntaxKind::ListItem
+            | SyntaxKind::FootnoteDefinition
+    )
+}
+
+pub(crate) const fn is_container_block(kind: SyntaxKind) -> bool {
+    matches!(
+        kind,
+        SyntaxKind::BlockQuote
+            | SyntaxKind::Callout
+            | SyntaxKind::List
+            | SyntaxKind::ListItem
+            | SyntaxKind::FootnoteDefinition
+    )
+}
+
+/// Indexes ONLY the addressable CST blocks overlapping `range`, stopping as
+/// soon as `max_blocks + 1` overlapping blocks have been collected (or the
+/// cursor passes `range.end`).
+///
+/// Uses [`SyntaxTree::top_level_spans_from`] to skip non-overlapping top-level
+/// blocks without constructing red nodes or hashing their content.
+pub(crate) fn index_blocks_in_range(
+    syntax: &SyntaxTree,
+    text: &Rope,
+    range: &Range<BufferOffset>,
+    max_blocks: usize,
+) -> (Vec<IndexedBlock>, bool) {
+    if range.start >= range.end {
+        return (Vec::new(), false);
+    }
+    let mut out = Vec::new();
+    let mut truncated = false;
+    let mut top_ordinal = 0usize;
+
+    for (top_idx, (kind, span)) in syntax.top_level_spans_from(0).enumerate() {
+        if !is_addressable_block(kind) {
+            continue;
+        }
+        top_ordinal += 1;
+        if span.end <= range.start {
+            continue;
+        }
+        if span.start >= range.end {
+            break;
+        }
+        let Some(top_node) = syntax.top_level_block(top_idx) else {
+            continue;
+        };
+        let mut stack: Vec<(RedNode, Vec<usize>)> = vec![(top_node, vec![top_ordinal])];
+        while let Some((node, path)) = stack.pop() {
+            let node_range = node.range();
+            if node_range.end <= range.start || node_range.start >= range.end {
+                continue;
+            }
+            if out.len() >= max_blocks {
+                truncated = true;
+                return (out, truncated);
+            }
+            let node_kind = node.kind();
+            let kind_name = block_kind_name(node_kind);
+            let raw = text_without_prefixes(text, &node);
+            let fingerprint = compute_block_fingerprint(kind_name, &raw);
+            let block_ref = format!("#{}~{fingerprint}", format_path(&path));
+            let excerpt = summarize_excerpt(&raw, MAX_EXCERPT_CHARS);
+            let depth = path.len().saturating_sub(1);
+            out.push(IndexedBlock {
+                path: path.clone(),
+                block_ref,
+                fingerprint,
+                kind: node_kind,
+                kind_name,
+                range: node_range,
+                depth,
+                excerpt,
+            });
+
+            if is_container_block(node_kind) {
+                let nested: Vec<RedNode> = node
+                    .child_nodes()
+                    .filter(|child| is_addressable_block(child.kind()))
+                    .collect();
+                for (child_idx, child) in nested.into_iter().enumerate().rev() {
+                    let mut child_path = Vec::with_capacity(path.len() + 1);
+                    child_path.extend_from_slice(&path);
+                    child_path.push(child_idx + 1);
+                    stack.push((child, child_path));
+                }
+            }
+        }
+    }
+
+    (out, truncated)
+}
+
+fn block_to_json(text: &Rope, block: &IndexedBlock) -> Value {
+    json!({
+        "block_ref": block.block_ref,
+        "path": format_path(&block.path),
+        "fingerprint": block.fingerprint,
+        "kind": block.kind_name,
+        "depth": block.depth,
+        "range": range_json(&block.range),
+        "line": line_of_rope(text, block.range.start),
+        "excerpt": block.excerpt,
+    })
+}
+
 /// Serializes indexed CST blocks as compact JSON objects with `block_ref`, kind,
 /// byte range, 1-based line, and excerpt.
-pub(crate) fn blocks_json(
-    document: &DocumentSession,
-    blocks: &[&IndexedBlock],
-) -> (Vec<Value>, bool) {
+pub(crate) fn blocks_slice_json(text: &Rope, blocks: &[IndexedBlock]) -> (Vec<Value>, bool) {
     let truncated = blocks.len() > MAX_LISTED_BLOCKS;
     let items = blocks
         .iter()
         .take(MAX_LISTED_BLOCKS)
-        .map(|block| {
-            json!({
-                "block_ref": block.block_ref,
-                "path": format_path(&block.path),
-                "fingerprint": block.fingerprint,
-                "kind": block.kind_name,
-                "depth": block.depth,
-                "range": range_json(&block.range),
-                "line": line_of(document, block.range.start),
-                "excerpt": block.excerpt,
-            })
-        })
+        .map(|block| block_to_json(text, block))
         .collect();
     (items, truncated)
+}
+
+/// Serializes an already-bounded slice of blocks to JSON.
+pub(crate) fn blocks_owned_json(text: &Rope, blocks: &[IndexedBlock]) -> Vec<Value> {
+    blocks
+        .iter()
+        .map(|block| block_to_json(text, block))
+        .collect()
 }
 
 /// The payload of `doc_outline`.
@@ -202,16 +332,43 @@ pub(crate) fn outline_value(
     revision: RevisionToken,
     document: &DocumentSession,
 ) -> Value {
-    let items = outline(document.syntax(), document.text());
-    let all = sections(&items, document.text().end());
-    let block_index = BlockIndex::build(document.syntax(), document.text());
+    outline_value_from_parts(path, revision, document.text(), document.syntax())
+}
+
+/// The payload of `doc_outline` computed directly from an immutable `(Rope, SyntaxTree)`.
+///
+/// Uses an `O(H + B)` two-pointer merge between sorted `outline()` headings and
+/// pre-order `block_index.blocks()` instead of `O(H × B)` `by_range()` linear scans.
+pub(crate) fn outline_value_from_parts(
+    path: &str,
+    revision: RevisionToken,
+    text: &Rope,
+    syntax: &SyntaxTree,
+) -> Value {
+    let items = outline(syntax, text);
+    let all = sections(&items, text.end());
+    let block_index = BlockIndex::build(syntax, text);
+    let all_blocks = block_index.blocks();
+    let mut block_cursor = 0usize;
     let headings: Vec<Value> = items
         .iter()
         .zip(&all)
         .map(|(item, section)| {
-            let block_ref = block_index
-                .by_range(&item.range)
-                .map(|block| block.block_ref.as_str());
+            // `items` and `all_blocks` are both sorted by non-decreasing `range.start`.
+            while block_cursor < all_blocks.len()
+                && all_blocks[block_cursor].range.start < item.range.start
+            {
+                block_cursor += 1;
+            }
+            let mut block_ref = None;
+            let mut scan = block_cursor;
+            while scan < all_blocks.len() && all_blocks[scan].range.start == item.range.start {
+                if all_blocks[scan].range == item.range {
+                    block_ref = Some(all_blocks[scan].block_ref.as_str());
+                    break;
+                }
+                scan += 1;
+            }
             json!({
                 "level": item.level,
                 "title": item.title,
@@ -219,13 +376,12 @@ pub(crate) fn outline_value(
                 "block_ref": block_ref,
                 "range": range_json(&item.range),
                 "title_range": range_json(&item.title_range),
-                "line": line_of(document, item.range.start),
+                "line": line_of_rope(text, item.range.start),
                 "section_range": range_json(&section.range),
             })
         })
         .collect();
-    let all_refs: Vec<&IndexedBlock> = block_index.blocks().iter().collect();
-    let (blocks, blocks_truncated) = blocks_json(document, &all_refs);
+    let (blocks, blocks_truncated) = blocks_slice_json(text, all_blocks);
     let mut payload = json!({
         "path": path,
         "revision": revision.get(),

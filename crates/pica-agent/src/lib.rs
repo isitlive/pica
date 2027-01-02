@@ -27,6 +27,7 @@ mod response_cap;
 mod revision;
 mod sections;
 mod server;
+pub mod snapshot_read;
 mod splice;
 mod tools;
 pub mod verify_support;

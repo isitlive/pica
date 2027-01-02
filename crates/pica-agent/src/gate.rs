@@ -4,9 +4,11 @@
 //! for writes), enforcing workspace sandboxing, disk reconciliation, and
 //! optimistic revision checking.
 
+use std::sync::Arc;
+
 use pica_buffer::TextEdit;
 use pica_editor::DocumentSession;
-use pica_export::ExportEnvironment;
+use pica_export::{BundledEnvironment, ExportEnvironment};
 use pica_markdown::DiagnosticSet;
 use pica_workspace::{DiskState, DocumentId, WorkspacePath, WorkspaceSession};
 
@@ -20,8 +22,8 @@ pub(crate) struct DocGate<'a> {
     pub(crate) workspace: &'a mut WorkspaceSession,
     pub(crate) ledger: &'a mut RevisionLedger,
     pub(crate) cache: &'a mut DocumentCache,
-    /// The bundled export runtime `doc_export` runs on.
-    pub(crate) export: &'a dyn ExportEnvironment,
+    /// Lazily initialized bundled export runtime used only by `doc_export`.
+    export: &'a mut Option<Arc<dyn ExportEnvironment>>,
 }
 
 impl<'a> DocGate<'a> {
@@ -29,7 +31,7 @@ impl<'a> DocGate<'a> {
         workspace: &'a mut WorkspaceSession,
         ledger: &'a mut RevisionLedger,
         cache: &'a mut DocumentCache,
-        export: &'a dyn ExportEnvironment,
+        export: &'a mut Option<Arc<dyn ExportEnvironment>>,
     ) -> Self {
         Self {
             workspace,
@@ -37,6 +39,14 @@ impl<'a> DocGate<'a> {
             cache,
             export,
         }
+    }
+
+    /// Lazily initializes and returns the export environment for `doc_export`.
+    pub(crate) fn export_environment(&mut self) -> Arc<dyn ExportEnvironment> {
+        Arc::clone(
+            self.export
+                .get_or_insert_with(|| Arc::new(BundledEnvironment::installed())),
+        )
     }
 }
 
@@ -64,27 +74,35 @@ impl DocGate<'_> {
         if !self.workspace.is_listed(&path)? {
             return Err(not_found(&path));
         }
-        let already_open = self.workspace.find_open(&path).is_some();
+        let open_count_before = self.workspace.open_documents().count();
+        let already_open_by_path = self.workspace.find_open(&path).is_some();
         let opened = self.workspace.open_document(&path)?;
-        let id = match self.workspace.reconcile_with_disk(opened)? {
-            DiskState::Unchanged => opened,
-            DiskState::Reloaded(fresh) => {
-                self.cache.replace(opened, fresh);
-                fresh
-            }
-            DiskState::Diverged => {
-                return Err(ToolFailure::new(
-                    ErrorCode::DiskConflict,
-                    format!(
-                        "{path} changed on disk while the editor holds unsaved changes; \
-                         the user has to resolve this first"
-                    ),
-                ));
+        let freshly_opened =
+            !already_open_by_path && self.workspace.open_documents().count() > open_count_before;
+        // Skip `reconcile_with_disk` when the document was just opened fresh
+        // from disk microseconds earlier, eliminating redundant stat/canonicalize
+        // syscalls while still reconciling already-open docs and symlink/hardlink aliases.
+        let id = if freshly_opened {
+            self.cache.track(opened);
+            opened
+        } else {
+            match self.workspace.reconcile_with_disk(opened)? {
+                DiskState::Unchanged => opened,
+                DiskState::Reloaded(fresh) => {
+                    self.cache.replace(opened, fresh);
+                    fresh
+                }
+                DiskState::Diverged => {
+                    return Err(ToolFailure::new(
+                        ErrorCode::DiskConflict,
+                        format!(
+                            "{path} changed on disk while the editor holds unsaved changes; \
+                             the user has to resolve this first"
+                        ),
+                    ));
+                }
             }
         };
-        if !already_open {
-            self.cache.track(id);
-        }
         self.cache.touch(id);
         let revision = self.current_token(id)?;
         Ok(Opened { path, id, revision })

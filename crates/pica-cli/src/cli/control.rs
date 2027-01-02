@@ -142,11 +142,14 @@ pub enum UiAction {
 #[derive(Debug, Args)]
 pub struct CallArgs {
     /// Control-plane command name (e.g. `doc_apply_edits`, `doc_edit_table`, `ui_status`).
-    #[arg(value_name = "COMMAND")]
-    pub command: String,
+    #[arg(value_name = "COMMAND", required_unless_present = "stdio")]
+    pub command: Option<String>,
     /// JSON object of arguments (defaults to `{}`).
     #[arg(long, value_name = "JSON")]
     pub args_json: Option<String>,
+    /// Run a persistent NDJSON RPC session over stdin/stdout reusing one IPC connection.
+    #[arg(long)]
+    pub stdio: bool,
     /// Preview write operations without mutating disk or live buffers.
     #[arg(long)]
     pub dry_run: bool,

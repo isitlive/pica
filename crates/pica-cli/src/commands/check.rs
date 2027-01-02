@@ -1,21 +1,25 @@
 //! `pica check`: Markdown diagnostics with `--live`, `--stdin`, `--block-ref`,
 //! `--rule`, `--severity`, `--fix`, `--fix-dry-run`, and enriched JSON output.
 
+use std::collections::HashSet;
 use std::io::{BufRead, Write};
 
 use pica_agent::verify_support::{parse_severity, resolve_block_ref};
 use pica_buffer::{BufferMetadata, Timestamp, Transaction};
 use pica_editor::DocumentSession;
-use pica_markdown::{DiagnosticSeverity, DialectFlags, LintConfig, diagnostics_with_lints};
+use pica_markdown::{
+    BlockIndex, DiagnosticSeverity, DialectFlags, LintConfig, diagnostics_with_lints,
+};
 use pica_workspace::{
-    WorkspaceConfig, WorkspaceError, WorkspacePath, WorkspaceSession, safe_workspace_fix_edits,
+    WorkspaceConfig, WorkspaceDiagnosticsCancel, WorkspaceError, WorkspacePath, WorkspaceSession,
+    safe_workspace_fix_edits,
 };
 use serde_json::{Value, json};
 
 use super::Outcome;
 use super::check_output::{
     Finding, collect_findings, edits_to_hunks, emit_findings, filter_set, live_item_matches,
-    normalize_live_arg,
+    normalize_live_arg, to_finding,
 };
 use super::control::emit_stale_ref_value;
 use crate::cli::{CheckArgs, ControlConnArgs, OutputFormat};
@@ -49,6 +53,48 @@ pub fn run(
 
     let mut session =
         WorkspaceSession::open_unwatched(&args.workspace, WorkspaceConfig::default())?;
+
+    // Fast parallel whole-workspace scan when checking all workspace files
+    // without `--fix` or `--block-ref`, bypassing serial open_document/close_document loops.
+    if args.paths.is_empty() && !args.fix && !args.fix_dry_run && args.block_ref.is_none() {
+        let report = session
+            .diagnostics_snapshot()
+            .scan(&WorkspaceDiagnosticsCancel::new());
+        let ws_snap = session.snapshot();
+        let mut skipped = false;
+        for path in &report.skipped {
+            skipped = true;
+            eprintln!(
+                "pica: skipped {}: unreadable or invalid UTF-8",
+                escape_control(path.as_str())
+            );
+        }
+        let mut findings = Vec::new();
+        for file in &report.files {
+            let filtered = filter_set(&file.diagnostics, None, &args.rules, min_severity);
+            if filtered.is_empty() {
+                continue;
+            }
+            if let Some((rope, syntax)) = ws_snap.parsed_document(&file.path) {
+                let blocks = BlockIndex::build(&syntax, &rope);
+                for diag in &filtered {
+                    findings.push(to_finding(file.path.as_str(), &rope, &blocks, diag));
+                }
+            }
+        }
+        emit_findings(&findings, json_mode, out)?;
+        let failed = findings
+            .iter()
+            .any(|finding| finding.severity == DiagnosticSeverity::Error);
+        return Ok(if skipped {
+            Outcome::Skipped
+        } else if failed {
+            Outcome::Problems
+        } else {
+            Outcome::Success
+        });
+    }
+
     let mut paths = if args.paths.is_empty() {
         session.markdown_files()?
     } else {
@@ -68,6 +114,79 @@ pub fn run(
 
     if args.fix || args.fix_dry_run {
         return run_disk_fix(&mut session, &paths, args, out, json_mode, min_severity);
+    }
+
+    if paths.len() > 1 && args.block_ref.is_none() {
+        let wanted: HashSet<WorkspacePath> = paths.iter().cloned().collect();
+        let report = session
+            .diagnostics_snapshot()
+            .scan(&WorkspaceDiagnosticsCancel::new());
+        let ws_snap = session.snapshot();
+        let mut seen: HashSet<&WorkspacePath> = HashSet::with_capacity(wanted.len());
+        let mut findings = Vec::new();
+        let mut skipped = false;
+        for path in &report.skipped {
+            if wanted.contains(path) {
+                seen.insert(path);
+                skipped = true;
+                eprintln!(
+                    "pica: skipped {}: unreadable or invalid UTF-8",
+                    escape_control(path.as_str())
+                );
+            }
+        }
+        for file in &report.files {
+            if !wanted.contains(&file.path) {
+                continue;
+            }
+            seen.insert(&file.path);
+            let filtered = filter_set(&file.diagnostics, None, &args.rules, min_severity);
+            if filtered.is_empty() {
+                continue;
+            }
+            if let Some((rope, syntax)) = ws_snap.parsed_document(&file.path) {
+                let blocks = BlockIndex::build(&syntax, &rope);
+                for diag in &filtered {
+                    findings.push(to_finding(file.path.as_str(), &rope, &blocks, diag));
+                }
+            }
+        }
+        for path in &paths {
+            if seen.contains(path) {
+                continue;
+            }
+            match check_file(
+                &mut session,
+                path,
+                None,
+                &args.rules,
+                min_severity,
+                &mut findings,
+            ) {
+                Ok(None) => {}
+                Ok(Some(stale)) => return emit_stale_ref_value(&stale, json_mode, out),
+                Err(error @ (WorkspaceError::Io { .. } | WorkspaceError::Decode { .. })) => {
+                    skipped = true;
+                    eprintln!(
+                        "pica: skipped {}: {}",
+                        escape_control(path.as_str()),
+                        escape_control(&CliError::from(error).one_line())
+                    );
+                }
+                Err(error) => return Err(error.into()),
+            }
+        }
+        emit_findings(&findings, json_mode, out)?;
+        let failed = findings
+            .iter()
+            .any(|finding| finding.severity == DiagnosticSeverity::Error);
+        return Ok(if skipped {
+            Outcome::Skipped
+        } else if failed {
+            Outcome::Problems
+        } else {
+            Outcome::Success
+        });
     }
 
     let mut findings = Vec::new();
@@ -211,10 +330,11 @@ fn run_live(
         ));
     }
 
+    let mut live_session = super::control::LiveClientSession::new(&conn, Some(ws.clone()))?;
+
     if args.fix || args.fix_dry_run {
         let target_paths = if paths.is_empty() {
-            let ws_diag = super::control::dispatch_live_only(
-                &conn,
+            let ws_diag = live_session.dispatch_live_only(
                 Some(ws.clone()),
                 "workspace_diagnostics",
                 json!({}),
@@ -252,12 +372,8 @@ fn run_live(
                     obj.insert("severity".to_owned(), json!(sev));
                 }
             }
-            match super::control::dispatch_live_only(
-                &conn,
-                Some(ws.clone()),
-                "doc_apply_lint_fixes",
-                payload,
-            ) {
+            match live_session.dispatch_live_only(Some(ws.clone()), "doc_apply_lint_fixes", payload)
+            {
                 Ok(res) => {
                     let count = res
                         .get("hunks")
@@ -317,12 +433,7 @@ fn run_live(
 
     let mut live_items: Vec<Value> = Vec::new();
     if paths.is_empty() {
-        let data = super::control::dispatch_live_only(
-            &conn,
-            Some(ws),
-            "workspace_diagnostics",
-            json!({}),
-        )?;
+        let data = live_session.dispatch_live_only(Some(ws), "workspace_diagnostics", json!({}))?;
         if let Some(files) = data.get("files").and_then(Value::as_array) {
             for file in files {
                 if let Some(diags) = file.get("diagnostics").and_then(Value::as_array) {
@@ -348,12 +459,8 @@ fn run_live(
                     obj.insert("severity".to_owned(), json!(sev));
                 }
             }
-            let data = super::control::dispatch_live_only(
-                &conn,
-                Some(ws.clone()),
-                "doc_diagnostics",
-                payload,
-            )?;
+            let data =
+                live_session.dispatch_live_only(Some(ws.clone()), "doc_diagnostics", payload)?;
             if let Some(diags) = data.get("diagnostics").and_then(Value::as_array) {
                 live_items.extend(diags.iter().cloned());
             }

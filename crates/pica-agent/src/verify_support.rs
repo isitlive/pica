@@ -5,16 +5,17 @@ use std::collections::HashMap;
 use std::ops::Range;
 use std::path::Path;
 
-use pica_buffer::{BufferOffset, Rope, TextSource};
+use pica_buffer::{BufferMetadata, BufferOffset, Rope, TextSource};
 use pica_editor::DocumentSession;
 use pica_editor::format::{
     FormatLevel, FormatOptions, format_block_edits, format_edits_with_options,
 };
 use pica_markdown::{
     BlockIndex, BlockRef, BlockRefResolution, ConflictSeverity, CustomSyntaxRuleSet, Diagnostic,
-    DiagnosticCode, DiagnosticSet, DiagnosticSeverity, IndexedBlock, LintConfig,
-    WORKSPACE_SYNTAX_FILE, check_syntax_rules, format_path, summarize_excerpt,
+    DiagnosticCode, DiagnosticSet, DiagnosticSeverity, DialectFlags, IndexedBlock, LintConfig,
+    SyntaxTree, WORKSPACE_SYNTAX_FILE, check_syntax_rules, format_path, summarize_excerpt,
 };
+use pica_workspace::{WorkspaceDiagnosticFile, WorkspaceSnapshot};
 use serde_json::{Value, json};
 
 use crate::error::{ErrorCode, ToolFailure};
@@ -184,19 +185,19 @@ pub fn parse_format_level(level: u8) -> Result<FormatLevel, String> {
     }
 }
 
-/// Resolves a `block_ref` against `doc` and also returns a [`TrackedBlockRef`]
-/// when the block moved and was uniquely auto-tracked by fingerprint.
-pub(crate) fn resolve_block_ref_tracked(
-    doc: &DocumentSession,
+/// Resolves a `block_ref` against `(syntax, text)` using the `O(1)` top-level
+/// fast path when unmoved, falling back to full [`BlockIndex::build`] otherwise.
+pub(crate) fn resolve_block_ref_tracked_parts(
+    syntax: &SyntaxTree,
+    text: &Rope,
     raw_ref: &str,
 ) -> Result<(IndexedBlock, Option<TrackedBlockRef>), ToolFailure> {
     let parsed = BlockRef::parse(raw_ref)
         .map_err(|err| ToolFailure::new(ErrorCode::InvalidArgument, err.message))?;
-    if let Some(exact) = BlockIndex::try_resolve_top_level_exact(doc.syntax(), doc.text(), &parsed)
-    {
+    if let Some(exact) = BlockIndex::try_resolve_top_level_exact(syntax, text, &parsed) {
         return Ok((exact, None));
     }
-    let index = BlockIndex::build(doc.syntax(), doc.text());
+    let index = BlockIndex::build(syntax, text);
     match index.resolve(&parsed) {
         BlockRefResolution::Exact(block) => Ok((block.clone(), None)),
         BlockRefResolution::Moved { block, from_path } => Ok((
@@ -208,6 +209,15 @@ pub(crate) fn resolve_block_ref_tracked(
         )),
         BlockRefResolution::Stale(stale) => Err(ToolFailure::stale_ref(stale)),
     }
+}
+
+/// Resolves a `block_ref` against `doc` and also returns a [`TrackedBlockRef`]
+/// when the block moved and was uniquely auto-tracked by fingerprint.
+pub(crate) fn resolve_block_ref_tracked(
+    doc: &DocumentSession,
+    raw_ref: &str,
+) -> Result<(IndexedBlock, Option<TrackedBlockRef>), ToolFailure> {
+    resolve_block_ref_tracked_parts(doc.syntax(), doc.text(), raw_ref)
 }
 
 /// Resolves a `block_ref` against `doc`, taking the `O(1)` top-level fast path
@@ -479,7 +489,7 @@ pub fn verify_one_document(
         format_level,
         check_format,
     } = options;
-    let blocks = BlockIndex::build(doc.syntax(), doc.text());
+    let mut blocks: Option<BlockIndex> = None;
     let mut counts = VerifyCategoryCounts::default();
     let mut items = Vec::new();
     for diag in diagnostics {
@@ -502,10 +512,11 @@ pub fn verify_one_document(
             _ if diag.severity == DiagnosticSeverity::Error => counts.markdown_errors += 1,
             _ => counts.lint_warnings += 1,
         }
+        let block_index = blocks.get_or_insert_with(|| BlockIndex::build(doc.syntax(), doc.text()));
         items.push(enrich_diagnostic_json(
             Some(path_label),
             doc.text(),
-            &blocks,
+            block_index,
             diag,
         ));
     }
@@ -544,4 +555,133 @@ pub fn verify_one_document(
         format_hunks,
         scoped_block_ref,
     }
+}
+
+/// Verifies one scanned file from an immutable [`WorkspaceSnapshot`] without
+/// opening or closing it through `WorkspaceSession`.
+fn verify_scanned_file(
+    snapshot: &WorkspaceSnapshot,
+    lint: &LintConfig,
+    dialect: DialectFlags,
+    file: &WorkspaceDiagnosticFile,
+    format_level: FormatLevel,
+    check_format: bool,
+) -> Option<DocumentVerifyReport> {
+    if !check_format && file.diagnostics.is_empty() {
+        return Some(DocumentVerifyReport {
+            path: file.path.as_str().to_owned(),
+            counts: VerifyCategoryCounts::default(),
+            diagnostics: Vec::new(),
+            needs_format: false,
+            format_edit_count: 0,
+            format_hunks: Vec::new(),
+            scoped_block_ref: None,
+        });
+    }
+    let (rope, syntax) = snapshot.parsed_document(&file.path)?;
+    if !check_format {
+        let blocks = BlockIndex::build(&syntax, &rope);
+        let mut counts = VerifyCategoryCounts::default();
+        let mut items = Vec::with_capacity(file.diagnostics.len());
+        for diag in &file.diagnostics {
+            match diag.code {
+                DiagnosticCode::Vmd201 => counts.latex_errors += 1,
+                DiagnosticCode::Vmd202 => counts.mermaid_errors += 1,
+                DiagnosticCode::Vmd203 => counts.broken_links += 1,
+                DiagnosticCode::Vmd104 => counts.malformed_tables += 1,
+                DiagnosticCode::Vml005 => {
+                    counts.custom_rule_findings += 1;
+                    if diag.severity == DiagnosticSeverity::Error {
+                        counts.markdown_errors += 1;
+                    } else {
+                        counts.lint_warnings += 1;
+                    }
+                }
+                _ if diag.severity == DiagnosticSeverity::Error => counts.markdown_errors += 1,
+                _ => counts.lint_warnings += 1,
+            }
+            items.push(enrich_diagnostic_json(
+                Some(file.path.as_str()),
+                &rope,
+                &blocks,
+                diag,
+            ));
+        }
+        return Some(DocumentVerifyReport {
+            path: file.path.as_str().to_owned(),
+            counts,
+            diagnostics: items,
+            needs_format: false,
+            format_edit_count: 0,
+            format_hunks: Vec::new(),
+            scoped_block_ref: None,
+        });
+    }
+    let doc = DocumentSession::new(rope, BufferMetadata::default(), dialect);
+    Some(verify_one_document(
+        file.path.as_str(),
+        lint,
+        &doc,
+        &file.diagnostics,
+        VerifyDocOptions {
+            block_span: None,
+            scoped_block_ref: None,
+            format_level,
+            check_format: true,
+        },
+    ))
+}
+
+/// Verifies a slice of already-scanned [`WorkspaceDiagnosticFile`]s in parallel
+/// across available CPU cores, preserving exact input path order.
+#[must_use]
+pub fn verify_scanned_files_parallel(
+    snapshot: &WorkspaceSnapshot,
+    lint: &LintConfig,
+    dialect: DialectFlags,
+    files: &[&WorkspaceDiagnosticFile],
+    format_level: FormatLevel,
+    check_format: bool,
+) -> Vec<DocumentVerifyReport> {
+    if files.len() <= 2 {
+        return files
+            .iter()
+            .filter_map(|file| {
+                verify_scanned_file(snapshot, lint, dialect, file, format_level, check_format)
+            })
+            .collect();
+    }
+    let worker_count = std::thread::available_parallelism()
+        .map(std::num::NonZeroUsize::get)
+        .unwrap_or(2)
+        .clamp(1, 8)
+        .min(files.len());
+    let chunk_size = files.len().div_ceil(worker_count);
+    let mut chunks_out: Vec<Vec<DocumentVerifyReport>> = Vec::with_capacity(worker_count);
+    std::thread::scope(|scope| {
+        let mut handles = Vec::with_capacity(worker_count);
+        for chunk in files.chunks(chunk_size) {
+            handles.push(scope.spawn(move || {
+                chunk
+                    .iter()
+                    .filter_map(|file| {
+                        verify_scanned_file(
+                            snapshot,
+                            lint,
+                            dialect,
+                            file,
+                            format_level,
+                            check_format,
+                        )
+                    })
+                    .collect::<Vec<_>>()
+            }));
+        }
+        for handle in handles {
+            if let Ok(part) = handle.join() {
+                chunks_out.push(part);
+            }
+        }
+    });
+    chunks_out.into_iter().flatten().collect()
 }

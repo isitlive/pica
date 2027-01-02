@@ -59,12 +59,20 @@ impl StreamTimeout for TcpStream {
     }
 }
 
+/// Minimum elapsed interval before refreshing `SO_RCVTIMEO` on consecutive
+/// reads within one frame, eliminating per-chunk `setsockopt` syscall churn
+/// while still enforcing the exact monotonic deadline on slow trickles.
+const TIMEOUT_REFRESH_INTERVAL: Duration = Duration::from_millis(25);
+
 /// Reads from a socket until a monotonic deadline. Each `read` gets only the
 /// time that is left, so a peer that trickles one byte per timeout period
 /// cannot keep a frame open indefinitely.
 pub(crate) struct DeadlineReader<'a, S: StreamTimeout> {
     stream: &'a S,
     deadline: Instant,
+    last_timeout_set: Option<Instant>,
+    last_budget: Option<Duration>,
+    touched_timeout: bool,
 }
 
 impl<'a, S: StreamTimeout> DeadlineReader<'a, S> {
@@ -73,23 +81,64 @@ impl<'a, S: StreamTimeout> DeadlineReader<'a, S> {
         Self {
             stream,
             deadline: Instant::now() + budget,
+            last_timeout_set: None,
+            last_budget: None,
+            touched_timeout: false,
         }
+    }
+
+    /// A reader whose deadline is `budget` from now, when the underlying
+    /// socket already has `already_configured` installed as its `SO_RCVTIMEO`.
+    pub(crate) fn with_configured_timeout(
+        stream: &'a S,
+        budget: Duration,
+        already_configured: Option<Duration>,
+    ) -> Self {
+        let now = Instant::now();
+        let reuse = already_configured.is_some_and(|cur| cur <= budget);
+        Self {
+            stream,
+            deadline: now + budget,
+            last_timeout_set: reuse.then_some(now),
+            last_budget: reuse.then_some(budget),
+            touched_timeout: false,
+        }
+    }
+
+    /// Returns `true` if this reader modified the socket's read timeout.
+    pub(crate) const fn touched_timeout(&self) -> bool {
+        self.touched_timeout
     }
 }
 
 impl<S: StreamTimeout> Read for DeadlineReader<'_, S> {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        let now = Instant::now();
         let remaining = self
             .deadline
-            .checked_duration_since(Instant::now())
+            .checked_duration_since(now)
             .filter(|remaining| !remaining.is_zero())
             .ok_or_else(|| io::Error::new(io::ErrorKind::TimedOut, "IPC frame deadline passed"))?;
-        match self.stream.set_stream_read_timeout(Some(remaining)) {
-            Ok(()) => {}
-            // macOS refuses `setsockopt` once the peer has shut down; the read
-            // below then returns the buffered bytes or EOF without blocking.
-            Err(error) if error.kind() == io::ErrorKind::InvalidInput => {}
-            Err(error) => return Err(error),
+        let needs_update = match (self.last_timeout_set, self.last_budget) {
+            (None, _) => true,
+            (Some(last_at), Some(last_rem)) => {
+                now.saturating_duration_since(last_at) >= TIMEOUT_REFRESH_INTERVAL
+                    || remaining <= last_rem / 2
+            }
+            (Some(_), None) => true,
+        };
+        if needs_update {
+            match self.stream.set_stream_read_timeout(Some(remaining)) {
+                Ok(()) => {
+                    self.last_timeout_set = Some(now);
+                    self.last_budget = Some(remaining);
+                    self.touched_timeout = true;
+                }
+                // macOS refuses `setsockopt` once the peer has shut down; the read
+                // below then returns the buffered bytes or EOF without blocking.
+                Err(error) if error.kind() == io::ErrorKind::InvalidInput => {}
+                Err(error) => return Err(error),
+            }
         }
         self.stream.read_stream(buf)
     }

@@ -8,6 +8,7 @@ use std::net::{IpAddr, Ipv4Addr, SocketAddr, TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+#[cfg(windows)]
 use ring::rand::{SecureRandom, SystemRandom};
 use serde::{Deserialize, Serialize};
 
@@ -292,9 +293,7 @@ impl LoopbackClient {
 /// Generates a fresh 256-bit (64 hex char) cryptographically random authentication token.
 pub(crate) fn generate_auth_token() -> Result<String, IpcError> {
     let mut raw = [0_u8; TOKEN_BYTES];
-    SystemRandom::new()
-        .fill(&mut raw)
-        .map_err(|_| IpcError::Protocol("OS CSPRNG failed to generate auth token".to_owned()))?;
+    fill_os_random(&mut raw)?;
 
     let mut hex = String::with_capacity(TOKEN_BYTES * 2);
     for byte in raw {
@@ -302,6 +301,44 @@ pub(crate) fn generate_auth_token() -> Result<String, IpcError> {
         let _ = write!(&mut hex, "{byte:02x}");
     }
     Ok(hex)
+}
+
+#[cfg(windows)]
+fn fill_os_random(buf: &mut [u8]) -> Result<(), IpcError> {
+    SystemRandom::new()
+        .fill(buf)
+        .map_err(|_| IpcError::Protocol("OS CSPRNG failed to generate auth token".to_owned()))
+}
+
+#[cfg(target_os = "linux")]
+fn fill_os_random(buf: &mut [u8]) -> Result<(), IpcError> {
+    let mut filled = 0;
+    while filled < buf.len() {
+        match rustix::rand::getrandom(&mut buf[filled..], rustix::rand::GetRandomFlags::empty()) {
+            Ok(n) if n > 0 => filled += n,
+            Ok(_) => {
+                return Err(IpcError::Protocol(
+                    "OS CSPRNG returned zero bytes".to_owned(),
+                ));
+            }
+            Err(rustix::io::Errno::INTR) => {}
+            Err(err) => return Err(std::io::Error::from(err).into()),
+        }
+    }
+    Ok(())
+}
+
+#[cfg(all(unix, not(target_os = "linux")))]
+fn fill_os_random(buf: &mut [u8]) -> Result<(), IpcError> {
+    use std::io::Read as _;
+    let mut file = File::open("/dev/urandom")?;
+    file.read_exact(buf)?;
+    Ok(())
+}
+
+#[cfg(not(any(unix, windows)))]
+fn fill_os_random(_buf: &mut [u8]) -> Result<(), IpcError> {
+    Err(IpcError::Unsupported)
 }
 
 /// Opens a current-user-only (`0600` on Unix) file.

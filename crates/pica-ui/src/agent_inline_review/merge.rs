@@ -315,9 +315,10 @@ pub(super) fn record_change_coalesced(
     true
 }
 
-/// Splits a Markdown text along top-level blank-line boundaries (never splitting
-/// inside fenced code blocks or `$$` display math), returning strictly contiguous
-/// byte ranges covering `0..text.len()`.
+/// Splits a Markdown text along top-level `pica-markdown` CST blank-line
+/// boundaries (never splitting inside fenced code blocks, indented code,
+/// `$$` display math, tables, or containers — obeying invariant `C-3`),
+/// returning strictly contiguous byte ranges covering `0..text.len()`.
 ///
 /// Blank-line separators are attached to the **start** of the following block so
 /// that independently reverting an added block removes its blank separator too
@@ -326,29 +327,22 @@ fn split_top_level_blocks(text: &str, split_before_eol: bool) -> Vec<Range<usize
     if text.is_empty() {
         return Vec::new();
     }
+    let tree = pica_markdown::SyntaxTree::parse(text, pica_markdown::DialectFlags::pica());
     let mut ranges = Vec::new();
     let mut block_start = 0usize;
     let mut seen_content = false;
     let mut pending_split: Option<usize> = None;
     let mut last_content_eol: usize = 0;
-    let mut fence: Option<(char, usize)> = None;
-    let mut in_math = false;
 
-    let mut pos = 0usize;
-    while pos < text.len() {
-        let line_end = text[pos..]
-            .find('\n')
-            .map_or(text.len(), |rel| pos + rel + 1);
-        let line = &text[pos..line_end];
-        let trimmed = line.trim();
-        let is_blank = trimmed.is_empty();
-
-        if is_blank {
-            if seen_content && fence.is_none() && !in_math && pending_split.is_none() {
+    for (kind, span) in tree.top_level_spans_from(0) {
+        let start = span.start.get();
+        let end = span.end.get();
+        if kind == pica_markdown::SyntaxKind::BlankLines {
+            if seen_content && pending_split.is_none() {
                 let split_at = if split_before_eol {
                     last_content_eol
                 } else {
-                    pos
+                    start
                 };
                 if split_at > block_start {
                     pending_split = Some(split_at);
@@ -362,25 +356,9 @@ fn split_top_level_blocks(text: &str, split_before_eol: bool) -> Vec<Range<usize
                 block_start = split_at;
             }
             seen_content = true;
-            let trimmed_eol = line.trim_end_matches(['\r', '\n']).len();
-            last_content_eol = pos + trimmed_eol;
-
-            if let Some((fch, flen)) = fence {
-                let count = trimmed.chars().take_while(|&c| c == fch).count();
-                if count >= flen && trimmed[count * fch.len_utf8()..].trim().is_empty() {
-                    fence = None;
-                }
-            } else if !in_math && (trimmed.starts_with("```") || trimmed.starts_with("~~~")) {
-                let fch = trimmed.chars().next().unwrap_or('`');
-                let flen = trimmed.chars().take_while(|&c| c == fch).count();
-                if flen >= 3 {
-                    fence = Some((fch, flen));
-                }
-            } else if fence.is_none() && trimmed == "$$" {
-                in_math = !in_math;
-            }
+            let trimmed_eol = text[start..end].trim_end_matches(['\r', '\n']).len();
+            last_content_eol = start + trimmed_eol;
         }
-        pos = line_end;
     }
 
     if block_start < text.len() {

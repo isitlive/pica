@@ -52,54 +52,72 @@ impl Tool for WorkspaceTags {
     }
 
     fn call(&self, ctx: &mut ToolContext<'_>, args: Value) -> Result<Value, ToolError> {
-        let args: Args = parse_args(args)?;
-        let report = collect_workspace_tags(ctx.gate.workspace);
-        let prefix = args
-            .prefix
-            .as_deref()
-            .map(|p| p.trim().trim_start_matches('#').to_lowercase())
-            .filter(|p| !p.is_empty());
-
-        let mut tags: Vec<Value> = report
-            .tags
-            .iter()
-            .filter(|stat| {
-                prefix
-                    .as_deref()
-                    .is_none_or(|p| stat.tag.to_lowercase().starts_with(p))
-            })
-            .map(|stat| {
-                let docs: Vec<&str> = stat.documents.iter().map(String::as_str).collect();
-                json!({
-                    "tag": stat.tag,
-                    "count": stat.count,
-                    "document_count": stat.documents.len(),
-                    "frontmatter_count": stat.frontmatter_count,
-                    "inline_count": stat.inline_count,
-                    "documents": docs,
-                })
-            })
-            .collect();
-
-        let total_unique = tags.len();
-        if let Some(limit) = args.limit {
-            tags.truncate(limit);
-        }
-
-        Ok(json!({
-            "workspace": ctx.gate.workspace.root().display().to_string(),
-            "total_documents": report.total_documents,
-            "total_unique_tags": total_unique,
-            "tags": tags,
-            "skipped": report.skipped,
-        }))
+        let snapshot = ctx.gate.workspace.snapshot();
+        let root = ctx.gate.workspace.root().to_path_buf();
+        run_workspace_tags_snapshot(&snapshot, &root, args)
     }
+}
+
+/// Executes `workspace_tags` directly against an immutable [`pica_workspace::WorkspaceSnapshot`]
+/// off the UI thread.
+pub(crate) fn run_workspace_tags_snapshot(
+    snapshot: &pica_workspace::WorkspaceSnapshot,
+    workspace_root: &std::path::Path,
+    args: Value,
+) -> Result<Value, ToolError> {
+    let args: Args = parse_args(args)?;
+    let report = collect_workspace_tags_snapshot(snapshot);
+    let prefix = args
+        .prefix
+        .as_deref()
+        .map(|p| p.trim().trim_start_matches('#').to_lowercase())
+        .filter(|p| !p.is_empty());
+
+    let mut tags: Vec<Value> = report
+        .tags
+        .iter()
+        .filter(|stat| {
+            prefix
+                .as_deref()
+                .is_none_or(|p| stat.tag.to_lowercase().starts_with(p))
+        })
+        .map(|stat| {
+            let docs: Vec<&str> = stat.documents.iter().map(String::as_str).collect();
+            json!({
+                "tag": stat.tag,
+                "count": stat.count,
+                "document_count": stat.documents.len(),
+                "frontmatter_count": stat.frontmatter_count,
+                "inline_count": stat.inline_count,
+                "documents": docs,
+            })
+        })
+        .collect();
+
+    let total_unique = tags.len();
+    if let Some(limit) = args.limit {
+        tags.truncate(limit);
+    }
+
+    Ok(json!({
+        "workspace": workspace_root.display().to_string(),
+        "total_documents": report.total_documents,
+        "total_unique_tags": total_unique,
+        "tags": tags,
+        "skipped": report.skipped,
+    }))
 }
 
 /// Scans all visible Markdown files in `workspace` (open in-memory buffers first,
 /// then disk files) using `pica-markdown`'s CST — zero regex parsing.
 pub(crate) fn collect_workspace_tags(workspace: &WorkspaceSession) -> WorkspaceTagReport {
     let snapshot = workspace.snapshot();
+    collect_workspace_tags_snapshot(&snapshot)
+}
+
+fn collect_workspace_tags_snapshot(
+    snapshot: &pica_workspace::WorkspaceSnapshot,
+) -> WorkspaceTagReport {
     // Group case-insensitively while preserving the most-frequent canonical spelling.
     let mut by_key: BTreeMap<String, TagAccumulator> = BTreeMap::new();
     let mut total_documents = 0_usize;

@@ -569,3 +569,152 @@ fn multiprocess_pica_cli_binary_roundtrips_status_style_reload_and_ui_audit_over
     assert!(final_settings.styles.is_empty());
     assert_eq!(final_settings.typography.font_family, None);
 }
+
+#[test]
+fn call_stdio_and_multi_file_live_loops_reuse_a_single_ipc_connection() {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+
+    let dir = workspace(&[
+        ("a.md", b"# A\n\n|x|y|\n|-|-|\n|1|2|\n"),
+        ("b.md", b"# B\n\n|x|y|\n|-|-|\n|3|4|\n"),
+        ("c.md", b"# C\n\n|x|y|\n|-|-|\n|5|6|\n"),
+    ]);
+    let ipc_dir = tempfile::tempdir().unwrap();
+    let endpoint = Endpoint::new(ipc_dir.path().to_path_buf());
+    let listener = SingleInstance::acquire(endpoint).unwrap().unwrap();
+    let ws_path = dir.path().to_path_buf();
+    let stop = Arc::new(AtomicBool::new(false));
+    let stop_srv = Arc::clone(&stop);
+    let accept_count = Arc::new(AtomicUsize::new(0));
+    let accept_count_srv = Arc::clone(&accept_count);
+
+    let server = thread::spawn(move || {
+        let session =
+            pica_workspace::WorkspaceSession::open_unwatched(&ws_path, Default::default()).unwrap();
+        let mut agent = pica_agent::AgentServer::new(
+            session,
+            pica_agent::ServerConfig {
+                mode: pica_agent::WriteMode::Auto,
+                ..Default::default()
+            },
+        );
+        agent.enable_live();
+        while !stop_srv.load(Ordering::Acquire) {
+            let Some(pending) = listener.try_accept_pending().unwrap() else {
+                thread::sleep(std::time::Duration::from_millis(2));
+                continue;
+            };
+            accept_count_srv.fetch_add(1, Ordering::AcqRel);
+            let mut conn = pending.handshake().unwrap();
+            while let Ok(Some(req)) = conn.receive() {
+                let resp = match req {
+                    Request::Command {
+                        command,
+                        args,
+                        client,
+                        ..
+                    } => match agent.execute_command(
+                        client.as_deref().unwrap_or("pica-cli"),
+                        &command,
+                        args,
+                        None,
+                    ) {
+                        Ok(data) => Response::CommandResult { data },
+                        Err(failure) => Response::error(failure.code.as_str(), failure.message),
+                    },
+                    other => panic!("unexpected request: {other:?}"),
+                };
+                if conn.respond(&resp).is_err() {
+                    break;
+                }
+            }
+        }
+    });
+
+    // 1) Persistent `pica call --stdio` sends 6 requests over 1 connection.
+    let mut stdin_lines = String::new();
+    for i in 0..6 {
+        let file = match i % 3 {
+            0 => "a.md",
+            1 => "b.md",
+            _ => "c.md",
+        };
+        stdin_lines.push_str(&format!(
+            "{{\"id\":{i},\"command\":\"doc_read\",\"args\":{{\"path\":\"{file}\"}}}}\n"
+        ));
+    }
+    let stdio_res = run_with_stdin(
+        &[
+            "call",
+            "--stdio",
+            "--live",
+            "--workspace",
+            s(dir.path()),
+            "--ipc-dir",
+            s(ipc_dir.path()),
+        ],
+        &stdin_lines,
+    );
+    assert_eq!(stdio_res.result.unwrap(), Outcome::Success);
+    let replies: Vec<Value> = stdio_res
+        .stdout
+        .lines()
+        .map(|l| serde_json::from_str(l).unwrap())
+        .collect();
+    assert_eq!(replies.len(), 6);
+    for (i, r) in replies.iter().enumerate() {
+        assert_eq!(r["id"], i);
+        assert_eq!(r["ok"], true);
+        assert!(r["data"]["text"].as_str().unwrap().starts_with("# "));
+    }
+    assert_eq!(
+        accept_count.load(Ordering::Acquire),
+        1,
+        "pica call --stdio must reuse a single persistent IPC connection"
+    );
+
+    // 2) Multi-file `pica check --live a.md b.md c.md` uses 1 connection for 3 files.
+    let chk = run(&[
+        "check",
+        "--live",
+        "--workspace",
+        s(dir.path()),
+        "--ipc-dir",
+        s(ipc_dir.path()),
+        "--json",
+        "a.md",
+        "b.md",
+        "c.md",
+    ]);
+    assert!(chk.result.is_ok());
+    assert_eq!(
+        accept_count.load(Ordering::Acquire),
+        2,
+        "multi-file check --live must reuse 1 connection across all 3 files"
+    );
+
+    // 3) Multi-file `pica format --live --write a.md b.md c.md` uses 1 connection for 6 RPCs (3 reads + 3 formats).
+    let fmt = run(&[
+        "format",
+        "--live",
+        "--write",
+        "--workspace",
+        s(dir.path()),
+        "--ipc-dir",
+        s(ipc_dir.path()),
+        "--json",
+        "a.md",
+        "b.md",
+        "c.md",
+    ]);
+    assert_eq!(fmt.result.unwrap(), Outcome::Success);
+    assert_eq!(
+        accept_count.load(Ordering::Acquire),
+        3,
+        "multi-file format --live --write must reuse 1 connection across all files"
+    );
+
+    stop.store(true, Ordering::Release);
+    server.join().unwrap();
+}

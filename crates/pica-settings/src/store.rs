@@ -409,6 +409,35 @@ pub fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), SettingsError> {
     write_if_current(path, bytes, || Ok(true)).map(|_| ())
 }
 
+/// Atomically writes a disposable state file (`session.toml` / `state.toml`)
+/// via a sibling temp file and atomic rename, omitting the parent directory
+/// `fsync` barrier so frequent session/state checkpoints never stall on disk.
+///
+/// # Errors
+///
+/// Returns [`SettingsError::Io`] if creating the parent directory, writing,
+/// or atomically replacing `path` fails.
+pub(crate) fn write_atomic_disposable(path: &Path, bytes: &[u8]) -> Result<(), SettingsError> {
+    let directory = path
+        .parent()
+        .filter(|parent| !parent.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."));
+    std::fs::create_dir_all(directory)
+        .map_err(|error| io("create the settings directory for", directory, error))?;
+    let mut temporary = Builder::new()
+        .prefix(".pica-")
+        .suffix(".tmp")
+        .tempfile_in(directory)
+        .map_err(|error| io("create a temporary settings file in", directory, error))?;
+    temporary
+        .write_all(bytes)
+        .map_err(|error| io("write", path, error))?;
+    temporary
+        .persist(path)
+        .map_err(|error| io("replace", path, error.error))?;
+    Ok(())
+}
+
 /// Check the source after the slower flush, immediately before publishing
 /// an automatic update. A mismatch drops the temporary sibling.
 pub(crate) fn write_if_current(
