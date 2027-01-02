@@ -1,21 +1,21 @@
 ---
 name: pica
-version: 1.9.4
-pica_version: "=1.9.4"
+version: 2.0.0
+pica_version: "=2.0.0"
 repository: https://github.com/isitlive/pica
 command_count: 28
-skill_fingerprint: "v1.9.4-0d30897148e367ba"
-description: "Pica v1.9.4 lossless-CST Markdown workbench: 3-mode Agent review (read-only / review / auto), self-verifying block_ref edits, and zero-mutation mock testing."
+skill_fingerprint: "v2.0.0-2fbe748731b1ccca"
+description: "Pica v2.0.0 lossless-CST Markdown workbench: 3-mode Agent review (read-only / review / auto), self-verifying block_ref edits, and zero-mutation mock testing."
 ---
 
-# Pica Agent Skill (pinned to Pica v1.9.4 · https://github.com/isitlive/pica)
+# Pica Agent Skill (pinned to Pica v2.0.0 · https://github.com/isitlive/pica)
 
-> **Version binding (`=1.9.4` · `v1.9.4-0d30897148e367ba` · https://github.com/isitlive/pica):** This skill contract is generated directly by `pica v1.9.4` and is valid **only** for Pica `v1.9.4`.
+> **Version binding (`=2.0.0` · `v2.0.0-2fbe748731b1ccca` · https://github.com/isitlive/pica):** This skill contract is generated directly by `pica v2.0.0` and is valid **only** for Pica `v2.0.0`.
 
 ## 0. Mandatory Version Parity Check & Self-Update
 
 ```sh
-pica skill --expect-version 1.9.4 --json   # Step 0: fail fast if installed CLI != v1.9.4
+pica skill --expect-version 2.0.0 --json   # Step 0: fail fast if installed CLI != v2.0.0
 ```
 
 - **Skill older than installed Pica**: reinstall from https://github.com/isitlive/pica via `npx skills add isitlive/pica` or `pica skill --install <skill-dir>`.
@@ -27,7 +27,7 @@ Use Pica through injected semantic operations rather than hand-crafting ad-hoc f
 
 ```sh
 pica skill                                     # Print this version-pinned skill (aliases: `pica --skill`, `pica op skill`)
-pica skill --expect-version 1.9.4 --json   # Fail fast if installed CLI != v1.9.4
+pica skill --expect-version 2.0.0 --json   # Fail fast if installed CLI != v2.0.0
 pica op capabilities --json                    # Exact live command & schema manifest (28 commands)
 pica op test --json                            # Run built-in ephemeral review & optimistic-lock mock suite
 pica op mock --scenario plan.json              # Dry-run your multi-step edits in a zero-disk sandbox
