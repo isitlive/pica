@@ -496,7 +496,13 @@ impl<S: TextSource + ?Sized> Parser<'_, S> {
         }
         let mut clean = block.clean;
         let first = self.append_definitions(&lines, &definitions, &starts, &mut clean);
-        let flags = custom_fence_flag(&lines, Pos { line: first, byte: 0 });
+        let flags = custom_fence_flag(
+            &lines,
+            Pos {
+                line: first,
+                byte: 0,
+            },
+        );
         let mut children = lines.paragraph_children(
             Pos {
                 line: first,

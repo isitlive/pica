@@ -6,10 +6,11 @@ use std::io::{BufRead, Write};
 use std::path::{Path, PathBuf};
 
 use pica_workspace::{
-    NoteHandoffOptions, NoteHandoffPlan, TargetCollisionPolicy, WorkspaceConfig, WorkspaceError,
-    WorkspaceSession, commit_note_handoff, commit_note_merge, compose_merged_markdown,
-    extract_markdown_summary, list_inbox_notes, next_quick_note_filename, plan_note_handoff,
-    reserve_quick_note, resolve_inbox_dir, suggest_note_filename,
+    InboxListOptions, NoteHandoffOptions, NoteHandoffPlan, ScanCancel, TargetCollisionPolicy,
+    WorkspaceConfig, WorkspaceError, WorkspaceSession, commit_note_handoff, commit_note_merge,
+    compose_merged_markdown, extract_markdown_summary, list_inbox_notes_with_options,
+    next_quick_note_filename, plan_note_handoff, reserve_quick_note, resolve_inbox_dir,
+    suggest_note_filename,
 };
 use serde_json::{Value, json};
 
@@ -58,13 +59,14 @@ fn run_list(
     json_mode: bool,
     out: &mut dyn Write,
 ) -> Result<Outcome, CliError> {
-    let mut notes = list_inbox_notes(inbox_dir)?;
-    if args.non_empty {
-        notes.retain(|n| !n.is_empty);
-    }
-    if let Some(limit) = args.limit {
-        notes.truncate(limit);
-    }
+    let notes = list_inbox_notes_with_options(
+        inbox_dir,
+        InboxListOptions {
+            limit: args.limit,
+            non_empty_only: args.non_empty,
+        },
+        &ScanCancel::new(),
+    )?;
     if json_mode {
         let payload = json!({
             "inbox_dir": inbox_dir,

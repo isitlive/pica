@@ -93,17 +93,37 @@ pub(in crate::view) fn open_definition_popover(
     }
 }
 
+#[cfg(test)]
 pub(in crate::view) fn make_table_callbacks(
     window_key: &str,
     doc_id: DocumentId,
     pane_id: pica_editor::PaneId,
-    _revision: pica_buffer::Revision,
+    revision: pica_buffer::Revision,
+) -> TableCallbacks<WorkbenchState> {
+    make_table_callbacks_verified(window_key, doc_id, pane_id, revision, None)
+}
+
+pub(in crate::view) fn make_table_callbacks_verified(
+    window_key: &str,
+    doc_id: DocumentId,
+    pane_id: pica_editor::PaneId,
+    revision: pica_buffer::Revision,
+    expected_table_hash: Option<u64>,
 ) -> TableCallbacks<WorkbenchState> {
     // Menus and drag gestures can finish after changing the tab, editing the
-    // table, or entering reading mode. Every mutating handler additionally
-    // validates live `TableView::at(doc.syntax(), range.start)` and reads the
-    // live `doc.revision()` at invocation time so memoized tables stay clickable
-    // across unrelated edits elsewhere in the document.
+    // table, or entering reading mode. Never apply them to a replaced table:
+    // require either the original document revision or a matching content hash
+    // of the table bytes at `range` (so memoized tables stay clickable across
+    // unrelated edits elsewhere in the document while replaced tables at the
+    // same offset are rejected).
+    let table_matches = move |doc: &pica_editor::DocumentSession,
+                              range: &std::ops::Range<BufferOffset>| {
+        TableView::at(doc.syntax(), range.start).is_some_and(|table| table.range() == *range)
+            && (doc.revision() == revision
+                || expected_table_hash.is_some_and(|hash| {
+                    fast_hash_bytes(doc.text().slice(range.clone()).as_bytes()) == hash
+                }))
+    };
     let current = move |s: &WorkbenchState, key: &str, controls: bool| {
         s.active_doc_id(key) == Some(doc_id)
             && s.windows.get(key).is_some_and(|w| {
@@ -135,8 +155,7 @@ pub(in crate::view) fn make_table_callbacks(
             s.route(&wk_cell, |w| {
                 w.touch_caret(clock);
                 if let Some(doc) = w.workspace.document_mut(doc_id)
-                    && TableView::at(doc.syntax(), table_range.start)
-                        .is_some_and(|table| table.range() == table_range)
+                    && table_matches(doc, &table_range)
                 {
                     let before_rev = doc.revision();
                     if matches!(
@@ -161,6 +180,13 @@ pub(in crate::view) fn make_table_callbacks(
             if !current(s, &wk_t1, true) {
                 return;
             }
+            if !s
+                .workspace
+                .document(doc_id)
+                .is_some_and(|doc| table_matches(doc, &range))
+            {
+                return;
+            }
             s.route(&wk_t1, |w| {
                 w.window.sub.table_menu.toggle_for(range, cell);
             });
@@ -182,11 +208,17 @@ pub(in crate::view) fn make_table_callbacks(
             if !current(s, &wk_t4, true) {
                 return;
             }
+            if !s
+                .workspace
+                .document(doc_id)
+                .is_some_and(|doc| table_matches(doc, &range))
+            {
+                return;
+            }
             let applied = s.route(&wk_t4, |w| {
                 w.window.sub.table_menu.close();
                 if let Some(doc) = w.workspace.document_mut(doc_id)
-                    && TableView::at(doc.syntax(), range.start)
-                        .is_some_and(|table| table.range() == range)
+                    && table_matches(doc, &range)
                     && apply_table_op_at(doc, pane_id, range.start, &op).is_ok()
                 {
                     w.note_document_mutated(doc_id);
@@ -202,11 +234,17 @@ pub(in crate::view) fn make_table_callbacks(
             if !current(s, &wk_del, true) {
                 return;
             }
+            if !s
+                .workspace
+                .document(doc_id)
+                .is_some_and(|doc| table_matches(doc, &range))
+            {
+                return;
+            }
             let deleted = s.route(&wk_del, |w| {
                 w.window.sub.table_menu.close();
                 if let Some(doc) = w.workspace.document_mut(doc_id)
-                    && TableView::at(doc.syntax(), range.start)
-                        .is_some_and(|table| table.range() == range)
+                    && table_matches(doc, &range)
                 {
                     let del = clean_table_delete_range(doc.text(), range);
                     let rev = doc.revision();

@@ -376,10 +376,6 @@ pub struct PresentationIndex {
     len: usize,
     entries: Vec<Entry>,
     has_custom: bool,
-    /// Sorted top-level block indices of `Paragraph`/`Heading` blocks whose
-    /// text contains `":::"`, maintained incrementally via `changed_blocks_since`
-    /// so plain-paragraph edits skip full-Rope `":::"` scans in O(1).
-    custom_fence_blocks: Vec<usize>,
 }
 
 impl PresentationIndex {
@@ -420,44 +416,10 @@ impl PresentationIndex {
                 self.entries.splice(first..end, inserted);
             }
 
-            // Update incremental custom-fence tracking using ONLY the changed blocks.
-            let old_lo = self
-                .custom_fence_blocks
-                .partition_point(|&idx| idx < change.old.start);
-            let old_hi = self
-                .custom_fence_blocks
-                .partition_point(|&idx| idx < change.old.end);
-            let old_had_fence = old_lo != old_hi;
-            let mut new_fences = Vec::new();
-            for (offset, (kind, range)) in tree
-                .top_level_spans_from(change.new.start)
-                .take(change.new.len())
-                .enumerate()
-            {
-                if matches!(kind, SyntaxKind::Paragraph | SyntaxKind::Heading)
-                    && source.slice(range).contains(":::")
-                {
-                    new_fences.push(change.new.start + offset);
-                }
-            }
-            let new_has_fence = !new_fences.is_empty();
-            if change.old.end != change.new.end {
-                for idx in &mut self.custom_fence_blocks[old_hi..] {
-                    *idx = *idx - change.old.end + change.new.end;
-                }
-            }
-            if old_had_fence || new_has_fence {
-                self.custom_fence_blocks.splice(old_lo..old_hi, new_fences);
-            }
-
-            // A custom fence may contain any number of top-level blocks. Skip
-            // the scan in O(1) when neither old nor new changed blocks contain
-            // `":::"` and no custom fences exist anywhere in the document.
-            let needs_custom_refresh = old_had_fence
-                || new_has_fence
-                || self.has_custom
-                || !self.custom_fence_blocks.is_empty();
-            let has_custom = if needs_custom_refresh {
+            // A custom fence may contain any number of top-level blocks. Use the
+            // tree's O(1) `has_custom_fence()` summary bit to skip scanning when
+            // neither the previous state nor the new tree contains custom fences.
+            let has_custom = if self.has_custom || tree.has_custom_fence() {
                 self.refresh_custom(tree, source)
             } else {
                 false
@@ -468,7 +430,6 @@ impl PresentationIndex {
         } else {
             self.entries.clear();
             self.has_custom = false;
-            self.custom_fence_blocks.clear();
             walk_cst_blocks(
                 addressable_roots(tree, 0..tree.top_level_count()),
                 source,
@@ -476,17 +437,8 @@ impl PresentationIndex {
                     self.entries.push(Entry::new(block, bytes));
                 },
             );
-            if source.find_literal(":::").is_some() {
-                for (i, (kind, range)) in tree.top_level_spans_from(0).enumerate() {
-                    if matches!(kind, SyntaxKind::Paragraph | SyntaxKind::Heading)
-                        && source.slice(range).contains(":::")
-                    {
-                        self.custom_fence_blocks.push(i);
-                    }
-                }
-                if !self.custom_fence_blocks.is_empty() {
-                    self.refresh_custom(tree, source);
-                }
+            if tree.has_custom_fence() {
+                self.refresh_custom(tree, source);
             }
             sort_entries(&mut self.entries);
             self.renumber();

@@ -116,8 +116,12 @@ fn pdf_runs_the_bundled_pandoc_and_typst_and_no_other_engine() {
         .unwrap();
     assert_eq!(result.status.code(), Some(0), "{result:?}");
     assert_eq!(fs::read(&output).unwrap(), b"%PDF-fake");
-    let pandoc = fs::read_to_string(installed.bin().join("args.txt")).unwrap();
-    assert!(pandoc.lines().any(|a| a == "--to=typst"), "{pandoc}");
+    // Stage 1 generates Typst source natively in Rust without spawning Pandoc;
+    // Stage 2 compiles with the bundled Typst only.
+    assert!(
+        !installed.bin().join("args.txt").exists(),
+        "PDF export should render Typst natively without invoking pandoc"
+    );
     let typst = fs::read_to_string(installed.bin().join("typst-args.txt")).unwrap();
     assert!(
         typst.lines().any(|a| a == "--ignore-system-fonts"),
@@ -162,10 +166,10 @@ fn converter_failure_output_is_limited_to_twenty_lines() {
     let installed = Installed::new(&runtime);
     let dir = workspace(&[("a.md", b"hi\n")]);
     let input = dir.path().join("a.md");
-    let output = dir.path().join("a.html");
+    let output = dir.path().join("a.docx");
     let out = installed
         .command()
-        .args(["export", s(&input), "--to", "html", "-o", s(&output)])
+        .args(["export", s(&input), "--to", "docx", "-o", s(&output)])
         .output()
         .unwrap();
     assert_eq!(out.status.code(), Some(2));

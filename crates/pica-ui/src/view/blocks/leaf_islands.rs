@@ -425,7 +425,14 @@ pub(super) fn try_render_table_leaf(
         ctx.key_prefix,
     )
     .with_stable_block_id(stable_id, ctx.document.syntax(), ctx.key_prefix);
-    let mut callbacks = make_table_callbacks(ctx.wk, ctx.id, ctx.pane_id, ctx.document.revision());
+    let table_hash = fast_hash_bytes(ctx.document.text().slice(table_view.range()).as_bytes());
+    let mut callbacks = make_table_callbacks_verified(
+        ctx.wk,
+        ctx.id,
+        ctx.pane_id,
+        ctx.document.revision(),
+        Some(table_hash),
+    );
     callbacks.inspector_trigger = false;
     let table_math = ctx
         .math_enabled

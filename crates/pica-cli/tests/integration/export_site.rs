@@ -161,9 +161,22 @@ mod installed {
             |installation: &Installed| std::fs::read_dir(installation.bin()).unwrap().count();
         let cold = export();
         let original = std::fs::read(site.join("a.html")).unwrap();
-        assert!(runtime_files(&cold) > runtime_files(&clean_runtime));
+        // Site HTML is rendered natively in Rust with zero Pandoc subprocess spawns,
+        // while still persisting reusable HTML under `.pica-cache/site-html/`.
+        assert_eq!(runtime_files(&cold), runtime_files(&clean_runtime));
+        let cache_dir = notes.path().join(".pica-cache/site-html");
+        let cached_html_count = |dir: &std::path::Path| {
+            std::fs::read_dir(dir)
+                .unwrap()
+                .filter_map(Result::ok)
+                .filter(|e| e.path().extension().and_then(|s| s.to_str()) == Some("html"))
+                .count()
+        };
+        let cold_cached = cached_html_count(&cache_dir);
+        assert!(cold_cached > 0, "expected reusable cached HTML entries");
         let warm = export();
         assert_eq!(runtime_files(&warm), runtime_files(&clean_runtime));
+        assert_eq!(cached_html_count(&cache_dir), cold_cached);
         assert_eq!(std::fs::read(site.join("a.html")).unwrap(), original);
         assert!(!site.join(".pica-cache").exists());
 

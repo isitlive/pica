@@ -107,26 +107,23 @@ pub(super) fn analyse<S: TextSource + ?Sized>(
             out.reserve(summary.diag_count as usize);
             let mut aborted = false;
             let mut visited = 0_usize;
-            blocks.visit_matching(
-                |s| s.diag_count > 0,
-                &mut |prefix, entry| {
-                    if aborted {
-                        return;
-                    }
-                    visited += 1;
-                    if visited & 0xFF == 0 && cancelled() {
-                        aborted = true;
-                        return;
-                    }
-                    let Some(payload) = &entry.payload else {
-                        return;
-                    };
-                    let delta = prefix.text_len as isize;
-                    for diag in &payload.diagnostics {
-                        out.push(rebased_diagnostic(diag, delta));
-                    }
-                },
-            );
+            blocks.visit_matching(|s| s.diag_count > 0, &mut |prefix, entry| {
+                if aborted {
+                    return;
+                }
+                visited += 1;
+                if visited & 0xFF == 0 && cancelled() {
+                    aborted = true;
+                    return;
+                }
+                let Some(payload) = &entry.payload else {
+                    return;
+                };
+                let delta = prefix.text_len as isize;
+                for diag in &payload.diagnostics {
+                    out.push(rebased_diagnostic(diag, delta));
+                }
+            });
             if aborted || cancelled() {
                 return Vec::new();
             }
@@ -187,13 +184,12 @@ fn analyse_top_level_block<S: TextSource + ?Sized>(
     let owning = start..start + text_len as usize;
     let node = tree.top_level_red_from_green(Arc::clone(green), start, index, false);
     let mut diagnostics = Vec::new();
-    let top_ul_markers = if kind == SyntaxKind::List
-        && config.rules.mixed_list_markers != LintLevel::Off
-    {
-        unordered_markers_relative(source, &node, start).unwrap_or_default()
-    } else {
-        Vec::new()
-    };
+    let top_ul_markers =
+        if kind == SyntaxKind::List && config.rules.mixed_list_markers != LintLevel::Off {
+            unordered_markers_relative(source, &node, start).unwrap_or_default()
+        } else {
+            Vec::new()
+        };
     visit(
         tree,
         source,
@@ -396,10 +392,22 @@ fn analyse_list_runs<S: TextSource + ?Sized>(
         {
             run.push(markers);
         } else {
-            flush_list_run(source, config.rules.mixed_list_markers, owning, &mut run, out);
+            flush_list_run(
+                source,
+                config.rules.mixed_list_markers,
+                owning,
+                &mut run,
+                out,
+            );
         }
     }
-    flush_list_run(source, config.rules.mixed_list_markers, owning, &mut run, out);
+    flush_list_run(
+        source,
+        config.rules.mixed_list_markers,
+        owning,
+        &mut run,
+        out,
+    );
 }
 
 /// Emits top-level cross-block `VML002` diagnostics for adjacent unordered

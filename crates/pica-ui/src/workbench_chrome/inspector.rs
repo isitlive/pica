@@ -163,22 +163,24 @@ pub(crate) fn outline_inspector_view(
                             }),
                     )
             };
-            row()
-                .key("inspector-tab-bar")
-                .role("tablist")
-                .w_full()
-                .min_w(0.)
-                .h(38.0)
-                .px(8.)
-                .gap(4.)
-                .items_center()
-                .border_sides([0.0, 0.0, 1.0, 0.0], theme.rule.alpha(0.48))
-                .child(make_tab("desk-outline", tr("panels.outline"), Tab::Outline))
-                .child(make_tab(
-                    "inspector-tab-bookmarks",
-                    tr("panels.bookmarks"),
-                    Tab::Bookmarks,
-                ))
+            col().w_full().min_w(0.).child(
+                row()
+                    .key("inspector-tab-bar")
+                    .role("tablist")
+                    .w_full()
+                    .min_w(0.)
+                    .h(38.0)
+                    .px(8.)
+                    .gap(4.)
+                    .items_center()
+                    .border_sides([0.0, 0.0, 1.0, 0.0], theme.rule.alpha(0.48))
+                    .child(make_tab("desk-outline", tr("panels.outline"), Tab::Outline))
+                    .child(make_tab(
+                        "inspector-tab-bookmarks",
+                        tr("panels.bookmarks"),
+                        Tab::Bookmarks,
+                    )),
+            )
         },
     );
 
@@ -226,17 +228,19 @@ pub(crate) fn outline_inspector_view(
                 bm_sig,
                 || {
                     let k_bm = wk.clone();
-                    crate::bookmarks::view::bookmarks_inspector_panel::<WorkbenchState>(
-                        &bookmarks,
-                        caret_line,
-                        last_id.as_deref(),
-                        active_doc.is_some(),
-                        theme,
-                        move |s, action, tx| {
-                            crate::workbench_host::dispatch_bookmark_ui_action(
-                                s, &k_bm, action, tx,
-                            );
-                        },
+                    col().w_full().grow(1.0).min_w(0.0).min_h(0.0).child(
+                        crate::bookmarks::view::bookmarks_inspector_panel::<WorkbenchState>(
+                            &bookmarks,
+                            caret_line,
+                            last_id.as_deref(),
+                            active_doc.is_some(),
+                            theme,
+                            move |s, action, tx| {
+                                crate::workbench_host::dispatch_bookmark_ui_action(
+                                    s, &k_bm, action, tx,
+                                );
+                            },
+                        ),
                     )
                 },
             )

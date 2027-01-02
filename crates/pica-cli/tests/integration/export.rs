@@ -446,7 +446,8 @@ fn batch_pdf_continue_on_error_vs_fail_fast_with_fake_runtime() {
     ]);
     let out_parent = tempfile::tempdir().unwrap();
 
-    // 1. Default `--continue-on-error`: exports a_ok.html & c_ok.html, exits 1, emits full JSON report!
+    // 1. Default `--continue-on-error`: exports a_ok.docx & c_ok.docx via bundled
+    //    Pandoc (HTML is rendered natively in Rust), exits 1, emits full JSON report!
     let out_cont = out_parent.path().join("out-cont");
     let res_cont = installed
         .command()
@@ -456,7 +457,7 @@ fn batch_pdf_continue_on_error_vs_fail_fast_with_fake_runtime() {
             s(ws.path()),
             "--all",
             "--to",
-            "html",
+            "docx",
             "--jobs",
             "2",
             "--output-dir",
@@ -469,9 +470,9 @@ fn batch_pdf_continue_on_error_vs_fail_fast_with_fake_runtime() {
     let json_cont: Value = serde_json::from_slice(&res_cont.stdout).unwrap();
     assert_eq!(json_cont["summary"]["exported"], 2, "{json_cont}");
     assert_eq!(json_cont["summary"]["failed"], 1, "{json_cont}");
-    assert!(out_cont.join("a_ok.html").is_file());
-    assert!(out_cont.join("c_ok.html").is_file());
-    assert!(!out_cont.join("b_boom.html").exists());
+    assert!(out_cont.join("a_ok.docx").is_file());
+    assert!(out_cont.join("c_ok.docx").is_file());
+    assert!(!out_cont.join("b_boom.docx").exists());
 
     // 2. `--fail-fast`: exits 1 and discards staging (output dir not created!).
     // Use a fresh `Installed` copy because the first fake-pandoc run writes
@@ -486,7 +487,7 @@ fn batch_pdf_continue_on_error_vs_fail_fast_with_fake_runtime() {
             s(ws.path()),
             "--all",
             "--to",
-            "html",
+            "docx",
             "--jobs",
             "1",
             "--fail-fast",

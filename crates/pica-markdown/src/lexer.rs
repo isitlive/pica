@@ -347,7 +347,10 @@ mod tests {
                 b'\n' | b'\r' => assert!(matches!(lut, AsciiClass::LineEnding)),
                 _ => match classify(c) {
                     Class::Single(kind) => {
-                        assert!(matches!(lut, AsciiClass::Single(k) if k == kind), "byte {byte:#x}")
+                        assert!(
+                            matches!(lut, AsciiClass::Single(k) if k == kind),
+                            "byte {byte:#x}"
+                        )
                     }
                     Class::Run(TokenKind::Text) => {
                         assert!(matches!(lut, AsciiClass::Text), "byte {byte:#x}")

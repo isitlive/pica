@@ -214,7 +214,12 @@ fn has_custom_fence_tracks_edits_in_o1() {
     let tree = SyntaxTree::parse(plain, DialectFlags::pica());
     assert!(!tree.has_custom_fence());
 
-    let (with_fence, with_fence_src) = replace(&tree, plain, plain.len()..plain.len(), "\n:::note\nhello\n:::\n");
+    let (with_fence, with_fence_src) = replace(
+        &tree,
+        plain,
+        plain.len()..plain.len(),
+        "\n:::note\nhello\n:::\n",
+    );
     assert!(with_fence.has_custom_fence());
 
     let fence_start = with_fence_src.find(":::note").unwrap();

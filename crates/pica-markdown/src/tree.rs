@@ -132,7 +132,10 @@ impl Lineage {
     fn iter(&self) -> impl Iterator<Item = &LineageStep> {
         let first = std::iter::successors(self.current.as_deref(), |link| link.prev.as_deref());
         let second = std::iter::successors(self.previous.as_deref(), |link| link.prev.as_deref());
-        first.chain(second).take(LINEAGE_DEPTH).map(|link| &link.step)
+        first
+            .chain(second)
+            .take(LINEAGE_DEPTH)
+            .map(|link| &link.step)
     }
 }
 
@@ -779,12 +782,13 @@ fn splice_block_refs(
     }
     let new_len = parsed.len();
     let prefix_end = existing.partition_point(|(index, _)| *index < keep);
-    let suffix_start = existing[prefix_end..].partition_point(|(index, _)| *index < resume_at)
-        + prefix_end;
+    let suffix_start =
+        existing[prefix_end..].partition_point(|(index, _)| *index < resume_at) + prefix_end;
     if old_len == new_len && !has_new && prefix_end == suffix_start {
         return Arc::clone(existing);
     }
-    let mut out = Vec::with_capacity(prefix_end + (existing.len() - suffix_start) + usize::from(has_new));
+    let mut out =
+        Vec::with_capacity(prefix_end + (existing.len() - suffix_start) + usize::from(has_new));
     for (index, refs) in &existing[..prefix_end] {
         out.push((*index, Arc::clone(refs)));
     }
@@ -812,12 +816,13 @@ fn splice_unclean_blocks(
     }
     let new_len = parsed.len();
     let prefix_end = existing.partition_point(|&index| index < keep);
-    let suffix_start = existing[prefix_end..].partition_point(|&index| index < resume_at)
-        + prefix_end;
+    let suffix_start =
+        existing[prefix_end..].partition_point(|&index| index < resume_at) + prefix_end;
     if old_len == new_len && !has_new && prefix_end == suffix_start {
         return Arc::clone(existing);
     }
-    let mut out = Vec::with_capacity(prefix_end + (existing.len() - suffix_start) + usize::from(has_new));
+    let mut out =
+        Vec::with_capacity(prefix_end + (existing.len() - suffix_start) + usize::from(has_new));
     out.extend_from_slice(&existing[..prefix_end]);
     for (offset, block) in parsed.iter().enumerate() {
         if !block.clean {

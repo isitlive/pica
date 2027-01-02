@@ -23,9 +23,12 @@ pub(crate) use self::chrome::{
 pub(super) use self::doc_meta_reuse::try_reuse_doc_meta;
 #[allow(unused_imports)]
 pub(super) use self::margin_rail::{pad_for_margin_rail, wrap_block_with_margin_rail};
+#[cfg(test)]
+#[allow(unused_imports)]
+pub(super) use self::popovers::make_table_callbacks;
 #[allow(unused_imports)]
 pub(super) use self::popovers::{
-    make_table_callbacks, open_definition_popover, toggle_definition_popover,
+    make_table_callbacks_verified, open_definition_popover, toggle_definition_popover,
     trailing_caret_element,
 };
 #[allow(unused_imports)]

@@ -117,7 +117,9 @@ pub(in crate::view) fn virtualized_document(
                 .stable_id(id, idx);
             model = model.with_stable_block_id(stable_id, document.syntax(), key_prefix);
         }
-        let cbs = make_table_callbacks(&wk, id, pane_id, document.revision());
+        let table_hash = fast_hash_bytes(document.text().slice(table_view.range()).as_bytes());
+        let cbs =
+            make_table_callbacks_verified(&wk, id, pane_id, document.revision(), Some(table_hash));
         mount_active_table_menu_overlay(
             &model,
             &state.window.sub.table_menu,
